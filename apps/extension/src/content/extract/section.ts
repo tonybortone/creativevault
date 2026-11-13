@@ -1,0 +1,102 @@
+// Puts the pieces together for one part of a page: clean HTML document,
+// CSS, fonts, colours, motion timing and a title.
+
+import type { FontEntry, PaletteEntry } from '@creativevault/core';
+import { collectColours, collectFonts } from './collect';
+import { backdropColour, computedCss, cssHeader, loadSheets, rulesCss, type CssStats, type LoadedSheets } from './css';
+import { ancestorsOf, buildDocument, cleanCopy } from './html';
+import { readMotion, type MotionReport } from './motion';
+
+/** Below this share of classed elements with a matching rule, use computed values. */
+export const MIN_RULE_COVERAGE = 0.7;
+
+export interface SectionCapture {
+  title: string;
+  html: string;
+  css: string;
+  cssStats: CssStats;
+  fonts: FontEntry[];
+  colours: PaletteEntry[];
+  motion: MotionReport;
+  box: { width: number; height: number };
+  timings: Record<string, number>;
+}
+
+const words = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().split(' ').slice(0, max).join(' ');
+
+const NAMED_PARTS: [RegExp, string][] = [
+  [/\bhero\b/i, 'Hero'],
+  [/\b(nav|navbar|navigation|menu)\b/i, 'Navigation'],
+  [/\b(pricing|plans?)\b/i, 'Pricing'],
+  [/\bfooter\b/i, 'Footer'],
+  [/\bheader\b/i, 'Header'],
+  [/\b(testimonials?|reviews?)\b/i, 'Testimonials'],
+  [/\b(faq|questions)\b/i, 'Questions'],
+  [/\b(features?)\b/i, 'Features'],
+  [/\bcard\b/i, 'Card'],
+  [/\b(cta|call-to-action)\b/i, 'Call to action'],
+];
+
+/** A short, human title for a captured part. */
+export function titleFor(el: Element, kind: string): string {
+  const label = el.getAttribute('aria-label') ?? el.getAttribute('title');
+  if (label?.trim()) return words(label, 8);
+  if (kind === 'image' || el.tagName === 'IMG') {
+    const alt = el.getAttribute('alt') ?? el.querySelector('img')?.getAttribute('alt');
+    if (alt?.trim()) return words(alt, 8);
+    const src = (el as HTMLImageElement).currentSrc || el.getAttribute('src') || '';
+    const file = src.split('/').pop()?.split('?')[0];
+    if (file) return decodeURIComponent(file).replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ');
+  }
+  const heading = el.matches('h1,h2,h3,h4') ? el : el.querySelector('h1,h2,h3,h4');
+  const headingText = heading?.textContent?.trim();
+  const hints = `${el.id} ${el.getAttribute('class') ?? ''} ${el.tagName}`.replace(/[-_]/g, ' ');
+  const part = NAMED_PARTS.find(([re]) => re.test(hints))?.[1];
+  if (headingText) return part && part !== 'Card' ? `${part}: ${words(headingText, 6)}` : words(headingText, 8);
+  if (part) return `${part} section`;
+  const text = (el as HTMLElement).innerText?.trim();
+  if (text) return words(text, 6);
+  return `${el.tagName.toLowerCase()} section`;
+}
+
+export async function captureSection(root: Element, options: { kind?: string; sheets?: LoadedSheets } = {}): Promise<SectionCapture> {
+  const timings: Record<string, number> = {};
+  const t0 = performance.now();
+  const sheets = options.sheets ?? (await loadSheets());
+  timings.sheets = Math.round(performance.now() - t0);
+
+  const ancestors = ancestorsOf(root);
+  const t1 = performance.now();
+  const copy = cleanCopy(root);
+  timings.html = Math.round(performance.now() - t1);
+
+  const t2 = performance.now();
+  let css = rulesCss(root, sheets, ancestors);
+  if (sheets.unreadable.length > 0 && css.stats.coverage < MIN_RULE_COVERAGE) {
+    css = await computedCss(root, copy.pairs, sheets);
+  }
+  timings.css = Math.round(performance.now() - t2);
+
+  const t3 = performance.now();
+  const fonts = collectFonts(root);
+  const colours = collectColours(root);
+  const motion = readMotion(root, sheets);
+  timings.collect = Math.round(performance.now() - t3);
+
+  const rect = root.getBoundingClientRect();
+  const title = titleFor(root, options.kind ?? 'section');
+  const source = location.href;
+  const backdrop = `/* The page behind this part */\nbody {\n  margin: 0;\n  background-color: ${backdropColour(root)};\n}`;
+
+  return {
+    title,
+    html: buildDocument({ clone: copy.clone, ancestors, title, source }),
+    css: `${cssHeader(source, css.stats)}\n\n${backdrop}\n\n${css.css}\n`,
+    cssStats: css.stats,
+    fonts,
+    colours,
+    motion,
+    box: { width: Math.round(rect.width), height: Math.round(rect.height) },
+    timings: { ...timings, total: Math.round(performance.now() - t0) },
+  };
+}

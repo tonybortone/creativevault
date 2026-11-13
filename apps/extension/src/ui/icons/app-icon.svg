@@ -1,0 +1,10 @@
+<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="cv-app-icon-gradient" x1="0" y1="0" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+<stop offset="0.0833" stop-color="#6CCBFA"/>
+<stop offset="0.9167" stop-color="#5856D6"/>
+</linearGradient>
+</defs>
+<rect width="26" height="26" rx="6.5" fill="url(#cv-app-icon-gradient)"/>
+<rect x="7.02" y="5.72" width="11.7" height="14.56" rx="2.34" fill="white"/>
+</svg>
