@@ -1,0 +1,404 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://creativevault.app/schema/save.schema.json",
+  "title": "CreativeVault save",
+  "description": "Proposed by docs/reviews/logic-review.md. The save.json file inside every save folder. Readers accept unknown fields and preserve them when they rewrite the file. A save whose schemaVersion is higher than the reader supports is shown read only and never rewritten.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "kind",
+    "title",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Bumped only for breaking changes. Additive fields keep the same version."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "ULID in uppercase Crockford base32, made with a cryptographic random source. The identity of the save. Folder names are never parsed."
+    },
+    "kind": {
+      "enum": [
+        "section",
+        "page",
+        "image",
+        "icon",
+        "font",
+        "colours",
+        "link",
+        "motion",
+        "post",
+        "video",
+        "file"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001F\\u007F\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069]+$",
+      "minLength": 1,
+      "description": "One line. No control, zero width or bidi override characters."
+    },
+    "source": {
+      "type": "object",
+      "description": "Where the save came from. Optional so that files dropped into the library (1.1) are valid.",
+      "properties": {
+        "origin": {
+          "enum": [
+            "extension",
+            "import",
+            "mcp"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https?://[^\\s/@]+(/[^\\s]*)?$",
+          "description": "http or https only. Fragment removed, and query parameters whose names look secret or tracking removed (see spec)."
+        },
+        "domain": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^[a-z0-9.-]+$"
+        },
+        "pageTitle": {
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^[^\\u0000-\\u001F\\u007F\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069]+$"
+        },
+        "frameUrl": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https?://[^\\s/@]+(/[^\\s]*)?$",
+          "description": "Set when the element was inside an iframe."
+        }
+      }
+    },
+    "createdAt": {
+      "$ref": "#/$defs/utcDate"
+    },
+    "updatedAt": {
+      "$ref": "#/$defs/utcDate",
+      "description": "Changed on every user edit. Used to resolve iCloud conflicts, newest wins."
+    },
+    "starred": {
+      "type": "boolean",
+      "default": false
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 20000
+    },
+    "files": {
+      "type": "object",
+      "description": "Paths relative to the save folder, written by the app only. The extension never sets this object.",
+      "properties": {
+        "preview": {
+          "$ref": "#/$defs/relPath"
+        },
+        "screenshot": {
+          "$ref": "#/$defs/relPath"
+        },
+        "html": {
+          "$ref": "#/$defs/relPath"
+        },
+        "css": {
+          "$ref": "#/$defs/relPath"
+        },
+        "original": {
+          "$ref": "#/$defs/relPath",
+          "description": "The saved image, icon or dropped file itself."
+        },
+        "favicon": {
+          "$ref": "#/$defs/relPath"
+        },
+        "video": {
+          "$ref": "#/$defs/relPath"
+        },
+        "fonts": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/relPath"
+          }
+        }
+      }
+    },
+    "capture": {
+      "type": "object",
+      "description": "How the save was captured. Lets the app explain gaps and lets Step 0 measure quality.",
+      "properties": {
+        "box": {
+          "type": "object",
+          "description": "Element rectangle in CSS pixels, relative to the top left of the document.",
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "viewport": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "number"
+            },
+            "height": {
+              "type": "number"
+            }
+          }
+        },
+        "devicePixelRatio": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "colorScheme": {
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "selector": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "extensionVersion": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "browser": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "warnings": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "cross_origin_css",
+              "closed_shadow_root",
+              "cross_origin_iframe",
+              "height_capped",
+              "nodes_capped",
+              "css_capped",
+              "remote_images",
+              "fonts_not_saved",
+              "scripts_removed",
+              "values_removed",
+              "drm_video"
+            ]
+          }
+        }
+      }
+    },
+    "colours": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": [
+          "hex"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[^\\u0000-\\u001F\\u007F\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069]+$"
+          },
+          "hex": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$",
+            "description": "sRGB, with alpha as the last two digits when not opaque."
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The original CSS value, for example oklch(0.7 0.12 250) or color(display-p3 1 0 0)."
+          },
+          "role": {
+            "type": "string",
+            "maxLength": 50
+          },
+          "coverage": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    },
+    "fonts": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": [
+          "family"
+        ],
+        "properties": {
+          "family": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[^\\u0000-\\u001F\\u007F\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069]+$"
+          },
+          "weights": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          "weightRange": {
+            "type": "array",
+            "description": "For variable fonts: lowest and highest weight.",
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "styles": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "normal",
+                "italic",
+                "oblique"
+              ]
+            }
+          },
+          "usage": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "provider": {
+            "enum": [
+              "google",
+              "adobe",
+              "self_hosted",
+              "system",
+              "unknown"
+            ]
+          },
+          "sourceUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^https?://[^\\s/@]+(/[^\\s]*)?$"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/relPath"
+            }
+          }
+        }
+      }
+    },
+    "motion": {
+      "type": "object",
+      "description": "1.1. One entry per CSS animation or transition found on the element.",
+      "properties": {
+        "trigger": {
+          "enum": [
+            "load",
+            "hover",
+            "focus",
+            "click",
+            "scroll",
+            "unknown"
+          ]
+        },
+        "animations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": [
+                  "transition",
+                  "animation",
+                  "script"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "properties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "durationMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "delayMs": {
+                "type": "number"
+              },
+              "easing": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "iterations": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "direction": {
+                "type": "string"
+              },
+              "fillMode": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "relPath": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,99}(/[a-z0-9][a-z0-9._-]{0,99}){0,3}$",
+      "description": "Lowercase POSIX path relative to the save folder. No leading slash, no empty segment, no segment starting with a dot, so no .. and no hidden files."
+    },
+    "utcDate": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "ISO 8601 in UTC with a trailing Z."
+    }
+  }
+}

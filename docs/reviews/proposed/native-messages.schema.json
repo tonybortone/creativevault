@@ -1,0 +1,457 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://creativevault.app/schema/native-messages.schema.json",
+  "title": "CreativeVault native messaging, protocol 1",
+  "description": "Proposed by docs/reviews/logic-review.md. Messages between the extension and host com.designcheer.creativevault. Validate requests with #/$defs/request and responses with #/$defs/response.",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ],
+  "$defs": {
+    "request": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/pingRequest"
+        },
+        {
+          "$ref": "#/$defs/listSpacesRequest"
+        },
+        {
+          "$ref": "#/$defs/saveRequest"
+        },
+        {
+          "$ref": "#/$defs/openRequest"
+        }
+      ]
+    },
+    "response": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/errorResponse"
+        },
+        {
+          "$ref": "#/$defs/pingResponse"
+        },
+        {
+          "$ref": "#/$defs/listSpacesResponse"
+        },
+        {
+          "$ref": "#/$defs/saveResponse"
+        },
+        {
+          "$ref": "#/$defs/openResponse"
+        }
+      ]
+    },
+    "base": {
+      "type": "object",
+      "required": [
+        "type",
+        "protocol"
+      ],
+      "properties": {
+        "protocol": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Protocol version spoken by the sender."
+        },
+        "rid": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Request id, echoed in the response. Needed once a long lived port carries several requests."
+        }
+      }
+    },
+    "pingRequest": {
+      "$ref": "#/$defs/base",
+      "properties": {
+        "type": {
+          "const": "ping"
+        },
+        "extension": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "type": "string"
+            },
+            "browser": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [
+        "extension"
+      ]
+    },
+    "listSpacesRequest": {
+      "$ref": "#/$defs/base",
+      "properties": {
+        "type": {
+          "const": "listSpaces"
+        }
+      }
+    },
+    "saveRequest": {
+      "$ref": "#/$defs/base",
+      "required": [
+        "space",
+        "save",
+        "files"
+      ],
+      "properties": {
+        "type": {
+          "const": "save"
+        },
+        "space": {
+          "$ref": "#/$defs/folderName",
+          "description": "Space folder name from listSpaces. The app checks it against the folders that exist."
+        },
+        "save": {
+          "$ref": "save.schema.json",
+          "not": {
+            "required": [
+              "files"
+            ]
+          },
+          "description": "The save without files. The app adds files after writing them."
+        },
+        "files": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "type": "object",
+            "required": [
+              "role",
+              "mime",
+              "encoding",
+              "data"
+            ],
+            "properties": {
+              "role": {
+                "enum": [
+                  "screenshot",
+                  "html",
+                  "css",
+                  "original",
+                  "favicon",
+                  "font",
+                  "video"
+                ]
+              },
+              "mime": {
+                "enum": [
+                  "image/png",
+                  "image/jpeg",
+                  "image/webp",
+                  "image/gif",
+                  "image/svg+xml",
+                  "image/x-icon",
+                  "text/html",
+                  "text/css",
+                  "font/woff2",
+                  "font/woff",
+                  "font/ttf",
+                  "font/otf",
+                  "video/mp4",
+                  "video/webm"
+                ]
+              },
+              "encoding": {
+                "enum": [
+                  "utf8",
+                  "base64"
+                ],
+                "description": "utf8 for html and css, base64 without a data URL prefix for everything else."
+              },
+              "name": {
+                "$ref": "#/$defs/folderName",
+                "description": "Suggested file name for fonts. The app sanitises it again."
+              },
+              "data": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "openRequest": {
+      "$ref": "#/$defs/base",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "type": {
+          "const": "open"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        }
+      }
+    },
+    "okBase": {
+      "type": "object",
+      "required": [
+        "ok",
+        "protocol"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "protocol": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rid": {
+          "type": "string"
+        }
+      },
+      "description": "Every response echoes the type of its request."
+    },
+    "pingResponse": {
+      "$ref": "#/$defs/okBase",
+      "required": [
+        "type",
+        "minProtocol",
+        "app",
+        "schemaVersion",
+        "library",
+        "licence"
+      ],
+      "properties": {
+        "type": {
+          "const": "ping"
+        },
+        "minProtocol": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "app": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "type": "string"
+            }
+          }
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "library": {
+          "type": "object",
+          "required": [
+            "ready"
+          ],
+          "properties": {
+            "ready": {
+              "type": "boolean"
+            },
+            "reason": {
+              "enum": [
+                "not_set_up",
+                "folder_missing",
+                "icloud_unavailable",
+                "newer_layout"
+              ]
+            }
+          }
+        },
+        "licence": {
+          "type": "object",
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "trial",
+                "trial_ended",
+                "licensed"
+              ]
+            },
+            "used": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "listSpacesResponse": {
+      "$ref": "#/$defs/okBase",
+      "required": [
+        "type",
+        "spaces"
+      ],
+      "properties": {
+        "type": {
+          "const": "listSpaces"
+        },
+        "spaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "folder",
+              "count"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "folder": {
+                "$ref": "#/$defs/folderName"
+              },
+              "colour": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "lastUsed": {
+          "$ref": "#/$defs/folderName"
+        }
+      }
+    },
+    "saveResponse": {
+      "$ref": "#/$defs/okBase",
+      "required": [
+        "type",
+        "id",
+        "path"
+      ],
+      "properties": {
+        "type": {
+          "const": "save"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^spaces/[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$"
+        },
+        "duplicate": {
+          "type": "boolean",
+          "description": "True when a save with this id already existed, so a retry did not write twice."
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "openResponse": {
+      "$ref": "#/$defs/okBase",
+      "properties": {
+        "type": {
+          "const": "open"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "errorResponse": {
+      "type": "object",
+      "required": [
+        "ok",
+        "error"
+      ],
+      "properties": {
+        "ok": {
+          "const": false
+        },
+        "type": {
+          "type": "string"
+        },
+        "protocol": {
+          "type": "integer"
+        },
+        "rid": {
+          "type": "string"
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message",
+            "retryable"
+          ],
+          "properties": {
+            "code": {
+              "enum": [
+                "unsupported_protocol",
+                "invalid_request",
+                "library_missing",
+                "space_not_found",
+                "too_big",
+                "disk_full",
+                "write_failed",
+                "app_unavailable",
+                "trial_ended"
+              ]
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "detail": {
+              "type": "object",
+              "properties": {
+                "part": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "integer"
+                },
+                "actual": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "folderName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    }
+  }
+}
