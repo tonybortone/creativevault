@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "npx --yes serve@14 out -l 4311",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "lucide-react": "1.72.0",

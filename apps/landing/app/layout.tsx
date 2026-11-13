@@ -28,13 +28,11 @@ export const metadata: Metadata = {
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
     locale: "en",
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "CreativeVault: save sections, animations and colours from any website, ready for your AI." }],
   },
   twitter: {
     card: "summary_large_image",
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
-    images: ["/og.png"],
   },
   robots: { index: true, follow: true },
 };
@@ -49,6 +47,12 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" data-theme="dark">
+      <head>
+        {/* Without JavaScript the scroll reveals never run: show their content as it is. */}
+        <noscript>
+          <style>{"[data-reveal],[data-reveal] [style]{opacity:1!important;transform:none!important}"}</style>
+        </noscript>
+      </head>
       <body>{children}</body>
     </html>
   );

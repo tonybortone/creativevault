@@ -1,15 +1,16 @@
 /**
  * The film in the hero.
  *
- * The real film (40 s, five chapters, WebVTT captions) is not recorded yet. Until then the player
- * plays a stand-in: the 8 s hero intro clip exported from Figma (Motion / Hero intro, 88:9946).
- * Swap `sources` and set `duration` to 40 when the film exists; chapters and captions are ready.
+ * The real film (a 40 s screen recording) is not made yet. film.mp4 is a stand-in built from the
+ * product shots by scripts/make-film.sh, with the same length and the same five chapters, so the
+ * chapters and captions below stay valid. Replace the two video files when the recording exists.
  */
 export const FILM = {
-  sources: [{ src: "/media/hero-intro.mp4", type: "video/mp4" }],
+  sources: [{ src: "/media/film.mp4", type: "video/mp4" }],
+  /** Muted 8 s preview loop: the first chapter. */
+  preview: { src: "/media/film-preview.mp4", type: "video/mp4" },
   captions: "/media/film.en.vtt",
   chapterTrack: "/media/film.chapters.vtt",
-  /** Shown on the poster: the length of the real film. */
   durationLabel: "0:40",
   chapters: [
     { time: 0, label: "0:00", title: "Hover a part", image: "chapter-1" },
@@ -19,6 +20,9 @@ export const FILM = {
     { time: 32, label: "0:32", title: "Copy it for your AI", image: "chapter-5" },
   ],
 } as const;
+
+/** The preview starts after the intro timeline, once the toast in the poster has left (spec section 3). */
+export const PREVIEW_DELAY_MS = 6500;
 
 /** Window event fired by "Watch the film" so the player can scroll into view and start. */
 export const PLAY_FILM_EVENT = "creativevault:play-film";
