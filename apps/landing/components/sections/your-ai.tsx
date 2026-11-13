@@ -1,0 +1,287 @@
+"use client";
+
+import { AnimatePresence, m, useInView, useReducedMotion } from "motion/react";
+import { ArrowUp, Check, CodeXml } from "lucide-react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Reveal } from "@/components/motion/reveal";
+import { Favicon, type FaviconName } from "@/components/ui/favicon";
+import { Picture } from "@/components/ui/picture";
+import { Section } from "@/components/ui/section";
+import { SectionHeader } from "@/components/ui/section-header";
+import { cn } from "@/lib/cn";
+import { spring, stagger } from "@/lib/motion";
+
+/** Each step plays for 6 s (spec section 4). The bar's CSS animation is the timer, so pausing it pauses both. */
+const STEP_SECONDS = 6;
+
+const STEPS: Array<{ tab: string; sentence: string; picture: () => ReactNode }> = [
+  {
+    tab: "Copy for AI",
+    sentence: "Click Copy for AI on any save. Paste it into any chat, code included.",
+    picture: () => <CopyForAiPicture />,
+  },
+  {
+    tab: "Connect your AI",
+    sentence: "Or connect Claude, ChatGPT, Gemini or Cursor once. They open your library by themselves.",
+    picture: () => <ConnectPicture />,
+  },
+  {
+    tab: "Build in your style",
+    sentence: "Ask for a page, and your AI builds it with the things you saved.",
+    picture: () => <BuildPicture />,
+  },
+];
+
+/** Your AI: three title only tabs with 6 s progress bars, one picture and one sentence per step. */
+export function YourAi() {
+  const reduce = useReducedMotion();
+  const [step, setStep] = useState(0);
+  const [run, setRun] = useState(0); // bumps to restart the bar when a tab is chosen
+  const [hovered, setHovered] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const tablist = useRef<HTMLDivElement>(null);
+  const inView = useInView(stage, { amount: 0.4 });
+  const base = useId();
+
+  const autoplay = !reduce;
+  const running = autoplay && inView && !hovered;
+
+  const choose = (i: number, focus = false) => {
+    setStep(i);
+    setRun((r) => r + 1);
+    if (focus) document.getElementById(`${base}-tab-${i}`)?.focus();
+  };
+
+  // On narrow screens the tab row scrolls sideways: keep the active tab in view without moving the page.
+  useEffect(() => {
+    const list = tablist.current;
+    const tab = document.getElementById(`${base}-tab-${step}`);
+    if (!list || !tab || list.scrollWidth <= list.clientWidth) return;
+    const left = tab.offsetLeft - (list.clientWidth - tab.clientWidth) / 2;
+    list.scrollTo({ left, behavior: reduce ? "auto" : "smooth" });
+  }, [step, base, reduce]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const keys: Record<string, number> = {
+      ArrowRight: (step + 1) % STEPS.length,
+      ArrowLeft: (step + STEPS.length - 1) % STEPS.length,
+      Home: 0,
+      End: STEPS.length - 1,
+    };
+    if (e.key in keys) {
+      e.preventDefault();
+      choose(keys[e.key], true);
+    }
+  };
+
+  const current = STEPS[step];
+
+  return (
+    <Section id="your-ai" labelledBy="ai-title">
+      <SectionHeader
+        id="ai-title"
+        eyebrow="Your AI"
+        title={
+          <>
+            Your taste, in the AI <br className="hidden md:block" />
+            you already use.
+          </>
+        }
+        lead={
+          <>
+            No AI inside. CreativeVault hands your saves <br className="hidden md:block" />
+            to the AI you already use.
+          </>
+        }
+      />
+
+      <div className="flex w-full flex-col gap-5 md:gap-9">
+        <Reveal delay={stagger}>
+          <div
+            ref={tablist}
+            role="tablist"
+            aria-label="How CreativeVault works with your AI"
+            onKeyDown={onKeyDown}
+            className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 md:mx-auto md:w-fit md:gap-6 md:overflow-visible md:px-0"
+          >
+            {STEPS.map((s, i) => {
+              const active = i === step;
+              return (
+                <button
+                  key={s.tab}
+                  id={`${base}-tab-${i}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls={`${base}-panel`}
+                  tabIndex={active ? 0 : -1}
+                  onClick={() => choose(i)}
+                  className="group flex w-[170px] shrink-0 flex-col gap-3 pb-1 text-left md:w-[260px] md:gap-4"
+                >
+                  <span aria-hidden="true" className="relative block h-0.5 w-full overflow-hidden rounded-[1px] bg-line-strong">
+                    {active && autoplay ? (
+                      <span
+                        key={`${step}-${run}`}
+                        className="ai-bar absolute inset-0 origin-left bg-fg"
+                        style={{
+                          animationDuration: `${STEP_SECONDS}s`,
+                          animationPlayState: running ? "running" : "paused",
+                        }}
+                        onAnimationEnd={() => setStep((n) => (n + 1) % STEPS.length)}
+                      />
+                    ) : active ? (
+                      <span className="absolute inset-0 bg-fg" />
+                    ) : null}
+                  </span>
+                  <span className="flex min-h-11 items-center gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "flex size-6 shrink-0 items-center justify-center rounded-full text-[13px] font-medium transition-colors duration-500 ease-spring",
+                        active ? "bg-inverse text-on-inverse" : "border border-line-strong text-fg-3 group-hover:text-fg-2",
+                      )}
+                    >
+                      {i + 1}
+                    </span>
+                    <span
+                      className={cn(
+                        "type-label whitespace-nowrap transition-colors duration-500 ease-spring md:type-card-title",
+                        active ? "text-fg" : "text-fg-3 group-hover:text-fg-2",
+                      )}
+                    >
+                      {s.tab}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </Reveal>
+
+        <Reveal delay={stagger * 2}>
+          <div
+            ref={stage}
+            id={`${base}-panel`}
+            role="tabpanel"
+            aria-labelledby={`${base}-tab-${step}`}
+            tabIndex={0}
+            onPointerEnter={(e) => e.pointerType === "mouse" && setHovered(true)}
+            onPointerLeave={() => setHovered(false)}
+            className="relative flex min-h-[440px] flex-col items-center justify-center overflow-hidden rounded-[28px] border border-line bg-card px-4 py-10 md:min-h-[520px] md:rounded-[32px] md:px-12 md:py-12"
+          >
+            <AnimatePresence mode="wait" initial={false}>
+              <m.div
+                key={step}
+                className="flex w-full flex-col items-center gap-7 md:gap-10"
+                initial={{ opacity: 0, y: reduce ? 0 : 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: reduce ? 0 : -10 }}
+                transition={reduce ? { duration: 0.15 } : { ...spring, opacity: { duration: 0.24 } }}
+              >
+                <m.div
+                  className="flex w-full justify-center"
+                  initial={{ scale: reduce ? 1 : 0.96 }}
+                  animate={{ scale: 1 }}
+                  transition={spring}
+                >
+                  {current.picture()}
+                </m.div>
+                <p className="type-lead max-w-[620px] text-pretty text-center text-fg-2">{current.sentence}</p>
+              </m.div>
+            </AnimatePresence>
+          </div>
+        </Reveal>
+      </div>
+    </Section>
+  );
+}
+
+/** Step 1: a "Copy for AI" button above a chat box that holds the Card lift save. */
+function CopyForAiPicture() {
+  return (
+    <div className="flex w-full max-w-[600px] flex-col items-center gap-4 md:gap-[18px]" aria-hidden="true">
+      <span className="flex items-center gap-2 rounded-pill bg-inverse py-[9px] pl-3.5 pr-[18px] text-on-inverse shadow-[0_10px_24px_-8px_rgba(0,0,0,0.35)]">
+        <CodeXml size={16} strokeWidth={2} />
+        <span className="type-label text-[15px]">Copy for AI</span>
+      </span>
+      <div className="flex w-full flex-col gap-3.5 rounded-[20px] border border-line-strong bg-canvas p-3 shadow-[0_24px_48px_-8px_rgba(0,0,0,0.45)] md:gap-[18px] md:rounded-[24px] md:p-4">
+        <div className="flex w-fit max-w-full items-center gap-3.5 rounded-[16px] bg-elevated py-2 pl-2 pr-4">
+          <Picture name="card-lift" alt="" width={224} height={140} className="w-16 shrink-0 overflow-hidden rounded-[10px] md:w-28" />
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="type-label text-[15px] text-fg">Card lift</span>
+            <span className="type-caption truncate text-fg-3 md:text-[14px]">
+              <span className="hidden md:inline">framer.com · HTML, CSS and timing</span>
+              <span className="md:hidden">Code and timing</span>
+            </span>
+          </span>
+        </div>
+        <p className="type-label font-normal text-fg md:type-body">Make my pricing cards lift like this.</p>
+        <span className="flex justify-end">
+          <span className="flex size-8 items-center justify-center rounded-full bg-inverse text-on-inverse md:size-9">
+            <ArrowUp size={16} strokeWidth={2} />
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+const APPS: Array<{ name: FaviconName; label: string }> = [
+  { name: "claude", label: "Claude" },
+  { name: "chatgpt", label: "ChatGPT" },
+  { name: "gemini", label: "Gemini" },
+  { name: "cursor", label: "Cursor" },
+];
+
+/** Step 2: Claude, ChatGPT, Gemini and Cursor as app tiles, each with a green check. 2 by 2 on phones. */
+function ConnectPicture() {
+  return (
+    <ul className="grid grid-cols-2 gap-x-8 gap-y-6 md:grid-cols-4 md:gap-11" aria-label="Connected AI apps">
+      {APPS.map((a) => (
+        <li key={a.name} className="flex flex-col items-center gap-3.5">
+          <span className="relative flex size-24 items-center justify-center rounded-[28px] border border-line-strong bg-elevated shadow-[0_16px_32px_-8px_rgba(0,0,0,0.35)] md:size-[124px] md:rounded-[34px]">
+            <Favicon name={a.name} size={48} radius={10.5} />
+            <span className="absolute -bottom-1.5 -right-1.5 flex size-7 items-center justify-center rounded-full border-[3px] border-card bg-green text-on-inverse">
+              <Check size={14} strokeWidth={3} aria-hidden="true" />
+            </span>
+          </span>
+          <span className="type-label text-[15px] text-fg">
+            {a.label}
+            <span className="sr-only">, connected</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The Arc palette in the "Made with" pill (sample content). */
+const ARC = ["#0a0a0a", "#5856d6", "#ff2d55", "#ffd60a", "#f2f2f7"];
+
+/** Step 3: "Made with your Arc palette and Card lift" above a page built in that palette. */
+function BuildPicture() {
+  return (
+    <div className="flex w-full max-w-[600px] flex-col items-center gap-[18px]">
+      <span className="flex items-center gap-2.5 rounded-pill border border-line-strong bg-elevated py-[7px] pl-2 pr-4" aria-hidden="true">
+        <span className="flex">
+          {ARC.map((c, i) => (
+            <span
+              key={c}
+              className="block size-[18px] rounded-full border-2 border-elevated"
+              style={{ backgroundColor: c, marginLeft: i === 0 ? 0 : -5 }}
+            />
+          ))}
+        </span>
+        <span className="type-caption text-fg md:type-label md:text-[15px]">Made with your Arc palette and Card lift</span>
+      </span>
+      <div className="w-full overflow-hidden rounded-[14px] border border-line-strong shadow-[0_24px_48px_-8px_rgba(0,0,0,0.45)] md:rounded-[18px]">
+        <Picture
+          name="ai-result"
+          alt="A pricing page built by an AI with the saved Arc palette and the Card lift motion."
+          width={1200}
+          height={544}
+        />
+      </div>
+    </div>
+  );
+}

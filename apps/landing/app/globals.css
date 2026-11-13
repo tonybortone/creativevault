@@ -1,0 +1,363 @@
+@import "tailwindcss";
+/* Shared design tokens, generated from Figma by scripts/build-tokens.mjs. */
+@import "../../../packages/tokens/dist/tokens.css";
+
+/*
+ * Landing collection from Figma (Landing / Desktop v2, Landing / Mobile v2).
+ * The page always uses the Dark mode of the Theme collection, set by data-theme="dark" on <html>.
+ */
+:root {
+  --landing-canvas: #121212;
+  --landing-card: #1a1a1a;
+  --landing-elevated: #232323;
+  --landing-line: #2a2a2a;
+  --landing-line-strong: #3a3a3a;
+  --nav-height: 60px;
+  color-scheme: dark;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --nav-height: 76px;
+  }
+}
+
+@theme inline {
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Geist Mono", Menlo, monospace;
+
+  --color-canvas: var(--landing-canvas);
+  --color-card: var(--landing-card);
+  --color-elevated: var(--landing-elevated);
+  --color-line: var(--landing-line);
+  --color-line-strong: var(--landing-line-strong);
+
+  --color-fg: var(--cv-text-primary);
+  --color-fg-2: var(--cv-text-secondary);
+  --color-fg-3: var(--cv-text-tertiary);
+  --color-control: var(--cv-surface-control);
+  --color-raised: var(--cv-surface-raised);
+  --color-toast: var(--cv-surface-toast);
+  --color-hairline: var(--cv-line-hairline);
+  --color-inverse: var(--cv-surface-inverse);
+  --color-on-inverse: var(--cv-text-on-inverse);
+
+  --color-blue: var(--cv-accent-blue-solid);
+  --color-blue-tint: var(--cv-accent-blue-tint);
+  --color-green: var(--cv-accent-green-solid);
+  --color-green-tint: var(--cv-accent-green-tint);
+  --color-orange: var(--cv-accent-orange-solid);
+  --color-orange-tint: var(--cv-accent-orange-tint);
+  --color-pink: var(--cv-accent-pink-solid);
+  --color-pink-tint: var(--cv-accent-pink-tint);
+  --color-purple: var(--cv-accent-purple-solid);
+  --color-purple-tint: var(--cv-accent-purple-tint);
+  --color-indigo: var(--cv-accent-indigo-text);
+  --color-indigo-tint: var(--cv-accent-indigo-tint);
+  --color-yellow: var(--cv-accent-yellow-solid);
+  --color-yellow-tint: var(--cv-accent-yellow-tint);
+  --color-teal: var(--cv-accent-teal-solid);
+  --color-teal-tint: var(--cv-accent-teal-tint);
+
+  --radius-pill: 999px;
+
+  /*
+   * The 300 / 30 spring as a CSS easing, for hover, press and accordion transitions without JavaScript.
+   * Sampled from the spring's step response; it settles in about 500 ms.
+   */
+  --ease-spring: linear(0, 0.0538, 0.1746, 0.3193, 0.4625, 0.5911, 0.6993, 0.7862, 0.8532, 0.9031, 0.9392, 0.9642, 0.9811, 0.9919, 0.9984, 1.002, 1.0038, 1.0043, 1.0042, 1.0037, 1.0031, 1.0025, 1.0019, 1.0014, 1);
+  /* The 300 / 20 spring (soft bounce), settles in about 700 ms. */
+  --ease-bounce: linear(0, 0.1068, 0.3395, 0.5965, 0.8171, 0.9746, 1.0666, 1.1045, 1.1052, 1.0851, 1.0575, 1.031, 1.0104, 0.9969, 0.9901, 0.9882, 0.9895, 0.9922, 0.9953, 0.9979, 0.9997, 1.0008, 1.0012, 1.0012, 1);
+  --ease-out-fade: cubic-bezier(0, 0, 0.58, 1);
+}
+
+/* Type styles from Figma. Desktop values from 768 px, mobile values below. */
+@utility type-hero {
+  font-weight: 600;
+  font-size: 30px;
+  line-height: 1.24;
+  letter-spacing: -0.015em;
+  @media (min-width: 768px) {
+    font-size: 44px;
+    line-height: 1.18;
+    letter-spacing: -0.02em;
+  }
+  @media (min-width: 1024px) {
+    font-size: 56px;
+  }
+}
+@utility type-section-title {
+  font-weight: 700;
+  font-size: 32px;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  @media (min-width: 768px) {
+    font-size: 52px;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+  }
+}
+@utility type-lead {
+  font-size: 17px;
+  line-height: 1.4;
+  @media (min-width: 768px) {
+    font-size: 21px;
+    line-height: 1.43;
+  }
+}
+@utility type-eyebrow {
+  font-weight: 500;
+  font-size: 15px;
+  line-height: 1.3;
+}
+@utility type-headline {
+  font-weight: 600;
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: -0.005em;
+}
+@utility type-card-title {
+  font-weight: 600;
+  font-size: 20px;
+  line-height: 1.5;
+  letter-spacing: -0.025em;
+}
+@utility type-card-body {
+  font-size: 15px;
+  line-height: 1.6;
+}
+@utility type-body {
+  font-size: 17px;
+  line-height: 1.4;
+}
+@utility type-label {
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 1.4;
+}
+@utility type-caption {
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+@layer base {
+  html {
+    background: var(--landing-canvas);
+    color: var(--cv-text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    scroll-padding-top: var(--nav-height);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  body {
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+
+  ::selection {
+    background: var(--cv-accent-blue-soft);
+    color: var(--cv-text-primary);
+  }
+
+  /* Focus ring: 2 px white with a 2 px canvas gap, always visible on keyboard focus. */
+  :focus-visible {
+    outline: 2px solid var(--cv-line-focus);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--landing-canvas);
+  }
+
+  [id] {
+    scroll-margin-top: var(--nav-height);
+  }
+}
+
+/*
+ * Hero intro timeline (spec section 3). Pure CSS so it starts with the first paint and never waits for JavaScript.
+ * Each element sets --d (delay). Opacity fades with ease out, movement uses the spring curve.
+ */
+@keyframes intro-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes intro-rise {
+  from {
+    transform: translate3d(0, var(--rise, 24px), 0);
+  }
+}
+@keyframes intro-unblur {
+  from {
+    filter: blur(10px);
+  }
+}
+@keyframes intro-pop {
+  from {
+    transform: translate3d(0, 24px, 0) scale(0.7) rotate(-6deg);
+  }
+}
+@keyframes intro-lift {
+  from {
+    transform: translate3d(0, var(--rise, 100px), 0) scale(0.95);
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -28px, 0);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0);
+  }
+}
+
+.intro-word {
+  display: inline-block;
+  animation:
+    intro-fade 0.24s var(--ease-out-fade) var(--d, 0s) both,
+    intro-rise 0.5s var(--ease-spring) var(--d, 0s) both,
+    intro-unblur 0.45s var(--ease-out-fade) var(--d, 0s) both;
+}
+.intro-chip {
+  animation:
+    intro-fade 0.24s var(--ease-out-fade) var(--d, 0s) both,
+    intro-pop 0.5s var(--ease-spring) var(--d, 0s) both;
+}
+.intro-rise {
+  animation:
+    intro-fade 0.5s var(--ease-out-fade) var(--d, 0s) both,
+    intro-rise 0.5s var(--ease-spring) var(--d, 0s) both;
+}
+.intro-rise-blur {
+  animation:
+    intro-fade 0.5s var(--ease-out-fade) var(--d, 0s) both,
+    intro-rise 0.5s var(--ease-spring) var(--d, 0s) both,
+    intro-unblur 0.5s var(--ease-out-fade) var(--d, 0s) both;
+}
+.intro-lift {
+  animation:
+    intro-fade 0.5s var(--ease-out-fade) var(--d, 0s) both,
+    intro-lift 1s var(--ease-spring) var(--d, 0s) both;
+}
+.intro-toast {
+  animation:
+    toast-in 0.5s var(--ease-spring) 2.5s both,
+    toast-out 0.3s var(--ease-out-fade) 6.2s forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-word,
+  .intro-chip,
+  .intro-rise,
+  .intro-rise-blur,
+  .intro-lift {
+    animation: intro-fade 0.15s linear both;
+  }
+  .intro-toast {
+    display: none;
+  }
+}
+
+/* Your AI: the 2 px progress bar on the active tab fills linearly; its end advances the step. */
+@keyframes ai-bar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+.ai-bar {
+  animation-name: ai-bar;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+/* Mobile menu: the scrim fades in, the sheet fades and drops a little on the spring. */
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0);
+  }
+}
+.menu-scrim {
+  animation: intro-fade 0.24s var(--ease-out-fade) both;
+}
+.menu-sheet {
+  animation:
+    intro-fade 0.24s var(--ease-out-fade) both,
+    sheet-in 0.5s var(--ease-spring) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-sheet {
+    animation: intro-fade 0.15s linear both;
+  }
+}
+
+/* Sources marquee: two copies of the pills in one track, moved by half its width in 24 s. */
+@keyframes marquee {
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.marquee-mask {
+  mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent);
+}
+@media (min-width: 768px) {
+  .marquee-mask {
+    mask-image: linear-gradient(to right, transparent, #000 200px, #000 calc(100% - 200px), transparent);
+  }
+}
+
+.marquee-track {
+  animation: marquee 24s linear infinite;
+}
+.marquee:hover .marquee-track,
+.marquee:focus-within .marquee-track,
+.marquee[data-paused="true"] .marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none;
+  }
+}
+
+/* Sync dot in Private by design pulses once when it comes into view. */
+@keyframes pulse-once {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--cv-accent-green-solid) 60%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 10px color-mix(in srgb, var(--cv-accent-green-solid) 0%, transparent);
+  }
+}
+.pulse-once {
+  animation: pulse-once 1.2s ease-out 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse-once {
+    animation: none;
+  }
+}
+
+/* Hide the horizontal scrollbar of sideways rows (chapters, tabs on mobile) while keeping them scrollable. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
