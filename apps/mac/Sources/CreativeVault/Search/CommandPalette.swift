@@ -4,8 +4,8 @@ import SwiftUI
 /// 09 Search: the ⌘K palette with Websites, Saves and Actions. ↑ ↓ move, ↵ opens, esc closes.
 struct CommandPalette: View {
     @Environment(AppModel.self) private var model
-    @State private var query = ""
-    @State private var selection = 0
+    @ViewState private var query = ""
+    @ViewState private var selection = 0
     @FocusState private var fieldFocused: Bool
 
     private enum Row: Identifiable {

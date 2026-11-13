@@ -101,7 +101,7 @@ struct DeleteAllDialog: View {
 struct SpaceNameDialog: View {
     @Environment(AppModel.self) private var model
     let space: Space?
-    @State private var name = ""
+    @ViewState private var name = ""
     @FocusState private var focus: Bool
 
     var body: some View {

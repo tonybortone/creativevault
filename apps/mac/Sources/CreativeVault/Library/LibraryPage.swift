@@ -181,7 +181,7 @@ private struct FolderCard: View {
     @Environment(AppModel.self) private var model
     let space: Space
     let folder: SpaceFolder
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     var body: some View {
         Button {

@@ -20,10 +20,12 @@ struct SaveCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: SavedItem
-    @State private var hovering = false
-    @FocusState private var focused: Bool
+    @ViewState private var hovering = false
+    @FocusState private var focus: Part?
 
-    private var active: Bool { hovering || focused }
+    enum Part { case card, copy, more }
+
+    private var active: Bool { hovering || focus != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -32,12 +34,12 @@ struct SaveCard: View {
                     preview
                 }
                 .buttonStyle(.plain)
-                .focused($focused)
+                .focused($focus, equals: .card)
                 .accessibilityLabel(accessibilityLabel)
                 .accessibilityHint("Opens the save")
 
-                if active {
-                    HStack(spacing: 6) {
+                // Always in the keyboard order, shown on hover or focus.
+                HStack(spacing: 6) {
                         Button { model.copyForAI(item) } label: {
                             Label("Copy for AI", systemImage: "chevron.left.forwardslash.chevron.right")
                                 .font(.system(size: 13, weight: .medium))
@@ -49,11 +51,13 @@ struct SaveCard: View {
                                 .floatShadow()
                         }
                         .buttonStyle(.plain)
+                        .focused($focus, equals: .copy)
                         MoreMenuButton(item: item, floating: true)
+                            .focused($focus, equals: .more)
                     }
                     .padding(10)
-                    .transition(.opacity)
-                }
+                    .opacity(active ? 1 : 0)
+                    .allowsHitTesting(active)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.title)
@@ -132,7 +136,7 @@ struct SaveList: View {
 struct SaveRow: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
-    @State private var hovering = false
+    @ViewState private var hovering = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -219,7 +223,7 @@ private struct Pile: View {
     let title: String
     let items: [SavedItem]
     let action: () -> Void
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     var body: some View {
         Button(action: action) {

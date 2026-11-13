@@ -4,8 +4,8 @@ import SwiftUI
 /// 06 Content / Written and 07 Content / Video: posts and videos saved as ideas, by platform.
 struct ContentPage: View {
     @Environment(AppModel.self) private var model
-    @State private var tab: Tab = .written
-    @State private var platform: Platform?
+    @ViewState private var tab: Tab = .written
+    @ViewState private var platform: Platform?
 
     enum Tab: Hashable { case written, video }
 
@@ -96,7 +96,7 @@ private struct PlatformCard: View {
     let domain: String?
     let selected: Bool
     let action: () -> Void
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -140,7 +140,7 @@ private struct PlatformCard: View {
 private struct PostRow: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     private var meta: String {
         var parts = [item.domain]
@@ -228,8 +228,8 @@ private struct VideoTile: View {
 /// Content › Add a post: save a post or video by its link.
 struct AddPostDialog: View {
     @Environment(AppModel.self) private var model
-    @State private var link = ""
-    @State private var spaceFolder = ""
+    @ViewState private var link = ""
+    @ViewState private var spaceFolder = ""
     @FocusState private var focus: Bool
 
     var body: some View {

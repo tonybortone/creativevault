@@ -57,7 +57,7 @@ struct EmptySpaceView: View {
 /// Three sample captures fanned out, from the bundled previews.
 struct SampleCardsIllustration: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var appeared = false
+    @ViewState private var appeared = false
 
     var body: some View {
         ZStack {

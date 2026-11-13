@@ -5,7 +5,7 @@ import SwiftUI
 @main
 struct CreativeVaultApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var model = AppModel()
+    @ViewState private var model = AppModel()
 
     var body: some Scene {
         WindowGroup("CreativeVault", id: "main") {

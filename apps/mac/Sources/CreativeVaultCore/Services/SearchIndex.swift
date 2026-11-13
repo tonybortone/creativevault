@@ -92,6 +92,12 @@ public struct SearchHit: Sendable, Identifiable, Hashable {
     /// The field that matched best.
     public var field: SearchIndex.Field
     public var id: String { item.id }
+
+    public init(item: SavedItem, score: Int, field: SearchIndex.Field) {
+        self.item = item
+        self.score = score
+        self.field = field
+    }
 }
 
 public enum SearchText {

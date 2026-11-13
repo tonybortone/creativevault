@@ -26,7 +26,7 @@ struct FileImage<Placeholder: View>: View {
     let url: URL?
     var contentMode: ContentMode = .fill
     @ViewBuilder var placeholder: Placeholder
-    @State private var image: NSImage?
+    @ViewState private var image: NSImage?
 
     var body: some View {
         ZStack {

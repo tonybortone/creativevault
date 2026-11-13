@@ -151,6 +151,8 @@ extension Theme {
     static let textOnToast = Color(light: (1.0000, 1.0000, 1.0000), dark: (0.9608, 0.9608, 0.9608))
     /// The white of the app icon and avatar, the same in both modes.
     static let markWhite = Color(light: (1.0000, 1.0000, 1.0000), dark: (1.0000, 1.0000, 1.0000))
+    /// Text on a light colour swatch, the same in both modes.
+    static let markBlack = Color(light: (0.0000, 0.0000, 0.0000), dark: (0.0000, 0.0000, 0.0000))
 }
 
 // MARK: Accent colours
@@ -173,3 +175,12 @@ struct AccentTones {
     static let indigo = AccentTones(solid: Theme.accentIndigoSolid, text: Theme.accentIndigoText, soft: Theme.accentIndigoSoft, tint: Theme.accentIndigoTint)
     static let grey = AccentTones(solid: Theme.textTertiary, text: Theme.textSecondary, soft: Theme.lineStrong, tint: Theme.surfaceCard)
 }
+
+// MARK: State
+
+/// SwiftUI's `State` property wrapper.
+/// The macOS 27 SDK turns `@State` into a macro whose plugin ships only with Xcode,
+/// so the Command Line Tools can't expand it. The property wrapper type itself is unchanged,
+/// and an alias makes the compiler use it directly. Swap back to `@State` once the app
+/// builds with Xcode.
+typealias ViewState<Value> = SwiftUI.State<Value>

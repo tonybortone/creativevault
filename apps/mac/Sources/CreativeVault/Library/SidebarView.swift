@@ -69,7 +69,7 @@ extension SidebarLabel where Trailing == EmptyView {
 /// The search field opens the ⌘K command palette.
 private struct SearchFieldButton: View {
     @Environment(AppModel.self) private var model
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     var body: some View {
         Button {
@@ -110,7 +110,7 @@ struct SidebarItem: View {
     let count: Int?
     let route: Route
     var matchesAnySettings = false
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     private var isSelected: Bool {
         if matchesAnySettings, case .settings = model.route { return model.openSaveID == nil }
@@ -164,8 +164,8 @@ private struct SpaceTreeRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let space: Space
-    @State private var hovering = false
-    @State private var dropTargeted = false
+    @ViewState private var hovering = false
+    @ViewState private var dropTargeted = false
 
     private var expanded: Bool { model.expandedSpaces.contains(space.folder) }
 
@@ -266,7 +266,7 @@ private struct FolderTreeRow: View {
     @Environment(AppModel.self) private var model
     let space: Space
     let folder: SpaceFolder
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     private var isSelected: Bool {
         model.route == .library(.folder(space: space.folder, name: folder.name)) && model.openSaveID == nil

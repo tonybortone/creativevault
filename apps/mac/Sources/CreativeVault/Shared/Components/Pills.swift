@@ -4,7 +4,7 @@ import SwiftUI
 /// The kind of a save: tinted fill, solid icon, darker label.
 struct KindTag: View {
     let kind: SaveKind
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -32,7 +32,7 @@ struct Pill: View {
     let isSelected: Bool
     var size: PillSize = .regular
     let action: () -> Void
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     enum PillSize { case small, regular }
 

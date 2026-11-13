@@ -161,7 +161,7 @@ public enum FontExporter {
     }
 
     /// Matches a file like `GeistMono-Regular.woff2` to the family `Geist Mono`. Longest match wins.
-    static func family(forFile name: String, among fonts: [Save.FontInfo]) -> String {
+    public static func family(forFile name: String, among fonts: [Save.FontInfo]) -> String {
         let compact = name.lowercased().filter { $0.isLetter || $0.isNumber }
         let match = fonts
             .filter { compact.hasPrefix($0.family.lowercased().filter { $0.isLetter || $0.isNumber }) }

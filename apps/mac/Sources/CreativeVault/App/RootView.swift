@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// Setup flow on first launch, then the library window.
 struct RootView: View {
     @Environment(AppModel.self) private var model
-    @State private var window: NSWindow?
+    @ViewState private var window: NSWindow?
 
     var body: some View {
         Group {
@@ -93,8 +93,8 @@ struct MainView: View {
 /// The white panel that holds every page.
 struct ContentPanel: View {
     @Environment(AppModel.self) private var model
-    @State private var dropTargeted = false
-    @State private var dropCount = 0
+    @ViewState private var dropTargeted = false
+    @ViewState private var dropCount = 0
 
     var body: some View {
         ZStack {

@@ -60,9 +60,9 @@ struct CheckLine: View {
 /// "I have a licence key". Keys are checked once online, then offline.
 struct LicenceKeyDialog: View {
     @Environment(AppModel.self) private var model
-    @State private var key = ""
-    @State private var error: String?
-    @State private var checking = false
+    @ViewState private var key = ""
+    @ViewState private var error: String?
+    @ViewState private var checking = false
     @FocusState private var focus: Bool
 
     var body: some View {

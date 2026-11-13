@@ -19,7 +19,7 @@ private struct PillButtonBody: View {
     let kind: PillButtonStyle.Kind
     let size: PillButtonStyle.Size
     let fullWidth: Bool
-    @State private var hovering = false
+    @ViewState private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -72,7 +72,7 @@ struct IconButton: View {
     var floating = false
     var tint: Color = Theme.textPrimary
     let action: () -> Void
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     var body: some View {
         Button(action: action) {

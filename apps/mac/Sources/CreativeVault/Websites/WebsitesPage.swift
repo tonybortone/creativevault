@@ -4,7 +4,7 @@ import SwiftUI
 /// 08 Websites: every site saved from. Opening one shows everything taken from it.
 struct WebsitesPage: View {
     @Environment(AppModel.self) private var model
-    @State private var query = ""
+    @ViewState private var query = ""
     @FocusState private var searchFocused: Bool
 
     private var sites: [Website] {
@@ -59,7 +59,7 @@ struct WebsitesPage: View {
 private struct WebsiteCard: View {
     @Environment(AppModel.self) private var model
     let site: Website
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     var body: some View {
         Button {
