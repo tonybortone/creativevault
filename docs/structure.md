@@ -25,7 +25,7 @@ creativevault/
 
 One branch per part while version 1 is built. A part changes only on its own branch, then merges into `main` through a pull request once `npm run check` is green.
 
-| Folder | What it is | Stack | Branch |
+| Folder | What it is | Stack | Branch now |
 | --- | --- | --- | --- |
 | `apps/extension` | Captures parts of a page and sends them to the Mac app | TypeScript, Manifest V3 | `feat/extension` |
 | `apps/mac` | The app people use every day, plus the native messaging host | Swift, SwiftUI, Swift Package Manager | `feat/mac-app` |
@@ -33,9 +33,41 @@ One branch per part while version 1 is built. A part changes only on its own bra
 | `packages/core` | Shared rules used by the extension and the MCP server | TypeScript | Changed together with its users |
 | `packages/mcp` | MCP server over stdio, read only by default | TypeScript, MCP SDK | Version 1.1 |
 | `packages/tokens` | Colours, type, radius and shadows | JSON source, generated CSS and Swift | Root |
-| `schema`, `docs`, `scripts`, `.github`, root files | Contracts, docs, checks, CI | Markdown, Node, GitHub Actions | `chore/structure` |
+| `schema`, `docs`, `scripts`, `.github`, root files | Contracts, docs, checks, CI | Markdown, Node, GitHub Actions | `structure-ci` |
+| Whole repository, read only | Review of structure and logic | | `review/logic` |
 
-The person behind every part is DesignCheer. The branches say where work happens now.
+The person behind every part is DesignCheer. The branches say where work happens now. Branch names change between rounds of work; `git worktree list` shows the current ones.
+
+## Worktrees
+
+Several people or Claude sessions work at the same time, each on their own branch. They share one clone, so each one works in its own git worktree, never in the main checkout.
+
+```
+Designcheer/
+  creativevault/                 main checkout: stays on main, nobody edits or commits here
+  creativevault-worktrees/
+    structure-ci/                one folder per branch
+    landing/
+    logic-review/
+    ...
+```
+
+Start work on a part, from the `Designcheer` folder:
+
+```bash
+git -C creativevault worktree add ../creativevault-worktrees/<name> -b <branch> main
+cd creativevault-worktrees/<name>
+npm run check
+```
+
+Rules
+
+- Never switch branches, stash or commit in `creativevault/`. Other sessions read it.
+- Edit, commit and push only inside your worktree, on your branch.
+- If git reports an `index.lock` error, another session is running git. Wait a few seconds and try again.
+- When a branch is merged, remove its worktree: `git -C creativevault worktree remove ../creativevault-worktrees/<name>`.
+- The worktree folders sit next to the repository, outside it, so nothing in them is committed by accident. `.gitignore` also ignores `.claude/worktrees/` for the app's own worktrees.
+- `~/Desktop` syncs with iCloud. When the disk is nearly full, macOS moves files to iCloud and git fails with `mmap failed`. Free disk space, or read the files once to bring them back.
 
 ## How the parts talk
 

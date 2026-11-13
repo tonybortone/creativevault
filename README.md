@@ -47,6 +47,7 @@ Then read, in this order:
 ## Working here
 
 - One branch per part, merged into `main` through a pull request when `npm run check` and CI are green.
+- Work in your own git worktree under `creativevault-worktrees/`, never in the main checkout. How: [`docs/structure.md`](docs/structure.md#worktrees).
 - Conventional Commits: `feat:`, `fix:`, `docs:`, `chore:`.
 - Writing and product rules are in [`CLAUDE.md`](CLAUDE.md).
 
