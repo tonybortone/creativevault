@@ -1,0 +1,150 @@
+import Foundation
+
+/// Builds what Copy for AI puts on the clipboard (docs/spec.md, section 5).
+///
+/// ```
+/// ## Linear hero (section)
+/// Source: https://linear.app
+/// Fonts: Inter 600, Inter 400
+/// Colours: #0A0A0A, #5E6AD2, #F7F8F8
+/// ```html
+/// <section class="hero">…</section>
+/// ```
+/// Screenshot: attached
+/// ```
+/// What is included follows Settings › Copy for AI.
+public enum CopyForAI {
+    public struct Input: Sendable {
+        public var save: Save
+        public var html: String?
+        public var css: String?
+        public var hasScreenshot: Bool
+
+        public init(save: Save, html: String? = nil, css: String? = nil, hasScreenshot: Bool = false) {
+            self.save = save
+            self.html = html
+            self.css = css
+            self.hasScreenshot = hasScreenshot
+        }
+    }
+
+    public static func build(_ input: Input, settings: CopyForAISettings) -> String {
+        switch settings.format {
+        case .markdown: markdown(input, settings: settings)
+        case .json: json(input, settings: settings)
+        }
+    }
+
+    public static func markdown(_ input: Input, settings: CopyForAISettings) -> String {
+        let save = input.save
+        var lines = ["## \(save.displayTitle) (\(save.kind.rawValue))"]
+        if settings.sourceLink {
+            lines.append("Source: \(save.source.url)")
+        }
+        if settings.fontsAndColours {
+            if let fonts = fontsLine(save.fonts) { lines.append("Fonts: \(fonts)") }
+            if let colours = save.colours, !colours.isEmpty {
+                lines.append("Colours: \(colours.map { $0.hex.uppercased() }.joined(separator: ", "))")
+            }
+        }
+        if settings.motion, let motion = motionLine(save.motion) {
+            lines.append("Motion: \(motion)")
+        }
+        if settings.code {
+            if let html = nonEmpty(input.html) { lines.append(contentsOf: codeBlock(html, language: "html")) }
+            if let css = nonEmpty(input.css) { lines.append(contentsOf: codeBlock(css, language: "css")) }
+        }
+        if settings.screenshot && input.hasScreenshot {
+            lines.append("Screenshot: attached")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    public static func json(_ input: Input, settings: CopyForAISettings) -> String {
+        let save = input.save
+        var object: [String: Any] = ["title": save.displayTitle, "kind": save.kind.rawValue]
+        if settings.sourceLink {
+            object["source"] = save.source.url
+        }
+        if settings.fontsAndColours {
+            if let fonts = save.fonts, !fonts.isEmpty {
+                object["fonts"] = fonts.map { font -> [String: Any] in
+                    var entry: [String: Any] = ["family": font.family]
+                    if let weights = font.weights { entry["weights"] = weights }
+                    if let usage = font.usage { entry["usage"] = usage }
+                    return entry
+                }
+            }
+            if let colours = save.colours, !colours.isEmpty {
+                object["colours"] = colours.map { colour -> [String: Any] in
+                    var entry: [String: Any] = ["hex": colour.hex.uppercased()]
+                    if let name = colour.name { entry["name"] = name }
+                    if let role = colour.role { entry["role"] = role }
+                    return entry
+                }
+            }
+        }
+        if settings.motion, let motion = save.motion {
+            var entry: [String: Any] = [:]
+            if let duration = motion.duration { entry["durationMs"] = duration }
+            if let easing = motion.easing { entry["easing"] = easing }
+            if let delay = motion.delay { entry["delay"] = delay }
+            if let properties = motion.properties { entry["properties"] = properties }
+            if let trigger = motion.trigger { entry["trigger"] = trigger }
+            if !entry.isEmpty { object["motion"] = entry }
+        }
+        if settings.code {
+            var code: [String: Any] = [:]
+            if let html = nonEmpty(input.html) { code["html"] = html }
+            if let css = nonEmpty(input.css) { code["css"] = css }
+            if !code.isEmpty { object["code"] = code }
+        }
+        if settings.screenshot && input.hasScreenshot {
+            object["screenshot"] = "attached"
+        }
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// "Inter 600, Inter 400". A font without weights is listed by family only.
+    static func fontsLine(_ fonts: [Save.FontInfo]?) -> String? {
+        guard let fonts, !fonts.isEmpty else { return nil }
+        var parts: [String] = []
+        for font in fonts {
+            if let weights = font.weights, !weights.isEmpty {
+                parts.append(contentsOf: weights.map { "\(font.family) \($0)" })
+            } else {
+                parts.append(font.family)
+            }
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    /// "600 ms, ease-out, delay 100ms, on hover, animates transform, opacity".
+    static func motionLine(_ motion: Save.Motion?) -> String? {
+        guard let motion else { return nil }
+        var parts: [String] = []
+        if let duration = motion.duration { parts.append("\(formatNumber(duration)) ms") }
+        if let easing = motion.easing, !easing.isEmpty { parts.append(easing) }
+        if let delay = motion.delay, !delay.isEmpty { parts.append("delay \(delay)") }
+        if let trigger = motion.trigger, !trigger.isEmpty { parts.append("on \(trigger)") }
+        if let properties = motion.properties, !properties.isEmpty { parts.append("animates \(properties.joined(separator: ", "))") }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    /// A fenced block. The fence grows when the code itself contains backticks.
+    static func codeBlock(_ code: String, language: String) -> [String] {
+        var fence = "```"
+        while code.contains(fence) { fence += "`" }
+        return ["\(fence)\(language)", code.trimmingCharacters(in: .newlines), fence]
+    }
+
+    static func formatNumber(_ value: Double) -> String {
+        value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
+    }
+
+    private static func nonEmpty(_ text: String?) -> String? {
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
+    }
+}

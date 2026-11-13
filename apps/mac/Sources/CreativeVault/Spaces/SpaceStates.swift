@@ -1,0 +1,194 @@
+import CreativeVaultCore
+import SwiftUI
+
+/// 11 Empty space: a new space with nothing in it yet.
+struct EmptySpaceView: View {
+    @Environment(AppModel.self) private var model
+    let space: Space
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 14) {
+                FolderIcon(colour: space.colour, size: 40)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(space.name).textStyle(.title).foregroundStyle(Theme.textPrimary).accessibilityAddTraits(.isHeader)
+                    Text("Empty · new space").textStyle(.callout).foregroundStyle(Theme.textTertiary)
+                }
+            }
+            .padding(.horizontal, 32)
+            .padding(.top, 6)
+
+            Spacer()
+            VStack(spacing: 14) {
+                SampleCardsIllustration()
+                    .padding(.bottom, 26)
+                Text("Nothing saved here yet")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                Text("Capture a section, an animation, a font or a palette\nfrom any website, or drop files on this window.")
+                    .textStyle(.callout)
+                    .fontWeight(.regular)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 10) {
+                    Button { model.startCapture() } label: { Label("Capture from a website", systemImage: "scope") }
+                        .buttonStyle(PillButtonStyle(kind: .primary))
+                    Button { model.importWithPanel(into: space) } label: { Label("Import files", systemImage: "square.and.arrow.down") }
+                        .buttonStyle(PillButtonStyle(kind: .secondary))
+                }
+                .padding(.top, 4)
+                HStack(spacing: 8) {
+                    Text("Tip: press")
+                    Kbd(keys: "⌥ C", large: false)
+                    Text("on any page to start capturing")
+                }
+                .textStyle(.caption)
+                .fontWeight(.regular)
+                .foregroundStyle(Theme.textTertiary)
+                .padding(.top, 18)
+            }
+            .frame(maxWidth: .infinity)
+            Spacer()
+            Spacer()
+        }
+    }
+}
+
+/// Three sample captures fanned out, from the bundled previews.
+struct SampleCardsIllustration: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+
+    var body: some View {
+        ZStack {
+            card(.colour, width: 110, rotation: -12, x: -62, y: 10)
+            card(.font, width: 120, rotation: 10, x: 70, y: -8)
+            card(.section, width: 136, rotation: 0, x: 0, y: 0)
+                .shadow(color: Shadows.floatColor, radius: 14, y: 8)
+        }
+        .frame(width: 280, height: 120)
+        .scaleEffect(appeared || reduceMotion ? 1 : 0.94)
+        .opacity(appeared ? 1 : 0)
+        .onAppear { withCVAnimation(reduceMotion) { appeared = true } }
+        .accessibilityHidden(true)
+    }
+
+    private func card(_ preview: BundledPreview, width: CGFloat, rotation: Double, x: CGFloat, y: CGFloat) -> some View {
+        Group {
+            if let image = preview.image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Theme.surfaceCard
+            }
+        }
+        .frame(width: width, height: width * 188 / 300)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.lineHairline))
+        .shadow(color: Shadows.hairlineColor, radius: 3, y: 2)
+        .rotationEffect(.degrees(rotation))
+        .offset(x: x, y: y)
+    }
+}
+
+/// 10 Drop files: the layer shown while files are dragged over the library.
+struct DropZoneView: View {
+    let count: Int
+    let destination: String
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .fill(Theme.accentBlueTint)
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .strokeBorder(Theme.accentBlueSolid, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+            VStack(spacing: 14) {
+                Image(systemName: "square.and.arrow.down")
+                    .font(.system(size: 26, weight: .medium))
+                    .foregroundStyle(Theme.markWhite)
+                    .frame(width: 64, height: 64)
+                    .background(Theme.accentBlueSolid, in: Circle())
+                Text(count == 1 ? "Drop 1 file to save" : "Drop \(count) files to save")
+                    .font(.system(size: 26, weight: .bold))
+                    .tracking(-0.26)
+                    .foregroundStyle(Theme.textPrimary)
+                Text("Into \(destination) · or drop them on a space in the sidebar")
+                    .textStyle(.callout)
+                    .fontWeight(.regular)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 24 Folder missing: the library was moved, renamed or its drive is not connected.
+struct FolderMissingView: View {
+    @Environment(AppModel.self) private var model
+    let lastSeen: URL?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PanelToolbar(title: "All saves")
+            Spacer()
+            VStack(spacing: 14) {
+                DialogIcon(symbol: "icloud.slash", tones: .orange, size: 64)
+                    .padding(.bottom, 4)
+                Text("We can\u{2019}t find your library")
+                    .font(.system(size: 28, weight: .bold))
+                    .tracking(-0.28)
+                    .foregroundStyle(Theme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(message)
+                    .textStyle(.body)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 10) {
+                    Button { findFolder() } label: { Label("Find the folder…", systemImage: "magnifyingglass") }
+                        .buttonStyle(PillButtonStyle(kind: .primary))
+                    Button("Start a new library") { startNew() }
+                        .buttonStyle(PillButtonStyle(kind: .secondary))
+                }
+                .padding(.top, 6)
+                Text("Nothing is deleted. Nothing changes until you choose.")
+                    .textStyle(.caption)
+                    .fontWeight(.regular)
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.top, 4)
+            }
+            Spacer()
+            Spacer()
+        }
+    }
+
+    private var message: String {
+        guard let lastSeen else { return "Choose the folder that holds your library." }
+        return "It was moved, renamed or the drive is not connected.\nLast seen in \(AppPaths.displayName(for: lastSeen))."
+    }
+
+    private func findFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = "Use this folder"
+        panel.message = "Find your CreativeVault folder"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        model.chooseLibrary(url)
+    }
+
+    private func startNew() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Start here"
+        panel.message = "Choose an empty folder for a new library"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try LibraryStore(root: url).prepare()
+            model.chooseLibrary(url)
+        } catch {
+            model.showError(error.localizedDescription)
+        }
+    }
+}

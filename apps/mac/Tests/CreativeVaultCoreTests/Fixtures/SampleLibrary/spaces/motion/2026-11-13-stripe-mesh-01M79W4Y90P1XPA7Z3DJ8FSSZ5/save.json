@@ -1,0 +1,30 @@
+{
+  "createdAt": "2026-11-13T07:15:00.000Z",
+  "files": {
+    "preview": "preview.png",
+    "screenshot": "screenshot.png",
+    "video": "motion.mp4"
+  },
+  "id": "01M79W4Y90P1XPA7Z3DJ8FSSZ5",
+  "kind": "motion",
+  "motion": {
+    "delay": "0ms",
+    "duration": 4000,
+    "easing": "linear",
+    "properties": [
+      "background-position",
+      "filter"
+    ],
+    "trigger": "load",
+    "video": "motion.mp4"
+  },
+  "schemaVersion": 1,
+  "source": {
+    "domain": "stripe.com",
+    "favicon": "favicon.png",
+    "url": "https://stripe.com"
+  },
+  "space": "motion",
+  "starred": false,
+  "title": "Stripe mesh"
+}

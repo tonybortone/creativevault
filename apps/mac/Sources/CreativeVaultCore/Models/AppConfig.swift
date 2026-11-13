@@ -1,0 +1,161 @@
+import Foundation
+
+/// Where per Mac files live: `~/Library/Application Support/CreativeVault`.
+/// Set `CREATIVEVAULT_SUPPORT_DIR` to use another folder (tests, development).
+public enum AppPaths {
+    public static var supportDirectory: URL {
+        if let override = ProcessInfo.processInfo.environment["CREATIVEVAULT_SUPPORT_DIR"], !override.isEmpty {
+            return URL(fileURLWithPath: override, isDirectory: true)
+        }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return base.appendingPathComponent("CreativeVault", isDirectory: true)
+    }
+
+    public static func config(in dir: URL = supportDirectory) -> URL { dir.appendingPathComponent("config.json") }
+    public static func licence(in dir: URL = supportDirectory) -> URL { dir.appendingPathComponent("licence.json") }
+    public static func extensionStatus(in dir: URL = supportDirectory) -> URL { dir.appendingPathComponent("extension.json") }
+
+    /// The default library: iCloud Drive › CreativeVault.
+    public static var defaultLibrary: URL {
+        URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/CreativeVault", isDirectory: true)
+    }
+
+    /// Short name for a library path, for example `iCloud Drive › CreativeVault`.
+    public static func displayName(for url: URL) -> String {
+        let path = url.standardizedFileURL.path
+        let icloud = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs").path
+        if path.hasPrefix(icloud) {
+            let rest = path.dropFirst(icloud.count).split(separator: "/").map(String.init)
+            return (["iCloud Drive"] + rest).joined(separator: " › ")
+        }
+        let home = NSHomeDirectory()
+        if path.hasPrefix(home) {
+            let rest = path.dropFirst(home.count).split(separator: "/").map(String.init)
+            return rest.isEmpty ? "Home" : rest.joined(separator: " › ")
+        }
+        return path.split(separator: "/").map(String.init).joined(separator: " › ")
+    }
+
+    public static func isInICloudDrive(_ url: URL) -> Bool {
+        url.standardizedFileURL.path.contains("/Library/Mobile Documents/")
+    }
+}
+
+/// Per Mac settings: where the library is, setup state, appearance, profile.
+public struct AppConfig: Codable, Hashable, Sendable {
+    public enum Theme: String, Codable, CaseIterable, Sendable { case light, dark, auto }
+
+    public var libraryPath: String?
+    public var setupComplete: Bool
+    public var theme: Theme
+    public var colourfulPreviews: Bool
+    public var profileName: String?
+    public var profileEmail: String?
+    /// Banners and notices the user closed.
+    public var dismissedNotices: [String]
+
+    public init(
+        libraryPath: String? = nil,
+        setupComplete: Bool = false,
+        theme: Theme = .auto,
+        colourfulPreviews: Bool = true,
+        profileName: String? = nil,
+        profileEmail: String? = nil,
+        dismissedNotices: [String] = []
+    ) {
+        self.libraryPath = libraryPath
+        self.setupComplete = setupComplete
+        self.theme = theme
+        self.colourfulPreviews = colourfulPreviews
+        self.profileName = profileName
+        self.profileEmail = profileEmail
+        self.dismissedNotices = dismissedNotices
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case libraryPath, setupComplete, theme, colourfulPreviews, profileName, profileEmail, dismissedNotices
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        libraryPath = try c.decodeIfPresent(String.self, forKey: .libraryPath)
+        setupComplete = try c.decodeIfPresent(Bool.self, forKey: .setupComplete) ?? false
+        theme = (try? c.decodeIfPresent(Theme.self, forKey: .theme)) ?? .auto
+        colourfulPreviews = try c.decodeIfPresent(Bool.self, forKey: .colourfulPreviews) ?? true
+        profileName = try c.decodeIfPresent(String.self, forKey: .profileName)
+        profileEmail = try c.decodeIfPresent(String.self, forKey: .profileEmail)
+        dismissedNotices = try c.decodeIfPresent([String].self, forKey: .dismissedNotices) ?? []
+    }
+
+    public var libraryURL: URL? { libraryPath.map { URL(fileURLWithPath: $0, isDirectory: true) } }
+}
+
+/// Reads and writes `config.json`. Shared by the app and the messaging host.
+public struct AppConfigStore: Sendable {
+    public let url: URL
+
+    public init(url: URL = AppPaths.config()) {
+        self.url = url
+    }
+
+    public func load() -> AppConfig {
+        guard let data = try? Data(contentsOf: url) else { return AppConfig() }
+        return (try? JSONDecoder().decode(AppConfig.self, from: data)) ?? AppConfig()
+    }
+
+    public func save(_ config: AppConfig) throws {
+        try JSONFiles.write(config, to: url)
+    }
+}
+
+/// What the messaging host last heard from the extension.
+public struct ExtensionStatus: Codable, Hashable, Sendable {
+    public var lastSeen: Date
+    public var origin: String?
+
+    public init(lastSeen: Date, origin: String? = nil) {
+        self.lastSeen = lastSeen
+        self.origin = origin
+    }
+
+    enum CodingKeys: String, CodingKey { case lastSeen, origin }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lastSeen = ISODate.parse(try c.decode(String.self, forKey: .lastSeen)) ?? .distantPast
+        origin = try c.decodeIfPresent(String.self, forKey: .origin)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(ISODate.format(lastSeen), forKey: .lastSeen)
+        try c.encodeIfPresent(origin, forKey: .origin)
+    }
+
+    public static func load(from url: URL = AppPaths.extensionStatus()) -> ExtensionStatus? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(ExtensionStatus.self, from: data)
+    }
+}
+
+/// Pretty printed, atomic JSON writes.
+public enum JSONFiles {
+    public static func encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }
+
+    public static func write<T: Encodable>(_ value: T, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var data = try encoder().encode(value)
+        data.append(0x0A)
+        try data.write(to: url, options: .atomic)
+    }
+
+    public static func read<T: Decodable>(_ type: T.Type, from url: URL) throws -> T {
+        try JSONDecoder().decode(type, from: Data(contentsOf: url))
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "createdAt": "2026-11-06T20:00:00.000Z",
+  "id": "01M6S74NG0E0ZBGJ09TQM83XSS",
+  "kind": "video",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "youtube.com",
+    "url": "https://www.youtube.com/watch?v=cv-springs"
+  },
+  "space": "motion",
+  "starred": false,
+  "title": "Springs, not curves: a short guide to UI motion"
+}

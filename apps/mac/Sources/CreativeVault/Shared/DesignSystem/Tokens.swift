@@ -1,0 +1,175 @@
+import AppKit
+import SwiftUI
+
+// Text styles, radii, shadows and motion from packages/tokens/tokens.json.
+// Colours come from Theme.swift, generated from the same file.
+
+/// Text styles from the Figma file (SF Pro, Geist Mono for numbers and code).
+enum TextStyle {
+    case display, title, headline, body, callout, label, labelRegular, caption, micro, mono
+
+    var size: CGFloat {
+        switch self {
+        case .display: 72
+        case .title: 32
+        case .headline: 22
+        case .body: 17
+        case .callout: 15
+        case .label, .labelRegular: 14
+        case .caption, .mono: 13
+        case .micro: 12
+        }
+    }
+
+    var weight: Font.Weight {
+        switch self {
+        case .display, .title: .bold
+        case .headline: .semibold
+        case .body, .labelRegular: .regular
+        case .callout, .label, .caption, .micro, .mono: .medium
+        }
+    }
+
+    var lineHeight: CGFloat {
+        switch self {
+        case .display: 1.05
+        case .title: 1.15
+        case .headline: 1.2
+        case .body, .label, .labelRegular, .mono: 1.4
+        case .callout, .caption: 1.3
+        case .micro: 1.5
+        }
+    }
+
+    /// Letter spacing in points.
+    var tracking: CGFloat {
+        switch self {
+        case .display: -0.02 * size
+        case .title: -0.01 * size
+        case .headline: -0.005 * size
+        default: 0
+        }
+    }
+
+    var font: Font {
+        if self == .mono { return CVFonts.mono(size: size) }
+        return .system(size: size, weight: weight)
+    }
+}
+
+enum CVFonts {
+    /// Geist Mono when it is installed, else SF Mono.
+    static func mono(size: CGFloat, weight: Font.Weight = .medium) -> Font {
+        if NSFont(name: "GeistMono-Medium", size: size) != nil || NSFont(name: "Geist Mono", size: size) != nil {
+            return .custom("Geist Mono", size: size).weight(weight)
+        }
+        return .system(size: size, weight: weight, design: .monospaced)
+    }
+}
+
+extension View {
+    /// Applies a Figma text style: font, tracking and line height.
+    func textStyle(_ style: TextStyle) -> some View {
+        font(style.font)
+            .tracking(style.tracking)
+            .lineSpacing(max(0, style.size * (style.lineHeight - 1.2)))
+    }
+}
+
+enum Radius {
+    static let control: CGFloat = 12
+    static let card: CGFloat = 20
+    static let window: CGFloat = 12
+    static let panel: CGFloat = 14
+    static let pill: CGFloat = 999
+}
+
+enum Shadows {
+    /// `0 1px 2px rgba(0, 0, 0, 0.06)`
+    static let hairlineColor = Color.black.opacity(0.06)
+    /// `0 1px 2px rgba(0, 0, 0, 0.04)` plus a 1 px ring.
+    static let panelColor = Color.black.opacity(0.04)
+    /// Floating buttons on previews and menus.
+    static let floatColor = Color.black.opacity(0.12)
+    /// Dialogs and the command palette.
+    static let dialogColor = Color.black.opacity(0.18)
+    /// Dim behind dialogs.
+    static let dim = Color.black.opacity(0.22)
+}
+
+extension View {
+    func hairlineShadow() -> some View { shadow(color: Shadows.hairlineColor, radius: 1, x: 0, y: 1) }
+    func floatShadow() -> some View { shadow(color: Shadows.floatColor, radius: 4, x: 0, y: 2) }
+    func dialogShadow() -> some View { shadow(color: Shadows.dialogColor, radius: 24, x: 0, y: 12) }
+}
+
+/// Springs at stiffness 300, damping 30. Reduced motion swaps travel for a 120 ms fade.
+enum Motion {
+    static let spring = Animation.interpolatingSpring(mass: 1, stiffness: 300, damping: 30)
+    static let fade = Animation.easeOut(duration: 0.12)
+
+    static func animation(_ reduceMotion: Bool) -> Animation { reduceMotion ? fade : spring }
+}
+
+/// Animates with the app spring, or a short fade when Reduce motion is on.
+func withCVAnimation<Result>(_ reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, _ body: () throws -> Result) rethrows -> Result {
+    try withAnimation(Motion.animation(reduceMotion), body)
+}
+
+extension View {
+    func cvAnimation<V: Equatable>(value: V) -> some View {
+        modifier(CVAnimationModifier(value: value))
+    }
+
+    /// A transition that travels with the spring, or only fades when Reduce motion is on.
+    func cvTransition(_ edge: Edge = .bottom) -> some View {
+        modifier(CVTransitionModifier(edge: edge))
+    }
+}
+
+private struct CVAnimationModifier<V: Equatable>: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let value: V
+    func body(content: Content) -> some View {
+        content.animation(Motion.animation(reduceMotion), value: value)
+    }
+}
+
+private struct CVTransitionModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let edge: Edge
+    func body(content: Content) -> some View {
+        content.transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: edge)).combined(with: .scale(scale: 0.98)))
+    }
+}
+
+// MARK: Derived colours
+
+/// Pairs of existing theme values for surfaces that stay dark in both modes.
+extension Theme {
+    /// Text on `surfaceToast`: `textOnInverse` (light) and `textPrimary` (dark).
+    static let textOnToast = Color(light: (1.0000, 1.0000, 1.0000), dark: (0.9608, 0.9608, 0.9608))
+    /// The white of the app icon and avatar, the same in both modes.
+    static let markWhite = Color(light: (1.0000, 1.0000, 1.0000), dark: (1.0000, 1.0000, 1.0000))
+}
+
+// MARK: Accent colours
+
+/// The four tones of every Apple accent in the theme: solid, text, soft, tint.
+struct AccentTones {
+    let solid: Color
+    let text: Color
+    let soft: Color
+    let tint: Color
+
+    static let blue = AccentTones(solid: Theme.accentBlueSolid, text: Theme.accentBlueText, soft: Theme.accentBlueSoft, tint: Theme.accentBlueTint)
+    static let green = AccentTones(solid: Theme.accentGreenSolid, text: Theme.accentGreenText, soft: Theme.accentGreenSoft, tint: Theme.accentGreenTint)
+    static let orange = AccentTones(solid: Theme.accentOrangeSolid, text: Theme.accentOrangeText, soft: Theme.accentOrangeSoft, tint: Theme.accentOrangeTint)
+    static let pink = AccentTones(solid: Theme.accentPinkSolid, text: Theme.accentPinkText, soft: Theme.accentPinkSoft, tint: Theme.accentPinkTint)
+    static let purple = AccentTones(solid: Theme.accentPurpleSolid, text: Theme.accentPurpleText, soft: Theme.accentPurpleSoft, tint: Theme.accentPurpleTint)
+    static let red = AccentTones(solid: Theme.accentRedSolid, text: Theme.accentRedText, soft: Theme.accentRedSoft, tint: Theme.accentRedTint)
+    static let teal = AccentTones(solid: Theme.accentTealSolid, text: Theme.accentTealText, soft: Theme.accentTealSoft, tint: Theme.accentTealTint)
+    static let yellow = AccentTones(solid: Theme.accentYellowSolid, text: Theme.accentYellowText, soft: Theme.accentYellowSoft, tint: Theme.accentYellowTint)
+    static let indigo = AccentTones(solid: Theme.accentIndigoSolid, text: Theme.accentIndigoText, soft: Theme.accentIndigoSoft, tint: Theme.accentIndigoTint)
+    static let grey = AccentTones(solid: Theme.textTertiary, text: Theme.textSecondary, soft: Theme.lineStrong, tint: Theme.surfaceCard)
+}

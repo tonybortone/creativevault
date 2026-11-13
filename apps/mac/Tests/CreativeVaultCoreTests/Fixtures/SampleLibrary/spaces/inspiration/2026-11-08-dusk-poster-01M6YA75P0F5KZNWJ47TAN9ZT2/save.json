@@ -1,0 +1,18 @@
+{
+  "createdAt": "2026-11-08T19:30:00.000Z",
+  "files": {
+    "preview": "preview.png",
+    "screenshot": "screenshot.png"
+  },
+  "id": "01M6YA75P0F5KZNWJ47TAN9ZT2",
+  "kind": "image",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "are.na",
+    "favicon": "favicon.png",
+    "url": "https://www.are.na/block/dusk"
+  },
+  "space": "inspiration",
+  "starred": true,
+  "title": "Dusk poster"
+}

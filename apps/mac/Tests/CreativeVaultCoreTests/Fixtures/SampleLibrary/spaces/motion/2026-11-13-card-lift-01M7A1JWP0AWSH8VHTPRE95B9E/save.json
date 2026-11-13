@@ -1,0 +1,29 @@
+{
+  "createdAt": "2026-11-13T08:50:00.000Z",
+  "files": {
+    "css": "code/styles.css",
+    "preview": "preview.png",
+    "screenshot": "screenshot.png"
+  },
+  "id": "01M7A1JWP0AWSH8VHTPRE95B9E",
+  "kind": "motion",
+  "motion": {
+    "delay": "0ms",
+    "duration": 300,
+    "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    "properties": [
+      "transform",
+      "box-shadow"
+    ],
+    "trigger": "hover"
+  },
+  "schemaVersion": 1,
+  "source": {
+    "domain": "framer.com",
+    "favicon": "favicon.png",
+    "url": "https://www.framer.com/templates"
+  },
+  "space": "motion",
+  "starred": false,
+  "title": "Card lift"
+}

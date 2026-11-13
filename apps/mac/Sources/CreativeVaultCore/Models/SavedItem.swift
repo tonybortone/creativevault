@@ -1,0 +1,132 @@
+import Foundation
+
+/// A save plus where it lives on disk.
+public struct SavedItem: Hashable, Sendable, Identifiable {
+    public var save: Save
+    /// The save folder, for example `spaces/inspiration/2026-11-13-linear-hero-01JD8.../`.
+    public var folderURL: URL
+    /// Space folder name (the first level under `spaces/`).
+    public var spaceFolder: String
+    /// Folder inside the space, when the save sits one level deeper.
+    public var subfolder: String?
+
+    public var id: String { save.id }
+    public var kind: SaveKind { save.kind }
+    public var title: String { save.displayTitle }
+    public var domain: String { save.source.domain }
+    public var createdAt: Date { save.createdAt }
+
+    public init(save: Save, folderURL: URL, spaceFolder: String, subfolder: String? = nil) {
+        self.save = save
+        self.folderURL = folderURL
+        self.spaceFolder = spaceFolder
+        self.subfolder = subfolder
+    }
+
+    /// Resolves a path from `save.files` against the save folder.
+    /// Paths that try to leave the folder are ignored.
+    public func fileURL(_ relativePath: String?) -> URL? {
+        guard let relativePath, !relativePath.isEmpty, !relativePath.hasPrefix("/") else { return nil }
+        let components = relativePath.split(separator: "/")
+        guard !components.contains("..") else { return nil }
+        return folderURL.appendingPathComponent(relativePath)
+    }
+
+    public var previewURL: URL? { fileURL(save.files?.preview) ?? fileURL(save.files?.screenshot) }
+    public var screenshotURL: URL? { fileURL(save.files?.screenshot) ?? fileURL(save.files?.preview) }
+    public var faviconURL: URL? { fileURL(save.source.favicon) }
+    public var htmlURL: URL? { fileURL(save.files?.html) }
+    public var cssURL: URL? { fileURL(save.files?.css) }
+    public var videoURL: URL? { fileURL(save.files?.video) ?? fileURL(save.motion?.video) }
+    public var fontURLs: [URL] { (save.files?.fonts ?? []).compactMap { fileURL($0) } }
+
+    /// Library relative path, for example `spaces/inspiration/<folder>`.
+    public var libraryPath: String {
+        var parts = ["spaces", spaceFolder]
+        if let subfolder { parts.append(subfolder) }
+        parts.append(folderURL.lastPathComponent)
+        return parts.joined(separator: "/")
+    }
+}
+
+/// A website the user saved from, built from the saves.
+public struct Website: Hashable, Sendable, Identifiable {
+    public var domain: String
+    public var saveCount: Int
+    public var lastSaved: Date
+    /// Newest saves first, used for the three thumbnails on the card.
+    public var recent: [SavedItem]
+    public var faviconURL: URL?
+
+    public var id: String { domain }
+}
+
+/// Everything read from the library folder at one moment.
+public struct LibrarySnapshot: Sendable {
+    public var spaces: [Space]
+    /// Newest first.
+    public var items: [SavedItem]
+    /// Save folders that could not be read, with the reason.
+    public var problems: [LibraryProblem]
+
+    public init(spaces: [Space] = [], items: [SavedItem] = [], problems: [LibraryProblem] = []) {
+        self.spaces = spaces
+        self.items = items
+        self.problems = problems
+    }
+
+    public static let empty = LibrarySnapshot()
+
+    public var recentWindow: TimeInterval { 7 * 24 * 3600 }
+
+    public func items(in filter: LibraryFilter, now: Date = Date()) -> [SavedItem] {
+        switch filter {
+        case .all: items
+        case .recent: items.filter { now.timeIntervalSince($0.createdAt) <= recentWindow }
+        case .starred: items.filter { $0.save.starred }
+        case .content: items.filter { $0.kind.isContent }
+        case .space(let folder): items.filter { $0.spaceFolder == folder }
+        case .folder(let space, let name): items.filter { $0.spaceFolder == space && $0.subfolder == name }
+        case .website(let domain): items.filter { $0.domain == domain }
+        }
+    }
+
+    public func count(_ filter: LibraryFilter, now: Date = Date()) -> Int {
+        items(in: filter, now: now).count
+    }
+
+    /// Every site saved from, most saves first.
+    public var websites: [Website] {
+        var groups: [String: [SavedItem]] = [:]
+        for item in items where !item.domain.isEmpty && item.domain != LibraryStore.localDomain {
+            groups[item.domain, default: []].append(item)
+        }
+        return groups.map { domain, saves in
+            let sorted = saves.sorted { $0.createdAt > $1.createdAt }
+            return Website(
+                domain: domain,
+                saveCount: saves.count,
+                lastSaved: sorted.first?.createdAt ?? .distantPast,
+                recent: Array(sorted.prefix(3)),
+                faviconURL: sorted.lazy.compactMap(\.faviconURL).first
+            )
+        }
+        .sorted { ($0.saveCount, $0.lastSaved) > ($1.saveCount, $1.lastSaved) }
+    }
+
+    public func space(_ folder: String) -> Space? { spaces.first { $0.folder == folder } }
+    public func item(id: String) -> SavedItem? { items.first { $0.id == id } }
+}
+
+/// Which saves a page shows.
+public enum LibraryFilter: Hashable, Sendable {
+    case all, recent, starred, content
+    case space(String)
+    case folder(space: String, name: String)
+    case website(String)
+}
+
+public struct LibraryProblem: Hashable, Sendable {
+    public var url: URL
+    public var reason: String
+}

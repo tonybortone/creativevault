@@ -1,0 +1,2 @@
+.card { transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.card:hover { transform: translateY(-6px) rotate(-1deg); box-shadow: 0 20px 40px rgba(0, 0, 0, 0.14); }

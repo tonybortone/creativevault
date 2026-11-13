@@ -1,0 +1,50 @@
+{
+  "box": {
+    "height": 720,
+    "width": 1280
+  },
+  "colours": [
+    {
+      "hex": "#0A0A0A",
+      "role": "text"
+    },
+    {
+      "hex": "#5E6AD2",
+      "role": "accent"
+    },
+    {
+      "hex": "#F7F8F8",
+      "role": "background"
+    }
+  ],
+  "createdAt": "2026-11-13T09:40:00.000Z",
+  "files": {
+    "css": "code/styles.css",
+    "html": "code/index.html",
+    "preview": "preview.png",
+    "screenshot": "screenshot.png"
+  },
+  "fonts": [
+    {
+      "family": "Inter",
+      "usage": "Headings and body",
+      "weights": [
+        600,
+        400
+      ]
+    }
+  ],
+  "id": "01M7A4EEC0M9S346Q3D25VT4F5",
+  "kind": "section",
+  "note": "Lovely spacing in the hero, check the button easing.",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "linear.app",
+    "favicon": "favicon.png",
+    "pageTitle": "Linear, plan and build products",
+    "url": "https://linear.app"
+  },
+  "space": "inspiration",
+  "starred": true,
+  "title": "Linear hero"
+}

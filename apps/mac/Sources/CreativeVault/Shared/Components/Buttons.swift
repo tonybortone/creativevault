@@ -1,0 +1,131 @@
+import SwiftUI
+
+/// Pill buttons from the Interaction kit.
+struct PillButtonStyle: ButtonStyle {
+    enum Kind { case primary, secondary, danger, quiet }
+    enum Size { case regular, small, large }
+
+    var kind: Kind = .primary
+    var size: Size = .regular
+    var fullWidth = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        PillButtonBody(configuration: configuration, kind: kind, size: size, fullWidth: fullWidth)
+    }
+}
+
+private struct PillButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let kind: PillButtonStyle.Kind
+    let size: PillButtonStyle.Size
+    let fullWidth: Bool
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        configuration.label
+            .font(.system(size: size == .small ? 13 : 14, weight: .medium))
+            .tracking(size == .small ? 0 : -0.28)
+            .lineLimit(1)
+            .foregroundStyle(foreground)
+            .padding(.horizontal, size == .small ? 12 : 16)
+            .padding(.vertical, size == .small ? 6 : (size == .large ? 10 : 8))
+            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .background(background, in: Capsule())
+            .overlay {
+                if kind == .secondary { Capsule().strokeBorder(Theme.lineHairline) }
+            }
+            .shadow(color: kind == .secondary ? Shadows.hairlineColor : .clear, radius: 1, y: 1)
+            .contentShape(Capsule())
+            .contentShape(.focusEffect, Capsule())
+            .opacity(isEnabled ? 1 : 0.45)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(Motion.animation(reduceMotion), value: configuration.isPressed)
+            .onHover { hovering = $0 }
+    }
+
+    private var foreground: Color {
+        switch kind {
+        case .primary, .danger: Theme.textOnInverse
+        case .secondary: Theme.textPrimary
+        case .quiet: hovering ? Theme.textPrimary : Theme.textSecondary
+        }
+    }
+
+    private var background: Color {
+        switch kind {
+        case .primary: Theme.surfaceInverse.opacity(hovering || configuration.isPressed ? 0.82 : 1)
+        case .danger: Theme.accentRedText.opacity(hovering || configuration.isPressed ? 0.88 : 1)
+        case .secondary: hovering ? Theme.surfaceRaised : Theme.surfacePage
+        case .quiet: hovering ? Theme.surfaceRaised : .clear
+        }
+    }
+}
+
+/// Round icon buttons (more, star, open). Always has an accessibility label.
+struct IconButton: View {
+    let symbol: String
+    let label: String
+    var size: CGFloat = 32
+    var bordered = true
+    var floating = false
+    var tint: Color = Theme.textPrimary
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size > 30 ? 14 : 13, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: size, height: size)
+                .background(hovering ? Theme.surfaceControl : (floating || bordered ? Theme.surfacePage : .clear), in: Circle())
+                .overlay { if bordered { Circle().strokeBorder(Theme.lineHairline) } }
+                .shadow(color: floating ? Shadows.floatColor : .clear, radius: 4, y: 2)
+                .contentShape(Circle())
+                .contentShape(.focusEffect, Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Text link in banners and inspectors.
+struct LinkButtonStyle: ButtonStyle {
+    var color: Color = Theme.accentBlueText
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(color)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(Rectangle())
+    }
+}
+
+/// A keyboard key, for example ⌘K or ⌥ C.
+struct Kbd: View {
+    let keys: String
+    var large = false
+
+    var body: some View {
+        Text(keys)
+            .font(.system(size: large ? 15 : 12, weight: .medium))
+            .foregroundStyle(Theme.textTertiary)
+            .padding(.horizontal, large ? 10 : 5)
+            .padding(.vertical, large ? 5 : 1)
+            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: large ? 8 : 5))
+            .overlay(RoundedRectangle(cornerRadius: large ? 8 : 5).strokeBorder(Theme.lineHairline))
+            .accessibilityLabel(Kbd.spoken(keys))
+    }
+
+    static func spoken(_ keys: String) -> String {
+        keys.replacingOccurrences(of: "⌘", with: "Command ")
+            .replacingOccurrences(of: "⌥", with: "Option ")
+            .replacingOccurrences(of: "⇧", with: "Shift ")
+            .replacingOccurrences(of: "↵", with: "Return")
+    }
+}

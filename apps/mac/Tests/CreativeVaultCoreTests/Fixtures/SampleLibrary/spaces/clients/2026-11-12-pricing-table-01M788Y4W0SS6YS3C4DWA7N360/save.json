@@ -1,0 +1,33 @@
+{
+  "colours": [
+    {
+      "hex": "#0A0A0A"
+    },
+    {
+      "hex": "#34C759",
+      "role": "success"
+    },
+    {
+      "hex": "#FFFFFF",
+      "role": "surface"
+    }
+  ],
+  "createdAt": "2026-11-12T16:20:00.000Z",
+  "files": {
+    "css": "code/styles.css",
+    "html": "code/index.html",
+    "preview": "preview.png",
+    "screenshot": "screenshot.png"
+  },
+  "id": "01M788Y4W0SS6YS3C4DWA7N360",
+  "kind": "section",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "vercel.com",
+    "favicon": "favicon.png",
+    "url": "https://vercel.com/pricing"
+  },
+  "space": "clients",
+  "starred": false,
+  "title": "Pricing table"
+}

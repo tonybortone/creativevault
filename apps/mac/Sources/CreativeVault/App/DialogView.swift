@@ -1,0 +1,164 @@
+import CreativeVaultCore
+import SwiftUI
+
+/// Routes `AppModel.dialog` to its view. Esc closes every dialog.
+struct DialogView: View {
+    @Environment(AppModel.self) private var model
+    let dialog: Dialog
+
+    var body: some View {
+        content
+            .onExitCommand { close() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch dialog {
+        case .delete(let item): DeleteSaveDialog(item: item)
+        case .deleteAll: DeleteAllDialog()
+        case .trialEnded: TrialEndedDialog()
+        case .licenceKey: LicenceKeyDialog()
+        case .newSpace: SpaceNameDialog(space: nil)
+        case .renameSpace(let space): SpaceNameDialog(space: space)
+        case .addPost: AddPostDialog()
+        case .connectAI(let app): ConnectAIDialog(highlighted: app)
+        }
+    }
+
+    private func close() {
+        withCVAnimation { model.dialog = nil }
+    }
+}
+
+/// 12 Delete a save.
+struct DeleteSaveDialog: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+    @FocusState private var focus: Bool
+
+    var body: some View {
+        DialogCard {
+            DialogIcon(symbol: "trash", tones: .red)
+                .padding(.bottom, 16)
+            Text("Delete \u{201C}\(item.title)\u{201D}?")
+                .textStyle(.headline)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(2)
+                .padding(.bottom, 12)
+            Text("It moves to the Trash on your Mac. You can bring it back from there.")
+                .textStyle(.labelRegular)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 20)
+            HStack(spacing: 10) {
+                Spacer()
+                Button("Cancel") { withCVAnimation { model.dialog = nil } }
+                    .buttonStyle(PillButtonStyle(kind: .secondary))
+                    .keyboardShortcut(.cancelAction)
+                Button {
+                    withCVAnimation { model.dialog = nil }
+                    model.delete(item)
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .buttonStyle(PillButtonStyle(kind: .danger))
+                .keyboardShortcut(.defaultAction)
+                .focused($focus)
+            }
+        }
+        .onAppear { focus = true }
+    }
+}
+
+struct DeleteAllDialog: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        DialogCard {
+            DialogIcon(symbol: "trash", tones: .red).padding(.bottom, 16)
+            Text("Delete all \(Formatting.saves(model.snapshot.items.count))?")
+                .textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 12)
+            Text("Every save moves to the Trash on your Mac. Your spaces stay. You can bring the saves back from the Trash.")
+                .textStyle(.labelRegular).foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 20)
+            HStack(spacing: 10) {
+                Spacer()
+                Button("Cancel") { withCVAnimation { model.dialog = nil } }
+                    .buttonStyle(PillButtonStyle(kind: .secondary))
+                    .keyboardShortcut(.cancelAction)
+                Button("Delete all") {
+                    withCVAnimation { model.dialog = nil }
+                    model.deleteAllSaves()
+                }
+                .buttonStyle(PillButtonStyle(kind: .danger))
+            }
+        }
+    }
+}
+
+/// New space and Rename space.
+struct SpaceNameDialog: View {
+    @Environment(AppModel.self) private var model
+    let space: Space?
+    @State private var name = ""
+    @FocusState private var focus: Bool
+
+    var body: some View {
+        DialogCard(width: 400) {
+            Text(space == nil ? "New space" : "Rename space")
+                .textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 8)
+            Text("Spaces are folders for your saves.")
+                .textStyle(.labelRegular).foregroundStyle(Theme.textSecondary).padding(.bottom, 16)
+            CVTextField(placeholder: "Space name", text: $name, focused: focus)
+                .focused($focus)
+                .onSubmit(submit)
+                .padding(.bottom, 20)
+            HStack(spacing: 10) {
+                Spacer()
+                Button("Cancel") { withCVAnimation { model.dialog = nil } }
+                    .buttonStyle(PillButtonStyle(kind: .secondary))
+                    .keyboardShortcut(.cancelAction)
+                Button(space == nil ? "Create space" : "Rename", action: submit)
+                    .buttonStyle(PillButtonStyle(kind: .primary))
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .onAppear {
+            name = space?.name ?? ""
+            focus = true
+        }
+    }
+
+    private func submit() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        withCVAnimation { model.dialog = nil }
+        if let space { model.renameSpace(space, to: trimmed) } else { model.createSpace(named: trimmed) }
+    }
+}
+
+/// Text field from the setup flow: 52 px high, 2 px ring when focused.
+/// Apply `.focused(...)` on the field itself and pass the same state as `focused` for the ring.
+struct CVTextField: View {
+    let placeholder: String
+    @Binding var text: String
+    var large = false
+    var focused = false
+
+    var body: some View {
+        TextField(placeholder, text: $text)
+            .textFieldStyle(.plain)
+            .font(.system(size: large ? 17 : 15))
+            .foregroundStyle(Theme.textPrimary)
+            .padding(.horizontal, 14)
+            .frame(height: large ? 52 : 40)
+            .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: Radius.control))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radius.control)
+                    .strokeBorder(focused ? Theme.lineFocus : Theme.lineStrong, lineWidth: focused ? 2 : 1)
+            )
+            .accessibilityLabel(placeholder)
+    }
+}
