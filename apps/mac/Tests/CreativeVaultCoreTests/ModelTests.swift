@@ -1,0 +1,174 @@
+import Foundation
+import Testing
+@testable import CreativeVaultCore
+
+@Suite("save.json")
+struct SaveCodingTests {
+    let schemaKeys: Set<String> = ["schemaVersion", "id", "kind", "title", "source", "space", "createdAt", "starred", "note", "files", "box", "colours", "fonts", "motion"]
+
+    @Test("decodes what the extension writes, with or without milliseconds")
+    func decodesExtensionJSON() throws {
+        for date in ["2026-11-13T10:00:00.000Z", "2026-11-13T10:00:00Z"] {
+            let json = """
+            {"schemaVersion":1,"id":"01JD8","kind":"colours","title":"Arc palette",
+             "source":{"url":"https://arc.net","domain":"arc.net"},"space":"inspiration","createdAt":"\(date)",
+             "colours":[{"hex":"#FF2D55","coverage":0.4}]}
+            """
+            let save = try JSONDecoder().decode(Save.self, from: Data(json.utf8))
+            #expect(save.createdAt == Sample.date)
+            #expect(save.starred == false)
+            #expect(save.colours?.first?.hex == "#FF2D55")
+            try save.validate()
+        }
+    }
+
+    @Test("rejects a missing required field and a bad kind")
+    func rejectsInvalid() {
+        let missing = #"{"schemaVersion":1,"kind":"section","title":"x","source":{"url":"u","domain":"d"},"space":"s","createdAt":"2026-11-13T10:00:00Z"}"#
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(Save.self, from: Data(missing.utf8)) }
+        let badKind = #"{"schemaVersion":1,"id":"x","kind":"sticker","title":"x","source":{"url":"u","domain":"d"},"space":"s","createdAt":"2026-11-13T10:00:00Z"}"#
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(Save.self, from: Data(badKind.utf8)) }
+        var save = Sample.save()
+        save.schemaVersion = 2
+        #expect(throws: SaveValidationError.schemaVersion(2)) { try save.validate() }
+    }
+
+    @Test("writes only keys from the schema and round trips")
+    func encodesSchemaKeys() throws {
+        let save = Sample.save(
+            kind: .motion,
+            colours: [.init(name: "Ink", hex: "#0A0A0A", role: "text", coverage: 0.5)],
+            fonts: [.init(family: "Inter", weights: [400], usage: "Body")],
+            motion: .init(video: "motion.mp4", duration: 400, easing: "ease-out", delay: "0ms", properties: ["opacity"], trigger: "hover")
+        )
+        let data = try JSONEncoder().encode(save)
+        let object = try Sample.jsonObject(data)
+        #expect(Set(object.keys).isSubset(of: schemaKeys))
+        #expect(object["createdAt"] as? String == "2026-11-13T10:00:00.000Z")
+        #expect(object["files"] == nil, "empty files are left out")
+        #expect(try JSONDecoder().decode(Save.self, from: data) == save)
+    }
+
+    @Test("every save in the sample library matches the schema")
+    func fixturesMatchSchema() throws {
+        let snapshot = try TempLibrary().store().load()
+        for item in snapshot.items {
+            try item.save.validate()
+            let object = try Sample.jsonObject(Data(contentsOf: item.folderURL.appendingPathComponent("save.json")))
+            #expect(Set(object.keys).isSubset(of: schemaKeys), "\(item.title)")
+            #expect(item.save.space == item.spaceFolder)
+            #expect(ULID.isValid(item.id))
+        }
+    }
+
+    @Test("hex colours and their luminance")
+    func hexColours() {
+        #expect(HexColour.isValid("#5856D6"))
+        #expect(!HexColour.isValid("5856D6"))
+        #expect(!HexColour.isValid("#5856D"))
+        #expect(!HexColour.isValid("#GG56D6"))
+        #expect(HexColour.luminance("#FFFFFF") > 0.99)
+        #expect(HexColour.luminance("#000000") < 0.01)
+    }
+}
+
+@Suite("Folder names")
+struct FolderNameTests {
+    @Test("slugs are lowercase ASCII words", arguments: [
+        ("Linear hero", "linear-hero"),
+        ("Brand, DesignCheer", "brand-designcheer"),
+        ("Café Über ✨ 2026", "cafe-uber-2026"),
+        ("  --Hello--World--  ", "hello-world"),
+        ("../../etc/passwd", "etc-passwd"),
+        ("日本", ""),
+    ])
+    func slugs(input: String, expected: String) {
+        #expect(FolderNames.slug(input) == expected)
+    }
+
+    @Test("long titles are cut without a trailing hyphen")
+    func longSlug() {
+        let slug = FolderNames.slug(String(repeating: "word ", count: 30))
+        #expect(slug.count <= FolderNames.maxSlugLength)
+        #expect(!slug.hasSuffix("-"))
+    }
+
+    @Test("save folders start with the date and a slug, then the id")
+    func saveFolder() {
+        let name = FolderNames.saveFolder(title: "Linear hero", id: "01JD8Y3ZQK7V4W2N6P8R0S1T2V", date: Sample.date, timeZone: TimeZone(identifier: "UTC")!)
+        #expect(name == "2026-11-13-linear-hero-01JD8Y3ZQK7V4W2N6P8R0S1T2V")
+        let untitled = FolderNames.saveFolder(title: "✨", id: "abc/../x", date: Sample.date, timeZone: TimeZone(identifier: "UTC")!)
+        #expect(untitled == "2026-11-13-save-ABC-X")
+        #expect(FolderNames.isSafeComponent(untitled))
+    }
+
+    @Test("new space folders never clash")
+    func uniqueSpaces() {
+        #expect(FolderNames.spaceFolder(for: "Motion", existing: ["motion", "motion-2"]) == "motion-3")
+        #expect(FolderNames.spaceFolder(for: "!!!", existing: []) == "space")
+    }
+
+    @Test("unsafe path components are refused", arguments: ["", ".", "..", ".hidden", "a/b", "a:b"])
+    func unsafe(name: String) {
+        #expect(!FolderNames.isSafeComponent(name))
+    }
+
+    @Test("ULIDs sort by time")
+    func ulids() {
+        let early = ULID.make(date: Date(timeIntervalSince1970: 1_700_000_000))
+        let late = ULID.make(date: Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(ULID.isValid(early))
+        #expect(early.count == 26)
+        #expect(early < late)
+    }
+}
+
+@Suite("Search")
+struct SearchTests {
+    func index() throws -> (SearchIndex, LibrarySnapshot) {
+        let library = try TempLibrary()
+        let store = library.store()
+        let snapshot = store.load()
+        let index = SearchIndex(snapshot: snapshot) { item in
+            (store.readText(item.htmlURL) ?? "") + (store.readText(item.cssURL) ?? "")
+        }
+        return (index, snapshot)
+    }
+
+    @Test("title matches rank first")
+    func titleFirst() throws {
+        let (index, _) = try index()
+        let hits = index.search("linear")
+        #expect(hits.first?.item.title == "Linear hero")
+        #expect(hits.first?.field == .title)
+        #expect(hits.contains { $0.item.title == "Floating nav" && $0.field == .domain })
+    }
+
+    @Test("finds text in code, notes and spaces")
+    func otherFields() throws {
+        let (index, _) = try index()
+        #expect(index.search("hero__title").map(\.item.title) == ["Linear hero"])
+        #expect(index.search("poster", kind: .all).first?.item.title == "Dusk poster")
+        #expect(index.search("button easing").map(\.item.title) == ["Linear hero"])
+        #expect(index.search("type studies").map(\.item.title) == ["Geist"])
+    }
+
+    @Test("every word must match, accents and case don't matter")
+    func allWords() throws {
+        let (index, _) = try index()
+        // "hero" also matches the heroes folder that holds Floating nav.
+        #expect(index.search("LINEAR hero").map(\.item.title) == ["Linear hero", "Floating nav"])
+        #expect(index.search("linear zebra").isEmpty)
+        #expect(index.search("   ").isEmpty)
+        #expect(index.search("pricing", kind: .fonts).isEmpty)
+        #expect(index.search("vercel", site: "vercel.com").count == 2)
+        #expect(index.search("vercel", space: "clients").map(\.item.title) == ["Pricing table"])
+    }
+
+    @Test("websites by domain")
+    func websites() throws {
+        let (index, _) = try index()
+        #expect(index.websites(matching: "lin").map(\.domain) == ["linear.app"])
+        #expect(SearchText.matchRanges(in: "Floating nav from linear.app", query: "linear").count == 1)
+    }
+}

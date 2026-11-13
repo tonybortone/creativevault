@@ -65,9 +65,11 @@ public struct NativeHost: Sendable {
     public static let maxSaveBytes = 50 * 1024 * 1024
 
     public let environment: HostEnvironment
+    public let maxSaveBytes: Int
 
-    public init(environment: HostEnvironment) {
+    public init(environment: HostEnvironment, maxSaveBytes: Int = NativeHost.maxSaveBytes) {
         self.environment = environment
+        self.maxSaveBytes = maxSaveBytes
     }
 
     public func handle(_ message: Data) -> Data {
@@ -132,8 +134,8 @@ public struct NativeHost: Sendable {
         } catch {
             return Self.error(.badRequest, "A file could not be read: \(error)")
         }
-        guard payload.byteCount <= Self.maxSaveBytes else {
-            return Self.error(.tooBig, "This save is \(payload.byteCount / 1_000_000) MB. The limit is \(Self.maxSaveBytes / 1_000_000) MB.")
+        guard payload.byteCount <= maxSaveBytes else {
+            return Self.error(.tooBig, "This save is \(payload.byteCount / 1_000_000) MB. The limit is \(maxSaveBytes / 1_000_000) MB.")
         }
 
         do {

@@ -1,7 +1,21 @@
 // swift-tools-version: 6.0
 // CreativeVault Mac app. Builds with the Command Line Tools today; an Xcode
 // project can wrap these targets later for signing and notarisation.
+import Foundation
 import PackageDescription
+
+/// Swift Testing's macro plugin lives in `plugins/testing` inside the Command Line Tools,
+/// a folder this SwiftPM does not search on its own. Add it only when the Command Line
+/// Tools are the active developer folder, so an Xcode build uses Xcode's own plugin.
+let commandLineTools = "/Library/Developer/CommandLineTools"
+let selectedDeveloperDir = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/var/db/xcode_select_link"))
+    .flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+let activeDeveloperDir = ProcessInfo.processInfo.environment["DEVELOPER_DIR"] ?? selectedDeveloperDir ?? commandLineTools
+let testingPluginPath = "\(commandLineTools)/usr/lib/swift/host/plugins/testing"
+let testingSettings: [SwiftSetting] =
+    activeDeveloperDir.hasPrefix(commandLineTools) && FileManager.default.fileExists(atPath: testingPluginPath)
+        ? [.unsafeFlags(["-plugin-path", testingPluginPath])]
+        : []
 
 let package = Package(
     name: "CreativeVault",
@@ -36,7 +50,8 @@ let package = Package(
             name: "CreativeVaultCoreTests",
             dependencies: ["CreativeVaultCore"],
             path: "Tests/CreativeVaultCoreTests",
-            exclude: ["Fixtures"]
+            exclude: ["Fixtures"],
+            swiftSettings: testingSettings
         ),
     ],
     swiftLanguageModes: [.v5]
