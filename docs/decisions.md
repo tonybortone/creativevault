@@ -1,0 +1,31 @@
+# Decisions
+
+Each entry: what we chose, why, and what would make us change it.
+
+## Mac app: SwiftUI
+
+Native look and feel matches the Apple style of the design, small app size, direct access to iCloud Drive folders and the system share and file pickers. Swift 6 is installed. Xcode (free, from the App Store) is needed later to sign and notarise the app; until then the app builds with Swift Package Manager.
+
+Change if: we need Windows soon. Then Tauri with a web UI is the fallback.
+
+## Chrome extension: TypeScript, Manifest V3
+
+Required by Chrome. Uses `activeTab` and `scripting` to read the selected element, `tabs.captureVisibleTab` for screenshots, and an offscreen document with `tabCapture` for motion recording in version 1.1.
+
+## Extension to app: Chrome native messaging
+
+The Mac app installs a native messaging host. The extension sends each save to it and the app writes it to the library folder. No local web server, nothing listens on a port.
+
+Change if: native messaging proves unreliable. Fallback: the extension writes to Downloads and the app imports from there.
+
+## Library: a plain folder
+
+One folder per space, one folder per save with a `save.json` and its files (see `docs/spec.md`). The user can open it in Finder, sync it with iCloud, back it up with Time Machine. The app may keep a search index next to it, but the folder is always the truth.
+
+## MCP server: TypeScript
+
+The Model Context Protocol SDK is most mature in TypeScript. The server reads the library folder and is read only by default. It ships inside the Mac app and is started by AI apps through their MCP settings.
+
+## Payments: to decide
+
+Lemon Squeezy or Paddle, both handle EU VAT and licence keys. Decide before version 1.

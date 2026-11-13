@@ -1,0 +1,17 @@
+# Dependencies and builds
+node_modules/
+dist/
+!packages/tokens/dist/
+.build/
+build/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+
+# Local files
+.DS_Store
+.env
+.env.*
+*.log
+.vscode/
+.idea/

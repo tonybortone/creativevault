@@ -1,0 +1,12 @@
+{
+  "name": "creativevault",
+  "private": true,
+  "description": "Save any part of any website, with its code and its motion, into a library on your Mac.",
+  "type": "module",
+  "scripts": {
+    "tokens": "node scripts/build-tokens.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
