@@ -1,0 +1,29 @@
+name: Core
+
+# Runs when core or something it depends on changes. Passes with a skip notice while the folder has no code.
+on:
+  push:
+    paths:
+      - 'packages/core/**'
+      - 'schema/**'
+      - 'scripts/check.mjs'
+      - '.github/workflows/core.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/check.mjs core

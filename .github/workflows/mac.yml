@@ -1,0 +1,48 @@
+name: Mac app
+
+# Runs swift build and swift test on macOS. A small Ubuntu job looks for apps/mac/Package.swift
+# first, so no macOS runner starts while the folder has no code.
+on:
+  push:
+    paths:
+      - 'apps/mac/**'
+      - 'packages/tokens/**'
+      - 'scripts/check.mjs'
+      - '.github/workflows/mac.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      has-code: ${{ steps.find.outputs.has-code }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: find
+        run: |
+          if [ -f apps/mac/Package.swift ]; then
+            echo "has-code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has-code=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=mac skipped::apps/mac has no Package.swift yet"
+          fi
+
+  check:
+    needs: detect
+    if: needs.detect.outputs.has-code == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/check.mjs mac
