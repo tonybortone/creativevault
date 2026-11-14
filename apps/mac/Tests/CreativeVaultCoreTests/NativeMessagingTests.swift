@@ -343,3 +343,22 @@ struct HostExecutableTests {
         #expect(FileManager.default.fileExists(atPath: library.support.appendingPathComponent("extension.json").path))
     }
 }
+
+@Suite("Host favicons")
+struct HostFaviconTests {
+    @Test("files.favicon is written next to save.json and source.favicon points at it")
+    func favicon() throws {
+        let library = try TempLibrary()
+        let png = "data:image/png;base64," + Sample.png.base64EncodedString()
+        let reply = try Sample.jsonObject(library.host().handle(Sample.request([
+            "type": "save", "save": Sample.saveObject(Sample.save(title: "With icon")), "files": ["favicon": png, "preview": png],
+        ])))
+        let path = try #require(reply["path"] as? String)
+        let folder = library.root.appendingPathComponent(path)
+        let json = try Sample.jsonObject(Data(contentsOf: folder.appendingPathComponent("save.json")))
+        #expect((json["source"] as? [String: Any])?["favicon"] as? String == "favicon.png")
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("favicon.png").path))
+        let item = try #require(library.store().existingSave(id: "01JD8Y3ZQK7V4W2N6P8R0S1T2V", inSpace: "inspiration"))
+        #expect(item.faviconURL?.lastPathComponent == "favicon.png")
+    }
+}

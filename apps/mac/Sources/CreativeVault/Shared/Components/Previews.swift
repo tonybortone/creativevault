@@ -47,6 +47,69 @@ struct FileImage<Placeholder: View>: View {
     }
 }
 
+/// A saved image, exactly in the middle of its space both ways, aspect kept, never cropped.
+/// It never grows past its own size (captures are 2x, so half its pixels, at least 48 pt),
+/// so a tiny icon stays crisp and centred instead of being blown up.
+struct CenteredImage: View {
+    let image: NSImage
+    var cornerRadius: CGFloat = 9
+    var shadow = true
+
+    var body: some View {
+        let natural = image.naturalPointSize
+        Image(nsImage: image)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(Theme.lineHairline))
+            .shadow(color: shadow ? Shadows.floatColor : .clear, radius: 10, y: 5)
+            .frame(maxWidth: natural.width, maxHeight: natural.height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
+}
+
+/// A file image, centred like `CenteredImage`, with a placeholder while it loads or when the
+/// file is missing.
+struct CenteredFileImage<Placeholder: View>: View {
+    let url: URL?
+    var cornerRadius: CGFloat = 9
+    var shadow = true
+    @ViewBuilder var placeholder: Placeholder
+    @ViewState private var image: NSImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                CenteredImage(image: image, cornerRadius: cornerRadius, shadow: shadow)
+            } else {
+                placeholder
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: url) {
+            guard let url else { image = nil; return }
+            image = ImageCache.shared.cached(url)
+            if image == nil { image = await ImageCache.shared.load(url) }
+        }
+    }
+}
+
+extension NSImage {
+    /// The size to show a capture at: half its pixels (captures are 2x), at least 48 pt on its
+    /// short side so a small icon is still visible.
+    var naturalPointSize: CGSize {
+        let pixels = representations.reduce(CGSize.zero) { CGSize(width: max($0.width, CGFloat($1.pixelsWide)), height: max($0.height, CGFloat($1.pixelsHigh))) }
+        var points = pixels.width > 0 ? CGSize(width: pixels.width / 2, height: pixels.height / 2) : size
+        let shortSide = min(points.width, points.height)
+        if shortSide > 0, shortSide < 48 {
+            let scale = 48 / shortSide
+            points = CGSize(width: points.width * scale, height: points.height * scale)
+        }
+        return points
+    }
+}
+
 /// Small thumbnail of a save (list rows, stacks, websites, search): its own preview, or a
 /// preview drawn from its data (swatches, "Aa", favicon). The kind icon only when there is
 /// nothing to show.
@@ -67,12 +130,16 @@ struct SavePreview: View {
                         .foregroundStyle(Theme.textPrimary)
                 }
             default:
-                FileImage(url: item.previewURL) {
-                    if [.link, .post, .video, .page].contains(item.kind) {
-                        Theme.surfacePage.overlay { Favicon(url: item.faviconURL, domain: item.domain, size: iconSize) }
-                    } else {
-                        KindPlaceholder(kind: item.kind, colourful: colourful, iconSize: iconSize)
+                ZStack {
+                    Theme.surfaceCard
+                    CenteredFileImage(url: item.previewURL, cornerRadius: 3, shadow: false) {
+                        if [.link, .post, .video, .page].contains(item.kind) {
+                            Theme.surfacePage.overlay { Favicon(url: item.faviconURL, domain: item.domain, size: iconSize) }
+                        } else {
+                            KindPlaceholder(kind: item.kind, colourful: colourful, iconSize: iconSize)
+                        }
                     }
+                    .padding(4)
                 }
             }
         }
@@ -96,19 +163,28 @@ struct KindPlaceholder: View {
     }
 }
 
-/// Favicon of a source site, 16 or 20 px in rows. Falls back to the first letter.
+/// The icon of where a save came from, everywhere a source shows. Social platforms always get
+/// their mark from the Content page (their favicons are poor); any other site its own saved
+/// favicon (`source.favicon`, a 128 px PNG from the extension); with neither, the first letter
+/// in a neutral chip. Never a coloured dot.
 struct Favicon: View {
     let url: URL?
     let domain: String
     var size: CGFloat = 16
 
     var body: some View {
-        FileImage(url: url, contentMode: .fit) {
-            Text(domain.first.map { String($0).uppercased() } ?? "•")
-                .font(.system(size: size * 0.62, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: size, height: size)
-                .background(Theme.surfaceControl)
+        Group {
+            if let brand = SourceBrand(domain: domain) {
+                BrandMark(brand: brand, size: size)
+            } else {
+                FileImage(url: url, contentMode: .fit) {
+                    Text(domain.first.map { String($0).uppercased() } ?? "•")
+                        .font(.system(size: size * 0.62, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: size, height: size)
+                        .background(Theme.surfaceControl)
+                }
+            }
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size >= 28 ? 7 : 4, style: .continuous))

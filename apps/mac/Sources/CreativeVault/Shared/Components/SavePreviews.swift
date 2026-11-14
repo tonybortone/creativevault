@@ -12,7 +12,9 @@ import SwiftUI
 // "artboard", aspect kept, never cropped or stretched.
 
 /// The inside of a save's card: an artboard with the saved preview, or a preview drawn from
-/// the save's own data (colours, fonts, links, motion).
+/// the save's own data (colours, fonts, links, motion). It fills the whole card with the same
+/// space above and below, so the saved thing sits exactly in the middle both ways; the card's
+/// bottom row is laid over that bottom space (`CardBottomRow`).
 struct SaveArtboard: View {
     let item: SavedItem
     /// True while the card is hovered or focused: motion previews play.
@@ -24,7 +26,7 @@ struct SaveArtboard: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, inset)
-                .padding(.vertical, inset * 0.8)
+                .padding(.vertical, max(inset * 0.8, CardBottomRow.clearance))
         }
         .accessibilityHidden(true)
     }
@@ -67,17 +69,12 @@ struct ArtboardImage: View {
             case .loading:
                 Color.clear
             case .loaded(let image):
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(image.size.width / max(image.size.height, 1), contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.lineHairline))
-                    .shadow(color: Shadows.floatColor, radius: 10, y: 5)
+                CenteredImage(image: image)
             case .missing:
                 PreviewMissing(kind: kind)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: url) {
             guard let url else { state = .missing; return }
             if let image = ImageCache.shared.cached(url) { state = .loaded(image); return }
@@ -385,5 +382,22 @@ struct SourceLabel: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("From \(item.domain)")
+    }
+}
+
+/// The kind chip and the source, along the bottom inside a card.
+struct CardBottomRow: View {
+    let item: SavedItem
+    /// Space the artboard keeps free above and below so the row never covers the preview.
+    static let clearance: CGFloat = 42
+
+    var body: some View {
+        HStack(spacing: 8) {
+            KindChip(kind: item.kind)
+            Spacer(minLength: 8)
+            SourceLabel(item: item)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 11)
     }
 }

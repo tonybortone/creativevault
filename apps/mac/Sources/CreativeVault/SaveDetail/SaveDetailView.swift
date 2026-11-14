@@ -62,11 +62,10 @@ struct PreviewCard: View {
     var body: some View {
         ZStack {
             Theme.surfaceCard
-            FileImage(url: item.screenshotURL, contentMode: .fit) {
+            // The saved thing exactly in the middle, aspect kept, never blown up past its size.
+            CenteredFileImage(url: item.screenshotURL, cornerRadius: Radius.panel) {
                 KindPlaceholder(kind: item.kind, colourful: model.config.colourfulPreviews, iconSize: 44)
             }
-            .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
-            .shadow(color: Shadows.floatColor, radius: 18, y: 10)
             .padding(36)
             .accessibilityLabel("Screenshot of \(item.title)")
         }

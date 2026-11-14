@@ -108,12 +108,8 @@ private struct PlatformCard: View {
                             .foregroundStyle(Theme.textSecondary)
                             .frame(width: 28, height: 28)
                             .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: 7))
-                    } else {
-                        Text(String(title.prefix(1)))
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.textOnInverse)
-                            .frame(width: 28, height: 28)
-                            .background(Theme.surfaceInverse, in: RoundedRectangle(cornerRadius: 7))
+                    } else if let domain, let brand = SourceBrand(domain: domain) {
+                        BrandMark(brand: brand, size: 28)
                     }
                 }
                 .accessibilityHidden(true)

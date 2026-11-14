@@ -283,16 +283,8 @@ private struct FirstSaveCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(spacing: 0) {
-                SaveArtboard(item: item)
-                HStack(spacing: 8) {
-                    KindChip(kind: item.kind)
-                    Spacer(minLength: 8)
-                    SourceLabel(item: item)
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 11)
-            }
+            SaveArtboard(item: item)
+                .overlay(alignment: .bottom) { CardBottomRow(item: item) }
             .frame(width: 340, height: 255)
             .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))

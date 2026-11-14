@@ -129,16 +129,8 @@ struct SaveCard: View {
     }
 
     private var card: some View {
-        VStack(spacing: 0) {
-            SaveArtboard(item: item, playing: active && !reduceMotion)
-            HStack(spacing: 8) {
-                KindChip(kind: item.kind)
-                Spacer(minLength: 8)
-                SourceLabel(item: item)
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 11)
-        }
+        SaveArtboard(item: item, playing: active && !reduceMotion)
+            .overlay(alignment: .bottom) { CardBottomRow(item: item) }
         .aspectRatio(4.0 / 3.0, contentMode: .fit)
         .background(Theme.surfaceCard)
         .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
