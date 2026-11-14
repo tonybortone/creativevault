@@ -12,7 +12,7 @@ Contract version: `1`.
 | Protocol | Chrome native messaging over stdio |
 | Framing | Each message is UTF 8 JSON, preceded by its length in bytes as a 32 bit unsigned integer in native byte order (little endian on every Mac Chrome supports) |
 | One request, one reply | The extension sends one request and waits for exactly one reply |
-| Size, extension to app | Chrome refuses messages over 64 MiB. The app may reply `too_big` for smaller ones it will not accept |
+| Size, extension to app | Chrome refuses messages over 64 MiB. The app may reply `too_big` for smaller ones it will not accept. Here 1 MB is 1 000 000 bytes: 50 MB of files is about 66.7 MB as base64, just under the 64 MiB (67.1 MB) limit |
 | Size, app to extension | At most 1 MB. Replies are small, never send file contents back |
 
 The extension calls `chrome.runtime.sendNativeMessage("com.designcheer.creativevault", request)`. Chrome starts the host, passes the request, reads the reply, and the host exits.
@@ -118,8 +118,8 @@ Rules
 - `save.space` is a `folder` from `listSpaces`.
 - `source.domain` is never empty. A page opened from a file (`file:` URL) uses `This Mac`, the same text as imports.
 - `save.id` is an idempotency key. When a save with the same `id` already exists in the same space, the app replies `ok` with the existing `path`, writes nothing and counts nothing. This check comes before the trial check, so retrying a save whose reply was lost never ends in `trial_ended`.
-- Every entry in `files` is optional. Send only what the kind has: a link save sends none, a section sends the first four.
-- The app writes the files to their standard names and fills `save.files` itself. When it writes a favicon, it also sets `source.favicon` to that file's relative path:
+- Every entry in `files` is optional. Send only what the kind has: a link save sends none, a section sends the first four, an image save adds `image`, a font save adds `fonts`.
+- The app writes the files to the names below and fills `save.files` with their relative paths: `files.image` is `image.<ext>`, `files.fonts` lists `fonts/<name>` for each font. When it writes a favicon, it also sets `source.favicon` to that file's relative path:
 
 | `files` key | Written to | Format |
 | --- | --- | --- |
@@ -127,8 +127,15 @@ Rules
 | `preview` | `preview.webp` | WebP data URL of the element alone: cropped tightly to its border box plus its shadow, centred, captured at the device pixel ratio (2x minimum), up to 2400 px on the long side |
 | `html` | `code/index.html` | Plain text |
 | `css` | `code/styles.css` | Plain text |
+| `image` | `image.<ext>` | Data URL of the original image bytes, as the page serves them, up to 20 MB. Any web image type; the extension follows the type: `png`, `jpg` (`image/jpeg`), `gif`, `webp`, `avif`, `svg` (`image/svg+xml`), `ico` (`image/x-icon`, `image/vnd.microsoft.icon`) |
+| `fonts` | `fonts/<name>` | List of `{ "name": "Inter-SemiBold.woff2", "data": "data:font/woff2;base64,..." }`, at most 10 files, each up to 5 MB. Type `font/woff2`, `font/woff`, `font/ttf` or `font/otf`, matching the name |
 | `favicon` | `favicon.png` | PNG data URL: the site's best icon, rendered to 128 px |
 | `video` | `motion.<ext>` | Video data URL (WebM, MP4 or QuickTime), motion saves in version 1.1 |
+
+- `fonts` only holds font files the page itself serves and allows to load: the files it loads through `@font-face`, fetched from the same origin or where CORS allows it. The extension never guesses a font URL, and leaves out a font it cannot fetch.
+- A font `name` is a plain file name: unique in the save, at most 100 characters, no `/` or `\`, not starting with `.`, ending in `.woff2`, `.woff`, `.ttf` or `.otf`. Any other name is a `bad_request`, so nothing is ever written outside the save folder.
+- An SVG image is written as it is. The app shows it only as an image, never as a document, so a script inside it never runs.
+- The limits are on decoded bytes. The extension stays within them. The app replies `too_big` when the image is over 20 MB, a font is over 5 MB, there are more than 10 fonts, or all files together are over 50 MB.
 
 - `path` in the reply is relative to the library folder. The folder name follows `docs/spec.md`, section 1: date, slug, short id.
 - The app writes the save completely or not at all. A failed save leaves no folder behind.
@@ -145,10 +152,10 @@ Any request can fail with:
 | --- | --- | --- |
 | `library_missing` | No library folder is chosen yet, or the chosen folder is missing. Returned by `listSpaces` and `save` | Open the Mac app to choose the library folder |
 | `no_space` | `save.space` is not a space in the library | The Save to picker again, with fresh spaces |
-| `too_big` | The decoded files are over 50 MB | Save without the screenshot, or a smaller part |
+| `too_big` | The decoded files are over 50 MB in total, or one is over its own limit (image 20 MB, font 5 MB, 10 fonts) | Save without the screenshot, or a smaller part |
 | `write_failed` | The save could not be written (disk full, no permission) | Try again, open the Mac app |
 | `trial_ended` | The 20 free saves are used and there is no licence. Nothing is written | Open the Mac app to buy a licence |
-| `bad_request` | A request the app cannot read (not JSON, no or unknown `type`) or a `save` that breaks the schema | Something went wrong, try again. This is a bug on one side |
+| `bad_request` | A request the app cannot read (not JSON, no or unknown `type`), a `save` that breaks the schema, or a file it cannot take (a font name outside the rules, a data URL of the wrong type) | Something went wrong, try again. This is a bug on one side |
 
 `message` is plain English for logs. The extension shows its own text for each code.
 
