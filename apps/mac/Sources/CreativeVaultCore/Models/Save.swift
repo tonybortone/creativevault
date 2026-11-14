@@ -97,6 +97,8 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         public var html: String?
         public var css: String?
         public var video: String?
+        /// The original image of an image save, `image.<ext>`.
+        public var image: String?
         public var fonts: [String]?
         public var extras: [String: JSONValue] = [:]
 
@@ -106,6 +108,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
             html: String? = nil,
             css: String? = nil,
             video: String? = nil,
+            image: String? = nil,
             fonts: [String]? = nil
         ) {
             self.preview = preview
@@ -113,14 +116,15 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
             self.html = html
             self.css = css
             self.video = video
+            self.image = image
             self.fonts = fonts
         }
 
         public var isEmpty: Bool {
-            preview == nil && screenshot == nil && html == nil && css == nil && video == nil && (fonts ?? []).isEmpty && extras.isEmpty
+            preview == nil && screenshot == nil && html == nil && css == nil && video == nil && image == nil && (fonts ?? []).isEmpty && extras.isEmpty
         }
 
-        enum CodingKeys: String, CodingKey, CaseIterable { case preview, screenshot, html, css, video, fonts }
+        enum CodingKeys: String, CodingKey, CaseIterable { case preview, screenshot, html, css, video, image, fonts }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -129,6 +133,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
             html = try c.decodeIfPresent(String.self, forKey: .html)
             css = try c.decodeIfPresent(String.self, forKey: .css)
             video = try c.decodeIfPresent(String.self, forKey: .video)
+            image = try c.decodeIfPresent(String.self, forKey: .image)
             fonts = try c.decodeIfPresent([String].self, forKey: .fonts)
             extras = try UnknownFields.decode(from: decoder, known: CodingKeys.self)
         }
@@ -141,6 +146,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
             try c.encodeIfPresent(html, forKey: .html)
             try c.encodeIfPresent(css, forKey: .css)
             try c.encodeIfPresent(video, forKey: .video)
+            try c.encodeIfPresent(image, forKey: .image)
             try c.encodeIfPresent(fonts, forKey: .fonts)
         }
     }

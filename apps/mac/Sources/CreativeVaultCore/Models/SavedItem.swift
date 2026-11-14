@@ -36,7 +36,10 @@ public struct SavedItem: Hashable, Sendable, Identifiable {
         return url
     }
 
-    public var previewURL: URL? { fileURL(save.files?.preview) ?? fileURL(save.files?.screenshot) }
+    /// The original image of an image save, exactly as the page served it.
+    public var imageURL: URL? { fileURL(save.files?.image) }
+    /// What cards show: the original image when there is one, else the capture.
+    public var previewURL: URL? { imageURL ?? fileURL(save.files?.preview) ?? fileURL(save.files?.screenshot) }
     public var screenshotURL: URL? { fileURL(save.files?.screenshot) ?? fileURL(save.files?.preview) }
     public var faviconURL: URL? { fileURL(save.source.favicon) }
     public var htmlURL: URL? { fileURL(save.files?.html) }

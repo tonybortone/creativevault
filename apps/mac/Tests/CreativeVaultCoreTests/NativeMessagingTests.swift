@@ -451,3 +451,149 @@ struct HostFaviconTests {
         #expect(item.faviconURL?.lastPathComponent == "favicon.png")
     }
 }
+
+/// Contract 9005f91: the original image and the page's font files.
+@Suite("Host images and fonts")
+struct HostImageFontTests {
+    func send(_ host: NativeHost, _ files: Any) throws -> [String: Any] {
+        try Sample.jsonObject(host.handle(Sample.request([
+            "type": "save", "save": Sample.saveObject(Sample.save(title: "Original")), "files": files,
+        ])))
+    }
+
+    func code(_ reply: [String: Any]) -> String? { (reply["error"] as? [String: Any])?["code"] as? String }
+
+    static func dataURL(_ type: String, _ data: Data) -> String { "data:\(type);base64," + data.base64EncodedString() }
+    static let woff2 = Data("wOF2".utf8) + Data(count: 60)
+    static let woff = Data("wOFF".utf8) + Data(count: 60)
+    static let ttf = Data([0, 1, 0, 0]) + Data(count: 60)
+    static let otf = Data("OTTO".utf8) + Data(count: 60)
+    /// An `ftyp` box whose major brand is mif1 and whose compatible brands include avif.
+    static let avif = Data([0, 0, 0, 0x1C]) + Data("ftypmif1".utf8) + Data(count: 4) + Data("mif1avifmiaf".utf8)
+    static let svg = Data("<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"4\"></svg>".utf8)
+
+    @Test("files.image is written as image.<ext>, files.fonts under fonts/, and save.json lists both")
+    func writesImageAndFonts() throws {
+        let library = try TempLibrary()
+        let reply = try send(library.host(), [
+            "image": Self.dataURL("image/png", Sample.png),
+            "preview": Sample.webpDataURL,
+            "fonts": [
+                ["name": "Inter-SemiBold.woff2", "data": Self.dataURL("font/woff2", Self.woff2)],
+                ["name": "Mono.ttf", "data": Self.dataURL("font/ttf", Self.ttf)],
+            ],
+        ])
+        let path = try #require(reply["path"] as? String, "\(reply)")
+        let folder = library.root.appendingPathComponent(path)
+        let json = try Sample.jsonObject(Data(contentsOf: folder.appendingPathComponent("save.json")))
+        let files = try #require(json["files"] as? [String: Any])
+        #expect(files["image"] as? String == "image.png")
+        #expect(files["fonts"] as? [String] == ["fonts/Inter-SemiBold.woff2", "fonts/Mono.ttf"])
+        #expect(try Data(contentsOf: folder.appendingPathComponent("image.png")) == Sample.png)
+        #expect(try Data(contentsOf: folder.appendingPathComponent("fonts/Inter-SemiBold.woff2")) == Self.woff2)
+        #expect(try Data(contentsOf: folder.appendingPathComponent("fonts/Mono.ttf")) == Self.ttf)
+
+        let item = try #require(library.store().existingSave(id: "01JD8Y3ZQK7V4W2N6P8R0S1T2V", inSpace: "inspiration"))
+        #expect(item.imageURL?.lastPathComponent == "image.png")
+        #expect(item.previewURL?.lastPathComponent == "image.png")
+        #expect(item.fontURLs.map(\.lastPathComponent) == ["Inter-SemiBold.woff2", "Mono.ttf"])
+        #expect(library.licence.load().savesMade == 1)
+    }
+
+    @Test("every web image type the contract lists is taken, with its own extension")
+    func imageTypes() throws {
+        let cases: [(String, Data, String)] = [
+            ("image/png", Sample.png, "png"),
+            ("image/jpeg", Data([0xFF, 0xD8, 0xFF, 0xE0, 0, 0]), "jpg"),
+            ("image/gif", Data("GIF89a".utf8) + Data(count: 8), "gif"),
+            ("image/webp", Data("RIFF".utf8) + Data(count: 4) + Data("WEBP".utf8), "webp"),
+            ("image/avif", Self.avif, "avif"),
+            ("image/svg+xml", Self.svg, "svg"),
+            ("image/x-icon", Data([0, 0, 1, 0, 1, 0]), "ico"),
+            ("image/vnd.microsoft.icon", Data([0, 0, 1, 0, 1, 0]), "ico"),
+        ]
+        for (type, data, ext) in cases {
+            #expect(try DataURL.decode(Self.dataURL(type, data), as: .image).blob.fileExtension == ext, "\(type)")
+        }
+        // SVG sent as percent encoded text, with a byte order mark.
+        let plain = "data:image/svg+xml,%EF%BB%BF%3Csvg%20xmlns%3D%22http://www.w3.org/2000/svg%22%3E%3C/svg%3E"
+        #expect(try DataURL.decode(plain, as: .image).mimeType == "image/svg+xml")
+    }
+
+    @Test("an image that is not what it says is bad_request; over 20 MB is too_big; nothing is written")
+    func badImages() throws {
+        let library = try TempLibrary()
+        let host = library.host()
+        #expect(code(try send(host, ["image": Self.dataURL("image/svg+xml", Data("<html><body><svg></svg></body></html>".utf8))])) == "bad_request")
+        #expect(code(try send(host, ["image": Self.dataURL("image/avif", Sample.png)])) == "bad_request")
+        #expect(code(try send(host, ["image": Self.dataURL("image/avif", Data([0, 0, 0, 0x14]) + Data("ftypheic".utf8) + Data(count: 8))])) == "bad_request")
+        #expect(code(try send(host, ["image": Self.dataURL("text/html", Data("<p>".utf8))])) == "bad_request")
+        #expect(code(try send(host, ["image": Self.dataURL("image/tiff", Data([0x49, 0x49, 0x2A, 0]))])) == "bad_request")
+        #expect(code(try send(host, ["image": 42])) == "bad_request")
+        let reply = try send(host, ["image": Self.dataURL("image/png", Sample.png + Data(count: DataURL.Slot.image.maxBytes))])
+        #expect(code(reply) == "too_big")
+        #expect(((reply["error"] as? [String: Any])?["message"] as? String)?.contains("20 MB") == true)
+        #expect(library.store().load().items.count == 13)
+        #expect(library.licence.load().savesMade == 0)
+    }
+
+    @Test("ten fonts of every type, with names up to 100 characters, are taken")
+    func fontLimits() throws {
+        let long = String(repeating: "a", count: 94) + ".woff2"
+        var fonts: [[String: String]] = [
+            ["name": long, "data": Self.dataURL("font/woff2", Self.woff2)],
+            ["name": "Body.woff", "data": Self.dataURL("font/woff", Self.woff)],
+            ["name": "Display.otf", "data": Self.dataURL("font/otf", Self.otf)],
+            ["name": "TrueType outlines.otf", "data": Self.dataURL("font/otf", Self.ttf)],
+        ]
+        fonts += (0..<6).map { ["name": "Weight \($0)00.TTF", "data": Self.dataURL("font/ttf", Self.ttf)] }
+        let payload = try NativeHost.files(from: ["fonts": fonts])
+        #expect(payload.fonts.count == 10)
+        #expect(payload.fonts[long] != nil)
+        #expect(payload.byteCount == 10 * 64)
+    }
+
+    @Test("font names outside the rules, wrong types and bad bytes are bad_request; too many or too large is too_big")
+    func badFonts() throws {
+        let library = try TempLibrary()
+        let host = library.host()
+        let woff2 = Self.dataURL("font/woff2", Self.woff2)
+        func reply(_ fonts: Any) throws -> String? { code(try send(host, ["fonts": fonts])) }
+
+        let badNames = [
+            "../escape.woff2", "a/b.woff2", "a\\b.woff2", ".hidden.woff2", "font.exe", "font", ".woff2",
+            "a:b.woff2", "line\nbreak.woff2", "", String(repeating: "a", count: 95) + ".woff2",
+        ]
+        for name in badNames {
+            #expect(try reply([["name": name, "data": woff2]]) == "bad_request", "\(name)")
+        }
+        // The same name twice, even in another case or normalisation.
+        #expect(try reply([["name": "Inter.woff2", "data": woff2], ["name": "inter.WOFF2", "data": woff2]]) == "bad_request")
+        #expect(try reply([["name": "Caf\u{E9}.woff2", "data": woff2], ["name": "Cafe\u{301}.woff2", "data": woff2]]) == "bad_request")
+        // The type follows the name, and the bytes follow the type.
+        #expect(try reply([["name": "Inter.woff2", "data": Self.dataURL("font/ttf", Self.ttf)]]) == "bad_request")
+        #expect(try reply([["name": "Inter.woff2", "data": Self.dataURL("font/woff2", Self.ttf)]]) == "bad_request")
+        #expect(try reply([["name": "Inter.woff2", "data": Self.dataURL("application/octet-stream", Self.woff2)]]) == "bad_request")
+        // Not a list of { name, data }.
+        #expect(try reply(["Inter.woff2"]) == "bad_request")
+        #expect(try reply(["name": "Inter.woff2", "data": woff2]) == "bad_request")
+        #expect(try reply([["name": "Inter.woff2"]]) == "bad_request")
+        #expect(try reply([["name": 7, "data": woff2]]) == "bad_request")
+        // Eleven fonts, or one over 5 MB.
+        #expect(try reply((0..<11).map { ["name": "F\($0).woff2", "data": woff2] }) == "too_big")
+        let big = Self.dataURL("font/woff2", Self.woff2 + Data(count: DataURL.Slot.font.maxBytes))
+        #expect(try reply([["name": "Big.woff2", "data": big]]) == "too_big")
+
+        #expect(library.store().load().items.count == 13)
+        #expect(library.licence.load().savesMade == 0)
+    }
+
+    @Test("the image and the fonts count toward the size limit of a whole save")
+    func totalLimit() throws {
+        let library = try TempLibrary()
+        let fonts = [["name": "A.woff2", "data": Self.dataURL("font/woff2", Self.woff2 + Data(count: 2048))]]
+        #expect(code(try send(library.host(maxSaveBytes: 1024), ["fonts": fonts])) == "too_big")
+        #expect(code(try send(library.host(maxSaveBytes: 1024), ["image": Self.dataURL("image/png", Sample.png + Data(count: 2048))])) == "too_big")
+        #expect(library.store().load().items.count == 13)
+    }
+}

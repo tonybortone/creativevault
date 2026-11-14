@@ -318,7 +318,7 @@ private struct CopyForAISettingsPage: View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsGroup(title: "Include by default") {
                 toggleRow("Code", "HTML, CSS and React when we can read it", \.code)
-                toggleRow("Screenshot", "Attached as an image", \.screenshot)
+                toggleRow("Screenshot", "Attached as an image. Image saves attach their original file", \.screenshot)
                 toggleRow("Fonts and colours", "Names, weights and hex values", \.fontsAndColours)
                 toggleRow("Motion recipe", "Duration, easing and delays", \.motion)
                 toggleRow("Source link", "Where it came from", \.sourceLink, divider: false)

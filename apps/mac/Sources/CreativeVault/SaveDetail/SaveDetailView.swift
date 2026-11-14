@@ -63,7 +63,9 @@ struct SaveDetailView: View {
     }
 }
 
-/// The big rounded card that shows a screenshot, with "open on the website" in its corner.
+/// The big rounded card that shows the original image of an image save, or else the
+/// screenshot, with "open on the website" in its corner. SVG is drawn as an image, never
+/// opened as a document, so a script inside it never runs.
 struct PreviewCard: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
@@ -72,11 +74,11 @@ struct PreviewCard: View {
         ZStack {
             Theme.surfaceCard
             // The saved thing exactly in the middle, aspect kept, never blown up past its size.
-            CenteredFileImage(url: item.screenshotURL, cornerRadius: Radius.panel) {
+            CenteredFileImage(url: item.imageURL ?? item.screenshotURL, cornerRadius: Radius.panel) {
                 KindPlaceholder(kind: item.kind, colourful: model.config.colourfulPreviews, iconSize: 44)
             }
             .padding(36)
-            .accessibilityLabel("Screenshot of \(item.title)")
+            .accessibilityLabel(item.imageURL != nil ? "Image of \(item.title)" : "Screenshot of \(item.title)")
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .overlay(alignment: .topTrailing) {
@@ -245,7 +247,7 @@ private struct FontRow: View {
     var body: some View {
         HStack(spacing: 16) {
             Text("Aa")
-                .font(.custom(font.family, size: 26).weight(.medium))
+                .font(SavedFonts.font(files: files, family: font.family, size: 26))
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: 56, height: 56)
                 .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.control))
@@ -272,7 +274,7 @@ private struct FontRow: View {
                     Button { download() } label: { Label("Download", systemImage: "arrow.down.to.line") }
                         .buttonStyle(PillButtonStyle(kind: .primary, size: .small))
                         .disabled(files.isEmpty)
-                        .help(files.isEmpty ? "The font files were not saved, their licence did not allow it" : "Save the font files")
+                        .help(files.isEmpty ? "The page did not let its font files be saved" : "Save the font files")
                 }
                 .opacity(hovering || focused ? 1 : 0)
             }

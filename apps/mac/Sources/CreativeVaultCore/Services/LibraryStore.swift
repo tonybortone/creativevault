@@ -67,8 +67,10 @@ public struct SaveFilesPayload: Sendable {
     public var favicon: FileBlob?
     /// Font files by file name, written to `fonts/`.
     public var fonts: [String: FileBlob]
+    /// The original image of an image save, written to `image.<ext>`.
+    public var image: FileBlob?
 
-    public init(preview: FileBlob? = nil, screenshot: FileBlob? = nil, html: String? = nil, css: String? = nil, video: FileBlob? = nil, favicon: FileBlob? = nil, fonts: [String: FileBlob] = [:]) {
+    public init(preview: FileBlob? = nil, screenshot: FileBlob? = nil, html: String? = nil, css: String? = nil, video: FileBlob? = nil, favicon: FileBlob? = nil, fonts: [String: FileBlob] = [:], image: FileBlob? = nil) {
         self.preview = preview
         self.screenshot = screenshot
         self.html = html
@@ -76,10 +78,11 @@ public struct SaveFilesPayload: Sendable {
         self.video = video
         self.favicon = favicon
         self.fonts = fonts
+        self.image = image
     }
 
     public var byteCount: Int {
-        [preview?.byteCount, screenshot?.byteCount, video?.byteCount, favicon?.byteCount].compactMap { $0 }.reduce(0, +)
+        [preview?.byteCount, screenshot?.byteCount, video?.byteCount, favicon?.byteCount, image?.byteCount].compactMap { $0 }.reduce(0, +)
             + (html?.utf8.count ?? 0) + (css?.utf8.count ?? 0) + fonts.values.reduce(0) { $0 + $1.byteCount }
     }
 }
@@ -321,6 +324,11 @@ public final class LibraryStore: @unchecked Sendable {
                 let name = "screenshot.\(safeExtension(screenshot.fileExtension, fallback: "png"))"
                 try screenshot.write(to: staging.folder.appendingPathComponent(name))
                 written.screenshot = name
+            }
+            if let image = files.image {
+                let name = "image.\(safeExtension(image.fileExtension, fallback: "png"))"
+                try image.write(to: staging.folder.appendingPathComponent(name))
+                written.image = name
             }
             if files.html != nil || files.css != nil {
                 try fm.createDirectory(at: staging.folder.appendingPathComponent("code"), withIntermediateDirectories: true)

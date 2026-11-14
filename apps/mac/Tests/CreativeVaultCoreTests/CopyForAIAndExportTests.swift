@@ -25,6 +25,19 @@ struct CopyForAITests {
         """)
     }
 
+    @Test("an image save attaches its original image in place of a screenshot")
+    func originalImage() throws {
+        let input = CopyForAI.Input(save: save, hasScreenshot: true, hasImage: true)
+        let text = CopyForAI.markdown(input, settings: .init())
+        #expect(text.hasSuffix("Image: attached, the original file"))
+        #expect(!text.contains("Screenshot"))
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(CopyForAI.json(input, settings: .init()).utf8)) as? [String: Any])
+        #expect(json["image"] as? String == "attached, the original file")
+        #expect(json["screenshot"] == nil)
+        let off = CopyForAISettings(code: true, screenshot: false, fontsAndColours: true, motion: true, sourceLink: true)
+        #expect(!CopyForAI.markdown(input, settings: off).contains("Image:"))
+    }
+
     @Test("follows Settings › Copy for AI")
     func followsSettings() {
         let input = CopyForAI.Input(save: save, html: "<b>x</b>", css: ".x{}", hasScreenshot: true)
