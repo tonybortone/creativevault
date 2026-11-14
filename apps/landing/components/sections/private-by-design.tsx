@@ -1,6 +1,7 @@
 "use client";
 
-import { m, useInView, useReducedMotion } from "motion/react";
+import { useInView, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import { Cloud, Folder, FolderOpen, HardDrive, Lock, User } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { Reveal } from "@/components/motion/reveal";

@@ -153,13 +153,15 @@ export function FilmPlayer() {
               type="button"
               onClick={() => play(c.time)}
               className="group flex w-full flex-col gap-2.5 rounded-[12px] text-left md:gap-3"
-              aria-label={`Play the film from ${c.label}, ${c.title}`}
             >
               <span className="block overflow-hidden rounded-[10px] border border-line transition-[border-color,transform] duration-500 ease-spring group-hover:-translate-y-1 group-hover:border-fg-2 group-focus-visible:border-fg-2 motion-reduce:transition-none motion-reduce:group-hover:translate-y-0 md:rounded-[12px]">
                 <Picture name={c.image} alt="" width={422} height={264} />
               </span>
               <span className="flex flex-col gap-0.5">
-                <span className="type-caption text-fg-3">{c.label}</span>
+                <span className="type-caption text-fg-3">
+                  <span className="sr-only">Play the film from </span>
+                  {c.label}
+                </span>
                 <span className="type-label text-fg">{c.title}</span>
               </span>
             </button>
@@ -175,31 +177,44 @@ function seek(video: HTMLVideoElement, time: number) {
   video.currentTime = Math.min(time, Math.max(0, video.duration - 0.5));
 }
 
-/** The poster: library window, toast and controls bar, all one button. The preview loop sits above the window. */
+/**
+ * The poster: library window and play button as one button. The toast and the controls bar are drawn
+ * on top as a separate, non interactive layer, so the button's name is only its label.
+ */
 function Poster({ onPlay, preview, live }: { onPlay: () => void; preview: ReactNode; live: boolean }) {
   return (
-    <button
-      type="button"
-      onClick={onPlay}
-      className="group absolute inset-0 block h-full w-full cursor-pointer text-left"
-      aria-label="Play the film, 40 seconds, muted with captions"
-    >
-      <span aria-hidden="true" className="absolute inset-0">
-        {/* Library window, 896 x 560 at 112, 48 in a 1120 x 630 player. */}
-        <span className="absolute left-[10%] top-[7.62%] w-[80%] overflow-hidden rounded-[4px] shadow-[0_21px_49px_rgba(0,0,0,0.2),0_1.4px_4.2px_rgba(0,0,0,0.08)] ring-[0.7px] ring-hairline md:rounded-[8.4px]">
-          <Picture
-            name="hero-library"
-            alt=""
-            width={1792}
-            height={1120}
-            hasHalf
-            priority
-            sizes="(min-width: 1180px) 896px, 80vw"
-          />
+    <>
+      <button
+        type="button"
+        onClick={onPlay}
+        className="group absolute inset-0 block h-full w-full cursor-pointer text-left"
+        aria-label="Play the film, 40 seconds, muted with captions"
+      >
+        <span aria-hidden="true" className="absolute inset-0">
+          {/* Library window, 896 x 560 at 112, 48 in a 1120 x 630 player. */}
+          <span className="absolute left-[10%] top-[7.62%] w-[80%] overflow-hidden rounded-[4px] shadow-[0_21px_49px_rgba(0,0,0,0.2),0_1.4px_4.2px_rgba(0,0,0,0.08)] ring-[0.7px] ring-hairline md:rounded-[8.4px]">
+            <Picture
+              name="hero-library"
+              alt=""
+              width={1792}
+              height={1120}
+              hasHalf
+              priority
+              sizes="(min-width: 1180px) 896px, 80vw"
+            />
+          </span>
+
+          {preview}
+
+          {/* Scrim and big play button. */}
+          <span className="absolute inset-x-0 bottom-0 h-[32%] bg-gradient-to-b from-transparent to-black/70" />
+          <span className="absolute left-1/2 top-1/2 flex size-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-inverse text-on-inverse shadow-[0_12px_32px_rgba(0,0,0,0.35)] transition-transform duration-500 ease-spring group-hover:scale-105 group-active:scale-[0.97] motion-reduce:transition-none md:size-[88px]">
+            <Play className="ml-0.5 size-5 fill-current md:ml-1 md:size-8" strokeWidth={2} />
+          </span>
         </span>
+      </button>
 
-        {preview}
-
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0">
         {/* Toast "Saved to Motion": drops in at 2.5 s and leaves at 6.2 s. */}
         <span className="intro-toast absolute left-[76.6%] top-[22.2%] hidden items-center gap-3 rounded-[14px] bg-toast py-2.5 pl-3.5 pr-2.5 shadow-[0_10px_30px_rgba(0,0,0,0.25)] lg:flex">
           <CircleCheck size={18} className="text-green" strokeWidth={2} />
@@ -208,11 +223,7 @@ function Poster({ onPlay, preview, live }: { onPlay: () => void; preview: ReactN
           <X size={16} className="text-fg-2" strokeWidth={2} />
         </span>
 
-        {/* Scrim, big play button and controls bar. */}
-        <span className="absolute inset-x-0 bottom-0 h-[32%] bg-gradient-to-b from-transparent to-black/70" />
-        <span className="absolute left-1/2 top-1/2 flex size-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-inverse text-on-inverse shadow-[0_12px_32px_rgba(0,0,0,0.35)] transition-transform duration-500 ease-spring group-hover:scale-105 group-active:scale-[0.97] motion-reduce:transition-none md:size-[88px]">
-          <Play className="ml-0.5 size-5 fill-current md:ml-1 md:size-8" strokeWidth={2} />
-        </span>
+        {/* Controls bar. */}
         <span className="absolute inset-x-0 bottom-0 flex h-11 items-center gap-2.5 pl-11 pr-3 md:h-14 md:gap-3.5 md:pl-14 md:pr-6">
           <span className="type-caption tabular-nums text-fg">0:00</span>
           <span className="relative h-[3px] flex-1 overflow-hidden rounded-full bg-fg/30 md:h-1">
@@ -224,6 +235,6 @@ function Poster({ onPlay, preview, live }: { onPlay: () => void; preview: ReactN
           </span>
         </span>
       </span>
-    </button>
+    </>
   );
 }

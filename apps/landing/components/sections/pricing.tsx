@@ -1,6 +1,7 @@
 "use client";
 
-import { m, useInView, useReducedMotion } from "motion/react";
+import { useInView, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import { CircleCheck } from "lucide-react";
 import { useRef } from "react";
 import { AppIcon } from "@/components/ui/app-icon";

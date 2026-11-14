@@ -1,6 +1,7 @@
 "use client";
 
-import { m, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import { Reveal } from "@/components/motion/reveal";
 import { AppIcon } from "@/components/ui/app-icon";
 import { ChromeCta, DownloadCta } from "@/components/ui/cta";

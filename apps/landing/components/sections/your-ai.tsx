@@ -1,6 +1,7 @@
 "use client";
 
-import { AnimatePresence, m, useInView, useReducedMotion } from "motion/react";
+import { AnimatePresence, useInView, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import { ArrowUp, Check, CodeXml } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Reveal } from "@/components/motion/reveal";
