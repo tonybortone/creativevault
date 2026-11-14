@@ -19,6 +19,7 @@ struct RootView: View {
             }
         }
         .background(WindowAccessor { window = $0 })
+        .onAppear { model.applyAppearance() }
         .onChange(of: model.config.setupComplete, initial: true) { _, done in
             resize(window, forLibrary: done)
         }

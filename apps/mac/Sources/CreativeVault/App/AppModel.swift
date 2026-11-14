@@ -181,7 +181,8 @@ final class AppModel {
         applyAppearance()
     }
 
-    private func applyAppearance() {
+    /// Also called when the window appears: at init time `NSApp` may not exist yet.
+    func applyAppearance() {
         NSApp?.appearance = config.theme.appearance
     }
 
