@@ -14,7 +14,8 @@
     "e2e:setup": "playwright install chromium",
     "host:install": "node scripts/install-mock-host.mjs",
     "host:uninstall": "node scripts/install-mock-host.mjs --uninstall",
-    "techtest": "node scripts/tech-test.mjs"
+    "techtest": "node scripts/tech-test.mjs",
+    "test:sites": "node test/sites/run.mjs"
   },
   "engines": {
     "node": ">=20"
