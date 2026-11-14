@@ -4,7 +4,8 @@ import { Bell, Bookmark, Camera, Check, Folder, Globe, Heart, ImageIcon, MousePo
 import type { CSSProperties, ReactNode } from "react";
 import { colourDemo, fontDemo, iconDemo, linkDemo, motionDemo, postDemo, sectionDemo } from "@/components/motion/save-demos";
 import { useDemo, type DemoStep } from "@/components/motion/use-demo";
-import { Favicon } from "@/components/ui/favicon";
+import { Favicon, type FaviconName } from "@/components/ui/favicon";
+import { KindChip, SourceChip, type Kind } from "@/components/ui/kind-tag";
 import { cn } from "@/lib/cn";
 
 /*
@@ -18,17 +19,30 @@ import { cn } from "@/lib/cn";
  * The stages are decorative (aria-hidden); the card text says the same thing in words.
  */
 
-/** The inset area at the top of a card: canvas colour, concentric 20 px corners inside the 28 px card. */
 const noDemo = (): DemoStep[] => [];
 
+/** Where the sample save came from: a site favicon when we have one, a globe otherwise. */
+type Source = { domain: string; icon?: FaviconName };
+
+/**
+ * A save as the app's library shows it (Collect UI style): the saved thing sits as a framed artboard on a soft
+ * neutral panel, with its kind chip (uppercase mono) and its source at the bottom. The artboard has concentric
+ * 12 px corners, a hairline and a soft shadow, and rises 4 px when the card is hovered.
+ * The artboard carries data-demo and plays the demo (useDemo); it is decorative (aria-hidden), the card text
+ * says the same thing in words.
+ */
 function Stage({
   demo,
+  kind,
+  source,
   run = noDemo,
   className,
   style,
   children,
 }: {
   demo: string;
+  kind: Kind;
+  source: Source;
   run?: (root: HTMLDivElement) => DemoStep[];
   className?: string;
   style?: CSSProperties;
@@ -36,14 +50,34 @@ function Stage({
 }) {
   const ref = useDemo<HTMLDivElement>(run);
   return (
-    <div
-      ref={ref}
-      aria-hidden="true"
-      data-demo={demo}
-      style={style}
-      className={cn("@container relative h-56 overflow-hidden rounded-[20px] border border-line bg-canvas md:h-64 lg:h-72", className)}
-    >
-      {children}
+    <div aria-hidden="true" className="flex flex-col rounded-[20px] bg-elevated/55">
+      <div className="p-4 md:p-5">
+        <div
+          ref={ref}
+          data-demo={demo}
+          style={style}
+          className={cn(
+            "@container relative h-48 overflow-hidden rounded-[12px] bg-canvas ring-1 ring-line-strong md:h-56 lg:h-60",
+            "shadow-[0_18px_36px_-14px_rgba(0,0,0,0.75),0_2px_6px_-2px_rgba(0,0,0,0.45)]",
+            "transition-[translate] duration-[510ms] ease-spring group-hover/save:-translate-y-1 motion-reduce:transition-none motion-reduce:group-hover/save:translate-y-0",
+            className,
+          )}
+        >
+          {children}
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 px-2 pb-2">
+        <KindChip kind={kind} />
+        <SourceChip>
+          <span className="text-fg-3">From</span>
+          {source.icon ? (
+            <Favicon name={source.icon} size={14} radius={4} />
+          ) : (
+            <Globe size={13} strokeWidth={2} className="shrink-0 text-fg-3" />
+          )}
+          <span className="truncate">{source.domain}</span>
+        </SourceChip>
+      </div>
     </div>
   );
 }
@@ -67,7 +101,7 @@ const GHOSTS = [
 
 export function MotionPreview() {
   return (
-    <Stage demo="animation" run={motionDemo} className="grid grid-rows-[1fr_auto]">
+    <Stage demo="animation" kind="animation" source={{ domain: "framer.com", icon: "framer" }} run={motionDemo} className="grid grid-rows-[1fr_auto]">
       <div className="flex min-h-0">
         <div className="relative flex-1" style={DOT_GRID}>
           <svg data-demo-part="path" className="absolute inset-0 size-full" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">
@@ -117,13 +151,13 @@ export function MotionPreview() {
         </div>
 
         {/* Inspector, only when the card is wide enough. */}
-        <div className="hidden w-56 shrink-0 flex-col gap-3 border-l border-line bg-card p-4 @lg:flex">
+        <div className="hidden w-56 shrink-0 flex-col gap-2.5 border-l border-line bg-card px-4 py-3.5 @lg:flex">
           <div className="flex items-center justify-between text-[12px] leading-4">
             <span className="font-medium text-fg-3">Easing</span>
             <span className="font-mono text-fg-2">0.16, 1, 0.3, 1</span>
           </div>
-          <div className="rounded-[12px] border border-line bg-canvas p-3">
-            <svg className="h-14 w-full" viewBox="-6 -6 112 62" preserveAspectRatio="none" fill="none">
+          <div className="rounded-[12px] border border-line bg-canvas p-2.5">
+            <svg className="h-11 w-full" viewBox="-6 -6 112 62" preserveAspectRatio="none" fill="none">
               <path d="M 0 50 L 16 0 M 100 0 L 30 0" className="stroke-fg-3" strokeWidth={1} vectorEffect="non-scaling-stroke" />
               <path d="M 0 50 C 16 0, 30 0, 100 0" className="stroke-purple" strokeWidth={2} vectorEffect="non-scaling-stroke" />
             </svg>
@@ -188,7 +222,7 @@ const FORMATS = ["CSS", "Tailwind", "JSON", "Figma"];
 
 export function ColoursPreview() {
   return (
-    <Stage demo="colour" run={colourDemo} className="flex flex-col gap-3 p-4">
+    <Stage demo="colour" kind="colour" source={{ domain: "arc.net", icon: "arc" }} run={colourDemo} className="flex flex-col gap-3 p-4">
       <div className="flex items-center justify-between">
         <div className="inline-flex rounded-[10px] bg-elevated p-1">
           {FORMATS.map((f, i) => (
@@ -210,7 +244,7 @@ export function ColoursPreview() {
         </span>
       </div>
 
-      <div className="flex h-12 gap-1">
+      <div className="flex h-12 shrink-0 gap-1">
         {PALETTE.map((c) => (
           <span
             key={c.name}
@@ -229,8 +263,8 @@ export function ColoursPreview() {
           <span
             key={c.name}
             data-demo-part="line"
-            /* Six lines fit the tallest stage; smaller stages show the four that matter most. */
-            className={cn("items-center gap-2", c.name === "paper" || c.name === "sun" ? "hidden lg:flex" : "flex")}
+            /* The artboard shows the four lines that matter most; the swatches above show all six. */
+            className={cn("items-center gap-2", c.name === "paper" || c.name === "sun" ? "hidden" : "flex")}
           >
             <span className="text-fg-3">--{c.name}:</span>
             <span className="size-3 rounded-[4px] border border-line" style={{ background: c.hex }} />
@@ -245,7 +279,7 @@ export function ColoursPreview() {
 /* Section. A page in a small browser window, with the hero picked and ready to save. */
 export function SectionsPreview() {
   return (
-    <Stage demo="section" run={sectionDemo}>
+    <Stage demo="section" kind="section" source={{ domain: "atlas.studio" }} run={sectionDemo}>
       <div className="absolute inset-x-4 bottom-0 top-4 flex flex-col overflow-hidden rounded-t-[12px] border border-b-0 border-line bg-card">
         <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line px-3">
           {[0, 1, 2].map((i) => (
@@ -323,7 +357,7 @@ const SPECIMEN_FONT = '"Geist", var(--font-sans)';
 
 export function FontsPreview() {
   return (
-    <Stage demo="font" run={fontDemo} className="flex items-center gap-6 p-5" style={{ fontFamily: SPECIMEN_FONT }}>
+    <Stage demo="font" kind="font" source={{ domain: "vercel.com", icon: "vercel" }} run={fontDemo} className="flex items-center gap-6 p-5" style={{ fontFamily: SPECIMEN_FONT }}>
       {/* The specimen in the weight the page uses, with Regular and Medium copies on top for the demo to cross fade. */}
       <span className="relative text-[88px] leading-none tracking-[-0.04em] text-fg @xs:text-[104px]">
         <span data-demo-part="glyph" className="font-semibold">
@@ -368,7 +402,7 @@ const ICONS = [Star, Heart, Search, Bell, Sparkles, Camera, Folder, ImageIcon];
 
 export function IconsPreview() {
   return (
-    <Stage demo="icon" run={iconDemo} className="flex flex-col justify-center gap-4 p-5">
+    <Stage demo="icon" kind="icon" source={{ domain: "raycast.com", icon: "raycast" }} run={iconDemo} className="flex flex-col justify-center gap-4 p-5">
       <div className="grid grid-cols-4 gap-2">
         {ICONS.map((Icon, i) => {
           const selected = i === 4;
@@ -411,7 +445,7 @@ const LINKS = [
 
 export function LinksPreview() {
   return (
-    <Stage demo="link" run={linkDemo} className="flex flex-col gap-3 p-5">
+    <Stage demo="link" kind="link" source={{ domain: "fieldnotes.studio" }} run={linkDemo} className="flex flex-col gap-3 p-5">
       <div data-demo-part="url" className="flex h-10 shrink-0 items-center gap-2 rounded-[12px] border border-line bg-card pl-3 pr-1">
         <Globe size={14} strokeWidth={1.75} className="shrink-0 text-fg-3" />
         <span className="min-w-0 flex-1 truncate font-mono text-[12px] leading-4 text-fg-2">fieldnotes.studio/spacing</span>
@@ -459,7 +493,7 @@ export function LinksPreview() {
 /* Post. A post and a video, each kept as an idea with its link. Side by side on wide cards; on narrow ones they stack like a feed. */
 export function PostsPreview() {
   return (
-    <Stage demo="post" run={postDemo}>
+    <Stage demo="post" kind="post" source={{ domain: "x.com", icon: "x" }} run={postDemo}>
       {/* Container queries only reach children, so the layout lives on this inner box. */}
       <div className="flex h-full flex-col items-center gap-4 px-5 pt-5 @xl:flex-row @xl:justify-center @xl:pt-0">
         <article data-demo-part="post" className="flex w-full max-w-72 shrink-0 flex-col gap-3 rounded-[16px] border border-line bg-card p-4 @xl:w-72">

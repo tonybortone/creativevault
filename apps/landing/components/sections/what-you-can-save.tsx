@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Reveal } from "@/components/motion/reveal";
 import { Favicon, type FaviconName } from "@/components/ui/favicon";
-import { KindTag, type Kind } from "@/components/ui/kind-tag";
+import type { Kind } from "@/components/ui/kind-tag";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
 import { cn } from "@/lib/cn";
@@ -17,18 +17,16 @@ import {
 } from "./save-previews";
 
 /**
- * One card per kind, all built the same way: a preview stage, then the kind, a title and one sentence.
+ * One card per kind, all built the same way: the save as the app shows it (artboard, kind chip, source), then a title and one sentence.
  * The card has 8 px of padding so the stage corners (20 px) sit concentric with the card corners (28 px).
  */
 function SaveCard({
-  kind,
   title,
   body,
   preview,
   footer,
   wide = false,
 }: {
-  kind: Kind;
   title: string;
   body: string;
   preview: ReactNode;
@@ -38,7 +36,7 @@ function SaveCard({
 }) {
   return (
     // Hover brightens the edge with a ring layer that fades in, and replays the preview's demo (see save-previews).
-    <article className="relative flex h-full flex-col rounded-[28px] border border-line bg-card p-2 before:pointer-events-none before:absolute before:-inset-px before:rounded-[28px] before:border before:border-line-strong before:opacity-0 before:transition-opacity before:duration-[380ms] before:ease-snappy before:content-[''] hover:before:opacity-100">
+    <article className="group/save relative flex h-full flex-col rounded-[28px] border border-line bg-card p-2 before:pointer-events-none before:absolute before:-inset-px before:rounded-[28px] before:border before:border-line-strong before:opacity-0 before:transition-opacity before:duration-[380ms] before:ease-snappy before:content-[''] hover:before:opacity-100">
       {preview}
       <div
         className={cn(
@@ -46,12 +44,10 @@ function SaveCard({
           wide && "lg:flex-row lg:items-end lg:justify-between lg:gap-10",
         )}
       >
-        <div className="flex flex-col gap-4">
-          <KindTag kind={kind} />
-          <div className="flex flex-col gap-2">
-            <h3 className="type-headline text-balance text-fg">{title}</h3>
-            <p className="type-card-body max-w-[44ch] text-pretty text-fg-2">{body}</p>
-          </div>
+        {/* The kind is on the chip in the preview, as in the app, so the text starts with the title. */}
+        <div className="flex flex-col gap-2">
+          <h3 className="type-headline text-balance text-fg">{title}</h3>
+          <p className="type-card-body max-w-[44ch] text-pretty text-fg-2">{body}</p>
         </div>
         {footer}
       </div>
@@ -165,7 +161,7 @@ export function WhatYouCanSave() {
       <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 md:gap-5 lg:grid-cols-3">
         {CARDS.map((c, i) => (
           <Reveal key={c.kind} delay={staggerDelay(i % 3)} className={cn("h-full", c.span)}>
-            <SaveCard kind={c.kind} title={c.title} body={c.body} preview={c.preview} footer={c.footer} wide={c.wide} />
+            <SaveCard title={c.title} body={c.body} preview={c.preview} footer={c.footer} wide={c.wide} />
           </Reveal>
         ))}
       </div>
