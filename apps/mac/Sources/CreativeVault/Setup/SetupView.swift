@@ -11,6 +11,8 @@ struct SetupView: View {
     @ViewState private var forward = true
     @ViewState private var choice: LibraryChoice?
     @ViewState private var extensionSeen = false
+    /// Set up Chrome was pressed: the address is on the clipboard and the folder is open.
+    @ViewState private var chromeOpened = false
     @ViewState private var error: String?
     /// Saves in the library when the last screen opened; one more means the first save came in.
     @ViewState private var baseline: Set<String>?
@@ -48,7 +50,6 @@ struct SetupView: View {
         .onAppear {
             if let suggested = model.suggestedLibrary { choice = .folder(suggested) }
             model.refreshExtensionStatus()
-            extensionSeen = model.extensionConnected
         }
     }
 
@@ -148,31 +149,39 @@ struct SetupView: View {
 
     // MARK: 2. Chrome
 
+    /// One button does the setup chores (the extension folder, the address on the clipboard,
+    /// the browser and the Finder); the person does the three things only they can.
     private var chromeStep: some View {
-        StepPage(title: "Add the Chrome extension", subtitle: "This is how you save things from websites.") {
+        StepPage(title: "Set up \(model.browserName)", subtitle: "Add the CreativeVault extension. It takes a minute, and only once.") {
             VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button {
+                        if model.setUpChrome() { withCVAnimation(reduceMotion) { chromeOpened = true } }
+                    } label: {
+                        Label("Set up \(model.browserName)", systemImage: "puzzlepiece.extension")
+                    }
+                    .buttonStyle(PillButtonStyle(kind: chromeOpened ? .secondary : .primary))
+                    .disabled(!model.hasBundledExtension)
+                    Text(chromeOpened
+                         ? "The address is on your clipboard, and the extension folder is open in the Finder."
+                         : model.hasBundledExtension
+                            ? "Opens \(model.browserName) and the extension folder, with the address ready to paste."
+                            : "This build has no extension inside. Build apps/extension, then package the app again.")
+                        .textStyle(.caption).fontWeight(.regular)
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 VStack(alignment: .leading, spacing: 12) {
-                    NumberedLine(number: 1) { Text("Click Add to Chrome, then Add extension") }
-                    NumberedLine(number: 2) {
-                        HStack(spacing: 12) {
-                            Text("Pin CreativeVault to the toolbar")
-                            Image(systemName: "puzzlepiece.extension").accessibilityHidden(true)
+                    NumberedLine(number: 1) {
+                        HStack(spacing: 8) {
+                            Text("Paste the address in \(model.browserName)")
+                            Kbd(keys: "⌘ V")
+                            Text("and press Return")
                         }
                     }
-                    NumberedLine(number: 3) {
-                        HStack(spacing: 12) {
-                            Text("On any page, press")
-                            Kbd(keys: Kbd.chromePicker)
-                            Text("or the key you set in Chrome").foregroundStyle(Theme.textTertiary)
-                        }
-                    }
+                    NumberedLine(number: 2) { Text("Turn on Developer mode") }
+                    NumberedLine(number: 3) { Text("Drag the Chrome Extension folder onto that page") }
                 }
-                Button {
-                    model.openChrome(url: URL(string: "https://chromewebstore.google.com/search/CreativeVault"))
-                } label: {
-                    Label("Add to Chrome", systemImage: "puzzlepiece.extension")
-                }
-                .buttonStyle(PillButtonStyle(kind: .primary))
                 if let helperError = model.chromeHelperError {
                     // The extension can never connect while this lasts, so no waiting line.
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -203,11 +212,13 @@ struct SetupView: View {
         }
         .task {
             model.installChromeHelper()
-            // The host writes extension.json when the extension pings it. Move on by itself.
+            // Only a ping newer than this step counts: an old extension.json, from a test or a
+            // browser that is gone, must not skip it.
+            let started = Date()
             while !Task.isCancelled && !extensionSeen {
                 try? await Task.sleep(for: .seconds(1))
                 model.refreshExtensionStatus()
-                if model.extensionConnected { withCVAnimation { extensionSeen = true } }
+                if model.extensionStatus?.isFresh(since: started) == true { withCVAnimation { extensionSeen = true } }
             }
             guard !Task.isCancelled, extensionSeen else { return }
             try? await Task.sleep(for: .seconds(1.2))

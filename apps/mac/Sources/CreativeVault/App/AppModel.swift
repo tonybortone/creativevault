@@ -145,6 +145,46 @@ final class AppModel {
         }
         refreshExtensionStatus()
         installChromeHelper()
+        refreshBundledExtension()
+    }
+
+    // MARK: Chrome extension in the app
+
+    /// The folder the person drags into the browser's extensions page.
+    var extensionFolder: URL { BundledExtension.installedFolder() }
+
+    /// This build carries the extension (`Contents/Resources/Chrome Extension`).
+    var hasBundledExtension: Bool { BundledExtension.bundled() != nil }
+
+    /// After an app update, the folder the browser loads the extension from is refreshed in
+    /// place. Nothing happens before setup made it.
+    func refreshBundledExtension() {
+        let destination = extensionFolder
+        Task.detached(priority: .utility) {
+            _ = try? BundledExtension.refreshIfInstalled(from: BundledExtension.bundled(), to: destination)
+        }
+    }
+
+    /// Setup's Set up Chrome: copies the extension to Application Support, puts the
+    /// extensions page address on the clipboard, opens the browser and shows the folder in
+    /// the Finder, ready to drag in. Returns false, after saying why, when it cannot.
+    func setUpChrome() -> Bool {
+        guard let source = BundledExtension.bundled() else {
+            showError("This copy of CreativeVault has no Chrome extension inside.")
+            return false
+        }
+        do {
+            try BundledExtension.install(from: source, to: extensionFolder)
+        } catch {
+            showError("Could not prepare the Chrome extension: \(error.localizedDescription)")
+            return false
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(BundledExtension.extensionsPage, forType: .string)
+        guard openChrome() else { return false }
+        NSWorkspace.shared.activateFileViewerSelecting([extensionFolder])
+        return true
     }
 
     /// Why Chrome cannot reach the app, when writing the host manifest failed.
