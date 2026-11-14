@@ -62,13 +62,26 @@
   --radius-pill: 999px;
 
   /*
-   * The 300 / 30 spring as a CSS easing, for hover, press and accordion transitions without JavaScript.
-   * Sampled from the spring's step response; it settles in about 500 ms.
+   * The motion system's springs (lib/motion.ts) as CSS easings: `linear()` curves sampled from the same physics.
+   * Use each with its settle time as the duration: smooth 510 ms, snappy 380 ms, pop 550 ms, gentle 710 ms, float 670 ms.
+   * `npm test` checks they match `cssSprings` in lib/motion.ts.
    */
-  --ease-spring: linear(0, 0.0538, 0.1746, 0.3193, 0.4625, 0.5911, 0.6993, 0.7862, 0.8532, 0.9031, 0.9392, 0.9642, 0.9811, 0.9919, 0.9984, 1.002, 1.0038, 1.0043, 1.0042, 1.0037, 1.0031, 1.0025, 1.0019, 1.0014, 1);
-  /* The 300 / 20 spring (soft bounce), settles in about 700 ms. */
-  --ease-bounce: linear(0, 0.1068, 0.3395, 0.5965, 0.8171, 0.9746, 1.0666, 1.1045, 1.1052, 1.0851, 1.0575, 1.031, 1.0104, 0.9969, 0.9901, 0.9882, 0.9895, 0.9922, 0.9953, 0.9979, 0.9997, 1.0008, 1.0012, 1.0012, 1);
-  --ease-out-fade: cubic-bezier(0, 0, 0.58, 1);
+  /* smooth 300 / 30: the brand spring. */
+  --ease-spring: linear(0, 0.0358, 0.1196, 0.2272, 0.3422, 0.4544, 0.5577, 0.6488, 0.7268, 0.7917, 0.8446, 0.8855, 0.9186, 0.944, 0.963, 0.9769, 0.9868, 0.9937, 0.9983, 1.0012, 1.0029, 1.0037, 1.004, 1.0039, 1.0036, 1.0032, 1.0027, 1.0023, 1.0018, 1.0015, 1.0012, 1);
+  /* snappy 500 / 40: presses and small controls. */
+  --ease-snappy: linear(0, 0.0596, 0.1835, 0.3281, 0.469, 0.594, 0.6985, 0.7821, 0.8466, 0.8949, 0.9302, 0.9552, 0.9725, 0.9841, 0.9916, 0.9963, 0.9991, 1.0006, 1.0013, 1.0016, 1.0015, 1.0014, 1.0011, 1);
+  /* pop 400 / 24: small things that land, 9 percent overshoot. */
+  --ease-pop: linear(0, 0.0518, 0.1715, 0.326, 0.495, 0.6504, 0.786, 0.8992, 0.9816, 1.0387, 1.0742, 1.0906, 1.0934, 1.0867, 1.0744, 1.0595, 1.0438, 1.0296, 1.0174, 1.0074, 1.0002, 0.9954, 0.9925, 0.9913, 0.9913, 0.9921, 0.9933, 0.9948, 0.9962, 0.9975, 0.9986, 0.9995, 1.0001, 1);
+  /* gentle 150 / 24: large surfaces, no overshoot. */
+  --ease-gentle: linear(0, 0.0196, 0.0658, 0.1284, 0.1998, 0.2748, 0.3497, 0.4219, 0.4899, 0.5528, 0.6101, 0.6617, 0.7079, 0.7487, 0.7846, 0.8159, 0.8432, 0.8668, 0.8872, 0.9047, 0.9196, 0.9324, 0.9432, 0.9524, 0.9602, 0.9668, 0.9723, 0.9769, 0.9809, 0.9841, 0.9868, 0.9891, 0.991, 0.9926, 0.9939, 0.995, 0.9959, 0.9966, 0.9972, 0.9977, 0.9982, 0.9985, 0.9988, 1);
+  /* float 170 / 22: following a pointer. */
+  --ease-float: linear(0, 0.0224, 0.0759, 0.1513, 0.2353, 0.3259, 0.4132, 0.499, 0.5763, 0.6484, 0.7105, 0.7664, 0.8131, 0.8538, 0.8869, 0.915, 0.9372, 0.9555, 0.9695, 0.9807, 0.989, 0.9953, 0.9997, 1.0029, 1.0049, 1.0061, 1.0067, 1.0068, 1.0067, 1.0063, 1.0058, 1.0052, 1.0045, 1.0039, 1.0034, 1.0028, 1.0024, 1.0019, 1.0016, 1.0012, 1);
+  /* Older name for pop. */
+  --ease-bounce: var(--ease-pop);
+  /* Fades: arrive on an ease out that ends with the travel, leave on a shorter ease in. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-out-fade: var(--ease-out);
 }
 
 /* Type styles from Figma. Desktop values from 768 px, mobile values below. */
@@ -181,8 +194,15 @@
 }
 
 /*
- * Hero intro timeline (spec section 3). Pure CSS so it starts with the first paint and never waits for JavaScript.
- * Each element sets --d (delay). Opacity fades with ease out, movement uses the spring curve.
+ * Hero intro (overlapping, not a queue). Pure CSS so it starts with the first paint and never waits for JavaScript.
+ * Each element sets --d (delay). Moves use the individual `translate`, `scale` and `rotate` properties, so they
+ * never fight the `transform` that the hero line and the tilt animate later.
+ *
+ * 0.00  eyebrow pill rises 10 px and unblurs
+ * 0.08  sentence: words 40 ms apart rise 0.3 em and unblur 8 px; chips pop (scale 0.7, turned 8 degrees) with overshoot
+ * 0.42  lead line, 0.55 buttons, 0.62 price note (each starts before the previous one ends)
+ * 0.70  the app window sets down: tipped back 14 degrees, 56 px low, it lands flat on a heavy spring over 1.1 s
+ * 1.70  the picker outline appears on the first save; 2.5 the "Saved to Motion" toast drops in
  */
 @keyframes intro-fade {
   from {
@@ -191,69 +211,94 @@
 }
 @keyframes intro-rise {
   from {
-    transform: translate3d(0, var(--rise, 24px), 0);
+    translate: 0 var(--rise, 0.3em);
   }
 }
 @keyframes intro-unblur {
   from {
-    filter: blur(10px);
+    filter: blur(var(--blur, 8px));
   }
 }
 @keyframes intro-pop {
   from {
-    transform: translate3d(0, 24px, 0) scale(0.7) rotate(-6deg);
+    translate: 0 0.3em;
+    scale: 0.7;
+    rotate: -8deg;
   }
 }
-@keyframes intro-lift {
+@keyframes intro-set {
   from {
-    transform: translate3d(0, var(--rise, 100px), 0) scale(0.95);
+    transform: perspective(1400px) translate3d(0, var(--rise, 56px), 0) rotateX(14deg) scale(0.96);
+  }
+}
+@keyframes intro-appear {
+  from {
+    scale: 1.06;
   }
 }
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translate3d(0, -28px, 0);
+    translate: 0 -20px;
+    scale: 0.96;
   }
 }
 @keyframes toast-out {
   to {
     opacity: 0;
-    transform: translate3d(0, -12px, 0);
+    translate: 0 -10px;
+    scale: 0.98;
   }
 }
 
 .intro-word {
   display: inline-block;
   animation:
-    intro-fade 0.24s var(--ease-out-fade) var(--d, 0s) both,
-    intro-rise 0.5s var(--ease-spring) var(--d, 0s) both,
-    intro-unblur 0.45s var(--ease-out-fade) var(--d, 0s) both;
+    intro-fade 0.56s var(--ease-out) var(--d, 0s) both,
+    intro-rise 0.51s var(--ease-spring) var(--d, 0s) both,
+    intro-unblur 0.5s var(--ease-out) var(--d, 0s) both;
 }
 .intro-chip {
   animation:
-    intro-fade 0.24s var(--ease-out-fade) var(--d, 0s) both,
-    intro-pop 0.5s var(--ease-spring) var(--d, 0s) both;
+    intro-fade 0.32s var(--ease-out) var(--d, 0s) both,
+    intro-pop 0.55s var(--ease-pop) var(--d, 0s) both;
 }
 .intro-rise {
+  --rise: 10px;
+  --blur: 4px;
   animation:
-    intro-fade 0.5s var(--ease-out-fade) var(--d, 0s) both,
-    intro-rise 0.5s var(--ease-spring) var(--d, 0s) both;
+    intro-fade 0.56s var(--ease-out) var(--d, 0s) both,
+    intro-rise 0.51s var(--ease-spring) var(--d, 0s) both,
+    intro-unblur 0.4s var(--ease-out) var(--d, 0s) both;
 }
 .intro-rise-blur {
+  --rise: 14px;
+  --blur: 6px;
   animation:
-    intro-fade 0.5s var(--ease-out-fade) var(--d, 0s) both,
-    intro-rise 0.5s var(--ease-spring) var(--d, 0s) both,
-    intro-unblur 0.5s var(--ease-out-fade) var(--d, 0s) both;
+    intro-fade 0.56s var(--ease-out) var(--d, 0s) both,
+    intro-rise 0.51s var(--ease-spring) var(--d, 0s) both,
+    intro-unblur 0.56s var(--ease-out) var(--d, 0s) both;
 }
-.intro-lift {
+.intro-set {
+  transform-origin: 50% 100%;
   animation:
-    intro-fade 0.5s var(--ease-out-fade) var(--d, 0s) both,
-    intro-lift 1s var(--ease-spring) var(--d, 0s) both;
+    intro-fade 0.56s var(--ease-out) var(--d, 0s) both,
+    intro-set 1.1s var(--ease-gentle) var(--d, 0s) both;
+}
+@media (max-width: 767px) {
+  .intro-set {
+    --rise: 32px;
+  }
+}
+.intro-appear {
+  animation:
+    intro-fade 0.32s var(--ease-out) var(--d, 0s) both,
+    intro-appear 0.55s var(--ease-pop) var(--d, 0s) both;
 }
 .intro-toast {
   animation:
-    toast-in 0.5s var(--ease-spring) 2.5s both,
-    toast-out 0.3s var(--ease-out-fade) 6.2s forwards;
+    toast-in 0.55s var(--ease-pop) 2.5s both,
+    toast-out 0.18s var(--ease-in) 6.2s forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -261,8 +306,9 @@
   .intro-chip,
   .intro-rise,
   .intro-rise-blur,
-  .intro-lift {
-    animation: intro-fade 0.15s linear both;
+  .intro-set,
+  .intro-appear {
+    animation: intro-fade 0.12s linear both;
   }
   .intro-toast {
     display: none;

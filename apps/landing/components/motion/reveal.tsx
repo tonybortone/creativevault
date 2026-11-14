@@ -3,38 +3,63 @@
 import { useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import type { ReactNode } from "react";
-import { fade, reducedFade, reveal, spring } from "@/lib/motion";
+import { duration, ease, reducedFade, reveals, type RevealRole } from "@/lib/motion";
 
 /**
- * Scroll reveal from the motion spec: content rises 24 px and fades in once, when 20 percent is in view.
- * Siblings pass `index` to stagger by 60 ms. Reduced motion: a 150 ms fade, no travel.
+ * Scroll reveal, played once. The preset depends on what is revealed (lib/motion.ts, `reveals`):
+ * text rises 16 px out of an 8 px blur, a card rises 28 px from 98 percent, media rises 40 px from 96 percent
+ * while it tips back up from 8 degrees on the gentle spring. Opacity eases out over the same time as the move.
+ * Siblings pass `delay` (use `staggerDelay`). Reduced motion: a 120 ms fade, nothing moves or blurs.
  * The <noscript> style in the layout shows everything when JavaScript is off.
  */
 export function Reveal({
   children,
   className,
   delay = 0,
-  y = reveal.y,
-  amount = reveal.amount,
+  variant = "card",
+  y,
+  amount,
 }: {
   children: ReactNode;
   className?: string;
   delay?: number;
+  /** What is revealed: text, a card or a picture. */
+  variant?: RevealRole;
+  /** Override the travel in px. */
   y?: number;
+  /** Override how much must be in view, 0 to 1. */
   amount?: number;
 }) {
   const reduce = useReducedMotion();
+  const preset = reveals[variant];
+  const blurred = preset.blur > 0;
+
   return (
     <m.div
       data-reveal=""
       className={className}
-      initial={{ opacity: 0, y: reduce ? 0 : y }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount }}
+      initial={
+        reduce
+          ? { opacity: 0 }
+          : {
+              opacity: 0,
+              y: y ?? preset.y,
+              scale: preset.scale,
+              rotateX: preset.rotateX,
+              transformPerspective: 1200,
+              ...(blurred ? { filter: `blur(${preset.blur}px)` } : {}),
+            }
+      }
+      whileInView={reduce ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1, rotateX: 0, ...(blurred ? { filter: "blur(0px)" } : {}) }}
+      viewport={{ once: true, amount: amount ?? preset.amount }}
       transition={
         reduce
-          ? { opacity: { ...reducedFade, delay: 0 } }
-          : { y: { ...spring, delay }, opacity: { ...fade, delay } }
+          ? { opacity: reducedFade }
+          : {
+              default: { ...preset.spring, delay },
+              opacity: { duration: variant === "media" ? duration.slow : duration.base, ease: ease.out, delay },
+              filter: { duration: duration.slow, ease: ease.out, delay },
+            }
       }
     >
       {children}

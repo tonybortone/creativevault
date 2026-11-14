@@ -50,7 +50,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         {/* Without JavaScript the scroll reveals never run: show their content as it is. */}
         <noscript>
-          <style>{"[data-reveal],[data-reveal] [style]{opacity:1!important;transform:none!important}"}</style>
+          <style>{"[data-reveal],[data-reveal] [style]{opacity:1!important;transform:none!important;filter:none!important}"}</style>
         </noscript>
       </head>
       <body>{children}</body>

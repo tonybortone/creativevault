@@ -73,3 +73,16 @@ test("exported page: language, one h1, metadata and structured data", { skip: !e
   assert.ok(existsSync(path.join(root, "out/sitemap.xml")), "sitemap.xml");
   assert.ok(existsSync(path.join(root, "out/robots.txt")), "robots.txt");
 });
+
+test("CSS spring easings match the motion system in lib/motion.ts", () => {
+  const css = readFileSync(path.join(root, "app/globals.css"), "utf8");
+  const ts = readFileSync(path.join(root, "lib/motion.ts"), "utf8");
+  const names = { smooth: "spring", snappy: "snappy", pop: "pop", gentle: "gentle", float: "float" };
+  for (const [name, cssName] of Object.entries(names)) {
+    const inCss = css.match(new RegExp(`--ease-${cssName}: (linear\\([^)]*\\));`))?.[1];
+    const block = ts.slice(ts.indexOf(`  ${name}: {\n    duration:`));
+    const inTs = block.match(/easing:\s*"(linear\([^)]*\))"/)?.[1];
+    assert.ok(inCss, `--ease-${cssName} in globals.css`);
+    assert.equal(inCss, inTs, `${name} differs between globals.css and lib/motion.ts`);
+  }
+});

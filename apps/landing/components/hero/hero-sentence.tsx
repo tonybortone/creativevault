@@ -1,22 +1,23 @@
 "use client";
 
-import { AnimatePresence } from "motion/react";
+import { AnimatePresence, type Variants } from "motion/react";
 import * as m from "motion/react-m";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Swap } from "@/components/motion/swap";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { FlipGroup } from "@/components/motion/flip";
 import { cn } from "@/lib/cn";
-import { fade, spring } from "@/lib/motion";
-import { useRotation } from "@/lib/use-rotation";
+import { blur, cssSprings, duration, ease, prefersReducedMotion, springs, staggers } from "@/lib/motion";
+import { useLagged } from "@/lib/use-rotation";
+import { useHero } from "./hero-state";
 
-/** Delay for the n-th word or chip of the sentence: starts at 0.10 s, 45 ms apart. */
-const at = (i: number) => ({ "--d": `${(0.1 + i * 0.045).toFixed(3)}s` }) as CSSProperties;
+/** Delay for the n-th word or chip of the sentence: starts at 0.08 s, 40 ms apart. */
+const at = (i: number) => ({ "--d": `${(0.08 + i * staggers.word).toFixed(3)}s` }) as CSSProperties;
 
-/** One step every 2.8 s: the kind chip and the AI app change together. */
-const STEP_MS = 2800;
+/** The AI app follows the kind change by 180 ms, so the change ripples along the sentence. */
+const AI_LAG_MS = 180;
 
 function Word({ i, children }: { i: number; children: ReactNode }) {
   return (
-    <span className="intro-word" style={at(i)}>
+    <span data-flip="" className="intro-word" style={at(i)}>
       {children}
     </span>
   );
@@ -28,8 +29,27 @@ function Word({ i, children }: { i: number; children: ReactNode }) {
  */
 function ChipSlot({ i, children }: { i: number; children: ReactNode }) {
   return (
-    <span className="intro-chip relative -top-[0.15em] -my-[0.15em] inline-block align-middle" style={at(i)}>
+    <span data-flip="" className="intro-chip relative -top-[0.15em] -my-[0.15em] inline-block align-middle" style={at(i)}>
       {children}
+    </span>
+  );
+}
+
+/**
+ * The pill behind a chip, in three parts (left end, middle bar, right end) so its width can morph with
+ * transforms only: the right end slides and the bar scales, the round ends never stretch (see FlipGroup).
+ * The parts are the strong line colour at 42.5 percent, which on the canvas is exactly the elevated colour;
+ * on hover they go to full strength, the brighter pill from Figma, with an opacity change only.
+ */
+function PillBackground() {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 opacity-[0.425] transition-opacity duration-[380ms] ease-snappy [container-type:size] group-hover/chip:opacity-100"
+    >
+      <span className="absolute inset-y-0 left-0 aspect-square rounded-full bg-line-strong" />
+      <span data-pill-mid="" className="absolute inset-y-0 left-[50cqh] right-[50cqh] origin-left bg-line-strong" />
+      <span data-pill-cap="" className="absolute inset-y-0 right-0 aspect-square rounded-full bg-line-strong" />
     </span>
   );
 }
@@ -52,19 +72,21 @@ function Pill({
 }) {
   return (
     <span
+      data-pill=""
       className={cn(
-        "group/chip inline-flex items-center whitespace-nowrap rounded-pill bg-elevated py-[3px] leading-[1.18] transition-colors duration-500 ease-spring hover:bg-line-strong md:py-1",
+        "group/chip relative inline-flex items-center whitespace-nowrap py-[3px] leading-[1.18] md:py-1",
         wide ? "gap-3 pl-3 pr-5 md:gap-4 md:pl-4 md:pr-9" : "gap-2.5 pl-2 pr-4 md:gap-3.5 md:pl-3 md:pr-7",
       )}
     >
+      <PillBackground />
       <span
         aria-hidden="true"
-        className="inline-flex shrink-0 rotate-[var(--tilt)] transition-transform duration-500 ease-spring group-hover/chip:rotate-0 motion-reduce:transition-none"
+        className="relative inline-flex shrink-0 rotate-[var(--tilt)] transition-transform duration-[550ms] ease-pop group-hover/chip:rotate-0 motion-reduce:transition-none"
         style={{ "--tilt": `${tilt}deg` } as CSSProperties}
       >
         {picture}
       </span>
-      <span>{children}</span>
+      <span className="relative">{children}</span>
     </span>
   );
 }
@@ -107,6 +129,103 @@ const KINDS = [
   { label: "colours", tilt: 4, picture: <PaletteSticker /> },
 ];
 
+/**
+ * The sticker swap: the old one tips away and blurs out quickly, the new one drops in a little turned
+ * and lands on the pop spring, so it overshoots and settles like something set down.
+ */
+function StickerSwap({ kind }: { kind: number }) {
+  return (
+    <span className="relative block h-[23px] w-9 md:h-[38px] md:w-[60px]">
+      <AnimatePresence initial={false}>
+        <m.span
+          key={kind}
+          className="absolute inset-0"
+          initial={{ opacity: 0, scale: 0.6, rotate: 14, y: "35%", filter: `blur(${blur.small}px)` }}
+          animate={{
+            opacity: 1,
+            scale: 1,
+            rotate: 0,
+            y: 0,
+            filter: "blur(0px)",
+            transition: {
+              ...springs.pop,
+              delay: 0.05,
+              opacity: { duration: 0.2, ease: ease.out, delay: 0.05 },
+              filter: { duration: 0.24, ease: ease.out, delay: 0.05 },
+            },
+          }}
+          exit={{
+            opacity: 0,
+            scale: 0.8,
+            rotate: -12,
+            y: "-30%",
+            filter: `blur(${blur.small}px)`,
+            transition: { duration: duration.fast, ease: ease.in },
+          }}
+        >
+          {KINDS[kind].picture}
+        </m.span>
+      </AnimatePresence>
+    </span>
+  );
+}
+
+const word: Variants = {
+  shown: { transition: { staggerChildren: staggers.letter, delayChildren: 0.1 } },
+  // Leaving letters go from the end, the side the pill closes on.
+  gone: { transition: { staggerChildren: 0.006, staggerDirection: -1 } },
+};
+
+const letter: Variants = {
+  hidden: { opacity: 0, y: "0.32em", filter: "blur(6px)" },
+  shown: {
+    opacity: 1,
+    y: 0,
+    filter: "blur(0px)",
+    transition: {
+      y: springs.smooth,
+      opacity: { duration: duration.base, ease: ease.out },
+      filter: { duration: duration.base, ease: ease.out },
+    },
+  },
+  // The old word clears fast (its letters fade in 110 ms), so the pill can close around the new one cleanly.
+  gone: {
+    opacity: 0,
+    y: "-0.2em",
+    filter: "blur(6px)",
+    transition: { opacity: { duration: 0.11, ease: ease.out }, default: { duration: duration.fast, ease: ease.in } },
+  },
+};
+
+/**
+ * The word swap: letters of the old word lift and blur away, letters of the new one rise out of a blur
+ * 18 ms apart. The leaving word steps out of the flow at once, so the pill morphs to the new width while it fades.
+ */
+function LabelSwap({ label }: { label: string }) {
+  return (
+    <span className="relative inline-block">
+      <AnimatePresence initial={false} mode="popLayout">
+        <m.span key={label} className="inline-block" variants={word} initial="hidden" animate="shown" exit="gone">
+          {Array.from(label).map((ch, i) => (
+            <m.span key={i} className="inline-block" variants={letter}>
+              {ch}
+            </m.span>
+          ))}
+        </m.span>
+      </AnimatePresence>
+    </span>
+  );
+}
+
+function KindChip({ kind }: { kind: number }) {
+  const k = KINDS[kind];
+  return (
+    <Pill tilt={k.tilt} picture={<StickerSwap kind={kind} />}>
+      <LabelSwap label={k.label} />
+    </Pill>
+  );
+}
+
 const AI_APPS = ["claude", "chatgpt", "gemini", "cursor"] as const;
 
 function AiIcon({ name }: { name: string }) {
@@ -139,75 +258,56 @@ function AiStack() {
   );
 }
 
-/** One AI app at a time in a small frame. */
-function AiRotator({ index }: { index: number }) {
-  return (
-    // About 1.5 times the old size: a little taller than the capital letters. It may overhang the pill; nothing clips it.
-    <span className="block size-8 overflow-hidden rounded-[8px] bg-white shadow-[0_4px_10px_rgba(0,0,0,0.35)] md:size-[38px] md:rounded-[10px] lg:size-[46px] lg:rounded-[12px]">
-      <Swap id={AI_APPS[index]} className="size-full" distance="100%">
-        <AiIcon name={AI_APPS[index]} />
-      </Swap>
-    </span>
-  );
-}
-
 /**
- * One kind chip at a time. Every chip is measured once (and again when the type size changes),
- * so the slot can ease to the width of the next one and the line re-centres smoothly.
+ * One AI app at a time in a small frame. The new logo grows out of a blur while the old one swells and
+ * dissolves through the frame, and the frame gives a small squeeze as it takes the new app.
  */
-function KindRotator({ index }: { index: number }) {
-  const measurer = useRef<HTMLSpanElement>(null);
-  const [sizes, setSizes] = useState<Array<{ w: number; h: number }> | null>(null);
+function AiRotator({ index }: { index: number }) {
+  const tile = useRef<HTMLSpanElement>(null);
+  const first = useRef(true);
 
   useEffect(() => {
-    const el = measurer.current;
-    if (!el) return;
-    const items = Array.from(el.children) as HTMLElement[];
-    // Layout sizes (offsetWidth), not getBoundingClientRect: the intro scales the chips while they mount.
-    const measure = () => setSizes(items.map((c) => ({ w: c.offsetWidth, h: c.offsetHeight })));
-    measure();
-    const ro = new ResizeObserver(measure);
-    items.forEach((c) => ro.observe(c));
-    return () => ro.disconnect();
-  }, []);
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (prefersReducedMotion()) return;
+    const { easing, duration: ms } = cssSprings.pop;
+    tile.current?.animate([{ scale: "0.88" }, { scale: "1" }], { duration: ms, easing });
+  }, [index]);
 
-  const size = sizes?.[index];
-  const kind = KINDS[index];
-
+  const name = AI_APPS[index];
   return (
+    // About 1.5 times the old size: a little taller than the capital letters. It may overhang the pill; nothing clips it.
     <span
-      className="relative block transition-[width] duration-500 ease-spring"
-      style={size ? { width: size.w, height: size.h } : undefined}
+      ref={tile}
+      className="relative block size-8 overflow-hidden rounded-[8px] bg-white shadow-[0_4px_10px_rgba(0,0,0,0.35)] md:size-[38px] md:rounded-[10px] lg:size-[46px] lg:rounded-[12px]"
     >
-      <span ref={measurer} className="pointer-events-none invisible absolute left-0 top-0 flex flex-col items-start">
-        {KINDS.map((k) => (
-          <span key={k.label} className="block w-max">
-            <Pill tilt={k.tilt} picture={k.picture}>
-              {k.label}
-            </Pill>
-          </span>
-        ))}
-      </span>
-      {size ? (
-        <AnimatePresence initial={false}>
-          <m.span
-            key={kind.label}
-            className="absolute left-0 top-0 block w-max"
-            initial={{ y: "60%", opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: "-60%", opacity: 0 }}
-            transition={{ y: spring, opacity: fade }}
-          >
-            <Pill tilt={kind.tilt} picture={kind.picture}>
-              {kind.label}
-            </Pill>
-          </m.span>
-        </AnimatePresence>
-      ) : (
-        <Pill tilt={kind.tilt} picture={kind.picture}>
-          {kind.label}
-        </Pill>
-      )}
+      <AnimatePresence initial={false}>
+        <m.span
+          key={name}
+          className="absolute inset-0"
+          initial={{ opacity: 0, scale: 0.5, filter: `blur(${blur.small}px)` }}
+          animate={{
+            opacity: 1,
+            scale: 1,
+            filter: "blur(0px)",
+            transition: {
+              scale: springs.pop,
+              opacity: { duration: 0.24, ease: ease.out },
+              filter: { duration: 0.28, ease: ease.out },
+            },
+          }}
+          exit={{
+            opacity: 0,
+            scale: 1.3,
+            filter: `blur(${blur.small}px)`,
+            transition: { duration: duration.fast, ease: ease.in },
+          }}
+        >
+          <AiIcon name={name} />
+        </m.span>
+      </AnimatePresence>
     </span>
   );
 }
@@ -215,65 +315,47 @@ function KindRotator({ index }: { index: number }) {
 /**
  * The hero sentence.
  *
- * Moving: "Save [one kind] from any website, ready for [your AI]", where the kind (sections, animations,
- * colours) and the AI app change every 2.8 s. It pauses while the mouse is over the sentence, while keyboard
- * focus is anywhere in the hero, and when the hero is off screen.
+ * Moving: "Save [one kind] from any website, ready for [your AI]". The kind (sections, animations, colours)
+ * changes every 2.8 s and the AI app follows 180 ms later. The line re-centres with transforms (FlipGroup).
+ * The kind also follows the app window below: pointing at a save there switches the sentence to its kind.
+ * It pauses while the mouse is over the sentence, while keyboard focus is in the hero, and off screen.
  * Reduced motion: the full still sentence from Figma with every chip.
  * Screen readers always get the full sentence once, from the visually hidden copy.
  */
 export function HeroSentence() {
-  const ref = useRef<HTMLHeadingElement>(null);
-  const [hover, setHover] = useState(false);
-  const [focusInHero, setFocusInHero] = useState(false);
-
-  useEffect(() => {
-    const hero = ref.current?.closest("section");
-    if (!hero) return;
-    // Keyboard focus only: a mouse click on a button should not freeze the sentence.
-    const onIn = (e: FocusEvent) => setFocusInHero((e.target as Element).matches(":focus-visible"));
-    const onOut = (e: FocusEvent) => {
-      if (!hero.contains(e.relatedTarget as Node | null)) setFocusInHero(false);
-    };
-    hero.addEventListener("focusin", onIn);
-    hero.addEventListener("focusout", onOut);
-    return () => {
-      hero.removeEventListener("focusin", onIn);
-      hero.removeEventListener("focusout", onOut);
-    };
-  }, []);
-
-  const { index: step } = useRotation({ count: 12, interval: STEP_MS, ref, paused: hover || focusInHero });
-  const kind = step % KINDS.length;
-  const ai = step % AI_APPS.length;
+  const { titleRef, kind, ai, setTitleHover } = useHero();
+  const aiShown = useLagged(ai, AI_LAG_MS);
 
   return (
     <h1
-      ref={ref}
+      ref={titleRef}
       id="hero-title"
-      onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
-      onPointerLeave={() => setHover(false)}
+      onPointerEnter={(e) => e.pointerType === "mouse" && setTitleHover(true)}
+      onPointerLeave={() => setTitleHover(false)}
       className="type-hero mx-auto text-center text-fg leading-[48px] [--overlap:-7px] md:leading-[76px] md:[--overlap:-12px] lg:leading-[86px]"
     >
       <span className="sr-only">Save sections, animations and colours from any website, ready for your AI.</span>
 
       <span aria-hidden="true" className="block motion-reduce:hidden">
-        <span className="block lg:inline">
-          <Word i={0}>Save</Word>{" "}
-          <ChipSlot i={1}>
-            <KindRotator index={kind} />
-          </ChipSlot>
-        </span>{" "}
-        <span className="block lg:inline">
-          <Word i={2}>from</Word> <Word i={3}>any</Word> <Word i={4}>website,</Word>
-        </span>{" "}
-        <span className="block">
-          <Word i={5}>ready</Word> <Word i={6}>for</Word>{" "}
-          <ChipSlot i={7}>
-            <Pill tilt={0} picture={<AiRotator index={ai} />} wide>
-              your AI
-            </Pill>
-          </ChipSlot>
-        </span>
+        <FlipGroup className="relative block">
+          <span className="block lg:inline">
+            <Word i={0}>Save</Word>{" "}
+            <ChipSlot i={1}>
+              <KindChip kind={kind} />
+            </ChipSlot>
+          </span>{" "}
+          <span className="block lg:inline">
+            <Word i={2}>from</Word> <Word i={3}>any</Word> <Word i={4}>website,</Word>
+          </span>{" "}
+          <span className="block">
+            <Word i={5}>ready</Word> <Word i={6}>for</Word>{" "}
+            <ChipSlot i={7}>
+              <Pill tilt={0} picture={<AiRotator index={aiShown} />} wide>
+                your AI
+              </Pill>
+            </ChipSlot>
+          </span>
+        </FlipGroup>
       </span>
 
       <span aria-hidden="true" className="mx-auto hidden max-w-[900px] motion-reduce:block">

@@ -38,7 +38,21 @@ export function useRotation({
     return () => window.clearInterval(id);
   }, [running, count, interval]);
 
-  return { index, running };
+  return { index, setIndex, running };
+}
+
+/**
+ * The value, a little late: it follows `value` after `delay` ms. Lets one change ripple across a group
+ * (the hero kind changes first, the AI app follows) instead of everything switching on the same tick.
+ */
+export function useLagged<T>(value: T, delay: number) {
+  const [lagged, setLagged] = useState(value);
+  useEffect(() => {
+    if (lagged === value) return;
+    const id = window.setTimeout(() => setLagged(value), delay);
+    return () => window.clearTimeout(id);
+  }, [value, delay, lagged]);
+  return lagged;
 }
 
 /** Pauses while a mouse is over the element or keyboard focus is inside it. Touch does not pause. */
