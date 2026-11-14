@@ -26,6 +26,67 @@ final class ImageCache: @unchecked Sendable {
     func removeAll() { cache.removeAllObjects() }
 }
 
+/// Card, row and stack previews: downsampled copies (`Thumbnail`), never full size decodes,
+/// kept in memory, with each file's edge colour remembered so a card can show it at once
+/// the next time, while its picture loads.
+final class ThumbnailCache: @unchecked Sendable {
+    static let shared = ThumbnailCache()
+
+    struct Thumb: @unchecked Sendable {
+        let image: NSImage
+        /// The original's size on a Retina screen (half its pixels), not the copy's.
+        let natural: CGSize
+        let traits: ImageTraits
+    }
+
+    private final class Box {
+        let thumb: Thumb
+        init(_ thumb: Thumb) { self.thumb = thumb }
+    }
+
+    private let cache = NSCache<NSString, Box>()
+    private let lock = NSLock()
+    private var edges: [String: RGBColour] = [:]
+
+    init() { cache.countLimit = 600 }
+
+    private func key(_ url: URL, _ width: Int) -> NSString { "\(url.path)#\(width)" as NSString }
+
+    func cached(_ url: URL, width: Int) -> Thumb? { cache.object(forKey: key(url, width))?.thumb }
+
+    /// The edge colour of a file seen before, for the card to show while it loads.
+    func edge(_ url: URL) -> RGBColour? { lock.withLock { edges[url.path] } }
+
+    func load(_ url: URL, width: Int) async -> Thumb? {
+        if let hit = cached(url, width: width) { return hit }
+        let thumb = await Task.detached(priority: .userInitiated) { () -> Thumb? in
+            if let result = Thumbnail.make(url: url, targetWidth: width) {
+                let image = NSImage(cgImage: result.image, size: NSSize(width: result.image.width, height: result.image.height))
+                return Thumb(image: image, natural: PreviewFit.naturalSize(pixels: result.pixelSize), traits: result.traits)
+            }
+            // SVG, which ImageIO does not read: AppKit draws the vector, which is small.
+            guard let image = NSImage(contentsOf: url) else { return nil }
+            return Thumb(image: image, natural: image.naturalPointSize, traits: image.traits)
+        }.value
+        if let thumb {
+            cache.setObject(Box(thumb), forKey: key(url, width))
+            if let edge = thumb.traits.edge { lock.withLock { edges[url.path] = edge } }
+        }
+        return thumb
+    }
+
+    func removeAll() {
+        cache.removeAllObjects()
+        lock.withLock { edges.removeAll() }
+    }
+}
+
+extension Color {
+    init(_ colour: RGBColour) {
+        self.init(.sRGB, red: colour.red, green: colour.green, blue: colour.blue)
+    }
+}
+
 /// A file image that fills its frame, with a placeholder while it loads.
 struct FileImage<Placeholder: View>: View {
     let url: URL?
@@ -64,6 +125,8 @@ struct CenteredImage: View {
     var cornerRadius: CGFloat = 9
     var shadow = true
     var readableShare: CGFloat = 0.45
+    /// The original's size when `image` is a downsampled copy.
+    var naturalSize: CGSize? = nil
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -72,7 +135,7 @@ struct CenteredImage: View {
             let backed = traits.needsBacking(onCanvasLuminance: scheme == .dark ? 0.11 : 0.96)
             let pad = backed ? min(24, max(8, min(proxy.size.width, proxy.size.height) * 0.08)) : 0
             let room = CGSize(width: max(0, proxy.size.width - pad * 2), height: max(0, proxy.size.height - pad * 2))
-            let size = PreviewFit.size(natural: image.naturalPointSize, available: room, readableLongSide: proxy.size.width * readableShare)
+            let size = PreviewFit.size(natural: naturalSize ?? image.naturalPointSize, available: room, readableLongSide: proxy.size.width * readableShare)
             Group {
                 if backed {
                     picture(size)
@@ -215,16 +278,12 @@ struct SavePreview: View {
                         .foregroundStyle(Theme.textPrimary)
                 }
             default:
-                ZStack {
-                    Theme.surfaceCard
-                    CenteredFileImage(url: item.previewURL, cornerRadius: 3, shadow: false) {
-                        if [.link, .post, .video, .page].contains(item.kind) {
-                            Theme.surfacePage.overlay { Favicon(url: item.faviconURL, domain: item.domain, size: iconSize) }
-                        } else {
-                            KindPlaceholder(kind: item.kind, colourful: colourful, iconSize: iconSize)
-                        }
-                    }
-                    .padding(4)
+                if item.previewURL != nil {
+                    EdgeToEdgeImage(url: item.previewURL, kind: item.kind, placeholder: item.savedColour, minInset: 4, cornerRadius: 3)
+                } else if [.link, .post, .video, .page].contains(item.kind) {
+                    Theme.surfacePage.overlay { Favicon(url: item.faviconURL, domain: item.domain, size: iconSize) }
+                } else {
+                    KindPlaceholder(kind: item.kind, colourful: colourful, iconSize: iconSize)
                 }
             }
         }

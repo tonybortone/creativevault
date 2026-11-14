@@ -168,24 +168,37 @@ struct ContentPanel: View {
         case .notConfigured:
             FolderMissingView(lastSeen: nil)
         case .ready:
-            if let item = model.openItem {
-                // Grows from its card (heroGeometry); the rest fades in around it.
-                SaveDetailView(item: item)
-                    .id(item.id)
-                    .transition(.opacity)
-            } else {
-                switch model.route {
-                case .library(.content):
-                    ContentPage()
-                case .library(let filter):
-                    LibraryPage(filter: filter)
-                        .id(filter)
-                case .websites:
-                    WebsitesPage()
-                case .settings(let page):
-                    SettingsView(page: page)
+            // The page stays in the view tree while a save is open, hidden, so Back returns
+            // to the same scroll position and the card has a place to animate home to.
+            let detailOpen = model.openItem != nil
+            ZStack {
+                routePage
+                    .opacity(detailOpen ? 0 : 1)
+                    .allowsHitTesting(!detailOpen)
+                    .disabled(detailOpen)
+                    .accessibilityHidden(detailOpen)
+                if let item = model.openItem {
+                    // Grows from its card (heroGeometry); the rest fades in around it.
+                    SaveDetailView(item: item)
+                        .id(item.id)
+                        .transition(.opacity)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var routePage: some View {
+        switch model.route {
+        case .library(.content):
+            ContentPage()
+        case .library(let filter):
+            LibraryPage(filter: filter)
+                .id(filter)
+        case .websites:
+            WebsitesPage()
+        case .settings(let page):
+            SettingsView(page: page)
         }
     }
 }

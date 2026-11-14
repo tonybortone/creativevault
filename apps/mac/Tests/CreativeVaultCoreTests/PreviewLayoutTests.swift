@@ -1,4 +1,5 @@
 import CoreGraphics
+import ImageIO
 import Foundation
 import Testing
 @testable import CreativeVaultCore
@@ -77,5 +78,63 @@ struct PreviewLayoutTests {
         let nothing = ImageTraits.measure(try image { _ in })
         #expect(nothing.luminance == nil)
         #expect(!nothing.needsBacking(onCanvasLuminance: 0.5))
+    }
+}
+
+@Suite("Card thumbnails")
+struct ThumbnailTests {
+    /// A PNG on disk: a white page with a blue band at the top and a grey bottom row.
+    func page(width: Int, height: Int) throws -> URL {
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(red: 0.2, green: 0.3, blue: 0.9, alpha: 1))
+        context.fill(CGRect(x: width / 4, y: height * 3 / 4, width: width / 2, height: height / 8))
+        context.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: max(1, height / 20)))
+        let image = try #require(context.makeImage())
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("cv-thumb-\(UUID().uuidString).png")
+        let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        return url
+    }
+
+    @Test("a big page is decoded at the card width, never at full size, and keeps its original size")
+    func downsampled() throws {
+        let url = try page(width: 2880, height: 1800)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let thumb = try #require(Thumbnail.make(url: url, targetWidth: 800))
+        #expect(thumb.image.width == 800)
+        #expect(thumb.image.height == 500)
+        #expect(thumb.pixelSize == CGSize(width: 2880, height: 1800))
+    }
+
+    @Test("a small image is never grown, and a very tall one is capped")
+    func sizes() {
+        #expect(Thumbnail.longSide(original: CGSize(width: 96, height: 32), targetWidth: 800) == 96)
+        #expect(Thumbnail.longSide(original: CGSize(width: 1440, height: 9000), targetWidth: 800) == 3072)
+        #expect(Thumbnail.longSide(original: CGSize(width: 1440, height: 2000), targetWidth: 720) == 1000)
+    }
+
+    @Test("the edge colour is the page's own background, and the bottom row what a tall page fades into")
+    func colours() throws {
+        let url = try page(width: 1200, height: 1200)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let thumb = try #require(Thumbnail.make(url: url, targetWidth: 300))
+        let edge = try #require(thumb.traits.edge)
+        #expect(edge.red > 0.85 && edge.green > 0.85 && edge.blue > 0.85)
+        let bottom = try #require(thumb.traits.bottomEdge)
+        #expect(abs(bottom.red - 0.5) < 0.08 && abs(bottom.blue - 0.5) < 0.08)
+        #expect(!thumb.traits.isCutOut)
+    }
+
+    @Test("anything ImageIO cannot read gives nothing")
+    func unreadable() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("cv-thumb-\(UUID().uuidString).png")
+        try Data("not an image".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(Thumbnail.make(url: url, targetWidth: 300) == nil)
+        #expect(Thumbnail.pixelSize(of: url) == nil)
     }
 }

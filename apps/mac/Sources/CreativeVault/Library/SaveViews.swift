@@ -147,7 +147,7 @@ struct SaveCard: View {
         .offset(y: active && !reduceMotion ? -2 : 0)
         .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
         .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
-        .heroGeometry(item.id)
+        .heroGeometry(item.id, isSource: model.openSaveID != item.id)
     }
 
     private var accessibilityLabel: String {
