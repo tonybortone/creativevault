@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="csrf-token" content="secret-token-123" />
+    <title>Northwind, plan and build products</title>
+    <link rel="icon" href="images/favicon.svg" />
+    <link rel="stylesheet" href="styles/site.css" />
+    <style>
+      /* An inline sheet, like many sites ship for critical CSS. */
+      .badge {
+        animation: float 3s ease-in-out infinite;
+      }
+      @keyframes float {
+        0%,
+        100% {
+          transform: translateY(0);
+        }
+        50% {
+          transform: translateY(-6px);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="navbar" aria-label="Main">
+      <a class="logo" href="/">Northwind</a>
+      <ul>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#pricing">Pricing</a></li>
+      </ul>
+    </nav>
+
+    <section class="hero" id="hero">
+      <span class="badge">New: roadmaps</span>
+      <h1>Plan and build products</h1>
+      <p>Northwind is the calm place where teams plan work, ship it and learn from it.</p>
+      <a class="cta" id="cta" href="/signup" onclick="track('cta')">Start building</a>
+    </section>
+
+    <section class="features" id="features">
+      <article class="card">
+        <svg class="icon" id="icon-bolt" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5E6AD2" stroke-width="2" aria-hidden="true">
+          <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+        </svg>
+        <h3>Fast by default</h3>
+        <p>Every view opens in under 50 ms.</p>
+      </article>
+      <article class="card">
+        <svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5E6AD2" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+        </svg>
+        <h3>Focused</h3>
+        <p>One inbox for everything that needs you.</p>
+      </article>
+      <article class="card">
+        <svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5E6AD2" stroke-width="2" aria-hidden="true">
+          <rect x="4" y="4" width="16" height="16" rx="3" />
+        </svg>
+        <h3>Open</h3>
+        <p>Use the API: <code>GET /issues?state=open</code></p>
+      </article>
+    </section>
+
+    <figure class="media">
+      <img class="photo" id="photo" src="images/mountain.svg" width="480" height="320" alt="Mountain lake at dawn" />
+    </figure>
+
+    <section class="pricing" id="pricing">
+      <h2>Simple pricing</h2>
+      <form class="signup" action="/subscribe">
+        <input type="email" name="email" value="person@example.com" />
+        <input type="hidden" name="token" value="hidden-secret" />
+        <button type="submit">Subscribe</button>
+      </form>
+    </section>
+
+    <section class="tall" id="tall">
+      <h2>A very tall section</h2>
+      <p>Taller than the window, so the screenshot is stitched from several captures.</p>
+    </section>
+
+    <footer class="footer">Made in a test.</footer>
+    <script>
+      function track() {}
+    </script>
+  </body>
+</html>
