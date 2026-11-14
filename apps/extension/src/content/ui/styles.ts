@@ -206,6 +206,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   padding: 12px; gap: 12px; border-radius: 20px;
 }
 .cv-body { display: flex; flex-direction: column; gap: 16px; }
+/* The receipt line may take two lines rather than cut a word. */
+.cv-card[data-state="saved"] .cv-sub { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .cv-card[data-state="saved"] .cv-title-row { gap: 12px; }
 .cv-receipt-actions { display: flex; align-items: center; gap: 8px; }
 .cv-dots { flex: 1; min-width: 0; display: flex; gap: 4px; padding-left: 4px; }

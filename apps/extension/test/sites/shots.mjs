@@ -1,7 +1,8 @@
 // Screenshots of every state of the extension's UI on real pages, for design
 // review: picking, Save to, the saved toast, Found on this page, an error and
-// the popup. Not part of npm test: it needs the network, Google Chrome and a
-// built host.
+// the popup, in light and dark. Not part of npm test: it needs the network,
+// Google Chrome and a built host. Screenshots are JPEG; the run's temporary
+// library, support folder and profile are deleted at the end.
 //
 //   CV_REAL_HOST=<creativevault-host> SHOTS_OUT=<folder> SHOTS_LABEL=before npm run test:shots
 //
@@ -29,11 +30,11 @@ if (!HOST || !OUT) {
   process.exit(2);
 }
 
-/** A light page, a dark page and a busy one. */
+/** One real site in light and in dark (prefers-color-scheme, which our UI follows too). SHOTS_SITES=url overrides it. */
+const URL_ = process.env.SHOTS_SITES || 'https://stripe.com/';
 const SITES = [
-  { name: 'light-stripe', url: 'https://stripe.com/' },
-  { name: 'dark-linear', url: 'https://linear.app/' },
-  { name: 'busy-dribbble', url: 'https://dribbble.com/shots/popular' },
+  { name: 'light', url: URL_, scheme: 'light' },
+  { name: 'dark', url: URL_, scheme: 'dark' },
 ];
 
 const run = join(OUT, `run-${LABEL}`);
@@ -42,9 +43,12 @@ const library = join(run, 'library');
 const support = join(run, 'support');
 const profile = join(run, 'profile');
 for (const dir of [shots, library, support, profile]) mkdirSync(dir, { recursive: true });
+// Two spaces, so Save to shows; with one, a pick saves at once.
 const spaceDir = join(library, 'spaces', 'moodboard');
-mkdirSync(spaceDir, { recursive: true });
-writeFileSync(join(spaceDir, 'space.json'), `${JSON.stringify({ name: 'Moodboard', colour: 'pink', created: '2026-11-14T00:00:00Z' })}\n`);
+for (const [folder, name, colour] of [['moodboard', 'Moodboard', 'pink'], ['inspiration', 'Inspiration', 'blue']]) {
+  mkdirSync(join(library, 'spaces', folder), { recursive: true });
+  writeFileSync(join(library, 'spaces', folder, 'space.json'), `${JSON.stringify({ name, colour, created: '2026-11-14T00:00:00Z' })}\n`);
+}
 
 const extension = join(run, 'extension');
 cpSync(DIST, extension, { recursive: true });
@@ -91,8 +95,8 @@ try {
     await page.bringToFront();
   };
   const shot = async (page, site, state) => {
-    await page.screenshot({ path: join(shots, `${site}-${state}.png`), scale: 'css' });
-    console.log(`  ${site}-${state}.png`);
+    await page.screenshot({ path: join(shots, `${site}-${state}.jpg`), scale: 'css', type: 'jpeg', quality: 82 });
+    console.log(`  ${site}-${state}.jpg`);
   };
   const declineCookies = async (page) => {
     const button = page.getByRole('button', { name: /^(reject all|reject|decline|deny|only necessary|necessary only)$/i }).first();
@@ -117,6 +121,7 @@ try {
   for (const site of SITES) {
     console.log(site.name);
     const page = await context.newPage();
+    await page.emulateMedia({ colorScheme: site.scheme });
     await page.goto(site.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForLoadState('load', { timeout: 20000 }).catch(() => undefined);
     await sleep(2000);
@@ -124,8 +129,10 @@ try {
     await sleep(800);
 
     const popup = await popupFor(page);
-    await popup.screenshot({ path: join(shots, `${site.name}-popup.png`), scale: 'css' });
-    console.log(`  ${site.name}-popup.png`);
+    await popup.emulateMedia({ colorScheme: site.scheme });
+    await sleep(300);
+    await popup.screenshot({ path: join(shots, `${site.name}-0-popup.jpg`), scale: 'css', type: 'jpeg', quality: 82 });
+    console.log(`  ${site.name}-0-popup.jpg`);
     await popup.close();
 
     // Picking: outline, label, hint and the capture bar.
@@ -137,13 +144,18 @@ try {
     await sleep(700);
     await shot(page, site.name, '1-picking');
 
-    // Save to.
+    // Save to, at the bar, and the New space row for a name no space has.
     await page.keyboard.press('Enter');
     await page.getByTestId('cv-space-picker').getByRole('option').first().waitFor({ timeout: 15000 });
     await sleep(500);
     await shot(page, site.name, '2-save-to');
+    await page.keyboard.type('Type');
+    await sleep(300);
+    await shot(page, site.name, '2b-new-space');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('Mood');
 
-    // Saved: the moment after the save lands.
+    // Saved: the picture lands in the receipt.
     await page.keyboard.press('Enter');
     const state = await page
       .waitForFunction(
@@ -153,10 +165,14 @@ try {
       )
       .then((h) => h.jsonValue())
       .catch(() => 'no answer in 90 s');
-    await sleep(350);
-    await shot(page, site.name, `3-${state === 'saved' ? 'saved' : 'save-failed'}`);
+    await sleep(150);
+    await shot(page, site.name, `3-${state === 'saved' ? 'landing' : 'save-failed'}`);
+    await sleep(700);
+    if (state === 'saved') await shot(page, site.name, '3b-receipt');
     if (state !== 'saved') console.log(`  the save ended as: ${state}`);
-    await sleep(3500);
+    // Picking carries on after a save; Done ends it.
+    await page.keyboard.press('Escape');
+    await sleep(800);
 
     // Found on this page.
     await fromPopup(page, '[data-action="found"]');
@@ -182,10 +198,21 @@ try {
     await page.keyboard.press('Escape');
     await page.close();
   }
+
+  // Right after installing, on Chrome's extensions page.
+  const ext = await context.newPage();
+  await ext.goto('chrome://extensions');
+  const ready = await popupFor(ext);
+  await ready.emulateMedia({ colorScheme: 'light' });
+  await ready.screenshot({ path: join(shots, 'light-6-ready-on-extensions-page.jpg'), scale: 'css', type: 'jpeg', quality: 82 });
+  await ready.emulateMedia({ colorScheme: 'dark' });
+  await ready.screenshot({ path: join(shots, 'dark-6-ready-on-extensions-page.jpg'), scale: 'css', type: 'jpeg', quality: 82 });
+  console.log('  6-ready-on-extensions-page.jpg');
 } finally {
   chmodSync(spaceDir, 0o755);
   await browser?.close().catch(() => undefined);
   chrome.kill();
   await sleep(1000);
-  rmSync(profile, { recursive: true, force: true });
+  // Only the screenshots stay: the temporary profile, library and support folder go.
+  rmSync(run, { recursive: true, force: true });
 }
