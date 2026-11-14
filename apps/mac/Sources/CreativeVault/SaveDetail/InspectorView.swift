@@ -69,7 +69,8 @@ struct InspectorView: View {
                                             Text(font.family).textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
                                             if !font.weights.isEmpty {
                                                 Text(font.weights.map(String.init).joined(separator: ", "))
-                                                    .font(CVFonts.mono(size: 12))
+                                                    .font(.system(size: 12, weight: .medium))
+                                                    .monospacedDigit()
                                                     .foregroundStyle(Theme.textTertiary)
                                             }
                                         }

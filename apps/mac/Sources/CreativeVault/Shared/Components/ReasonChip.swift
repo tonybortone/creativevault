@@ -1,7 +1,7 @@
 import CreativeVaultCore
 import SwiftUI
 
-/// Why a save matched a search, as a data chip: mono text in a hairline capsule, with the
+/// Why a save matched a search, as a data chip: system text in a hairline capsule, with the
 /// matched colour as a dot ("colour 96%", "font Inter 600", "text in image").
 struct ReasonChip: View {
     let reason: SearchReason
@@ -30,7 +30,8 @@ struct ReasonChip: View {
                     .foregroundStyle(Theme.textTertiary)
             }
             Text(reason.label)
-                .font(CVFonts.mono(size: 12))
+                .font(.system(size: 12, weight: .medium))
+                .monospacedDigit()
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
         }
