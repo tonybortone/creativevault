@@ -34,7 +34,7 @@ test.describe('capture', () => {
 
   test('picks a section with the mouse and keys, and saves its code and screenshot', async ({ page, startPicker, library }) => {
     await startPicker(page);
-    await page.locator('#hero h1').hover();
+    await page.locator('#hero h1').hover({ force: true });
     const label = page.getByTestId('cv-label');
     await expect(label).toContainText('Section ·');
     // ↑ goes to the parent: the whole hero.
@@ -88,17 +88,28 @@ test.describe('capture', () => {
 
   test('Escape stops picking and leaves the page as it was', async ({ page, startPicker }) => {
     await startPicker(page);
-    await page.locator('#hero h1').hover();
+    await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-creativevault]')).toHaveCount(0);
-    // Clicks reach the page again.
+    // Clicks reach the page again: no shield is left over it.
     await page.evaluate(() => document.getElementById('cta')!.addEventListener('click', (e) => e.preventDefault()));
     await page.locator('#cta').click();
   });
 
+  test('the page never enters its hover state while picking and saving', async ({ page, startPicker }) => {
+    await startPicker(page);
+    const cta = page.locator('#cta');
+    await cta.hover({ force: true });
+    await expect(page.getByTestId('cv-label')).toBeVisible();
+    expect(await cta.evaluate((el) => el.matches(':hover'))).toBe(false);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('cv-space-picker')).toBeVisible();
+    expect(await cta.evaluate((el) => el.matches(':hover'))).toBe(false);
+  });
+
   test('the Save to field shows where focus is', async ({ page, startPicker }) => {
     await startPicker(page);
-    await page.locator('#hero h1').hover();
+    await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
     const picker = page.getByTestId('cv-space-picker');
     await expect(picker.getByRole('combobox')).toBeFocused();
@@ -114,7 +125,7 @@ test.describe('capture', () => {
       document.addEventListener('click', () => (window as unknown as { clicks: number }).clicks++);
     });
     await startPicker(page);
-    await page.locator('.card').first().click();
+    await page.locator('.card').first().click({ force: true });
     await expect(page.getByTestId('cv-space-picker')).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { clicks: number }).clicks)).toBe(0);
     expect(page.url()).toContain('/landing.html');
@@ -123,7 +134,7 @@ test.describe('capture', () => {
   test('saves a hover animation with its timing', async ({ page, startPicker, library }) => {
     await startPicker(page);
     await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
-    await page.locator('#cta').hover();
+    await page.locator('#cta').hover({ force: true });
     await page.keyboard.press('Enter');
     await saveTo(page, 'Inspiration');
     await waitSaved(page);
@@ -141,16 +152,16 @@ test.describe('capture', () => {
   test('saves an image and an SVG icon', async ({ page, startPicker, library }) => {
     await startPicker(page);
     await page.keyboard.press('3'); // Image
-    await page.locator('#photo').hover();
+    await page.locator('#photo').hover({ force: true });
     await expect(page.getByTestId('cv-label')).toContainText('Image · 480 × 320');
-    await page.locator('#photo').click();
+    await page.locator('#photo').click({ force: true });
     await saveTo(page, 'Brand moodboard');
     await waitSaved(page);
 
     await page.waitForTimeout(1600);
     await startPicker(page);
     await page.keyboard.press('4'); // Icon
-    await page.locator('#icon-bolt').hover();
+    await page.locator('#icon-bolt').hover({ force: true });
     await page.keyboard.press('Enter');
     await saveTo(page, 'Brand moodboard');
     await waitSaved(page);
@@ -167,7 +178,7 @@ test.describe('capture', () => {
 
   test('stitches a part taller than the window', async ({ page, startPicker, library }) => {
     await startPicker(page);
-    await page.locator('#tall h2').hover();
+    await page.locator('#tall h2').hover({ force: true });
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
     await saveTo(page, 'Landing pages');
@@ -185,7 +196,7 @@ test.describe('capture', () => {
     await page.goto(`${server.origin}/fixed-header.html`);
     for (const id of ['short', 'tall']) {
       await startPicker(page);
-      await page.locator(`#${id}`).hover({ position: { x: 40, y: 120 } });
+      await page.locator(`#${id}`).hover({ position: { x: 40, y: 120 }, force: true });
       await page.keyboard.press('Enter');
       await saveTo(page, 'Inspiration');
       await waitSaved(page);
@@ -272,7 +283,7 @@ test.describe('capture', () => {
   test('shows why a save failed and saves on Try again', async ({ page, startPicker, failSaves, library }) => {
     failSaves('write_failed');
     await startPicker(page);
-    await page.locator('#hero h1').hover();
+    await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
     await saveTo(page, 'Inspiration');
     const card = page.getByTestId('cv-progress');
@@ -292,7 +303,7 @@ test.describe('capture', () => {
   test('picks another space when the space is gone, and keeps the save id', async ({ page, startPicker, failSaves, library }) => {
     failSaves('no_space');
     await startPicker(page);
-    await page.locator('#hero h1').hover();
+    await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
     await saveTo(page, 'Inspiration');
     // No dead end Try again: the picker comes back with fresh spaces.
@@ -315,7 +326,7 @@ test.describe('capture', () => {
   test('offers no Try again when the free saves are used', async ({ page, startPicker, failSaves }) => {
     failSaves('trial_ended');
     await startPicker(page);
-    await page.locator('#hero h1').hover();
+    await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
     await saveTo(page, 'Inspiration');
     const card = page.getByTestId('cv-progress');
@@ -326,7 +337,7 @@ test.describe('capture', () => {
   test('reads computed styles when the page CSS is on another origin', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/cross-origin.html`);
     await startPicker(page);
-    await page.locator('#hero h1').hover();
+    await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
     await saveTo(page, 'Inspiration');

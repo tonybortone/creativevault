@@ -50,7 +50,7 @@ test.describe('popup without the app', () => {
   test('explains the missing app when you try to save', async ({ page, server, startPicker }) => {
     await page.goto(`${server.origin}/landing.html`);
     await startPicker(page);
-    await page.locator('#hero h1').hover();
+    await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('cv-notice')).toContainText('CreativeVault app not found');
   });
@@ -85,7 +85,7 @@ test.describe('first use with an empty library', () => {
     await popup.close();
 
     await startPicker(page);
-    await page.locator('#hero h1').hover();
+    await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
     const picker = page.getByTestId('cv-space-picker');
     await expect(picker).toContainText('No spaces yet. Create one in the app.');

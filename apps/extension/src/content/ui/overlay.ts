@@ -11,6 +11,12 @@ export class Overlay {
   readonly passive: HTMLDivElement;
   /** Bars, pickers, cards, panels. */
   readonly layer: HTMLDivElement;
+  /**
+   * Takes the pointer while picking, so the page never enters its hover
+   * state and never sees the clicks. Transparent, and kept hit testable
+   * while the rest is hidden for a screenshot.
+   */
+  readonly shield: HTMLDivElement;
   private readonly live: HTMLDivElement;
 
   constructor() {
@@ -33,7 +39,8 @@ export class Overlay {
     this.passive = h('div', { class: 'cv-passive-layer' });
     this.layer = h('div', { class: 'cv-layer' });
     this.live = h('div', { class: 'cv-visually-hidden', role: 'status', 'aria-live': 'polite' });
-    this.root.append(style, this.passive, this.layer, this.live);
+    this.shield = h('div', { class: 'cv-shield', 'aria-hidden': 'true', hidden: true });
+    this.root.append(style, this.passive, this.shield, this.layer, this.live);
   }
 
   mount() {
@@ -56,6 +63,25 @@ export class Overlay {
   /** Is this event from inside our UI? */
   owns(event: Event): boolean {
     return event.composedPath().includes(this.host);
+  }
+
+  /** Is this event on the shield, so really meant for the page under it? */
+  onShield(event: Event): boolean {
+    return event.composedPath()[0] === this.shield;
+  }
+
+  showShield() {
+    this.shield.hidden = false;
+  }
+
+  hideShield() {
+    this.shield.hidden = true;
+  }
+
+  /** The topmost page element at a point, looking through our own UI. */
+  pageElementAt(x: number, y: number): Element | null {
+    for (const el of document.elementsFromPoint(x, y)) if (el !== this.host) return el;
+    return null;
   }
 
   /** Hides everything for a screenshot and waits until the page repainted. */

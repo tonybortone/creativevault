@@ -125,6 +125,7 @@ export class Controller {
     this.card = null;
     this.current = null;
     this.downStack = [];
+    this.overlay.hideShield();
     this.overlay.clear();
     this.overlay.unmount();
     this.state = 'idle';
@@ -151,6 +152,8 @@ export class Controller {
     this.reset();
     this.state = 'picking';
     this.mode = mode;
+    // Stays up through Save to and the save, so the screenshot never shows hover.
+    this.overlay.showShield();
     this.highlight = new Highlight(this.overlay.passive);
     this.bar = new CaptureBar(
       (item) => this.chooseBarItem(item),
@@ -167,7 +170,7 @@ export class Controller {
     this.listen('keydown', (e) => this.onKey(e as KeyboardEvent));
     for (const type of BLOCKING_EVENTS) this.listen(type, (e) => this.onPointer(e as MouseEvent));
 
-    const start = targetFor(document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 3), mode);
+    const start = targetFor(this.overlay.pageElementAt(window.innerWidth / 2, window.innerHeight / 3), mode);
     if (start) this.setCurrent(start);
     this.overlay.announce(
       `Picking a ${MODE_LABEL[mode].toLowerCase()}. Move the mouse or use the arrow keys. Enter saves, Escape stops, Tab goes to the capture bar.`,
@@ -196,9 +199,14 @@ export class Controller {
     this.highlight?.show(el, text, { hint: this.state === 'picking' });
   }
 
+  /** Our own UI, except the shield, which stands in for the page. */
+  private ownUi(e: Event): boolean {
+    return this.overlay.owns(e) && !this.overlay.onShield(e);
+  }
+
   private onMove(e: MouseEvent) {
-    if (this.state !== 'picking' || this.overlay.owns(e)) return;
-    const el = targetFor(document.elementFromPoint(e.clientX, e.clientY), this.mode);
+    if (this.state !== 'picking' || this.ownUi(e)) return;
+    const el = targetFor(this.overlay.pageElementAt(e.clientX, e.clientY), this.mode);
     if (el && el !== this.current) {
       this.downStack = [];
       this.setCurrent(el);
@@ -206,12 +214,13 @@ export class Controller {
   }
 
   private onPointer(e: MouseEvent) {
-    if (this.state !== 'picking' || this.overlay.owns(e) || !e.isTrusted) return;
-    // Clicks while picking choose a part; the page never sees them.
+    if (!e.isTrusted || this.ownUi(e)) return;
+    // Clicks on the shield never reach the page, in any state.
+    if (this.state !== 'picking' && !this.overlay.onShield(e)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (e.type === 'click' && e.button === 0) {
-      const el = targetFor(document.elementFromPoint(e.clientX, e.clientY), this.mode) ?? this.current;
+    if (this.state === 'picking' && e.type === 'click' && e.button === 0) {
+      const el = targetFor(this.overlay.pageElementAt(e.clientX, e.clientY), this.mode) ?? this.current;
       if (el) {
         if (el !== this.current) this.setCurrent(el);
         this.select();

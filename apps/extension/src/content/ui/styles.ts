@@ -27,6 +27,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-layer > * { pointer-events: auto; }
 .cv-passive-layer { position: fixed; inset: 0; pointer-events: none; }
 .cv-passive-layer * { pointer-events: none !important; }
+.cv-shield { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; background: transparent; visibility: visible; }
+.cv-shield[hidden] { display: none; }
 
 /* Selection ---------------------------------------------------------- */
 .cv-hl {
