@@ -14,7 +14,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [['list']],
   use: {
-    trace: 'retain-on-failure',
+    // Traces are large and the tests run their own browser; screenshots are enough.
+    trace: 'off',
     screenshot: 'only-on-failure',
   },
 });

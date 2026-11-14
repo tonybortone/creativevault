@@ -188,7 +188,7 @@ async function main() {
   rmSync(profile, { recursive: true, force: true });
 
   const lines = [
-    '| Target | CSS | Rules used | HTML | CSS size | Screenshot (PNG, WebP) | Re-render mismatch | Capture time |',
+    '| Target | CSS | Rules used | HTML | CSS size | Screenshot (PNG, WebP) | Render difference | Capture time |',
     '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ...results
       .filter((r) => !r.error && !r.name.startsWith('motion'))
