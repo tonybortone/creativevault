@@ -4,6 +4,14 @@ import { existsSync, rmSync } from 'node:fs';
 import { test, expect, readLibrary, realHost } from './fixtures';
 
 test.describe('popup', () => {
+  test('fits Chrome\'s popup without scrolling', async ({ page, server, openPopup }) => {
+    await page.goto(`${server.origin}/landing.html`);
+    const popup = await openPopup(page);
+    const size = await popup.evaluate(() => ({ h: document.documentElement.scrollHeight, w: document.documentElement.scrollWidth }));
+    expect(size.h).toBeLessThanOrEqual(600);
+    expect(size.w).toBeLessThanOrEqual(380);
+  });
+
   test('is ready when the app answers, and lists the one click saves', async ({ page, server, openPopup }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);

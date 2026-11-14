@@ -268,7 +268,8 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
       }, url);
       expect(tabId, `tab for ${url}`).not.toBeNull();
       const popup = await context.newPage();
-      await popup.setViewportSize({ width: 360, height: 640 });
+      // Chrome's popup: as wide as the body (380 px), at most 600 px tall.
+      await popup.setViewportSize({ width: 380, height: 600 });
       await popup.goto(`chrome-extension://${extensionId}/popup/index.html?tab=${tabId}`);
       if (options.waitUntilReady !== false) await popup.locator('#app:not([aria-busy])').waitFor();
       return popup;

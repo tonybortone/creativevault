@@ -29,7 +29,11 @@ ${scope} {
   --cv-accent-blue-strong: var(--cv-accent-blue-text);
   --cv-accent-green-strong: var(--cv-accent-green-text);
   --cv-scrim: color-mix(in srgb, var(--cv-surface-toast) 45%, transparent);
+  /* One motion language: one curve, three lengths. */
   --cv-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --cv-fast: 160ms;
+  --cv-move: 220ms;
+  --cv-slide: 280ms;
 }
 @media (prefers-color-scheme: dark) {
   ${darkScope} {
