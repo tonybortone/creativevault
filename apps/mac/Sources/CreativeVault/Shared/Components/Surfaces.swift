@@ -144,24 +144,63 @@ struct DialogIcon: View {
     }
 }
 
-/// A coloured folder, like a Finder tag.
-struct FolderIcon: View {
+/// The back of a folder: the body with a tab on the top left and a soft S shoulder.
+struct FolderBackShape: Shape {
+    /// Tab width, as a share of the width.
+    var tab: CGFloat = 0.40
+    /// Tab height, as a share of the height.
+    var lip: CGFloat = 0.16
+    var radius: CGFloat
+
+    func path(in r: CGRect) -> Path {
+        let tw = r.width * tab, th = r.height * lip, s = th * 0.9
+        let corner = min(radius, r.height / 2, r.width / 2)
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.minY + corner))
+        p.addArc(tangent1End: CGPoint(x: r.minX, y: r.minY), tangent2End: CGPoint(x: r.minX + tw, y: r.minY), radius: corner * 0.8)
+        p.addLine(to: CGPoint(x: r.minX + tw - s, y: r.minY))
+        p.addCurve(to: CGPoint(x: r.minX + tw + s, y: r.minY + th),
+                   control1: CGPoint(x: r.minX + tw, y: r.minY),
+                   control2: CGPoint(x: r.minX + tw, y: r.minY + th))
+        p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.minY + th), tangent2End: CGPoint(x: r.maxX, y: r.maxY), radius: corner)
+        p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.maxY), tangent2End: CGPoint(x: r.minX, y: r.maxY), radius: corner)
+        p.addArc(tangent1End: CGPoint(x: r.minX, y: r.maxY), tangent2End: CGPoint(x: r.minX, y: r.minY), radius: corner)
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// A space or folder, drawn as one shape in two layers in the space's own tones: a back
+/// plate with a tab (soft) and a front flap (solid, with a faint inner edge so yellow and
+/// teal keep an outline on white). Open, the flap tips toward you; as a drop target it tips
+/// further and the folder grows. Reduced motion: no tilt or growth, a shorter flap when open.
+struct FolderGlyph: View {
     let colour: SpaceColour
     var size: CGFloat = 16
-    var open = false
+    var isOpen = false
+    var isTargeted = false
+    @Environment(\.cvReduceMotion) private var reduceMotion
 
     var body: some View {
-        Image(systemName: "folder.fill")
-            .font(.system(size: size * 0.85))
-            .foregroundStyle(open ? colour.tones.tint : colour.tones.soft)
-            .overlay {
-                Image(systemName: open ? "folder.badge.plus" : "folder")
-                    .font(.system(size: size * 0.85))
-                    .foregroundStyle(colour.tones.solid)
-            }
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        let tones = colour.tones
+        let height = size * 0.82, radius = size * 0.19
+        let flap = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack(alignment: .bottom) {
+            FolderBackShape(radius: radius).fill(tones.soft)
+            flap.fill(tones.solid)
+                .overlay(flap.strokeBorder(tones.text.opacity(0.3), lineWidth: 0.5))
+                .frame(height: height * (reduceMotion && isOpen ? 0.6 : 0.74))
+                .rotation3DEffect(.degrees(-tilt), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.6)
+        }
+        .frame(width: size, height: height)
+        .frame(width: size, height: size)
+        .scaleEffect(isTargeted && !reduceMotion ? 1.15 : 1)
+        .animation(Motion.animation(reduceMotion), value: isOpen)
+        .animation(Motion.animation(reduceMotion), value: isTargeted)
+        .accessibilityHidden(true)
     }
+
+    private var tilt: Double { reduceMotion ? 0 : (isTargeted ? 34 : isOpen ? 22 : 0) }
 }
 
 /// The CreativeVault app icon, drawn in code: stacked cards on a gradient tile.

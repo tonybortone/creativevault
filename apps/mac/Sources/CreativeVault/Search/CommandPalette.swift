@@ -225,7 +225,7 @@ struct CommandPalette: View {
                 Kbd(keys: "⌘N")
             case .capture:
                 Image(systemName: "scope").frame(width: 24).foregroundStyle(Theme.textSecondary)
-                Text("Capture in Chrome").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
+                Text("Open \(model.browserName) to capture").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
                 Spacer()
                 // The app's own shortcut for this command (Library › Capture in Chrome).
                 Kbd(keys: "⌥⌘C")

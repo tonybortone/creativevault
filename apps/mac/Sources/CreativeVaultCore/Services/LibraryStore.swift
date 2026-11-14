@@ -7,6 +7,7 @@ public enum LibraryError: Error, Equatable, LocalizedError {
     case invalidName(String)
     case writeFailed(String)
     case fileTooBig(String)
+    case folderExists(String)
     /// The disk that holds the library has no room for the save.
     case diskFull(needed: Int64, free: Int64)
 
@@ -16,7 +17,8 @@ public enum LibraryError: Error, Equatable, LocalizedError {
         case .spaceNotFound(let folder): "There is no space called \(folder)."
         case .spaceExists(let name): "A space called \(name) already exists."
         case .invalidName(let name): "\(name) can't be used as a name."
-        case .writeFailed(let reason): "Could not write the save: \(reason)"
+        case .writeFailed(let reason): "Couldn't write the save: \(reason)"
+        case .folderExists(let name): "This space already has a folder called \(name)."
         case .fileTooBig(let name): "\(name) is larger than \(LibraryStore.maxImportBytes / 1_000_000) MB, the most that can be imported."
         case .diskFull(let needed, let free):
             "The disk that holds your library is almost full: \(DiskSpace.text(free)) is free, and this save needs \(DiskSpace.text(needed)) plus \(DiskSpace.text(DiskSpace.saveMargin)) to spare. Free up some space, then save again."
@@ -402,17 +404,95 @@ public final class LibraryStore: @unchecked Sendable {
         return updated
     }
 
-    /// Moves a save folder to another space and updates its `space`.
+    /// Moves a save folder to another space, or into one of its folders (`subfolder`, which
+    /// must already exist), and updates its `space`. Already there: nothing changes.
     @discardableResult
-    public func move(_ item: SavedItem, toSpace folder: String) throws -> SavedItem {
+    public func move(_ item: SavedItem, toSpace folder: String, subfolder: String? = nil) throws -> SavedItem {
         guard spaceExists(folder) else { throw LibraryError.spaceNotFound(folder) }
-        if folder == item.spaceFolder && item.subfolder == nil { return item }
-        let destination = uniqueURL(in: spacesURL.appendingPathComponent(folder), name: item.folderURL.lastPathComponent)
+        if folder == item.spaceFolder && item.subfolder == subfolder { return item }
+        let space = spacesURL.appendingPathComponent(folder, isDirectory: true)
+        var parent = space
+        if let subfolder {
+            guard FolderNames.isSafeComponent(subfolder) else { throw LibraryError.invalidName(subfolder) }
+            parent = space.appendingPathComponent(subfolder, isDirectory: true)
+            guard isRealFolder(parent, inside: space) else { throw LibraryError.notFound(subfolder) }
+        }
+        let destination = uniqueURL(in: parent, name: item.folderURL.lastPathComponent)
         try fm.moveItem(at: item.folderURL, to: destination)
         var save = item.save
         save.space = folder
         try writeSaveJSON(save, in: destination)
-        return SavedItem(save: save, folderURL: destination, spaceFolder: folder, subfolder: nil)
+        return SavedItem(save: save, folderURL: destination, spaceFolder: folder, subfolder: subfolder)
+    }
+
+    // MARK: Folders inside spaces
+
+    /// Makes a folder inside a space. Its folder name is a slug of `name` ("Dark heroes" is
+    /// dark-heroes), unique among the space's folders and saves. Returns that folder name.
+    @discardableResult
+    public func createFolder(named name: String, inSpace space: String) throws -> String {
+        guard spaceExists(space) else { throw LibraryError.spaceNotFound(space) }
+        let slug = try folderSlug(name)
+        let spaceURL = spacesURL.appendingPathComponent(space, isDirectory: true)
+        guard !fm.fileExists(atPath: spaceURL.appendingPathComponent(slug).path) else {
+            throw LibraryError.folderExists(name.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        try fm.createDirectory(at: spaceURL.appendingPathComponent(slug, isDirectory: true), withIntermediateDirectories: false)
+        return slug
+    }
+
+    /// Renames a folder of a space, keeping every save inside it. Returns the new folder name.
+    @discardableResult
+    public func renameFolder(_ folder: String, inSpace space: String, to name: String) throws -> String {
+        let url = try folderURL(folder, inSpace: space)
+        let slug = try folderSlug(name)
+        if slug == folder { return folder }
+        let destination = url.deletingLastPathComponent().appendingPathComponent(slug, isDirectory: true)
+        guard !fm.fileExists(atPath: destination.path) else {
+            throw LibraryError.folderExists(name.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        try fm.moveItem(at: url, to: destination)
+        return slug
+    }
+
+    /// Moves a folder of a space, with its saves, to the macOS Trash.
+    @discardableResult
+    public func trashFolder(_ folder: String, inSpace space: String) throws -> URL? {
+        try trasher(try folderURL(folder, inSpace: space))
+    }
+
+    private func folderSlug(_ name: String) throws -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let slug = FolderNames.slug(trimmed)
+        guard !trimmed.isEmpty, !slug.isEmpty, FolderNames.isSafeComponent(slug) else { throw LibraryError.invalidName(name) }
+        return slug
+    }
+
+    private func folderURL(_ folder: String, inSpace space: String) throws -> URL {
+        guard spaceExists(space) else { throw LibraryError.spaceNotFound(space) }
+        guard FolderNames.isSafeComponent(folder) else { throw LibraryError.invalidName(folder) }
+        let spaceURL = spacesURL.appendingPathComponent(space, isDirectory: true)
+        let url = spaceURL.appendingPathComponent(folder, isDirectory: true)
+        guard isRealFolder(url, inside: spaceURL), !fm.fileExists(atPath: url.appendingPathComponent("save.json").path) else {
+            throw LibraryError.notFound(folder)
+        }
+        return url
+    }
+
+    /// Puts a save folder back from the Trash where it was, for Undo. When something already
+    /// sits at that place, it comes back next to it under a unique name. Only places inside
+    /// this library's spaces are accepted.
+    @discardableResult
+    public func restore(trashed: URL, to original: URL) throws -> URL {
+        let spaces = spacesURL.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        let parent = original.standardizedFileURL.deletingLastPathComponent()
+        guard (parent.resolvingSymlinksInPath().standardizedFileURL.path + "/").hasPrefix(spaces), fm.fileExists(atPath: trashed.path) else {
+            throw LibraryError.notFound(original.lastPathComponent)
+        }
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        let destination = fm.fileExists(atPath: original.path) ? uniqueURL(in: parent, name: original.lastPathComponent) : original.standardizedFileURL
+        try fm.moveItem(at: trashed, to: destination)
+        return destination
     }
 
     /// Copies a save with a new id and " copy" added to its title. The copy is staged with its

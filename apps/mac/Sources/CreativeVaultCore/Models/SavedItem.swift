@@ -136,6 +136,13 @@ public struct LibrarySnapshot: Sendable {
 
     public func space(_ folder: String) -> Space? { spaces.first { $0.folder == folder } }
     public func item(id: String) -> SavedItem? { items.first { $0.id == id } }
+
+    /// The save whose folder `url` is (a card dragged out of the grid), resolving symlinks
+    /// and `..`. Nil for any other file or folder.
+    public func item(atFolder url: URL) -> SavedItem? {
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        return items.first { $0.folderURL.standardizedFileURL.resolvingSymlinksInPath().path == path }
+    }
 }
 
 /// Which saves a page shows.

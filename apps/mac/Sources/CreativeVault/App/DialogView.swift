@@ -14,14 +14,16 @@ struct DialogView: View {
     @ViewBuilder
     private var content: some View {
         switch dialog {
-        case .delete(let item): DeleteSaveDialog(item: item)
         case .deleteAll: DeleteAllDialog()
         case .trialEnded: TrialEndedDialog()
         case .licenceKey: LicenceKeyDialog()
         case .newSpace: SpaceNameDialog(space: nil)
         case .renameSpace(let space): SpaceNameDialog(space: space)
         case .addPost: AddPostDialog()
-        case .connectAI(let app): ConnectAIDialog(highlighted: app)
+        case .trashSpace(let space): TrashSpaceDialog(space: space)
+        case .newFolder(let space): FolderNameDialog(space: space)
+        case .trashFolder(let space, let folder): TrashFolderDialog(space: space, folder: folder)
+        case .renameSave(let item): RenameSaveDialog(item: item)
         }
     }
 
@@ -30,43 +32,156 @@ struct DialogView: View {
     }
 }
 
-/// 12 Delete a save.
-struct DeleteSaveDialog: View {
+/// Move space to Trash: it takes every save in the space with it, so it asks first.
+struct TrashSpaceDialog: View {
     @Environment(AppModel.self) private var model
-    let item: SavedItem
+    let space: Space
     @FocusState private var focus: Bool
 
     var body: some View {
         DialogCard {
             DialogIcon(symbol: "trash", tones: .red)
                 .padding(.bottom, 16)
-            Text("Delete \u{201C}\(item.title)\u{201D}?")
+            Text(space.saveCount == 0 ? "Move \u{201C}\(space.name)\u{201D} to the Trash?" : "Move \u{201C}\(space.name)\u{201D} and its \(Formatting.saves(space.saveCount)) to the Trash?")
                 .textStyle(.headline)
                 .foregroundStyle(Theme.textPrimary)
-                .lineLimit(2)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 12)
-            Text("It moves to the Trash on your Mac. You can bring it back from there.")
+            Text("You can bring them back from the Trash.")
                 .textStyle(.labelRegular)
                 .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 20)
             HStack(spacing: 12) {
                 Spacer()
                 Button("Cancel") { withCVAnimation { model.dialog = nil } }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
                     .keyboardShortcut(.cancelAction)
+                    .focused($focus)
                 Button {
                     withCVAnimation { model.dialog = nil }
-                    model.delete(item)
+                    model.trashSpace(space)
                 } label: {
-                    Label("Delete", systemImage: "trash")
+                    Label("Move to Trash", systemImage: "trash")
                 }
                 .buttonStyle(PillButtonStyle(kind: .danger))
-                .keyboardShortcut(.defaultAction)
-                .focused($focus)
             }
         }
         .onAppear { focus = true }
+    }
+}
+
+/// New Folder in a space.
+struct FolderNameDialog: View {
+    @Environment(AppModel.self) private var model
+    let space: Space
+    @ViewState private var name = ""
+    @FocusState private var focus: Bool
+
+    var body: some View {
+        DialogCard(width: 400) {
+            Text("New folder")
+                .textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 8)
+            Text("Folders keep \(space.name) tidy.")
+                .textStyle(.labelRegular).foregroundStyle(Theme.textSecondary).padding(.bottom, 16)
+            CVTextField(placeholder: "Folder name", text: $name, focused: focus)
+                .focused($focus)
+                .onSubmit(submit)
+                .padding(.bottom, 20)
+            HStack(spacing: 12) {
+                Spacer()
+                Button("Cancel") { withCVAnimation { model.dialog = nil } }
+                    .buttonStyle(PillButtonStyle(kind: .secondary))
+                    .keyboardShortcut(.cancelAction)
+                Button("Make folder", action: submit)
+                    .buttonStyle(PillButtonStyle(kind: .primary))
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .onAppear { focus = true }
+    }
+
+    private func submit() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        withCVAnimation { model.dialog = nil }
+        model.createFolder(named: trimmed, in: space)
+    }
+}
+
+/// Move folder to Trash: it takes the saves inside with it, so it asks first.
+struct TrashFolderDialog: View {
+    @Environment(AppModel.self) private var model
+    let space: Space
+    let folder: SpaceFolder
+    @FocusState private var focus: Bool
+
+    var body: some View {
+        DialogCard {
+            DialogIcon(symbol: "trash", tones: .red).padding(.bottom, 16)
+            Text(folder.saveCount == 0 ? "Move the folder \u{201C}\(folder.displayName)\u{201D} to the Trash?" : "Move \u{201C}\(folder.displayName)\u{201D} and its \(Formatting.saves(folder.saveCount)) to the Trash?")
+                .textStyle(.headline).foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 12)
+            Text("You can bring them back from the Trash.")
+                .textStyle(.labelRegular).foregroundStyle(Theme.textSecondary).padding(.bottom, 20)
+            HStack(spacing: 12) {
+                Spacer()
+                Button("Cancel") { withCVAnimation { model.dialog = nil } }
+                    .buttonStyle(PillButtonStyle(kind: .secondary))
+                    .keyboardShortcut(.cancelAction)
+                    .focused($focus)
+                Button {
+                    withCVAnimation { model.dialog = nil }
+                    model.trashFolder(folder, in: space)
+                } label: {
+                    Label("Move to Trash", systemImage: "trash")
+                }
+                .buttonStyle(PillButtonStyle(kind: .danger))
+            }
+        }
+        .onAppear { focus = true }
+    }
+}
+
+/// Rename a save from its menu.
+struct RenameSaveDialog: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+    @ViewState private var title = ""
+    @FocusState private var focus: Bool
+
+    var body: some View {
+        DialogCard(width: 400) {
+            Text("Rename save")
+                .textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 16)
+            CVTextField(placeholder: "Title", text: $title, focused: focus)
+                .focused($focus)
+                .onSubmit(submit)
+                .padding(.bottom, 20)
+            HStack(spacing: 12) {
+                Spacer()
+                Button("Cancel") { withCVAnimation { model.dialog = nil } }
+                    .buttonStyle(PillButtonStyle(kind: .secondary))
+                    .keyboardShortcut(.cancelAction)
+                Button("Rename", action: submit)
+                    .buttonStyle(PillButtonStyle(kind: .primary))
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .onAppear {
+            title = item.title
+            focus = true
+        }
+    }
+
+    private func submit() {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        withCVAnimation { model.dialog = nil }
+        model.rename(item, to: trimmed)
     }
 }
 

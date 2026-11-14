@@ -6,6 +6,7 @@ import SwiftUI
 struct SearchResultsPage: View {
     @Environment(AppModel.self) private var model
     let query: ResultsQuery
+    @FocusState private var focused: String?
 
     private var hits: [SearchHit] {
         _ = model.searchRevision
@@ -50,9 +51,12 @@ struct SearchResultsPage: View {
                     if hits.isEmpty {
                         emptyState
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 420), spacing: 32, alignment: .top)], alignment: .leading, spacing: 28) {
+                        let size = model.cardSize
+                        let items = hits.map(\.item)
+                        // Best match first: the page's sort does not apply here.
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: size.minimum, maximum: size.maximum), spacing: size.spacing, alignment: .top)], alignment: .leading, spacing: size.rowSpacing) {
                             ForEach(hits) { hit in
-                                SaveCard(item: hit.item, reason: hit.reason)
+                                SaveCard(item: hit.item, items: items, focused: $focused, reason: hit.reason)
                             }
                         }
                     }

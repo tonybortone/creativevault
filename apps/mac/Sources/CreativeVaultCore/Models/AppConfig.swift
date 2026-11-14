@@ -88,6 +88,11 @@ public struct AppConfig: Codable, Hashable, Sendable {
     public var profileName: String?
     /// Banners and notices the user closed.
     public var dismissedNotices: [String]
+    /// The library's view and grid card size, remembered between launches.
+    public var viewMode: ViewMode
+    public var cardSize: CardSize
+    /// Each page's sort, by `SaveSort.pageKey`. Pages sorted newest first are left out.
+    public var sorts: [String: SaveSort]
 
     public init(
         libraryPath: String? = nil,
@@ -95,7 +100,10 @@ public struct AppConfig: Codable, Hashable, Sendable {
         theme: Theme = .auto,
         colourfulPreviews: Bool = true,
         profileName: String? = nil,
-        dismissedNotices: [String] = []
+        dismissedNotices: [String] = [],
+        viewMode: ViewMode = .grid,
+        cardSize: CardSize = .medium,
+        sorts: [String: SaveSort] = [:]
     ) {
         self.libraryPath = libraryPath
         self.setupComplete = setupComplete
@@ -103,10 +111,13 @@ public struct AppConfig: Codable, Hashable, Sendable {
         self.colourfulPreviews = colourfulPreviews
         self.profileName = profileName
         self.dismissedNotices = dismissedNotices
+        self.viewMode = viewMode
+        self.cardSize = cardSize
+        self.sorts = sorts
     }
 
     enum CodingKeys: String, CodingKey {
-        case libraryPath, setupComplete, theme, colourfulPreviews, profileName, dismissedNotices
+        case libraryPath, setupComplete, theme, colourfulPreviews, profileName, dismissedNotices, viewMode, cardSize, sorts
     }
 
     public init(from decoder: Decoder) throws {
@@ -117,6 +128,10 @@ public struct AppConfig: Codable, Hashable, Sendable {
         colourfulPreviews = try c.decodeIfPresent(Bool.self, forKey: .colourfulPreviews) ?? true
         profileName = try c.decodeIfPresent(String.self, forKey: .profileName)
         dismissedNotices = try c.decodeIfPresent([String].self, forKey: .dismissedNotices) ?? []
+        // A value from a newer app falls back to the default instead of losing the config.
+        viewMode = (try? c.decodeIfPresent(ViewMode.self, forKey: .viewMode)) ?? .grid
+        cardSize = (try? c.decodeIfPresent(CardSize.self, forKey: .cardSize)) ?? .medium
+        sorts = (try? c.decodeIfPresent([String: SaveSort].self, forKey: .sorts)) ?? [:]
     }
 
     public var libraryURL: URL? { libraryPath.map { URL(fileURLWithPath: $0, isDirectory: true) } }

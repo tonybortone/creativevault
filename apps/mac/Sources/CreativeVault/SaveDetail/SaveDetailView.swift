@@ -42,7 +42,7 @@ struct SaveDetailView: View {
             }
         }
         .onExitCommand { model.closeDetail() }
-        .onDeleteCommand { model.requestDelete(item) }
+        .onDeleteCommand { model.delete(item) }
         .background {
             // Escape closes even when nothing has keyboard focus; dialogs and search keep theirs.
             Button("Close") { model.closeDetail() }
@@ -112,7 +112,7 @@ private struct SectionDetail: View {
     let item: SavedItem
     @ViewState private var tab: Tab = .preview
 
-    enum Tab { case preview, code }
+    enum Tab { case preview, live, code }
 
     private var hasCode: Bool { item.htmlURL != nil || item.cssURL != nil }
 
@@ -122,6 +122,9 @@ private struct SectionDetail: View {
             if item.kind == .section || hasCode {
                 HStack(spacing: 8) {
                     Pill(title: item.kind == .page ? "Page" : "Preview", isSelected: tab == .preview, size: .small) { withCVAnimation { tab = .preview } }
+                    Pill(title: "Live", isSelected: tab == .live, size: .small) { withCVAnimation { tab = .live } }
+                        .disabled(item.htmlURL == nil)
+                        .help(item.htmlURL == nil ? "This save has no HTML to render" : "The saved code, rendered, at any width")
                     Pill(title: "Code", isSelected: tab == .code, size: .small) { withCVAnimation { tab = .code } }
                         .disabled(!hasCode)
                 }
@@ -131,6 +134,7 @@ private struct SectionDetail: View {
             switch tab {
             case .preview where item.kind == .page: WebsitePanel(item: item)
             case .preview: PreviewCard(item: item)
+            case .live: LiveView(item: item)
             case .code: CodeView(item: item)
             }
         }
@@ -314,10 +318,21 @@ private struct FontRow: View {
         panel.canCreateDirectories = true
         panel.prompt = "Save here"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
+        // Only what was really copied is reported. A file of the same name is never replaced.
+        var copied = 0
+        var failed: [String] = []
         for file in files {
-            try? FileManager.default.copyItem(at: file, to: folder.appendingPathComponent(file.lastPathComponent))
+            do {
+                try FileManager.default.copyItem(at: file, to: folder.appendingPathComponent(file.lastPathComponent))
+                copied += 1
+            } catch {
+                failed.append(file.lastPathComponent)
+            }
         }
-        model.show(Toast(style: .success, message: "Saved \(Formatting.plural(files.count, "file"))"))
+        if copied > 0 { model.show(Toast(style: .success, message: "Saved \(Formatting.plural(copied, "file"))")) }
+        if !failed.isEmpty {
+            model.showError("Could not save \(failed.joined(separator: ", ")). A file with that name may already be in the folder.")
+        }
     }
 }
 

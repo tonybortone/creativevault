@@ -7,11 +7,15 @@ struct LibraryPage: View {
     let filter: LibraryFilter
 
     private var allItems: [SavedItem] { model.items(for: filter) }
-    private var items: [SavedItem] { allItems.filter { model.kindFilter.matches($0.kind) } }
-    /// Saves still arriving from iCloud on this page. Their kind is not known yet, so a
-    /// kinds filter other than All hides them.
+    /// After the kinds chip and the opened pile, in the page's sort (worked out in the model).
+    private var items: [SavedItem] { model.shownItems(for: filter) }
+    /// Saves still arriving from iCloud on this page. Their kind and site are not known yet,
+    /// so a kinds chip other than All or an opened pile hides them.
     private var allPending: [PendingSave] { model.snapshot.pending(in: filter) }
-    private var pending: [PendingSave] { model.kindFilter == .all ? allPending : [] }
+    private var pending: [PendingSave] { model.kindFilter == .all && model.siteFilter == nil ? allPending : [] }
+    /// The first save at the top of the scroll view, kept in place when the card size or
+    /// the view changes.
+    @ViewState private var topEntry: String?
 
     private var space: Space? {
         switch filter {
@@ -23,47 +27,79 @@ struct LibraryPage: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelToolbar(title: title, onBack: backAction) {
+                if model.viewMode != .stack { SortMenu(filter: filter) }
                 ViewModeSwitch()
                 CaptureButton()
             }
             if case .space = filter, let space, allItems.isEmpty, allPending.isEmpty, space.folders.isEmpty {
                 EmptySpaceView(space: space)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
-                        heading
-                        notices
-                        if case .space = filter, let space, !space.folders.isEmpty {
-                            FoldersSection(space: space)
-                            SectionLabel(title: "Saves")
-                        }
-                        if filter == .all && model.snapshot.items.isEmpty && allPending.isEmpty {
-                            NothingSavedYet()
-                                .padding(.top, 60)
-                        } else {
-                            KindsFilterBar(items: allItems)
-                            if items.isEmpty && pending.isEmpty {
-                                NoMatchesView(filter: filter, hasAny: !allItems.isEmpty || !allPending.isEmpty)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 24) {
+                            heading
+                            notices
+                            if case .space = filter, let space, !space.folders.isEmpty {
+                                FoldersSection(space: space)
+                                SectionLabel(title: "Saves")
+                            }
+                            if filter == .all && model.snapshot.items.isEmpty && allPending.isEmpty {
+                                NothingSavedYet()
+                                    .padding(.top, 60)
                             } else {
-                                switch model.viewMode {
-                                case .grid: SaveGrid(items: items, pending: pending)
-                                case .list: SaveList(items: items, pending: pending)
-                                case .stack: SaveStacks(items: items)
+                                KindsFilterBar(items: allItems)
+                                if items.isEmpty && pending.isEmpty {
+                                    NoMatchesView(filter: filter, hasAny: !allItems.isEmpty || !allPending.isEmpty)
+                                } else {
+                                    switch model.viewMode {
+                                    case .grid: SaveGrid(items: items, pending: pending, sort: model.sort(for: filter))
+                                    case .list: SaveList(items: items, pending: pending, filter: filter)
+                                    case .stack: SaveStacks(items: items)
+                                    }
                                 }
                             }
                         }
+                        .padding(.horizontal, 32)
+                        .padding(.top, 8)
+                        .padding(.bottom, 32)
+                        // A click on the page around the saves clears the selection; a right
+                        // click offers the page's own actions.
+                        .background(
+                            Color.clear.contentShape(Rectangle())
+                                .onTapGesture { model.clearSelection() }
+                                .contextMenu { PageMenuItems(filter: filter, space: space) }
+                        )
                     }
-                    .padding(.horizontal, 32)
-                    .padding(.top, 8)
-                    .padding(.bottom, 32)
+                    .scrollIndicators(.automatic)
+                    .scrollPosition(id: $topEntry, anchor: .top)
+                    .onChange(of: model.cardSize) { keepTop(proxy) }
+                    .onChange(of: model.viewMode) { keepTop(proxy) }
+                    .simultaneousGesture(pinch)
                 }
-                .scrollIndicators(.automatic)
             }
         }
     }
 
+    /// After a size or view change, the save that was at the top stays at the top. At the top
+    /// of the page nothing moves, so the heading stays in view.
+    private func keepTop(_ proxy: ScrollViewProxy) {
+        guard let id = topEntry, id != items.first.map({ "save-\($0.id)" }) else { return }
+        Task { @MainActor in proxy.scrollTo(id, anchor: .top) }
+    }
+
+    /// Pinch out for larger cards, in for smaller, one step per pinch, in the Grid.
+    private var pinch: some Gesture {
+        MagnifyGesture()
+            .onEnded { value in
+                guard model.viewMode == .grid else { return }
+                if value.magnification > 1.15 { model.stepCardSize(larger: true) }
+                else if value.magnification < 0.87 { model.stepCardSize(larger: false) }
+            }
+    }
+
     private var backAction: (() -> Void)? {
-        switch filter {
+        if model.siteFilter != nil { return { model.closePile() } }
+        return switch filter {
         case .folder(let folder, _): { model.route = .library(.space(folder)) }
         case .website: { model.route = .websites }
         default: nil
@@ -106,7 +142,7 @@ struct LibraryPage: View {
 
     @ViewBuilder
     private var heading: some View {
-        PageHeading(title: title, subtitle: subtitle) {
+        PageHeading(title: title, subtitle: subtitle, glyph: space?.colour) {
             if let space, case .space = filter {
                 Menu {
                     SpaceMenuItems(space: space)
@@ -155,7 +191,8 @@ struct LibraryPage: View {
     }
 }
 
-/// All, Sections, Animations, Images, Icons, Fonts, Colours.
+/// All, Sections, Animations, Images, Icons, Fonts, Colours, and the website of an opened
+/// Stack pile as one more chosen pill with a close mark.
 struct KindsFilterBar: View {
     @Environment(AppModel.self) private var model
     let items: [SavedItem]
@@ -168,13 +205,40 @@ struct KindsFilterBar: View {
                 }
                 .accessibilityValue("\(items.filter { filter.matches($0.kind) }.count) saves")
             }
+            if let site = model.siteFilter {
+                Pill(title: site, isSelected: true, trailingSymbol: "xmark") { model.closePile() }
+                    .help("Show every website again")
+                    .accessibilityLabel("\(site), filter")
+                    .accessibilityHint("Removes the filter and goes back to Stack")
+                    .transition(.opacity)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Kinds")
     }
 }
 
-/// The folders inside a space, as cards.
+/// The right click menu of the page around the saves: New Folder in a space, Import Files,
+/// Sort By and View As.
+struct PageMenuItems: View {
+    @Environment(AppModel.self) private var model
+    let filter: LibraryFilter
+    let space: Space?
+
+    var body: some View {
+        if let space {
+            Button("New Folder…") { model.requestNewFolder(in: space) }
+        }
+        Button("Import Files…") { model.importWithPanel(into: space) }
+        Divider()
+        if model.viewMode != .stack {
+            Menu("Sort By") { SortMenuItems(filter: filter) }
+        }
+        Menu("View As") { ViewAsMenuItems() }
+    }
+}
+
+/// The folders inside a space, as pocket cards on the same columns as the saves below.
 private struct FoldersSection: View {
     @Environment(AppModel.self) private var model
     let space: Space
@@ -182,42 +246,127 @@ private struct FoldersSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionLabel(title: "Folders")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 16)], alignment: .leading, spacing: 16) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: model.cardSize.minimum, maximum: model.cardSize.maximum), spacing: model.cardSize.spacing, alignment: .top)], alignment: .leading, spacing: model.cardSize.rowSpacing) {
                 ForEach(space.folders) { folder in
-                    FolderCard(space: space, folder: folder)
+                    FolderPocketCard(space: space, folder: folder, peek: model.folderPeeks["\(space.folder)/\(folder.name)"] ?? [])
                 }
             }
         }
     }
 }
 
-private struct FolderCard: View {
+/// A folder inside a space: a folder shaped card in the space's colour, with its three newest
+/// saves peeking out of the pocket. Hover lifts and fans them; dropping saves or files on it
+/// moves them in; the name and count sit underneath, like a save card's title row.
+struct FolderPocketCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let space: Space
     let folder: SpaceFolder
+    let peek: [SavedItem]
     @ViewState private var hovering = false
+    @ViewState private var targeted = false
+
+    /// Where each sheet sits: centre, left, right (share of the width, degrees).
+    private static let slots: [(x: CGFloat, angle: Double)] = [(0, 0), (-0.2, -7), (0.2, 7)]
 
     var body: some View {
         Button {
             withCVAnimation { model.route = .library(.folder(space: space.folder, name: folder.name)) }
         } label: {
-            HStack(spacing: 12) {
-                FolderIcon(colour: space.colour, size: 22)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(folder.displayName).textStyle(.label).foregroundStyle(Theme.textPrimary)
-                    Text(Formatting.saves(folder.saveCount)).textStyle(.caption).foregroundStyle(Theme.textTertiary)
+            VStack(alignment: .leading, spacing: 12) {
+                pocket
+                    .aspectRatio(16.0 / 10.0, contentMode: .fit)
+                    .offset(y: hovering && !reduceMotion ? -2 : 0)
+                    .shadow(color: hovering && !reduceMotion ? Shadows.floatColor : .clear, radius: 10, y: 6)
+                HStack(spacing: 8) {
+                    Text(folder.displayName).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(folder.saveCount == 0 ? "Empty" : "\(folder.saveCount)")
+                        .font(CVFonts.mono(size: 12))
+                        .foregroundStyle(Theme.textTertiary)
+                        .contentTransition(.numericText(value: Double(folder.saveCount)))
                 }
-                Spacer()
+                .padding(.horizontal, 4)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(hovering ? Theme.surfaceControl : Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
-            .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
-            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle())
         .onHover { hovering = $0 }
-        .accessibilityLabel("\(folder.displayName), \(Formatting.saves(folder.saveCount))")
+        .animation(Motion.animation(reduceMotion), value: hovering)
+        .animation(Motion.animation(reduceMotion), value: targeted)
+        .onDrop(of: [.creativeVaultSave, .fileURL], isTargeted: $targeted) { providers in
+            model.drop(providers, on: space, folder: folder.name)
+            return true
+        }
+        .contextMenu { FolderMenuItems(space: space, folder: folder) }
+        .accessibilityLabel("\(folder.displayName), folder, \(Formatting.saves(folder.saveCount))")
+        .accessibilityHint("Opens the folder")
+    }
+
+    private var spread: CGFloat { reduceMotion ? 1 : targeted ? 1.25 : hovering ? 1.15 : 1 }
+    private var rise: CGFloat { reduceMotion ? 0.16 : targeted ? 0.30 : hovering ? 0.24 : 0.16 }
+
+    private var pocket: some View {
+        GeometryReader { proxy in
+            let w = proxy.size.width, h = proxy.size.height
+            let tones = space.colour.tones
+            let sheet = CGSize(width: w * 0.5, height: w * 0.375)
+            let pocketHeight = h * 0.58
+            ZStack(alignment: .bottom) {
+                FolderBackShape(tab: 0.36, lip: 0.08, radius: Radius.panel)
+                    .fill(targeted ? tones.soft : tones.tint)
+                    .overlay(FolderBackShape(tab: 0.36, lip: 0.08, radius: Radius.panel).stroke(hovering && reduceMotion ? Theme.lineStrong : Theme.lineHairline))
+                ForEach(Array(peek.prefix(3).enumerated()).reversed(), id: \.element.id) { index, item in
+                    SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 18)
+                        .frame(width: sheet.width, height: sheet.height)
+                        .background(Theme.surfacePage)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineHairline))
+                        .hairlineShadow()
+                        .rotationEffect(.degrees(reduceMotion ? 0 : Self.slots[index].angle * spread))
+                        // The sheet's top peeks `rise` of the card above the pocket.
+                        .offset(x: reduceMotion ? 0 : w * Self.slots[index].x * spread, y: sheet.height - pocketHeight - rise * h)
+                }
+                RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+                    .fill(tones.tint)
+                    .overlay(LinearGradient(colors: [tones.soft, tones.soft.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(tones.solid.opacity(0.3)).frame(height: 1).padding(.horizontal, Radius.panel)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+                    .frame(height: pocketHeight)
+            }
+            .frame(width: w, height: h)
+            .clipped()
+            .accessibilityHidden(true)
+        }
+        .contentShape(.focusEffect, FolderBackShape(tab: 0.36, lip: 0.08, radius: Radius.panel))
+    }
+}
+
+/// A gentle press: the card sinks to 0.985 while held.
+struct CardPressStyle: ButtonStyle {
+    @Environment(\.cvReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
+            .animation(Motion.animation(reduceMotion), value: configuration.isPressed)
+    }
+}
+
+/// Folder actions, on a folder row in the sidebar and on its pocket card.
+struct FolderMenuItems: View {
+    @Environment(AppModel.self) private var model
+    let space: Space
+    let folder: SpaceFolder
+
+    var body: some View {
+        Button("Rename") { model.sidebarRename = .folder(space: space.folder, name: folder.name) }
+        Button("Show in Finder") { model.showInFinder(folder, in: space) }
+        Divider()
+        Button("Move Folder to Trash\u{2026}", role: .destructive) { model.requestTrashFolder(folder, in: space) }
     }
 }
 
@@ -242,7 +391,7 @@ private struct NoMatchesView: View {
                     .buttonStyle(PillButtonStyle(kind: .secondary))
             } else if filter == .all {
                 HStack(spacing: 12) {
-                    Button { model.startCapture() } label: { Label("Capture from a website", systemImage: "scope") }
+                    Button { model.startCapture() } label: { Label("Open \(model.browserName)", systemImage: "arrow.up.right.square") }
                         .buttonStyle(PillButtonStyle(kind: .primary))
                     Button { model.importWithPanel() } label: { Label("Import files", systemImage: "square.and.arrow.down") }
                         .buttonStyle(PillButtonStyle(kind: .secondary))

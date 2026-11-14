@@ -31,6 +31,8 @@ struct Pill: View {
     let title: String
     let isSelected: Bool
     var size: PillSize = .regular
+    /// A symbol after the title, such as the close mark of a filter pill.
+    var trailingSymbol: String? = nil
     let action: () -> Void
     @ViewState private var hovering = false
 
@@ -38,7 +40,12 @@ struct Pill: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title)
+            HStack(spacing: 6) {
+                Text(title)
+                if let trailingSymbol {
+                    Image(systemName: trailingSymbol).font(.system(size: 9, weight: .bold))
+                }
+            }
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isSelected ? Theme.textOnInverse : (hovering ? Theme.textPrimary : Theme.textSecondary))
                 .padding(.horizontal, 12)

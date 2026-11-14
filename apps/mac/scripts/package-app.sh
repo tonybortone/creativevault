@@ -17,6 +17,22 @@ if [ -d "$BIN/CreativeVault_CreativeVault.bundle" ]; then
     cp -R "$BIN/CreativeVault_CreativeVault.bundle" "$APP/Contents/Resources/"
 fi
 
+# The Chrome extension rides inside the app until the Chrome Web Store listing exists; setup
+# copies it to Application Support for the person to load. EXTENSION_DIST overrides where the
+# built extension is (default apps/extension/dist). Its manifest must keep its key, which
+# fixes the extension id the host manifest allows.
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+EXTENSION_DIST="${EXTENSION_DIST:-$SCRIPT_DIR/../../extension/dist}"
+if [ -f "$EXTENSION_DIST/manifest.json" ]; then
+    if ! grep -q '"key"' "$EXTENSION_DIST/manifest.json"; then
+        echo "error: $EXTENSION_DIST/manifest.json has no key, so the extension id would change" >&2
+        exit 1
+    fi
+    cp -R "$EXTENSION_DIST" "$APP/Contents/Resources/Chrome Extension"
+else
+    echo "warning: no built extension at $EXTENSION_DIST; packaged without it (npm run build in apps/extension)" >&2
+fi
+
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -33,6 +49,22 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSHumanReadableCopyright</key><string>DesignCheer</string>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.designcheer.creativevault.save</string>
+            <key>UTTypeDescription</key><string>CreativeVault save</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        </dict>
+    </array>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>com.designcheer.creativevault</string>
+            <key>CFBundleURLSchemes</key><array><string>creativevault</string></array>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST

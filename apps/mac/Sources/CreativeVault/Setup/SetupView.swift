@@ -11,6 +11,8 @@ struct SetupView: View {
     @ViewState private var forward = true
     @ViewState private var choice: LibraryChoice?
     @ViewState private var extensionSeen = false
+    /// Set up Chrome was pressed: the address is on the clipboard and the folder is open.
+    @ViewState private var chromeOpened = false
     @ViewState private var error: String?
     /// Saves in the library when the last screen opened; one more means the first save came in.
     @ViewState private var baseline: Set<String>?
@@ -48,7 +50,6 @@ struct SetupView: View {
         .onAppear {
             if let suggested = model.suggestedLibrary { choice = .folder(suggested) }
             model.refreshExtensionStatus()
-            extensionSeen = model.extensionConnected
         }
     }
 
@@ -148,31 +149,39 @@ struct SetupView: View {
 
     // MARK: 2. Chrome
 
+    /// One button does the setup chores (the extension folder, the address on the clipboard,
+    /// the browser and the Finder); the person does the three things only they can.
     private var chromeStep: some View {
-        StepPage(title: "Add the Chrome extension", subtitle: "This is how you save things from websites.") {
+        StepPage(title: "Set up \(model.browserName)", subtitle: "Add the CreativeVault extension. It takes a minute, and only once.") {
             VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button {
+                        if model.setUpChrome() { withCVAnimation(reduceMotion) { chromeOpened = true } }
+                    } label: {
+                        Label("Set up \(model.browserName)", systemImage: "puzzlepiece.extension")
+                    }
+                    .buttonStyle(PillButtonStyle(kind: chromeOpened ? .secondary : .primary))
+                    .disabled(!model.hasBundledExtension)
+                    Text(chromeOpened
+                         ? "The address is on your clipboard, and the extension folder is open in the Finder."
+                         : model.hasBundledExtension
+                            ? "Opens \(model.browserName) and the extension folder, with the address ready to paste."
+                            : "This build has no extension inside. Build apps/extension, then package the app again.")
+                        .textStyle(.caption).fontWeight(.regular)
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 VStack(alignment: .leading, spacing: 12) {
-                    NumberedLine(number: 1) { Text("Click Add to Chrome, then Add extension") }
-                    NumberedLine(number: 2) {
-                        HStack(spacing: 12) {
-                            Text("Pin CreativeVault to the toolbar")
-                            Image(systemName: "puzzlepiece.extension").accessibilityHidden(true)
+                    NumberedLine(number: 1) {
+                        HStack(spacing: 8) {
+                            Text("Paste the address in \(model.browserName)")
+                            Kbd(keys: "⌘ V")
+                            Text("and press Return")
                         }
                     }
-                    NumberedLine(number: 3) {
-                        HStack(spacing: 12) {
-                            Text("On any page, press")
-                            Kbd(keys: Kbd.chromePicker)
-                            Text("or the key you set in Chrome").foregroundStyle(Theme.textTertiary)
-                        }
-                    }
+                    NumberedLine(number: 2) { Text("Turn on Developer mode") }
+                    NumberedLine(number: 3) { Text("Drag the Chrome Extension folder onto that page") }
                 }
-                Button {
-                    model.openChrome(url: URL(string: "https://chromewebstore.google.com/search/CreativeVault"))
-                } label: {
-                    Label("Add to Chrome", systemImage: "puzzlepiece.extension")
-                }
-                .buttonStyle(PillButtonStyle(kind: .primary))
                 if let helperError = model.chromeHelperError {
                     // The extension can never connect while this lasts, so no waiting line.
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -203,11 +212,13 @@ struct SetupView: View {
         }
         .task {
             model.installChromeHelper()
-            // The host writes extension.json when the extension pings it. Move on by itself.
+            // Only a ping newer than this step counts: an old extension.json, from a test or a
+            // browser that is gone, must not skip it.
+            let started = Date()
             while !Task.isCancelled && !extensionSeen {
                 try? await Task.sleep(for: .seconds(1))
                 model.refreshExtensionStatus()
-                if model.extensionConnected { withCVAnimation { extensionSeen = true } }
+                if model.extensionStatus?.isFresh(since: started) == true { withCVAnimation { extensionSeen = true } }
             }
             guard !Task.isCancelled, extensionSeen else { return }
             try? await Task.sleep(for: .seconds(1.2))
@@ -226,7 +237,7 @@ struct SetupView: View {
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
                 } else {
                     HStack(spacing: 12) {
-                        Text("Open any website and press")
+                        Text("Open a site you love and press")
                         Kbd(keys: Kbd.chromePicker, large: true)
                     }
                     .font(.system(size: 17, weight: .medium))
@@ -235,7 +246,7 @@ struct SetupView: View {
                     Text("Then click any part of the page. It appears here, with its preview.")
                         .textStyle(.body)
                         .foregroundStyle(Theme.textSecondary)
-                    Button { model.openChrome() } label: { Label("Open Chrome", systemImage: "arrow.up.right.square") }
+                    Button { model.openChrome() } label: { Label("Open \(model.browserName)", systemImage: "arrow.up.right.square") }
                         .buttonStyle(PillButtonStyle(kind: .secondary))
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
@@ -250,12 +261,9 @@ struct SetupView: View {
         .onChange(of: model.snapshot.items.map(\.id)) { _, ids in
             guard arrived == nil, let baseline, let newID = ids.first(where: { !baseline.contains($0) }),
                   let item = model.item(id: newID) else { return }
+            // The first save stays on screen, with what it brought, until the person moves on.
             withCVAnimation(reduceMotion) { arrived = item }
             AccessibilityNotification.Announcement("Your first save is in: \(item.title)").post()
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(3))
-                model.finishSetup()
-            }
         }
     }
 
@@ -376,30 +384,55 @@ private struct LibraryOption: View {
 }
 
 /// The first save as it arrived, in the same card the library uses.
+/// The first save, as wide as the step column so it sits in the middle of the window with the
+/// same room on both sides. The setup window is a fixed 880 by 600, so the card is 16:9
+/// rather than the grid's 4:3, which would push the receipt under the bottom bar. The
+/// preview stays in the middle of the card (`SaveArtboard`).
 private struct FirstSaveCard: View {
     let item: SavedItem
+    static let size = CGSize(width: StepPage<EmptyView>.width, height: (StepPage<EmptyView>.width * 9 / 16).rounded())
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SaveArtboard(item: item)
                 .overlay(alignment: .bottom) { CardBottomRow(item: item) }
-            .frame(width: 340, height: 255)
-            .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
-            Text(item.title)
-                .textStyle(.label)
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-                .frame(width: 340, alignment: .leading)
+                .frame(width: Self.size.width, height: Self.size.height)
+                .background(Theme.surfaceCard)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title)
+                    .textStyle(.label)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                Text("\(item.kind.displayName) from \(item.domain)")
+                    .textStyle(.caption).fontWeight(.regular)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .frame(width: Self.size.width, alignment: .leading)
+            if !item.receipt.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(item.receipt, id: \.self) { part in
+                        Text(part)
+                            .textStyle(.caption)
+                            .foregroundStyle(Theme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Theme.surfaceCard, in: Capsule())
+                    }
+                }
+            }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Your first save: \(item.title), \(item.kind.displayName) from \(item.domain)")
+        .accessibilityLabel("Your first save: \(item.title), \(item.kind.displayName) from \(item.domain). It brought \(item.receipt.joined(separator: ", ")).")
     }
 }
 
 // MARK: Pieces
 
 private struct StepPage<Content: View>: View {
+    /// The column every step's content sits in, in the middle of the window.
+    static var width: CGFloat { 520 }
     let title: String
     let subtitle: String
     @ViewBuilder var content: Content
@@ -421,7 +454,7 @@ private struct StepPage<Content: View>: View {
             content
             Spacer(minLength: 0)
         }
-        .frame(width: 520, alignment: .leading)
+        .frame(width: Self.width, alignment: .leading)
         .padding(.top, 76)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

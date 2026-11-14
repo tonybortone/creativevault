@@ -11,7 +11,11 @@ struct CreativeVaultApp: App {
         WindowGroup("CreativeVault", id: "main") {
             RootView()
                 .environment(model)
+                // creativevault:// links land in the open window instead of a new one.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                .onOpenURL { model.handle($0) }
         }
+        .handlesExternalEvents(matching: ["*"])
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1280, height: 800)
@@ -56,6 +60,8 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Space…") { Task { @MainActor in model.dialog = .newSpace } }
                 .keyboardShortcut("n", modifiers: .command)
+            Button("New Folder…") { Task { @MainActor in model.requestNewFolder() } }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("Import Files…") { Task { @MainActor in model.importWithPanel() } }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
             Button("Add a Post…") { Task { @MainActor in model.dialog = .addPost } }
@@ -63,7 +69,7 @@ struct AppCommands: Commands {
         CommandMenu("Library") {
             Button("Search") { Task { @MainActor in model.isSearchOpen = true } }
                 .keyboardShortcut("k", modifiers: .command)
-            Button("Capture in Chrome") { Task { @MainActor in model.startCapture() } }
+            Button("Open \(model.browserName) to Capture") { Task { @MainActor in model.startCapture() } }
                 .keyboardShortcut("c", modifiers: [.command, .option])
             Divider()
             Button("All Saves") { Task { @MainActor in model.route = .library(.all) } }
@@ -83,6 +89,17 @@ struct AppCommands: Commands {
                 .keyboardShortcut("2", modifiers: .command)
             Button("As Stack") { Task { @MainActor in model.viewMode = .stack } }
                 .keyboardShortcut("3", modifiers: .command)
+            Divider()
+            if let filter = model.currentFilter {
+                Menu("Sort By") { SortMenuItems(filter: filter).environment(model) }
+                    .disabled(model.viewMode == .stack)
+            }
+            Button("Larger Cards") { Task { @MainActor in model.stepCardSize(larger: true) } }
+                .keyboardShortcut("+", modifiers: .command)
+                .disabled(model.cardSize.larger == nil || model.viewMode != .grid)
+            Button("Smaller Cards") { Task { @MainActor in model.stepCardSize(larger: false) } }
+                .keyboardShortcut("-", modifiers: .command)
+                .disabled(model.cardSize.smaller == nil || model.viewMode != .grid)
             Divider()
         }
     }

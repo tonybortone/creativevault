@@ -162,8 +162,10 @@ extension EnvironmentValues {
 
 extension View {
     /// Links a save's card and its detail view for the open and close animation.
-    func heroGeometry(_ id: String) -> some View {
-        modifier(HeroGeometryModifier(id: id))
+    /// `isSource` false lets a view follow the one that is: the grid's card follows the
+    /// open detail, and becomes the source again on Back, so it animates home.
+    func heroGeometry(_ id: String, isSource: Bool = true) -> some View {
+        modifier(HeroGeometryModifier(id: id, isSource: isSource))
     }
 
     /// The sidebar's selected row background, which slides between rows.
@@ -176,9 +178,10 @@ private struct HeroGeometryModifier: ViewModifier {
     @Environment(\.heroNamespace) private var namespace
     @Environment(\.cvReduceMotion) private var reduceMotion
     let id: String
+    var isSource = true
     func body(content: Content) -> some View {
         if let namespace, !reduceMotion {
-            content.matchedGeometryEffect(id: "hero-\(id)", in: namespace)
+            content.matchedGeometryEffect(id: "hero-\(id)", in: namespace, isSource: isSource)
         } else {
             content
         }
