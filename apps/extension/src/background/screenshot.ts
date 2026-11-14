@@ -106,6 +106,11 @@ export async function stitchPart(tabId: number, windowId: number, clip: Rect, de
   }
 }
 
+/** Drops a stitch that failed half way. */
+export function cancelStitch(tabId: number): void {
+  sessions.delete(tabId);
+}
+
 export async function endStitch(tabId: number): Promise<ShotReply> {
   const session = sessions.get(tabId);
   sessions.delete(tabId);

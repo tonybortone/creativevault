@@ -21,11 +21,15 @@ function scrollToY(y: number) {
   window.scrollTo({ left: window.scrollX, top: y, behavior: 'instant' as ScrollBehavior });
 }
 
-/** Fixed and sticky elements outside the part, hidden after the first screen of a stitch. */
-function floatingElements(part: Element): HTMLElement[] {
+/**
+ * Fixed and sticky elements that would cover the part: for a part, those
+ * outside it; for the whole page, all of them.
+ */
+function floatingElements(part: Element, wholePage: boolean): HTMLElement[] {
   const out: HTMLElement[] = [];
   for (const el of document.body?.querySelectorAll<HTMLElement>('*') ?? []) {
-    if (el.hasAttribute('data-creativevault') || part.contains(el) || el.contains(part)) continue;
+    if (el.hasAttribute('data-creativevault')) continue;
+    if (!wholePage && (part.contains(el) || el.contains(part))) continue;
     const pos = getComputedStyle(el).position;
     if (pos === 'fixed' || pos === 'sticky') out.push(el);
   }
@@ -52,9 +56,20 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
   const fullHeight = el.getBoundingClientRect().height;
   const height = Math.min(fullHeight, MAX_HEIGHT);
   const hidden: { el: HTMLElement; value: string; priority: string }[] = [];
+  const wholePage = el === document.documentElement || el === document.body;
+  const hideFloating = () => {
+    for (const f of floatingElements(el, wholePage)) {
+      hidden.push({ el: f, value: f.style.getPropertyValue('visibility'), priority: f.style.getPropertyPriority('visibility') });
+      f.style.setProperty('visibility', 'hidden', 'important');
+    }
+  };
+  let stitching = false;
 
   await options.hide();
   try {
+    // A fixed or sticky site header would sit over the top of the part.
+    // The whole page keeps it once, in its first screen, like a visitor sees it.
+    if (!wholePage) hideFloating();
     if (height <= vh) {
       const r0 = el.getBoundingClientRect();
       if (r0.top < 0 || r0.bottom > vh) {
@@ -71,6 +86,7 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
     const left = Math.max(0, rect.left);
     const width = Math.min(rect.right, vw) - left;
     await send({ type: 'shot:begin', width, height, dpr: window.devicePixelRatio });
+    stitching = true;
     let y = 0;
     let first = true;
     while (y < height) {
@@ -91,14 +107,14 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       options.onProgress?.(y / height);
       if (first) {
         first = false;
-        for (const f of floatingElements(el)) {
-          hidden.push({ el: f, value: f.style.getPropertyValue('visibility'), priority: f.style.getPropertyPriority('visibility') });
-          f.style.setProperty('visibility', 'hidden', 'important');
-        }
+        if (wholePage) hideFloating();
       }
     }
+    stitching = false;
     return await send<ShotReply>({ type: 'shot:end' });
   } finally {
+    // A failed slice still ends the stitch, so the worker drops its large canvas.
+    if (stitching) void send({ type: 'shot:cancel' }).catch(() => undefined);
     for (const h of hidden) {
       if (h.value) h.el.style.setProperty('visibility', h.value, h.priority);
       else h.el.style.removeProperty('visibility');

@@ -7,7 +7,7 @@ import { restrictedReason } from '../shared/restricted';
 import { PICKER_COMMAND, pickerShortcut } from '../shared/shortcut';
 import { getSettings, setSettings } from '../shared/storage';
 import { NativeHost } from './native';
-import { beginStitch, endStitch, singleShot, stitchPart } from './screenshot';
+import { beginStitch, cancelStitch, endStitch, singleShot, stitchPart } from './screenshot';
 
 const host = new NativeHost();
 
@@ -105,6 +105,9 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return endStitch(tab.id);
     case 'shortcut:get':
       return pickerShortcut().then((shortcut) => ({ shortcut }));
+    case 'shot:cancel':
+      if (tab?.id) cancelStitch(tab.id);
+      return Promise.resolve({ ok: true });
     case 'storage:firstRunDone':
       return setSettings({ firstRunDone: true }).then(() => ({ ok: true }));
     case 'storage:lastSpace':

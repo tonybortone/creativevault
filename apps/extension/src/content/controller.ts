@@ -416,7 +416,8 @@ export class Controller {
     onSaved?.();
     this.state = 'idle';
     await card.leave(1200);
-    this.stop();
+    // A new flow may have started while the card was leaving; leave it alone.
+    if (this.card === card.el) this.stop();
   }
 
   /**

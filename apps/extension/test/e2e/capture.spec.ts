@@ -181,6 +181,38 @@ test.describe('capture', () => {
     expect(item!.save.box.height).toBe(Math.round(box!.height));
   });
 
+  test('a fixed site header never covers the saved part', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/fixed-header.html`);
+    for (const id of ['short', 'tall']) {
+      await startPicker(page);
+      await page.locator(`#${id}`).hover({ position: { x: 40, y: 120 } });
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      await waitSaved(page);
+      await expect(page.locator('#nav')).toBeVisible();
+    }
+    const items = readLibrary(library).sort((a, b) => a.save.box.height - b.save.box.height);
+    for (const [item, rgb] of [
+      [items[0]!, [0, 0, 255]],
+      [items[1]!, [0, 160, 0]],
+    ] as const) {
+      // The top left pixel is the section's own colour, not the red header.
+      const png = readFileSync(join(item.dir, 'screenshot.png')).toString('base64');
+      const pixel = await page.evaluate(async (data) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${data}`;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        return [...ctx.getImageData(10, 10, 1, 1).data.slice(0, 3)];
+      }, png);
+      expect(pixel).toEqual([...rgb]);
+    }
+  });
+
   test('saves the fonts and colours found on the page', async ({ page, server, openPopup, library }) => {
     const popup = await openPopup(page);
     const closed = popup.waitForEvent('close');
