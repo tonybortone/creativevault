@@ -92,7 +92,7 @@ export class NativeHost {
       return await withTimeout(this.send(this.host, request), timeout);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      if (message === 'timeout') return { ok: false, error: { code: 'timeout', message: 'The app did not answer in time.' } };
+      if (message === 'timeout') return { ok: false, error: { code: 'timeout', message: 'CreativeVault did not answer in time.' } };
       return errorFromChrome(message, this.ownId);
     }
   }

@@ -376,12 +376,17 @@ describe('messages', () => {
     expect(HOST_ERROR_CODES).toEqual(['library_missing', 'no_space', 'too_big', 'write_failed', 'trial_ended', 'bad_request']);
     expect(describeHostError({ code: 'library_missing', message: '' }).title).toBe('Finish setup in the CreativeVault app');
     expect(describeHostError({ code: 'bad_request', message: 'x' }).title).not.toBe(describeHostError({ code: 'other', message: 'x' }).title);
+    // A raw message from the system never reaches the user.
+    expect(JSON.stringify(describeHostError({ code: 'other', message: 'ENOENT: /Users/me/Library' }))).not.toContain('ENOENT');
+    expect(describeHostError({ code: 'trial_ended', message: '' }).title).toBe('You’ve used your 20 free saves');
     for (const code of [...HOST_ERROR_CODES, 'not_installed', 'not_allowed', 'other_copy', 'disconnected', 'timeout', 'update_app', 'update_extension', 'other']) {
       const words = describeHostError({ code, message: '' });
       expect(words.title.length).toBeGreaterThan(5);
       expect(words.detail.length).toBeGreaterThan(5);
       // House style: no dashes used as punctuation in user facing text.
       expect(`${words.title} ${words.detail}`).not.toMatch(/\s[-–—]\s/);
+      // The voice: never "we", curly apostrophes, CreativeVault by name rather than "the app did".
+      expect(`${words.title} ${words.detail}`).not.toMatch(/\bwe\b|'|\bthe app (did|could)/i);
     }
   });
 });

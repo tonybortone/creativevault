@@ -522,7 +522,7 @@ test.describe('capture', () => {
   test('the Found panel is a modal dialog that keeps Tab inside', async ({ page, openPopup }) => {
     const popup = await openPopup(page);
     const closed = popup.waitForEvent('close');
-    await popup.locator('[data-action="fonts"]').click();
+    await popup.locator('[data-action="found"]').click();
     await closed;
     await page.bringToFront();
     const panel = page.getByTestId('cv-found');
@@ -544,7 +544,7 @@ test.describe('capture', () => {
   test('saves the fonts and colours found on the page', async ({ page, server, openPopup, library }) => {
     const popup = await openPopup(page);
     const closed = popup.waitForEvent('close');
-    await popup.locator('[data-action="fonts"]').click();
+    await popup.locator('[data-action="found"]').click();
     await closed;
     await page.bringToFront();
     const panel = page.getByTestId('cv-found');
@@ -630,7 +630,7 @@ test.describe('capture', () => {
     await saveTo(page, 'Inspiration');
     const card = page.getByTestId('cv-progress');
     await expect(card).toHaveAttribute('data-state', 'error');
-    await expect(card).toContainText('Could not write to your library');
+    await expect(card).toContainText('Couldn’t save to your library');
     expect(readLibrary(library)).toEqual([]);
     lockSpace(library, 'inspiration', false);
     await card.getByRole('button', { name: 'Try again' }).click();

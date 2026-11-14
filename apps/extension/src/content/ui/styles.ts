@@ -401,12 +401,13 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-step-text { font: var(--cv-text-labelRegular); color: var(--cv-text-secondary); }
 .cv-mini-cards { position: absolute; left: 50%; top: 28px; transform: translateX(-50%); display: flex; gap: 8px; }
 .cv-mini-card { width: 54px; height: 64px; border-radius: 8px; background: var(--cv-surface-page); }
-.cv-mini-card[data-active] { border: 2px solid var(--cv-accent-blue-solid); background: var(--cv-accent-blue-tint); }
-.cv-mini-cursor { position: absolute; left: calc(50% + 1px); top: 66px; width: 28px; height: 28px; }
+.cv-mini-card[data-active] { border: 2px solid var(--cv-accent-blue-solid); background: var(--cv-accent-blue-tint); animation: cv-how-outline 4s var(--cv-ease) infinite; }
+.cv-mini-cursor { position: absolute; left: calc(50% + 1px); top: 66px; width: 28px; height: 28px; animation: cv-how-cursor 4s var(--cv-ease) infinite; }
 .cv-mini-space {
   position: absolute; left: 50%; top: 28px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px; padding: 5px 10px 5px 8px; border-radius: 10px;
   background: var(--cv-surface-page); font: var(--cv-text-caption); color: var(--cv-text-primary); white-space: nowrap;
+  animation: cv-how-drop 4s var(--cv-ease) infinite;
 }
 .cv-mini-bar {
   position: absolute; left: 50%; top: 72px; transform: translateX(-50%);
@@ -415,7 +416,15 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-mini-bar span { padding: 5px 9px; border-radius: 10px; font: var(--cv-text-micro); color: var(--cv-on-toast); white-space: nowrap; }
 .cv-mini-bar span:first-child { background: var(--cv-toast-pill-bg); color: var(--cv-toast-pill-text); }
 .cv-thumbs { position: absolute; left: 50%; top: 30px; transform: translateX(-50%); display: flex; gap: 4px; }
-.cv-thumb { width: 56px; height: 36px; border-radius: 6px; overflow: hidden; background: var(--cv-surface-page); line-height: 0; }
+.cv-thumb { width: 56px; height: 36px; border-radius: 6px; overflow: hidden; background: var(--cv-surface-page); line-height: 0; animation: cv-how-fan 4s var(--cv-ease) infinite; }
+.cv-thumb:first-child { --cv-fan: 6px; }
+.cv-thumb:last-child { --cv-fan: -6px; }
+/* How it works, as a gentle loop: the pointer glides onto the middle card, its outline shows,
+   the space chip drops in, the saved thumbs fan out. Transform and opacity only. */
+@keyframes cv-how-cursor { 0%, 10% { transform: translate(48px, 26px); opacity: 0; } 35%, 80% { transform: none; opacity: 1; } 100% { transform: none; opacity: 0; } }
+@keyframes cv-how-outline { 0%, 30% { opacity: 0; } 42%, 88% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes cv-how-drop { 0%, 20% { transform: translate(-50%, -8px); opacity: 0; } 36%, 86% { transform: translateX(-50%); opacity: 1; } 100% { transform: translateX(-50%); opacity: 0; } }
+@keyframes cv-how-fan { 0%, 30% { transform: translateX(var(--cv-fan, 0)); } 50%, 100% { transform: none; } }
 .cv-thumb svg { width: 56px; height: 35px; }
 .cv-stripes { display: flex; height: 35px; }
 .cv-stripes span { flex: 1; }
@@ -447,6 +456,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   .cv-card[data-leaving], .cv-panel[data-entering], .cv-part .cv-done { transform: none; }
   .cv-btn:active, .cv-bar button:active { transform: none; }
   .cv-picker[data-closing="shrink"], .cv-card[data-closing="shrink"] { scale: none; }
+  .cv-mini-card[data-active], .cv-mini-cursor, .cv-mini-space, .cv-thumb { animation: none !important; }
   .cv-bar[data-away] { transform: translateX(-50%); }
 }
 `;

@@ -312,6 +312,9 @@ export function parseSaveReply(reply: unknown): SaveReply | ErrorReply {
 
 /** Words for the user, per error code. Short, says what to do. */
 export function describeHostError(error: HostError): { title: string; detail: string } {
+  // Voice (polish-decisions.md): what happened, then the one thing to do,
+  // naming CreativeVault and the button as it appears. Never "we", never a
+  // code or a raw message.
   switch (error.code) {
     // Chrome says the same "host not found" whether the app is missing, was
     // never opened, or was moved: opening it once fixes the last two.
@@ -321,37 +324,34 @@ export function describeHostError(error: HostError): { title: string; detail: st
         detail: 'Opening it connects Chrome to your library. Not installed yet? Install CreativeVault on your Mac first, then open it.',
       };
     case 'update_app':
-      return { title: 'Update CreativeVault', detail: 'The Mac app is older than this extension. Update the app, then save again.' };
+      return { title: 'Update CreativeVault', detail: 'CreativeVault on your Mac is older than this extension. Update it, then save again.' };
     case 'update_extension':
-      return { title: 'Update the extension', detail: 'CreativeVault on your Mac is newer than this extension. Update it in Chrome, then save again.' };
+      return { title: 'Update the extension', detail: 'CreativeVault on your Mac is newer. Quit and reopen Chrome to load the new extension, then save again.' };
     // This extension, but the host manifest on the Mac does not list it: the app adds it again on launch.
     case 'not_allowed':
-      return {
-        title: 'Chrome is not allowed to reach the app',
-        detail: 'Open CreativeVault on your Mac once. It lets this extension in again.',
-      };
+      return { title: 'Chrome can’t reach CreativeVault', detail: 'Open CreativeVault on your Mac once. It lets Chrome in again.' };
     // Another copy of the extension, with another id: the app only lets in its own.
     case 'other_copy':
       return {
-        title: 'This copy of the extension can’t reach the app',
-        detail: 'It has a different id from CreativeVault’s own. Remove this copy in chrome://extensions, then click Add to Chrome in the app’s setup.',
+        title: 'Chrome can’t reach CreativeVault',
+        detail: 'This copy of the extension isn’t the one CreativeVault knows. Remove it and add the one from CreativeVault’s setup.',
       };
     case 'disconnected':
     case 'timeout':
-      return { title: 'The app did not answer', detail: 'Open CreativeVault on your Mac, then try again.' };
+      return { title: 'CreativeVault didn’t answer', detail: 'Open CreativeVault on your Mac, then try again. It doesn’t need to stay open.' };
     case 'library_missing':
-      return { title: 'Finish setup in the CreativeVault app', detail: 'Open the app and choose where your library lives. Then save again.' };
+      return { title: 'Finish setup in the CreativeVault app', detail: 'Open CreativeVault and choose where your library lives, then save again.' };
     case 'no_space':
-      return { title: 'That space is gone', detail: 'Pick another space, or create it again in the app.' };
+      return { title: 'That space is gone', detail: 'Pick another space, or type its name to make it again.' };
     case 'too_big':
-      return { title: 'This part is too big to save', detail: 'Pick a smaller part of the page and try again.' };
+      return { title: 'This part is too large', detail: 'Press ↓ to pick something smaller, or save the page as a link.' };
     case 'write_failed':
-      return { title: 'Could not write to your library', detail: 'Check that your Mac has free space, then try again or open the app.' };
+      return { title: 'Couldn’t save to your library', detail: 'Your Mac may be out of space. Free some up, then click Try again.' };
     case 'bad_request':
-      return { title: 'The app could not read this save', detail: 'Try again. If it keeps failing, update the extension and the app.' };
+      return { title: 'CreativeVault couldn’t read this save', detail: 'Try again. If it keeps happening, update CreativeVault and the extension.' };
     case 'trial_ended':
-      return { title: 'Your free saves are used', detail: 'Unlock CreativeVault in the app to keep saving. Your library stays yours.' };
+      return { title: 'You’ve used your 20 free saves', detail: 'Open CreativeVault on your Mac to unlock and keep saving. Everything you saved stays yours.' };
     default:
-      return { title: 'Something went wrong', detail: error.message || 'Try again in a moment.' };
+      return { title: 'Couldn’t save', detail: 'Try again. If it keeps happening, quit and reopen CreativeVault on your Mac.' };
   }
 }

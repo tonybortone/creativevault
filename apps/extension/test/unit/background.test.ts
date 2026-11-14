@@ -77,9 +77,9 @@ describe('NativeHost', () => {
     expect(words('Specified native messaging host not found.').title).toBe('Open the CreativeVault app once');
     expect(words('Specified native messaging host not found.').detail).toMatch(/not installed yet\? install/i);
     expect(words('Access to the specified native messaging host is forbidden.').detail).toMatch(/open creativevault/i);
-    expect(describeHostError(errorFromChrome('Access to the specified native messaging host is forbidden.', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa').error).detail).toMatch(/chrome:\/\/extensions/);
+    expect(describeHostError(errorFromChrome('Access to the specified native messaging host is forbidden.', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa').error).detail).toMatch(/Remove it and add the one from CreativeVault’s setup/);
     expect(words('Native host has exited.').detail).toMatch(/try again/i);
-    expect(words('Error when communicating with the native messaging host.').detail).toMatch(/smaller part/i);
+    expect(words('Error when communicating with the native messaging host.').detail).toMatch(/something smaller/i);
   });
 
   it('refuses to save when the app speaks another contract version', async () => {
