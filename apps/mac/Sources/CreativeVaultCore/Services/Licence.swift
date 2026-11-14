@@ -113,10 +113,10 @@ public enum LicenceError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .trialEnded: "You've used your \(Licence.freeSaves) free saves."
-        case .invalidKey: "That licence key doesn't look right."
-        case .activationUnavailable: "Licence keys can be activated once payments open with version 1."
-        case .lockUnavailable: "CreativeVault could not open its licence lock."
-        case .storeUnavailable: "Couldn\u{2019}t read your licence, try again."
+        case .invalidKey: "That key doesn\u{2019}t look right. Copy it again from your receipt email and paste it here."
+        case .activationUnavailable: "Unlocking opens with version 1. Until then, everything you saved stays yours to open and copy."
+        case .lockUnavailable: "Couldn\u{2019}t check your licence just now. Quit and reopen CreativeVault, then try again."
+        case .storeUnavailable: "Couldn\u{2019}t check your licence just now. Click Try again."
         }
     }
 }

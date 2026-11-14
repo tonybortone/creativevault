@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The `save.json` file inside every save folder, as in `schema/save.schema.json`.
@@ -176,6 +177,47 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encodeIfPresent(width, forKey: .width)
             try c.encodeIfPresent(height, forKey: .height)
+        }
+
+        /// Where the part sits on `screenshot.png`, in CSS pixels. The extension writes the six
+        /// placing fields together (x, y, viewportWidth, viewportHeight, scrollX, scrollY,
+        /// next to width and height) or none: older saves and page saves have none.
+        public var placement: Placement? {
+            guard let width, let height, width > 0, height > 0,
+                  let x = number("x"), let y = number("y"),
+                  let viewportWidth = number("viewportWidth"), let viewportHeight = number("viewportHeight"),
+                  let scrollX = number("scrollX"), let scrollY = number("scrollY"),
+                  viewportWidth > 0, viewportHeight > 0 else { return nil }
+            return Placement(x: x, y: y, width: width, height: height, viewportWidth: viewportWidth, viewportHeight: viewportHeight, scrollX: scrollX, scrollY: scrollY)
+        }
+
+        private func number(_ key: String) -> Double? {
+            switch extras[key] {
+            case .int(let value): Double(value)
+            case .double(let value): value.isFinite ? value : nil
+            default: nil
+            }
+        }
+
+        /// A part's box on the visible page it was saved from.
+        public struct Placement: Equatable, Sendable {
+            public var x, y, width, height: Double
+            public var viewportWidth, viewportHeight: Double
+            public var scrollX, scrollY: Double
+
+            /// The outline in the screenshot's own pixels: scale is the screenshot's pixel
+            /// width over the viewport width (device pixel ratio times browser zoom).
+            public func outline(imageWidth: Double) -> CGRect {
+                let scale = imageWidth / viewportWidth
+                return CGRect(x: x * scale, y: y * scale, width: width * scale, height: height * scale)
+            }
+
+            /// The outline clipped to the image, for a part that reached past its edges. Nil
+            /// when nothing of the part is on the screenshot.
+            public func visibleOutline(imageSize: CGSize) -> CGRect? {
+                let clipped = outline(imageWidth: imageSize.width).intersection(CGRect(origin: .zero, size: imageSize))
+                return clipped.isNull || clipped.width < 1 || clipped.height < 1 ? nil : clipped
+            }
         }
     }
 

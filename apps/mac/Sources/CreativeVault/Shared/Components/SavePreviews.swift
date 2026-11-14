@@ -210,7 +210,7 @@ struct PreviewMissing: View {
         VStack(spacing: 8) {
             KindPlaceholder(kind: kind, colourful: false, iconSize: 24)
                 .frame(width: 44, height: 44)
-            Text("Preview missing")
+            Text("No preview")
                 .textStyle(.caption)
                 .foregroundStyle(Theme.textTertiary)
         }

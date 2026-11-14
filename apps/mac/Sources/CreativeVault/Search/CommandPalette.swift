@@ -42,6 +42,19 @@ struct CommandPalette: View {
     private var hits: [SearchHit] { Array(found.hits.prefix(8)) }
     private var colour: String? { SearchText.colourQuery(query) }
 
+    /// What no match means, honestly: a colour that nothing is close to, words that may still
+    /// turn up while CreativeVault reads the saves, or what else search understands.
+    private var noMatchTitle: String {
+        if let colour { return "No saves have a colour close to \(colour)" }
+        return "No saves match \u{201C}\(query.trimmingCharacters(in: .whitespaces))\u{201D}"
+    }
+
+    private var noMatchHint: String {
+        if model.indexProgress != nil { return "CreativeVault is still reading your saves, so more can turn up in a moment." }
+        if colour != nil { return "Try a nearby colour, or a word such as indigo, dark or warm." }
+        return "Try a colour such as #5E6AD2 or indigo, a font such as Inter, or words from a picture."
+    }
+
     private func refresh() {
         found = Found(
             websites: Array(model.searchIndex.websites(matching: query).prefix(3)),
@@ -81,7 +94,7 @@ struct CommandPalette: View {
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityHidden(true)
                 }
-                TextField("Search saves, sites, colours, fonts, words", text: $query)
+                TextField("Search saves, sites, colours, fonts and text", text: $query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 17))
                     .foregroundStyle(Theme.textPrimary)
@@ -98,11 +111,19 @@ struct CommandPalette: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         if rows.isEmpty {
-                            Text("No saves match \u{201C}\(query)\u{201D}")
-                                .textStyle(.labelRegular)
-                                .foregroundStyle(Theme.textSecondary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 32)
+                            VStack(spacing: 4) {
+                                Text(noMatchTitle)
+                                    .textStyle(.labelRegular)
+                                    .foregroundStyle(Theme.textSecondary)
+                                Text(noMatchHint)
+                                    .textStyle(.caption).fontWeight(.regular)
+                                    .foregroundStyle(Theme.textTertiary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 28)
+                            .padding(.horizontal, 24)
+                            .accessibilityElement(children: .combine)
                         }
                         ForEach(sections, id: \.0) { title, sectionRows in
                             Text(title)
@@ -185,7 +206,7 @@ struct CommandPalette: View {
                 Spacer()
                 Text(Formatting.saves(site.saveCount)).textStyle(.caption).foregroundStyle(selected ? Theme.textSecondary : Theme.textTertiary)
             case .save(let hit):
-                SavePreview(item: hit.item, colourful: model.config.colourfulPreviews, iconSize: 12)
+                SavePreview(item: hit.item, iconSize: 12)
                     .frame(width: 40, height: 26)
                     .clipShape(RoundedRectangle(cornerRadius: 5))
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.lineHairline))

@@ -5,10 +5,11 @@ import SwiftUI
 struct WebsitesPage: View {
     @Environment(AppModel.self) private var model
     @ViewState private var query = ""
+    @ViewState private var headingVisible = true
     @FocusState private var searchFocused: Bool
 
     private var sites: [Website] {
-        let all = model.snapshot.websites
+        let all = model.websites
         let words = SearchText.words(query)
         guard !words.isEmpty else { return all }
         return all.filter { site in words.allSatisfy { SearchText.normalise(site.domain).contains($0) } }
@@ -16,7 +17,7 @@ struct WebsitesPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelToolbar(title: "Websites") { CaptureButton() }
+            PanelToolbar(title: "Websites", titleVisible: !headingVisible) { CaptureButton() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     PageHeading(title: "Websites", subtitle: "Every site you saved from. Open one to see everything you took from it.")
@@ -36,7 +37,7 @@ struct WebsitesPage: View {
                     .background(Theme.surfacePage, in: Capsule())
                     .overlay(Capsule().strokeBorder(searchFocused ? Theme.lineFocus : Theme.lineStrong, lineWidth: searchFocused ? 2 : 1))
                     if sites.isEmpty {
-                        Text(model.snapshot.websites.isEmpty ? "Sites you save from show up here." : "No site matches \u{201C}\(query)\u{201D}.")
+                        Text(model.websites.isEmpty ? "Sites you save from show up here." : "No site matches \u{201C}\(query)\u{201D}.")
                             .textStyle(.callout)
                             .fontWeight(.regular)
                             .foregroundStyle(Theme.textSecondary)
@@ -52,12 +53,14 @@ struct WebsitesPage: View {
                 .padding(.top, 8)
                 .padding(.bottom, 32)
             }
+            .tracksPageHeading($headingVisible)
         }
     }
 }
 
 private struct WebsiteCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let site: Website
     @ViewState private var hovering = false
 
@@ -77,7 +80,7 @@ private struct WebsiteCard: View {
                     .padding(.bottom, 12)
                 HStack(spacing: 8) {
                     ForEach(site.recent) { item in
-                        SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 11)
+                        SavePreview(item: item, iconSize: 11)
                             .frame(width: 54, height: 34)
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.lineHairline))
@@ -87,11 +90,22 @@ private struct WebsiteCard: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(hovering ? Theme.surfaceControl : Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
+            // Lifts and presses like a save card and a folder card; the shadow is its own
+            // plain shape that only fades.
+            .background {
+                RoundedRectangle(cornerRadius: Radius.panel)
+                    .fill(Theme.surfaceCard)
+                    .shadow(color: Shadows.floatColor, radius: 10, y: 6)
+                    .opacity(hovering && !reduceMotion ? 1 : 0)
+            }
+            .scaleEffect(Motion.liftScale(active: hovering, reduceMotion))
+            .offset(y: Motion.liftOffset(active: hovering, reduceMotion))
             .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
             .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle())
         .onHover { hovering = $0 }
+        .animation(Motion.animation(reduceMotion), value: hovering)
         .accessibilityLabel("\(site.domain), \(Formatting.saves(site.saveCount)), last saved \(Formatting.spokenAge(site.lastSaved))")
     }
 }

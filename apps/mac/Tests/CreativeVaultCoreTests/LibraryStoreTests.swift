@@ -41,7 +41,11 @@ struct LibraryStoreTests {
         let linear = try #require(snapshot.websites.first { $0.domain == "linear.app" })
         #expect(linear.saveCount == 2)
         #expect(linear.faviconURL != nil)
-        #expect(KindFilter.sections.matches(.page))
+        #expect(!KindFilter.sections.matches(.page))
+        #expect(KindFilter.pages.matches(.page))
+        #expect(KindFilter.links.matches(.link))
+        #expect(KindFilter.shown(counts: [.all: 3, .fonts: 3], chosen: .all) == [.all, .fonts])
+        #expect(KindFilter.shown(counts: [.all: 3, .fonts: 3], chosen: .icons) == [.all, .icons, .fonts])
         #expect(!KindFilter.colours.matches(.font))
     }
 

@@ -4,11 +4,26 @@ import SwiftUI
 /// 13 to 16: one save, its preview on the left and its inspector on the right.
 struct SaveDetailView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let item: SavedItem
+    /// The toolbar, the source strip and the inspector come in just after the picture, so
+    /// the eye follows the picture first.
+    @ViewState private var appeared = false
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelToolbar(title: item.title, onBack: { model.closeDetail() }) {
+            PanelToolbar(title: model.pageTitle, onBack: { model.closeDetail() }, titleIsBack: true) {
+                // Previous and next save on the page, like Mail.
+                HStack(spacing: 4) {
+                    IconButton(symbol: "chevron.up", label: "Previous save", size: 28, bordered: false, tint: Theme.textSecondary) {
+                        model.showNeighbour(forward: false)
+                    }
+                    .disabled(model.neighbour(forward: false) == nil)
+                    IconButton(symbol: "chevron.down", label: "Next save", size: 28, bordered: false, tint: Theme.textSecondary) {
+                        model.showNeighbour(forward: true)
+                    }
+                    .disabled(model.neighbour(forward: true) == nil)
+                }
                 if item.isLocal || item.webURL != nil {
                     IconButton(
                         symbol: item.isLocal ? "folder" : "arrow.up.right",
@@ -16,19 +31,21 @@ struct SaveDetailView: View {
                     ) { model.openSource(item) }
                     .keyboardShortcut("o", modifiers: [.command, .shift])
                 }
+                // Yellow only when starred, so an unstarred save never looks starred.
                 IconButton(
                     symbol: item.save.starred ? "star.fill" : "star",
                     label: item.save.starred ? "Unstar" : "Star",
-                    tint: Theme.accentYellowSolid
+                    tint: item.save.starred ? Theme.accentYellowSolid : Theme.textPrimary
                 ) { model.toggleStar(item) }
+                .symbolEffect(.bounce, value: reduceMotion ? false : item.save.starred)
                 .keyboardShortcut("d", modifiers: .command)
                 MoreMenuButton(item: item, floating: false, highlighted: false)
                     .overlay(Circle().strokeBorder(Theme.lineHairline).frame(width: 32, height: 32))
                     .frame(width: 32, height: 32)
             }
+            .modifier(Chrome(appeared: appeared))
             HStack(alignment: .top, spacing: 0) {
                 main
-                    .heroGeometry(item.id)
                     .padding(.leading, 28)
                     .padding(.trailing, 28)
                     .padding(.bottom, 24)
@@ -37,8 +54,13 @@ struct SaveDetailView: View {
                     .fill(Theme.lineHairline)
                     .frame(width: 1)
                     .padding(.bottom, 24)
+                    .modifier(Chrome(appeared: appeared))
+                // The inspector crossfades when moving between saves.
                 InspectorView(item: item)
+                    .id(item.id)
+                    .transition(.opacity)
                     .frame(width: 276)
+                    .modifier(Chrome(appeared: appeared))
             }
         }
         .onExitCommand { model.closeDetail() }
@@ -50,6 +72,41 @@ struct SaveDetailView: View {
                 .disabled(model.dialog != nil || model.isSearchOpen)
                 .opacity(0)
                 .accessibilityHidden(true)
+            // ← and → step through the page's saves. In a text field (the note, a rename)
+            // the arrow still moves the caret.
+            Button("Previous save") { step(forward: false) }
+                .keyboardShortcut(.leftArrow, modifiers: [])
+                .disabled(model.dialog != nil || model.isSearchOpen)
+                .opacity(0)
+                .accessibilityHidden(true)
+            Button("Next save") { step(forward: true) }
+                .keyboardShortcut(.rightArrow, modifiers: [])
+                .disabled(model.dialog != nil || model.isSearchOpen)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+        .onAppear {
+            withAnimation(reduceMotion ? Motion.fade : Motion.spring.delay(0.06)) { appeared = true }
+        }
+    }
+
+    private func step(forward: Bool) {
+        if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
+            if forward { text.moveRight(nil) } else { text.moveLeft(nil) }
+            return
+        }
+        model.showNeighbour(forward: forward)
+    }
+
+    /// The toolbar, inspector and source strip fade in and slide 12 pt from the trailing
+    /// edge just after the picture; under Reduce motion they only fade.
+    private struct Chrome: ViewModifier {
+        @Environment(\.cvReduceMotion) private var reduceMotion
+        let appeared: Bool
+        func body(content: Content) -> some View {
+            content
+                .opacity(appeared ? 1 : 0)
+                .offset(x: appeared || reduceMotion ? 0 : 12)
         }
     }
 
@@ -61,9 +118,21 @@ struct SaveDetailView: View {
                 DuplicateNoticeView(match: match)
                     .cvTransition(.top)
             }
+            // Only the picture flies between the card and the detail, as one layer. Moving
+            // to the previous or next save slides it 24 pt instead; the flight back to the
+            // grid follows once the slide has settled.
             stage
+                .geometryGroup()
+                .heroGeometry(model.heroID == item.id ? item.id : "detail-\(item.id)")
+                .id(item.id)
+                .transition(Motion.slide(forward: model.detailForward, reduceMotion))
             SourceStrip(item: item)
+                .id(item.id)
+                .transition(.opacity)
+                .modifier(Chrome(appeared: appeared))
             MoreLikeThis(item: item)
+                .id("more-\(item.id)")
+                .modifier(Chrome(appeared: appeared))
         }
     }
 
@@ -95,10 +164,11 @@ struct PreviewCard: View {
 
     var body: some View {
         PreviewStage(
-            url: item.imageURL ?? item.screenshotURL,
-            label: item.imageURL != nil ? "Image of \(item.title)" : "Screenshot of \(item.title)"
+            url: item.previewURL,
+            label: item.imageURL != nil ? "Image of \(item.title)" : "Picture of \(item.title)",
+            growsSmall: item.kind == .icon || item.kind == .image
         ) {
-            KindPlaceholder(kind: item.kind, colourful: model.config.colourfulPreviews, iconSize: 44)
+            KindPlaceholder(kind: item.kind, iconSize: 44)
         }
         .background(Theme.surfaceCard)
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
@@ -116,6 +186,14 @@ private struct SectionDetail: View {
 
     private var hasCode: Bool { item.htmlURL != nil || item.cssURL != nil }
 
+    /// `--live` opens on the Live tab once, for checking.
+    @MainActor private static var launchTabUsed = false
+    @MainActor private static func applyLaunchTab(_ model: AppModel, _ tab: Binding<Tab>) {
+        guard !launchTabUsed, model.launchLiveWidth != nil else { return }
+        launchTabUsed = true
+        DispatchQueue.main.async { tab.wrappedValue = .live }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             // A page only offers its code when it has some.
@@ -131,6 +209,7 @@ private struct SectionDetail: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Show")
             }
+            let _ = Self.applyLaunchTab(model, $tab)
             switch tab {
             case .preview where item.kind == .page: WebsitePanel(item: item)
             case .preview: PreviewCard(item: item)
@@ -298,7 +377,7 @@ private struct FontRow: View {
                     Button { download() } label: { Label("Download", systemImage: "arrow.down.to.line") }
                         .buttonStyle(PillButtonStyle(kind: .primary, size: .small))
                         .disabled(files.isEmpty)
-                        .help(files.isEmpty ? "The page did not let its font files be saved" : "Save the font files")
+                        .help(files.isEmpty ? "This site didn\u{2019}t allow its font files to be saved. You can still copy the CSS." : "Save the font files")
                 }
                 .opacity(hovering || focused ? 1 : 0)
             }
@@ -331,7 +410,7 @@ private struct FontRow: View {
         }
         if copied > 0 { model.show(Toast(style: .success, message: "Saved \(Formatting.plural(copied, "file"))")) }
         if !failed.isEmpty {
-            model.showError("Could not save \(failed.joined(separator: ", ")). A file with that name may already be in the folder.")
+            model.showError("Couldn\u{2019}t save \(failed.joined(separator: ", ")). A file with that name may already be there, so pick another folder.")
         }
     }
 }
@@ -382,8 +461,6 @@ private struct Swatch: View {
         return Color(.sRGB, red: r, green: g, blue: b)
     }
 
-    private var label: Color { HexColour.luminance(colour.hex) > 0.4 ? Theme.markBlack : Theme.markWhite }
-
     var body: some View {
         Button {
             if NSEvent.modifierFlags.contains(.option) {
@@ -392,33 +469,33 @@ private struct Swatch: View {
                 model.copyText(colour.hex.uppercased(), confirmation: "\(colour.hex.uppercased()) copied")
             }
         } label: {
-            RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-                .fill(fill)
-                .aspectRatio(1, contentMode: .fit)
-                .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
-                .overlay {
-                    if hovering || focused {
-                        Label("Copy", systemImage: "doc.on.doc")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.textPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Theme.surfacePage, in: Capsule())
-                            .floatShadow()
-                    }
-                }
-                .overlay(alignment: .bottomLeading) {
-                    if hovering || focused {
-                        VStack(alignment: .leading, spacing: 0) {
-                            if let name = colour.name { Text(name).font(.system(size: 12, weight: .medium)) }
-                            Text(colour.hex.uppercased()).font(CVFonts.mono(size: 12))
+            VStack(alignment: .leading, spacing: 8) {
+                RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+                    .fill(fill)
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
+                    .overlay {
+                        if hovering || focused {
+                            Label("Copy", systemImage: "doc.on.doc")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Theme.textPrimary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Theme.surfacePage, in: Capsule())
+                                .floatShadow()
                         }
-                        .foregroundStyle(label)
-                        .padding(12)
                     }
+                // The name and hex always show, so a palette can be read at a glance.
+                VStack(alignment: .leading, spacing: 2) {
+                    if let name = colour.name {
+                        Text(name).textStyle(.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                    }
+                    Text(colour.hex.uppercased()).font(CVFonts.mono(size: 12)).foregroundStyle(Theme.textPrimary)
                 }
-                .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
-                .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
+                .padding(.horizontal, 2)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
+            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
         }
         .buttonStyle(.plain)
         .focused($focused)

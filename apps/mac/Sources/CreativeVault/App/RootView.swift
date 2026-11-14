@@ -119,15 +119,20 @@ struct MainView: View {
         }
         .background(Theme.surfaceRaised)
         .ignoresSafeArea()
-        .overlay { OverlayHost() }
-        .animation(Motion.animation(reduceMotion), value: model.isSearchOpen)
-        .animation(Motion.animation(reduceMotion), value: model.dialog?.id)
+        // Only the overlay animates with the dialog and the palette, never the window
+        // behind them.
+        .overlay {
+            OverlayHost()
+                .animation(Motion.animation(reduceMotion), value: model.isSearchOpen)
+                .animation(Motion.animation(reduceMotion), value: model.dialog?.id)
+        }
     }
 }
 
 /// The white panel that holds every page.
 struct ContentPanel: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
     @Environment(\.undoManager) private var undoManager
     @Namespace private var hero
     @ViewState private var dropTargeted = false
@@ -142,7 +147,7 @@ struct ContentPanel: View {
                 DropZoneView(count: dropCount, destination: dropDestinationName)
                     .padding(.top, 60)
                     .padding([.horizontal, .bottom], 16)
-                    .cvTransition(.bottom)
+                    .transition(Motion.present(.center, reduceMotion, from: 1.02))
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
@@ -186,15 +191,19 @@ struct ContentPanel: View {
             let detailOpen = model.openItem != nil
             ZStack {
                 routePage
+                    // Changing page swaps at once, like the Finder; only the sidebar
+                    // highlight slides.
+                    .animation(nil, value: model.route)
                     .opacity(detailOpen ? 0 : 1)
                     .allowsHitTesting(!detailOpen)
                     .disabled(detailOpen)
                     .accessibilityHidden(detailOpen)
                 if let item = model.openItem {
-                    // Grows from its card (heroGeometry); the rest fades in around it.
+                    // The picture grows from its card (heroGeometry) fully opaque; the
+                    // detail fades its own toolbar and inspector in, and the whole detail
+                    // fades out quickly on close while the picture flies home.
                     SaveDetailView(item: item)
-                        .id(item.id)
-                        .transition(.opacity)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(Motion.fade)))
                 }
             }
         }
@@ -263,6 +272,7 @@ extension NSItemProvider {
 /// Dialogs, the command palette and their dim layer.
 struct OverlayHost: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -280,11 +290,11 @@ struct OverlayHost: View {
                     Spacer()
                 }
                 .padding(.leading, 192)
-                .cvTransition(.top)
+                .transition(Motion.present(.top, reduceMotion))
             }
             if let dialog = model.dialog {
                 DialogView(dialog: dialog)
-                    .cvTransition(.bottom)
+                    .transition(Motion.present(.center, reduceMotion))
             }
         }
     }
@@ -300,6 +310,7 @@ struct OverlayHost: View {
 /// Toasts at the bottom of the panel: error with Retry, or a short confirmation.
 struct ToastStack: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 8) {
@@ -308,7 +319,7 @@ struct ToastStack: View {
                     .onHover { inside in
                         if inside { model.hoveredToast = toast.id } else if model.hoveredToast == toast.id { model.hoveredToast = nil }
                     }
-                    .cvTransition(.bottom)
+                    .transition(Motion.toast(reduceMotion))
             }
         }
         .padding(.bottom, 24)
@@ -366,12 +377,17 @@ struct SelectionBar: View {
 }
 
 struct ToastView: View {
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let toast: Toast
     let onClose: () -> Void
+    /// The symbol gives one small bounce as the toast appears.
+    @ViewState private var appeared = false
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
+                .symbolEffect(.bounce, value: appeared)
+                .onAppear { if !reduceMotion { appeared = true } }
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)

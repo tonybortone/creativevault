@@ -372,3 +372,25 @@ struct OwnerBindingTests {
         #expect(!OwnerBinding.matches(mine, uuid: nil))
     }
 }
+
+@Suite("Copy for AI toast")
+struct CopyForAISummaryTests {
+
+    @Test("the toast says what was copied, in plain words")
+    func summary() {
+        var save = Save(id: "01SUMMARY000000000000000001", kind: .section, title: "Hero", source: .init(url: "https://linear.app", domain: "linear.app"), space: "inbox", createdAt: Date(),
+                        colours: [.init(hex: "#111111"), .init(hex: "#222222"), .init(hex: "#333333"), .init(hex: "#444444")])
+        let settings = CopyForAISettings()
+        let input = CopyForAI.Input(save: save, html: "<section>Hi</section>", hasScreenshot: true)
+        #expect(CopyForAI.summary(input, settings: settings, attached: true) == "Copied for AI: code, 4 colours and a screenshot")
+        #expect(CopyForAI.summary(input, settings: settings, attached: false) == "Copied for AI: code and 4 colours")
+        save.colours = [.init(hex: "#111111")]
+        let image = CopyForAI.Input(save: save, hasImage: true)
+        #expect(CopyForAI.summary(image, settings: settings, attached: true) == "Copied for AI: 1 colour and the image")
+        var off = settings
+        off.code = false
+        off.fontsAndColours = false
+        #expect(CopyForAI.summary(CopyForAI.Input(save: save, html: "<p></p>"), settings: off, attached: false) == "Copied for AI")
+    }
+
+}

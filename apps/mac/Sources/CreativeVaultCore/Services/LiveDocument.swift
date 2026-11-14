@@ -39,9 +39,12 @@ public enum LiveDocument {
     /// end of `<head>` (the save's own `<link>` to styles.css cannot load). Works for a full
     /// document, one without `<head>`, and a bare fragment.
     public static func build(html: String, css: String?) -> String {
+        // No scrollbars inside the render: the app sizes the frame to the page and the stage
+        // scrolls as a whole.
         let guardTags = """
         <meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="\(contentSecurityPolicy)">\
-        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="viewport" content="width=device-width, initial-scale=1">\
+        <style>html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}</style>
         """
         let style = css.map { "<style>\n" + $0.replacingOccurrences(of: "</style", with: "<\\/style", options: .caseInsensitive) + "\n</style>" } ?? ""
         var document = html
@@ -62,6 +65,62 @@ public enum LiveDocument {
             }
         }
         return document
+    }
+
+    /// What the render cannot show because only the save itself loads: images and fonts the
+    /// code points to on the website (any address that is not a `data:` URL).
+    public struct Missing: OptionSet, Sendable, Hashable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let images = Missing(rawValue: 1)
+        public static let fonts = Missing(rawValue: 2)
+    }
+
+    public static func missing(html: String, css: String?) -> Missing {
+        var found: Missing = []
+        let attributes = #"(?i)\b(?:src|srcset|poster|xlink:href)\s*=\s*["']?\s*(?!data:)[^\s"'>]"#
+        if html.range(of: attributes, options: .regularExpression) != nil { found.insert(.images) }
+        let styles = (css ?? "") + "\n" + inlineStyles(html)
+        for block in fontFaces(styles) where block.range(of: #"(?i)url\(\s*["']?\s*(?!data:)"#, options: .regularExpression) != nil {
+            found.insert(.fonts)
+        }
+        let withoutFonts = fontFaces(styles).reduce(styles) { $0.replacingOccurrences(of: $1, with: "") }
+        if withoutFonts.range(of: #"(?i)url\(\s*["']?\s*(?!data:|#)[^)\s"']"#, options: .regularExpression) != nil { found.insert(.images) }
+        return found
+    }
+
+    /// The quiet line under the stage, or nil when everything renders.
+    public static func missingNote(_ missing: Missing) -> String? {
+        switch (missing.contains(.images), missing.contains(.fonts)) {
+        case (true, true): "Some images and fonts load only on the website"
+        case (true, false): "Some images load only on the website"
+        case (false, true): "Some fonts load only on the website"
+        case (false, false): nil
+        }
+    }
+
+    private static func inlineStyles(_ html: String) -> String {
+        var out = ""
+        var rest = html[...]
+        while let open = rest.range(of: "<style", options: .caseInsensitive),
+              let start = rest.range(of: ">", range: open.upperBound..<rest.endIndex),
+              let close = rest.range(of: "</style", options: .caseInsensitive, range: start.upperBound..<rest.endIndex) {
+            out += rest[start.upperBound..<close.lowerBound] + "\n"
+            rest = rest[close.upperBound...]
+        }
+        if html.range(of: "style=", options: .caseInsensitive) != nil { out += html }
+        return out
+    }
+
+    private static func fontFaces(_ css: String) -> [String] {
+        var blocks: [String] = []
+        var rest = css[...]
+        while let at = rest.range(of: "@font-face", options: .caseInsensitive),
+              let close = rest.range(of: "}", range: at.upperBound..<rest.endIndex) {
+            blocks.append(String(rest[at.lowerBound..<close.upperBound]))
+            rest = rest[close.upperBound...]
+        }
+        return blocks
     }
 
     /// The range of `<name ...>` (not `<name-x>`), case insensitive.

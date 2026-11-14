@@ -42,6 +42,18 @@ struct PreviewLayoutTests {
         #expect(PreviewFit.scrollingSize(natural: CGSize(width: 300, height: 3000), width: 640, readableLongSide: 200) == CGSize(width: 300, height: 3000))
     }
 
+    @Test("a small save grows to about a third of the stage's short side; Actual size is 1:1")
+    func smallSaves() {
+        let icon = CGSize(width: 24, height: 24)
+        #expect(PreviewFit.isSmall(icon))
+        #expect(!PreviewFit.isSmall(CGSize(width: 120, height: 40)))
+        let readable = PreviewFit.smallReadableLongSide(available: stage)
+        #expect(readable == 182)
+        #expect(PreviewFit.size(natural: icon, available: stage, readableLongSide: readable, upscale: 16) == CGSize(width: 182, height: 182))
+        // Without the larger upscale it stays at twice its size.
+        #expect(PreviewFit.size(natural: icon, available: stage, readableLongSide: readable) == CGSize(width: 48, height: 48))
+    }
+
     @Test("nothing to draw gives no size")
     func empty() {
         #expect(PreviewFit.size(natural: .zero, available: stage, readableLongSide: 100) == .zero)

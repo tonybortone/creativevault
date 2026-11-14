@@ -1,15 +1,13 @@
 import CreativeVaultCore
 import SwiftUI
 
-/// 22 Settings › Licence and profile.
+/// Settings › Licence: the status, the free saves used, one Unlock button and a link for a
+/// key already bought.
 struct LicencePage: View {
     @Environment(AppModel.self) private var model
-    @ViewState private var editingProfile = false
-    @ViewState private var name = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            profile
             licenceCard
             VStack(alignment: .leading, spacing: 12) {
                 SectionLabel(title: "This Mac")
@@ -23,46 +21,14 @@ struct LicencePage: View {
                         Text("Your licence can be used on up to \(Licence.maxMacs) Macs").textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
                     }
                     Spacer()
-                    Button("Restore purchase") { model.dialog = .licenceKey }
-                        .buttonStyle(PillButtonStyle(kind: .secondary))
                 }
                 .padding(16)
                 .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
             }
             if !model.isDismissed("privacy") {
-                Banner(style: .info, title: "We never receive your saves.", message: "No account, no analytics.", onClose: { model.dismiss("privacy") })
+                Banner(style: .info, title: "Only you have your saves.", message: "They stay in your library folder. No account, no analytics.", onClose: { model.dismiss("privacy") })
             }
         }
-    }
-
-    @ViewBuilder
-    private var profile: some View {
-        HStack(spacing: 16) {
-            Avatar(name: model.config.profileName ?? "")
-            if editingProfile {
-                TextField("Your name", text: $name).textFieldStyle(.roundedBorder)
-                Button("Save") {
-                    model.updateConfig { $0.profileName = name.isEmpty ? nil : name }
-                    editingProfile = false
-                }
-                .buttonStyle(PillButtonStyle(kind: .primary))
-                .keyboardShortcut(.defaultAction)
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(model.config.profileName ?? "Add your name").textStyle(.callout).foregroundStyle(Theme.textPrimary)
-                    Text("Kept on this Mac. Your receipt comes from the payment provider.")
-                        .textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
-                }
-                Spacer()
-                Button("Edit") {
-                    name = model.config.profileName ?? ""
-                    editingProfile = true
-                }
-                .buttonStyle(PillButtonStyle(kind: .secondary))
-            }
-        }
-        .padding(16)
-        .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
     }
 
     @ViewBuilder
@@ -86,11 +52,11 @@ struct LicencePage: View {
                 Button("Try again") { model.refreshLicence() }
                     .buttonStyle(PillButtonStyle(kind: .primary))
             } else if model.licenceStatus != .licensed {
-                HStack(spacing: 12) {
+                HStack(spacing: 16) {
                     Button("Unlock for \(Licence.price)") { model.dialog = .licenceKey }
                         .buttonStyle(PillButtonStyle(kind: .primary))
-                    Button { model.dialog = .licenceKey } label: { Label("I have a licence key", systemImage: "key") }
-                        .buttonStyle(PillButtonStyle(kind: .secondary))
+                    Button("Already bought? Enter your key") { model.dialog = .licenceKey }
+                        .buttonStyle(LinkButtonStyle())
                 }
             }
         }
@@ -104,7 +70,7 @@ struct LicencePage: View {
         case .licensed: "Unlocked · thank you"
         case .trial(_, let left): "Free trial · \(left) of \(Licence.freeSaves) saves left"
         case .trialEnded: "Free trial ended · \(Licence.freeSaves) of \(Licence.freeSaves) saves used"
-        case .unreadable: "Couldn\u{2019}t read your licence, try again"
+        case .unreadable: "Couldn\u{2019}t check your licence"
         }
     }
 

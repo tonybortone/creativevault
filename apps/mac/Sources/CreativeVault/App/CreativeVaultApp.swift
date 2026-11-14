@@ -83,11 +83,11 @@ struct AppCommands: Commands {
                 .keyboardShortcut("r", modifiers: .command)
         }
         CommandGroup(after: .toolbar) {
-            Button("As List") { Task { @MainActor in model.viewMode = .list } }
+            Button("As List") { Task { @MainActor in withCVAnimation { model.viewMode = .list } } }
                 .keyboardShortcut("1", modifiers: .command)
-            Button("As Grid") { Task { @MainActor in model.viewMode = .grid } }
+            Button("As Grid") { Task { @MainActor in withCVAnimation { model.viewMode = .grid } } }
                 .keyboardShortcut("2", modifiers: .command)
-            Button("As Stack") { Task { @MainActor in model.viewMode = .stack } }
+            Button("As Stack") { Task { @MainActor in withCVAnimation { model.viewMode = .stack } } }
                 .keyboardShortcut("3", modifiers: .command)
             Divider()
             if let filter = model.currentFilter {

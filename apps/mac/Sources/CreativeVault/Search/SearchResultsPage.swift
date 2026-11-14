@@ -39,7 +39,7 @@ struct SearchResultsPage: View {
                                 .overlay(Circle().strokeBorder(Theme.lineHairline))
                                 .accessibilityHidden(true)
                         } else if let source {
-                            SavePreview(item: source, colourful: model.config.colourfulPreviews, iconSize: 16)
+                            SavePreview(item: source, iconSize: 16)
                                 .frame(width: 72, height: 46)
                                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineHairline))
@@ -71,7 +71,7 @@ struct SearchResultsPage: View {
     private var toolbarTitle: String {
         switch query {
         case .text: "Search"
-        case .similar: "Find similar"
+        case .similar: "Find Similar"
         }
     }
 
@@ -86,7 +86,7 @@ struct SearchResultsPage: View {
         switch query {
         case .text where colour != nil: count == 0 ? "No saves with a close colour" : "\(Formatting.saves(count)) with a close colour, closest first"
         case .text: count == 0 ? "No saves match" : "\(Formatting.saves(count)), best match first"
-        case .similar: count == 0 ? "Nothing looks like it yet" : "\(Formatting.saves(count)) that look alike, from any site, closest first"
+        case .similar: count == 0 ? "No lookalikes yet" : "\(Formatting.saves(count)) that look alike, from any site, closest first"
         }
     }
 
@@ -107,20 +107,23 @@ struct SearchResultsPage: View {
     }
 
     private var emptyTitle: String {
-        if case .similar(let id) = query, !model.searchIndex.hasLooked(at: id) { return "Still looking at this save" }
-        return "Nothing found"
+        switch query {
+        case .similar(let id) where !model.searchIndex.hasLooked(at: id): return "CreativeVault is still looking at this save"
+        case .similar: return "Nothing looks like this save"
+        case .text: return colour == nil ? "No saves match" : "No saves have a close colour"
+        }
     }
 
     private var emptyMessage: String {
         switch query {
         case .similar(let id) where !model.searchIndex.hasLooked(at: id):
-            "Lookalikes show up here as soon as CreativeVault has looked at it, on this Mac."
+            "Saves that look like it show up here in a moment. Everything is read on this Mac."
         case .similar:
-            "None of your other saves look like this one."
+            "None of your other saves look like it yet. Save more from any site and check again."
         case .text where colour != nil:
             "Try a nearby colour or a colour word, such as indigo, dark or warm."
         case .text:
-            "Try a colour (#5E6AD2, indigo, dark), a font (Inter) or words from the picture."
+            "Try a colour such as #5E6AD2 or indigo, a font such as Inter, or words from a picture."
         }
     }
 }

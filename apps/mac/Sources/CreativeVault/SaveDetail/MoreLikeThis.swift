@@ -50,7 +50,7 @@ private struct LookalikeTile: View {
     var body: some View {
         Button { model.open(item) } label: {
             VStack(alignment: .leading, spacing: 8) {
-                SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 18)
+                SavePreview(item: item, iconSize: 18)
                     .frame(width: 136, height: 86)
                     .background(Theme.surfaceCard)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -83,7 +83,7 @@ struct DuplicateNoticeView: View {
     var body: some View {
         if let newItem = model.item(id: match.newID), let other = model.item(id: match.existingID) {
             HStack(spacing: 12) {
-                SavePreview(item: other, colourful: model.config.colourfulPreviews, iconSize: 12)
+                SavePreview(item: other, iconSize: 12)
                     .frame(width: 56, height: 36)
                     .background(Theme.surfacePage)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))

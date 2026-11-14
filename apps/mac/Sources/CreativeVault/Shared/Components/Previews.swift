@@ -127,6 +127,9 @@ struct CenteredImage: View {
     var readableShare: CGFloat = 0.45
     /// The original's size when `image` is a downsampled copy.
     var naturalSize: CGSize? = nil
+    /// Grow towards this long side instead of `readableShare` of the width, by up to `upscale`.
+    var readableLongSide: CGFloat? = nil
+    var upscale: CGFloat = PreviewFit.maxUpscale
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -135,7 +138,7 @@ struct CenteredImage: View {
             let backed = traits.needsBacking(onCanvasLuminance: scheme == .dark ? 0.11 : 0.96)
             let pad = backed ? min(24, max(8, min(proxy.size.width, proxy.size.height) * 0.08)) : 0
             let room = CGSize(width: max(0, proxy.size.width - pad * 2), height: max(0, proxy.size.height - pad * 2))
-            let size = PreviewFit.size(natural: naturalSize ?? image.naturalPointSize, available: room, readableLongSide: proxy.size.width * readableShare)
+            let size = PreviewFit.size(natural: naturalSize ?? image.naturalPointSize, available: room, readableLongSide: readableLongSide ?? proxy.size.width * readableShare, upscale: upscale)
             Group {
                 if backed {
                     picture(size)
@@ -168,8 +171,11 @@ struct PreviewStage<Placeholder: View>: View {
     let url: URL?
     var padding: CGFloat = 40
     var label: String
+    /// An icon or a tiny image grows to about a third of the stage, with Actual size.
+    var growsSmall = false
     @ViewBuilder var placeholder: Placeholder
     @ViewState private var image: NSImage?
+    @ViewState private var actualSize = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -190,10 +196,29 @@ struct PreviewStage<Placeholder: View>: View {
                     }
                     .accessibilityLabel(label)
                 } else {
-                    CenteredImage(image: image, readableShare: 0.4)
-                        .padding(padding)
-                        .accessibilityElement()
-                        .accessibilityLabel(label)
+                    let small = growsSmall && PreviewFit.isSmall(natural)
+                    let grown = small && !actualSize
+                    CenteredImage(
+                        image: image,
+                        readableShare: 0.4,
+                        readableLongSide: grown ? PreviewFit.smallReadableLongSide(available: room) : nil,
+                        // A vector icon stays sharp at any size; a tiny bitmap only grows 4x
+                        // before it blurs.
+                        upscale: grown ? (url?.pathExtension.lowercased() == "svg" ? 16 : 4) : PreviewFit.maxUpscale
+                    )
+                    .padding(padding)
+                    .accessibilityElement()
+                    .accessibilityLabel(label)
+                    .overlay(alignment: .bottom) {
+                        if small {
+                            Pill(title: "Actual size", isSelected: actualSize, size: .small) {
+                                withCVAnimation { actualSize.toggle() }
+                            }
+                            .fixedSize()
+                            .padding(.bottom, 16)
+                            .help("Show it at its real size")
+                        }
+                    }
                 }
             } else {
                 placeholder
