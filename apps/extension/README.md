@@ -75,9 +75,9 @@ popup ─┐                                   ┌─ content script (on demand,
 ### Capture flows
 
 - Pick: hover highlights, ↑ parent, ↓ child, ← → siblings, Enter or click saves, Esc stops, Tab goes to the capture bar, 1 to 7 switch mode (Section, Motion, Image, Icon, Fonts, Colours, Page). Clicks while picking never reach the page.
-- Section: clean HTML document (no scripts, handlers, typed values, hidden inputs or comments; absolute URLs), the author CSS rules that apply (or computed values when the site blocks its CSS), fonts, colours, a screenshot at full resolution (stitched for tall parts) and a 600 px WebP preview.
+- Section: clean HTML document (no scripts, handlers, typed values, hidden inputs or comments; absolute URLs), the author CSS rules that apply (or computed values when the site blocks its CSS), fonts, colours, the part alone as a WebP preview (stitched for tall parts), and the visible page with the part's box on it.
 - Motion: CSS transitions, keyframes and Web Animations give duration, easing, delay, properties and trigger. JavaScript frame by frame motion is marked `trigger: script`.
-- Image and icon: screenshot plus the `<img>` or `<svg>` markup.
+- Image and icon: a preview from the file itself, the visible page with the box, and the `<img>` or `<svg>` markup.
 - Fonts and colours: the Found on this page panel, every font and the palette, each one can be turned off.
 - Link and whole page from the popup.
 - Save to: type to filter, ↑ ↓, Enter; the last space comes first.
@@ -85,32 +85,66 @@ popup ─┐                                   ┌─ content script (on demand,
 
 ### Native messaging contract
 
-Defined in `packages/core/src/messages.ts`. Host name `com.designcheer.creativevault`. One request per `sendNativeMessage` call: `ping`, `listSpaces`, `save` (save.json plus files as text or data URLs). Error codes: `no_space`, `too_big`, `write_failed`, `trial_ended`; the extension adds `not_installed`, `disconnected`, `timeout`, `bad_reply`.
+Defined in `packages/core/src/messages.ts`. Host name `com.designcheer.creativevault`. One request per `sendNativeMessage` call: `ping`, `listSpaces`, `save` (save.json plus files as text or data URLs). Error codes: `library_missing`, `no_space`, `too_big`, `write_failed`, `trial_ended`, `bad_request`; the extension adds `not_installed`, `not_allowed`, `other_copy`, `disconnected`, `timeout`, `bad_reply`, `update_app`, `update_extension`.
 
-The `key` in `public/manifest.json` fixes the development extension ID to `mlpepodlbdlfobmbcnfmamochhhnohgg`. The host manifest must list `chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/` in `allowed_origins`. The Chrome Web Store build will get its own ID; list both then.
+The `key` in `public/manifest.json` fixes the extension ID to `mlpepodlbdlfobmbcnfmamochhhnohgg` (`EXTENSION_ID` in core). The app's host manifest lists `chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/` in `allowed_origins`, and the app writes that manifest on every launch.
+
+### When Chrome cannot reach the app
+
+What the popup and the Save to notice say, checked in real Chrome by `npm run test:host-errors` (each case on its own temporary profile and host manifest):
+
+| What happened | Chrome says | Code | Popup: status, then title and next step |
+| --- | --- | --- | --- |
+| App not installed | `Specified native messaging host not found.` | `not_installed` | App not found. Open the CreativeVault app once: opening it connects Chrome to your library. Not installed yet? Install CreativeVault on your Mac first, then open it |
+| App installed, never opened | the same | `not_installed` | the same: opening it writes Chrome's host manifest |
+| App opened once, then moved or deleted | the same (Chrome gives no other text when the manifest points at a host that is gone) | `not_installed` | the same: opening it from its new place points Chrome there |
+| Another copy of the extension, with another ID (an old copy loaded from another folder) | `Access to the specified native messaging host is forbidden.` | `other_copy` | App not connected. This copy of the extension can't reach the app: remove it in chrome://extensions, then click Add to Chrome in the app's setup. A button opens the extensions page |
+| This extension, but the manifest lost its ID | the same | `not_allowed` | App not connected. Open CreativeVault on your Mac once: the app adds the ID back on launch |
+| The host exits without answering | `Native host has exited.` | `disconnected` | App not answering. Open CreativeVault on your Mac, then try again |
+| App opened, no library chosen yet | `ping` answers, `listSpaces` says `library_missing` | `library_missing` | Setup not finished. Open the app and choose where your library lives. Then save again |
+
+The extension tells `other_copy` from `not_allowed` by its own ID: Chrome gives the same text for both.
 
 ### Permissions
 
 `activeTab`, `scripting`, `storage`, `nativeMessaging`. No host permissions and no content scripts on every page: the extension only reads a page after the user clicks the toolbar button or presses the shortcut. A unit test keeps it that way.
 
-## Previews
+## Previews, screenshot and box
 
-The Mac app shows every save as a card: a neutral canvas with the preview inside, like an artboard. So each preview is the thing alone, sharp:
+The Mac app shows every save as a card: a neutral canvas with the preview inside, like an artboard. So `preview.webp` is the thing alone, sharp. `screenshot.png` is the page it came from, as it looked, and `save.json`'s `box` says where the thing is on it, so the app can outline it there ("where it came from").
 
-| Kind | `screenshot.png` | `preview.webp` |
-| --- | --- | --- |
-| Section, motion | The part at the device pixel ratio, cropped to its border box plus an even margin for its box shadow, so it sits in the centre of the file. Where the window cuts one side, the other side is cut as much. Rounded corners are transparent when there is no shadow. Never the picker outline, a hover state or a fixed site header | The same, at most 2400 px on the long side, quality 0.92 |
-| Image | The original file: the widest `srcset` candidate, at its own size up to 4096 px. An SVG file is drawn at vector size | Made from that file |
-| Icon | Rendered from its SVG at twice its size or more (512 px on the long side at least). `code/index.html` holds the SVG, with the page's colours and strokes inlined and sprites resolved | Made from that render |
-| Page | The whole page, stitched | The first screen |
-| Link | The first screen | The same |
-| Font, colours | None. The app draws these cards from the data: family, weights and usage; hex, name, role and coverage | None |
+| Kind | `preview.webp` | `screenshot.png` | `box` |
+| --- | --- | --- | --- |
+| Section, motion | The part at the device pixel ratio, cropped to its border box plus an even margin for its box shadow, so it sits in the centre of the file. Where the window cuts one side, the other side is cut as much. Rounded corners are transparent when there is no shadow. Stitched when taller than the window. At most 2400 px on the long side, quality 0.92. Never the picker outline, a hover state or a fixed site header | The visible tab at the moment of capture, at its full pixel size, with the page's fixed headers and banners as they were and none of our UI. For a part that fits the window, after it was scrolled into view if needed; for a taller part, with its top in view | Placed (see below) |
+| Image | Made from the original file: the widest `srcset` candidate, at its own size up to 4096 px. An SVG file is drawn at vector size. The original itself is `image.<ext>` | The visible tab, as for a section | Placed |
+| Icon | Rendered from its SVG at twice its size or more (512 px on the long side at least). `code/index.html` holds the SVG, with the page's colours and strokes inlined and sprites resolved | The visible tab, as for a section | Placed |
+| Page | The first screen | The whole page, stitched (up to 12000 CSS px tall) | `width` and `height` of the page only |
+| Link | The site's sharing picture, else the first screen | None | None |
+| Font, colours | None. The app draws these cards from the data: family, weights and usage; hex, name, role and coverage | None | None |
+
+What `box` means, for a placed save (all values in CSS pixels, rounded to whole pixels):
+
+| Field | Meaning |
+| --- | --- |
+| `width`, `height` | The element's border box (`getBoundingClientRect`), without its shadow |
+| `x`, `y` | The top left corner of that box on `screenshot.png`, measured from the screenshot's top left corner, which is the top left of the browser window (the layout viewport). Negative, or past the edges, when the part did not fit in the window (a tall part reaches past the bottom) |
+| `viewportWidth`, `viewportHeight` | The area `screenshot.png` shows. Its pixel width divided by `viewportWidth` is the scale: the device pixel ratio times the browser zoom (2 on a Retina display at 100 %, 3 at 150 %). Draw the outline at `x × scale`, `y × scale`, `width × scale`, `height × scale` and clip it to the image |
+| `scrollX`, `scrollY` | The page's scroll offset when `screenshot.png` was taken. `x + scrollX`, `y + scrollY` is the box's place on the whole page, the same whatever the scroll. A part in a fixed header has the same `x`, `y` at any scroll |
+
+Either all six placing fields are there or none. Saves made before this, and page saves, have `width` and `height` only. The fields sit next to `width` and `height` in `box`, which the schema already allows; the Swift `Save.Box` keeps them in `extras` until it reads them by name.
 
 Every save also sends the site icon as `files.favicon`, a 128 px PNG with the icon whole and centred. The extension tries `apple-touch-icon` (largest first), then icons with sizes of 64 px or more, then an SVG icon, then smaller icons, then `/favicon.ico`. The app writes `favicon.png` and fills `source.favicon`. When no icon loads, none is sent.
 
 When a page does not let the extension read a file (another origin without CORS, a strict CSP), the image or icon falls back to a crop of the screen. The crop and scale rules are in `src/shared/crop.ts` and the icon order in `src/shared/favicon.ts`, both with unit tests.
 
 `npm run test:sites` runs the whole flow on six real websites in Google Chrome against a built Swift host, with a temporary library and support folder, and writes a report with a small copy of every preview and favicon (see `test/sites/run.mjs`).
+
+`npm run test:accuracy` proves a save is the element the user picked, on 18 targets on 8 real sites (cards in grids, a nav bar, a button, a part reached with ↑, a part below the fold, a part under a fixed header, a turned element, a running animation, full width heroes, an image in a link, an SVG icon, a part taller than the window away from the left edge, a page zoomed to 200 % and scrolled sideways, a page zoomed to 150 %). Under browser zoom Playwright's own screenshots are wrong, so there the element screenshot is cut from Chrome's `captureVisibleTab` by the runner. For each one it records what is meant before saving (tag, id, classes, text, the box in page coordinates and an element screenshot), picks it as a person does, then compares the outline, the `box`, the root of `code/index.html`, `preview.webp` (shape and pixels) and `screenshot.png` cut at the box, and writes the meant and saved images side by side (see `test/sites/accuracy.mjs`). It needs a debug host: the `CREATIVEVAULT_*` overrides only work in debug builds.
+
+```bash
+(cd ../mac && swift build --product creativevault-host --scratch-path .build/debug-host)
+CV_REAL_HOST=../mac/.build/debug-host/debug/creativevault-host ACCURACY_OUT="$(mktemp -d)" npm run test:accuracy
+```
 
 ## Motion and layout
 
@@ -135,8 +169,8 @@ Layout: tokens only, spacing on a 4 px grid (2 px only inside keycaps), every co
 
 ## Tests
 
-- Unit (Vitest, 154 tests): fetch guards, message senders, the outline spring, crop and scale rules for previews, no sample content in the shipped source, keeping tokens out of saved URLs and attributes, emoji titles, the contract version check, core types against the JSON schema (checked with ajv), ULID, folder names, colour parsing (rgb, hsl, oklch, lab, display p3), palettes, fonts, Copy for AI, native messaging client and its errors and timeout, restricted pages, manifest and extension ID, CSS text helpers, HTML cleaning, titles, and the mock host process.
-- End to end (Playwright, 36 tests): the built extension in Chrome for Testing with the mock host installed in a fresh profile per test. Popup states (ready, app not answering, app not found, Can't capture, first run, before setup, first use with an empty library, one free save left), focus in Save to and the Found panel, no hover state while picking, no fixed header over a saved part, a new space after `no_space` with the same id, Escape on a failed save, section with code and exact 2x screenshot, keyboard picking, clicks blocked, motion timing, image and icon, stitching, Found on this page, link and whole page, write errors with Try again, trial ended, and the computed CSS fallback for blocked stylesheets. Every save.json is checked against `schema/save.schema.json`.
+- Unit (Vitest, 173 tests): where a part sits on screenshot.png (the box), what counts as covering a part, fetch guards, message senders, the outline spring, crop and scale rules for previews, no sample content in the shipped source, keeping tokens out of saved URLs and attributes, emoji titles, the contract version check, core types against the JSON schema (checked with ajv), ULID, folder names, colour parsing (rgb, hsl, oklch, lab, display p3), palettes, fonts, Copy for AI, native messaging client and its errors and timeout, restricted pages, manifest and extension ID, CSS text helpers, HTML cleaning, titles, and the mock host process.
+- End to end (Playwright, 37 tests): the built extension in Chrome for Testing with the mock host installed in a fresh profile per test. Popup states (ready, app not answering, app not found, Can't capture, first run, before setup, first use with an empty library, one free save left), focus in Save to and the Found panel, no hover state while picking, no fixed header over a saved part, a new space after `no_space` with the same id, Escape on a failed save, section with code, an exact 2x preview and the visible page with the box on the part, keyboard picking, clicks blocked, motion timing, image and icon, stitching (also a tall part away from the left edge), Found on this page, link and whole page, write errors with Try again, trial ended, and the computed CSS fallback for blocked stylesheets. Every save.json is checked against `schema/save.schema.json`.
 
 The end to end copy of the extension gets two test only permissions (`<all_urls>` and `tabs`), because a test cannot click the toolbar button to grant `activeTab`. Profiles and libraries live in the system temp folder; a failed test keeps its library and prints the path.
 
