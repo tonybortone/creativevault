@@ -13,7 +13,7 @@ test.describe('popup', () => {
     expect(size.w).toBeLessThanOrEqual(380);
   });
 
-  test('is ready when the app answers, and lists the one click saves', async ({ page, server, openPopup }) => {
+  test('is ready when the app answers, and lists the other ways to save', async ({ page, server, openPopup }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
@@ -21,7 +21,10 @@ test.describe('popup', () => {
     await expect(popup.locator('.domain')).toHaveText('127.0.0.1');
     await expect(popup.getByTestId('pick')).toBeFocused();
     const actions = await popup.locator('.action strong').allTextContents();
-    expect(actions).toEqual(['Section', 'Motion', 'Fonts', 'Colours', 'Images and icons', 'Whole page', 'Link']);
+    // The main button picks a section, so the list does not repeat it.
+    expect(actions).toEqual(['Motion', 'Image or icon', 'Fonts and colours', 'Whole page', 'Link']);
+    await expect(popup.getByRole('heading', { name: 'More ways to save' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Open CreativeVault settings' })).toBeVisible();
     await expect(popup.getByTestId('host-warning')).toHaveCount(0);
     // Every action is reachable with the keyboard.
     await popup.keyboard.press('Tab');
@@ -35,13 +38,19 @@ test.describe('popup', () => {
     const popup = await openPopup(page);
     await expect(popup.getByTestId('status')).toHaveText('App not answering');
     await expect(popup.getByTestId('host-warning')).toContainText('Open CreativeVault on your Mac, then try again');
+    // The app is there, so the banner offers to open it.
+    await expect(popup.getByTestId('host-warning').getByRole('button', { name: 'Open CreativeVault' })).toBeVisible();
   });
 
-  test('shows the Can’t capture state on pages Chrome keeps to itself', async ({ context, openPopup }) => {
+  test('shows a calm Can’t capture state on pages Chrome keeps to itself', async ({ context, openPopup }) => {
     const blank = await context.newPage();
     await blank.goto('about:blank');
     const popup = await openPopup(blank);
-    await expect(popup.getByTestId('cannot-capture')).toContainText('This page can’t be captured');
+    const banner = popup.getByTestId('cannot-capture');
+    await expect(banner).toContainText('This page can’t be captured');
+    // Nothing went wrong: a status, not an alert.
+    await expect(banner).toHaveAttribute('role', 'status');
+    await expect(popup.getByText('File › Add a Post')).toBeVisible();
     await expect(popup.getByTestId('pick')).toHaveCount(0);
     await expect(popup.getByRole('button', { name: 'Open library' })).toBeVisible();
   });
@@ -63,6 +72,8 @@ test.describe('popup without the app', () => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     await expect(popup.getByTestId('status')).toHaveText('App not found');
+    // No link that could not open anything.
+    await expect(popup.getByRole('button', { name: /Open library|Open CreativeVault/ })).toHaveCount(0);
     // Not installed and installed but never opened look the same to Chrome: opening the app comes first.
     await expect(popup.getByTestId('host-warning')).toContainText('Open the CreativeVault app once');
     await expect(popup.getByTestId('host-warning')).toContainText('Not installed yet? Install CreativeVault on your Mac first');
@@ -81,17 +92,23 @@ test.describe('popup without the app', () => {
 test.describe('first run', () => {
   test.use({ firstRunDone: false });
 
-  test('opens How it works on the page, then the picker', async ({ page, server, openPopup, worker }) => {
+  test('starts picking at once, with one line that says what to do', async ({ page, server, openPopup, worker }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page, { waitUntilReady: false });
     if (!popup.isClosed()) await popup.waitForEvent('close');
     await page.bringToFront();
-    const dialog = page.getByTestId('cv-how');
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('heading').first()).toBeVisible();
-    await page.getByTestId('cv-try').click();
     await expect(page.getByTestId('cv-bar')).toBeVisible();
+    await expect(page.getByText('Hover anything, click to save it')).toBeVisible();
+    await expect(page.getByTestId('cv-how')).toHaveCount(0);
     expect(await worker.evaluate(() => chrome.storage.local.get('firstRunDone'))).toEqual({ firstRunDone: true });
+  });
+
+  test('says CreativeVault is ready on Chrome’s extensions page', async ({ context, openPopup }) => {
+    const ext = await context.newPage();
+    await ext.goto('chrome://extensions');
+    const popup = await openPopup(ext);
+    await expect(popup.getByTestId('cannot-capture')).toContainText('CreativeVault is ready');
+    await expect(popup.getByText('Pin it: click the puzzle piece')).toBeVisible();
   });
 });
 

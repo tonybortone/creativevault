@@ -159,7 +159,7 @@ try {
     await sleep(3500);
 
     // Found on this page.
-    await fromPopup(page, '[data-action="colours"]');
+    await fromPopup(page, '[data-action="found"]');
     await page.getByTestId('cv-found').waitFor({ timeout: 20000 });
     await sleep(900);
     await shot(page, site.name, '4-found');
