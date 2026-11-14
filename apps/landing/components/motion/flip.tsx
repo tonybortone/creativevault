@@ -83,12 +83,15 @@ export class FlipGroup extends Component<{ children: ReactNode; className?: stri
       const width = pill.offsetWidth;
       const height = pill.offsetHeight;
       if (Math.abs(width - before.layout) < 0.5) return;
-      const cap = pill.querySelector<HTMLElement>("[data-pill-cap]");
-      const mid = pill.querySelector<HTMLElement>("[data-pill-mid]");
-      if (cap) this.play(cap, [{ transform: `translateX(${before.visual - width}px)` }, { transform: "none" }], timing);
-      if (mid && width > height) {
+      // A pill may stack more than one shape (its hover layer): move every right end and bar alike.
+      pill.querySelectorAll<HTMLElement>("[data-pill-cap]").forEach((cap) => {
+        this.play(cap, [{ transform: `translateX(${before.visual - width}px)` }, { transform: "none" }], timing);
+      });
+      if (width > height) {
         const from = Math.max(0, (before.visual - height) / (width - height));
-        this.play(mid, [{ transform: `scaleX(${from})` }, { transform: "none" }], timing);
+        pill.querySelectorAll<HTMLElement>("[data-pill-mid]").forEach((mid) => {
+          this.play(mid, [{ transform: `scaleX(${from})` }, { transform: "none" }], timing);
+        });
       }
     });
   }

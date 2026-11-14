@@ -35,22 +35,30 @@ function ChipSlot({ i, children }: { i: number; children: ReactNode }) {
   );
 }
 
+/** One pill shape in three parts: left end, middle bar, right end. */
+function PillShape({ className }: { className: string }) {
+  return (
+    <span aria-hidden="true" className="pointer-events-none absolute inset-0 [container-type:size]">
+      <span className={cn("absolute inset-y-0 left-0 aspect-square rounded-full", className)} />
+      <span data-pill-mid="" className={cn("absolute inset-y-0 left-[50cqh] right-[50cqh] origin-left", className)} />
+      <span data-pill-cap="" className={cn("absolute inset-y-0 right-0 aspect-square rounded-full", className)} />
+    </span>
+  );
+}
+
 /**
- * The pill behind a chip, in three parts (left end, middle bar, right end) so its width can morph with
- * transforms only: the right end slides and the bar scales, the round ends never stretch (see FlipGroup).
- * The parts are the strong line colour at 42.5 percent, which on the canvas is exactly the elevated colour;
- * on hover they go to full strength, the brighter pill from Figma, with an opacity change only.
+ * The pill behind a chip, in three parts so its width can morph with transforms only: the right end slides
+ * and the bar scales, the round ends never stretch (see FlipGroup). The brighter hover pill from Figma is a
+ * second shape on top that fades in, so hover is an opacity change only.
  */
 function PillBackground() {
   return (
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 opacity-[0.425] transition-opacity duration-[380ms] ease-snappy [container-type:size] group-hover/chip:opacity-100"
-    >
-      <span className="absolute inset-y-0 left-0 aspect-square rounded-full bg-line-strong" />
-      <span data-pill-mid="" className="absolute inset-y-0 left-[50cqh] right-[50cqh] origin-left bg-line-strong" />
-      <span data-pill-cap="" className="absolute inset-y-0 right-0 aspect-square rounded-full bg-line-strong" />
-    </span>
+    <>
+      <PillShape className="bg-elevated" />
+      <span className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-[380ms] ease-snappy group-hover/chip:opacity-100">
+        <PillShape className="bg-line-strong" />
+      </span>
+    </>
   );
 }
 

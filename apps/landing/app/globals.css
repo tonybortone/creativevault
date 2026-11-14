@@ -382,20 +382,35 @@
   }
 }
 
-/* Sync dot in Private by design pulses once when it comes into view. */
-@keyframes pulse-once {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--cv-accent-green-solid) 60%, transparent);
+/*
+ * Sync dot in Private by design: a ring grows out of it and fades, twice, when it comes into view.
+ * A pseudo element scaled and faded, so it never repaints (no animated box-shadow).
+ */
+@keyframes pulse-ring {
+  from {
+    opacity: 0.6;
+    scale: 1;
   }
-  100% {
-    box-shadow: 0 0 0 10px color-mix(in srgb, var(--cv-accent-green-solid) 0%, transparent);
+  to {
+    opacity: 0;
+    scale: 3.2;
   }
 }
 .pulse-once {
-  animation: pulse-once 1.2s ease-out 1;
+  position: relative;
+}
+.pulse-once::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  color: var(--cv-accent-green-solid);
+  opacity: 0;
+  animation: pulse-ring 1.1s var(--ease-out) 0.25s 2;
 }
 @media (prefers-reduced-motion: reduce) {
-  .pulse-once {
+  .pulse-once::after {
     animation: none;
   }
 }
