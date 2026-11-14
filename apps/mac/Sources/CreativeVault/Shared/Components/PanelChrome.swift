@@ -110,3 +110,63 @@ struct ViewModeSwitch: View {
         )
     }
 }
+
+/// The toolbar's Sort menu: Newest, Oldest, Name, Website, Kind. One sort per page, shared by
+/// Grid and List and remembered.
+struct SortMenu: View {
+    @Environment(AppModel.self) private var model
+    let filter: LibraryFilter
+    @ViewState private var hovering = false
+
+    var body: some View {
+        let sort = model.sort(for: filter)
+        Menu {
+            SortMenuItems(filter: filter)
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .frame(width: 32, height: 32)
+                .background(hovering ? Theme.surfaceControl : Theme.surfacePage, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.lineHairline))
+                .contentShape(Circle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onHover { hovering = $0 }
+        .help("Sort: \(sort.title)")
+        .accessibilityLabel("Sort")
+        .accessibilityValue(sort.title)
+    }
+}
+
+/// The sort options, for the toolbar menu, View › Sort By and the page's right click menu.
+struct SortMenuItems: View {
+    @Environment(AppModel.self) private var model
+    let filter: LibraryFilter
+
+    var body: some View {
+        ForEach(SaveSort.menu, id: \.self) { option in
+            Toggle(option.title, isOn: Binding(
+                get: { model.sort(for: filter).matches(option) },
+                set: { _ in withCVAnimation { model.setSort(option, for: filter) } }
+            ))
+        }
+    }
+}
+
+/// List, Grid and Stack, for View As in the page's right click menu.
+struct ViewAsMenuItems: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ForEach([(ViewMode.list, "List"), (.grid, "Grid"), (.stack, "Stack")], id: \.0) { mode, title in
+            Toggle(title, isOn: Binding(
+                get: { model.viewMode == mode },
+                set: { _ in withCVAnimation { model.viewMode = mode } }
+            ))
+        }
+    }
+}

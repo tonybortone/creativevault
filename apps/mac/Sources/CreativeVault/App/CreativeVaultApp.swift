@@ -90,6 +90,17 @@ struct AppCommands: Commands {
             Button("As Stack") { Task { @MainActor in model.viewMode = .stack } }
                 .keyboardShortcut("3", modifiers: .command)
             Divider()
+            if let filter = model.currentFilter {
+                Menu("Sort By") { SortMenuItems(filter: filter).environment(model) }
+                    .disabled(model.viewMode == .stack)
+            }
+            Button("Larger Cards") { Task { @MainActor in model.stepCardSize(larger: true) } }
+                .keyboardShortcut("+", modifiers: .command)
+                .disabled(model.cardSize.larger == nil || model.viewMode != .grid)
+            Button("Smaller Cards") { Task { @MainActor in model.stepCardSize(larger: false) } }
+                .keyboardShortcut("-", modifiers: .command)
+                .disabled(model.cardSize.smaller == nil || model.viewMode != .grid)
+            Divider()
         }
     }
 }

@@ -311,6 +311,7 @@ struct KindPlaceholder: View {
 /// get their real brand mark as a small app icon tile (`BrandTile`, Simple Icons), because
 /// their favicons are poor; any other site its own saved favicon (`source.favicon`, a 128 px
 /// PNG from the extension); with neither, the first letter in a neutral chip. Never a dot.
+/// Files from this Mac show a laptop, as their Stack pile does.
 struct Favicon: View {
     let url: URL?
     let domain: String
@@ -318,7 +319,13 @@ struct Favicon: View {
 
     var body: some View {
         Group {
-            if let brand = SourceBrand(domain: domain), brand.glyph != nil {
+            if domain == LibraryStore.localDomain {
+                Image(systemName: "laptopcomputer")
+                    .font(.system(size: size * 0.6, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: size, height: size)
+                    .background(Theme.surfaceControl)
+            } else if let brand = SourceBrand(domain: domain), brand.glyph != nil {
                 BrandTile(brand: brand, size: size)
             } else {
                 FileImage(url: url, contentMode: .fit) {

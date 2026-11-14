@@ -11,18 +11,18 @@ struct SaveGrid: View {
     let items: [SavedItem]
     /// Saves still arriving from iCloud, placed by date among the others.
     var pending: [PendingSave] = []
+    var sort: SaveSort = .newest
     @FocusState private var focused: String?
     @ViewState private var width: CGFloat = 0
 
-    static let minimum: CGFloat = 250
-    static let spacing: CGFloat = 32
+    private var size: CardSize { model.cardSize }
 
     /// Columns the adaptive grid lays out at this width, for ↑ and ↓.
-    private var columns: Int { max(1, Int((width + Self.spacing) / (Self.minimum + Self.spacing))) }
+    private var columns: Int { size.columns(width: width) }
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.minimum, maximum: 420), spacing: Self.spacing, alignment: .top)], alignment: .leading, spacing: 28) {
-            ForEach(LibraryEntry.merge(items, pending)) { entry in
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: size.minimum, maximum: size.maximum), spacing: size.spacing, alignment: .top)], alignment: .leading, spacing: size.rowSpacing) {
+            ForEach(LibraryEntry.merge(items, pending, sort: sort)) { entry in
                 switch entry {
                 case .save(let item):
                     SaveCard(item: item, items: items, focused: $focused) { move(from: item, $0) }
@@ -32,6 +32,7 @@ struct SaveGrid: View {
                 }
             }
         }
+        .scrollTargetLayout()
         .background(GeometryReader { proxy in
             Color.clear
                 .onAppear { width = proxy.size.width }
@@ -56,7 +57,7 @@ struct SaveGrid: View {
     }
 }
 
-/// A save, or a save still arriving from iCloud, in one list sorted newest first.
+/// A save, or a save still arriving from iCloud, in one list in the page's order.
 enum LibraryEntry: Identifiable {
     case save(SavedItem)
     case pending(PendingSave)
@@ -75,9 +76,14 @@ enum LibraryEntry: Identifiable {
         }
     }
 
-    static func merge(_ items: [SavedItem], _ pending: [PendingSave]) -> [LibraryEntry] {
+    /// Arriving saves take their place by date when the page is sorted by date, and come last
+    /// in any other sort, since their name and kind are not known yet.
+    static func merge(_ items: [SavedItem], _ pending: [PendingSave], sort: SaveSort = .newest) -> [LibraryEntry] {
         guard !pending.isEmpty else { return items.map(LibraryEntry.save) }
-        return (items.map(LibraryEntry.save) + pending.map(LibraryEntry.pending)).sorted { $0.date > $1.date }
+        let saves = items.map(LibraryEntry.save)
+        let arriving = pending.map(LibraryEntry.pending)
+        guard sort.key == .date else { return saves + arriving }
+        return (saves + arriving).sorted { sort.ascending ? $0.date < $1.date : $0.date > $1.date }
     }
 }
 
@@ -252,30 +258,56 @@ struct SaveList: View {
     @Environment(AppModel.self) private var model
     let items: [SavedItem]
     var pending: [PendingSave] = []
+    /// The page, whose sort the headers show and change.
+    let filter: LibraryFilter
     @FocusState private var focused: String?
 
     var body: some View {
+        let sort = model.sort(for: filter)
         VStack(spacing: 4) {
             HStack(spacing: 16) {
-                Text("Name").frame(maxWidth: .infinity, alignment: .leading)
-                Text("Type").frame(width: 130, alignment: .leading)
-                Text("Added").frame(width: 84, alignment: .trailing)
+                header("Name", .name, sort).frame(maxWidth: .infinity, alignment: .leading)
+                header("Type", .kind, sort).frame(width: 130, alignment: .leading)
+                header("Added", .date, sort).frame(width: 84, alignment: .trailing)
                 Color.clear.frame(width: SaveRow.actionsWidth, height: 1)
             }
-            .textStyle(.label)
-            .foregroundStyle(Theme.textSecondary)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
-            .accessibilityHidden(true)
             LazyVStack(spacing: 4) {
-                ForEach(LibraryEntry.merge(items, pending)) { entry in
+                ForEach(LibraryEntry.merge(items, pending, sort: sort)) { entry in
                     switch entry {
                     case .save(let item): SaveRow(item: item, items: items, focused: $focused) { move(from: item, $0) }
                     case .pending(let save): DownloadingRow(save: save)
                     }
                 }
             }
+            .scrollTargetLayout()
         }
+    }
+
+    /// A column header: a click sorts by it, a second click flips the direction. The sorted
+    /// column is darker, with a chevron for the direction.
+    private func header(_ title: String, _ key: SortKey, _ sort: SaveSort) -> some View {
+        let active = sort.key == key
+        return Button {
+            withCVAnimation { model.setSort(sort.clicked(key), for: filter) }
+        } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                if active {
+                    Image(systemName: sort.ascending ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                }
+            }
+            .textStyle(.label)
+            .foregroundStyle(active ? Theme.textPrimary : Theme.textSecondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityLabel(title)
+        .accessibilityValue(active ? (sort.ascending ? "sorted ascending" : "sorted descending") : "")
+        .accessibilityHint(active ? "Reverses the order" : "Sorts by \(title.lowercased())")
     }
 
     private func move(from item: SavedItem, _ direction: MoveCommandDirection) {
@@ -353,32 +385,18 @@ struct SaveRow: View {
 
 // MARK: Stack
 
-/// Stack folds the saves into one pile per kind. Opening a pile shows it as a grid.
+/// Stack folds the page's saves into one pile per website, the site saved from most
+/// recently first, with files from this Mac in their own pile. It follows the page and the
+/// kinds chip, so it shows the sites of one space, or the fonts by site. Opening a pile
+/// shows its saves as a Grid on the same page.
 struct SaveStacks: View {
     @Environment(AppModel.self) private var model
     let items: [SavedItem]
 
-    private var piles: [(KindFilter, [SavedItem])] {
-        KindFilter.allCases.dropFirst().compactMap { filter in
-            let matching = items.filter { filter.matches($0.kind) }
-            return matching.isEmpty ? nil : (filter, matching)
-        } + otherPile
-    }
-
-    private var otherPile: [(KindFilter, [SavedItem])] {
-        let rest = items.filter { item in !KindFilter.allCases.dropFirst().contains { $0.matches(item.kind) } }
-        return rest.isEmpty ? [] : [(.all, rest)]
-    }
-
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 300), spacing: 32, alignment: .top)], alignment: .leading, spacing: 36) {
-            ForEach(piles, id: \.0) { filter, pile in
-                Pile(title: filter == .all ? "Links and posts" : filter.title, items: pile) {
-                    withCVAnimation {
-                        model.kindFilter = filter
-                        model.viewMode = filter == .all ? .list : .grid
-                    }
-                }
+            ForEach(SitePile.group(items)) { pile in
+                Pile(pile: pile) { model.openPile(pile) }
             }
         }
         .padding(.top, 8)
@@ -388,21 +406,24 @@ struct SaveStacks: View {
 private struct Pile: View {
     @Environment(AppModel.self) private var model
     @Environment(\.cvReduceMotion) private var reduceMotion
-    let title: String
-    let items: [SavedItem]
+    let pile: SitePile
     let action: () -> Void
     @ViewState private var hovering = false
+
+    private var title: String { pile.domain ?? LibraryStore.localDomain }
+    private var caption: String { "\(Formatting.saves(pile.items.count)) · \(Formatting.age(pile.newest))" }
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 16) {
                 ZStack {
-                    ForEach(Array(items.prefix(4).enumerated().reversed()), id: \.element.id) { index, item in
+                    ForEach(Array(pile.items.prefix(4).enumerated().reversed()), id: \.element.id) { index, item in
                         SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 22)
                             .frame(width: 180, height: 113)
                             .background(Theme.surfaceCard)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.lineHairline))
+                            .overlay(alignment: .bottomLeading) { if index == 0 { siteMark.padding(8) } }
                             .shadow(color: Shadows.hairlineColor, radius: 2, y: 1)
                             .rotationEffect(.degrees(rotation(index)))
                             .offset(x: Double(index) * (hovering && !reduceMotion ? 10 : 4), y: Double(index) * -4)
@@ -410,8 +431,8 @@ private struct Pile: View {
                 }
                 .frame(height: 150)
                 VStack(spacing: 4) {
-                    Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary)
-                    Text(Formatting.saves(items.count)).textStyle(.caption).foregroundStyle(Theme.textTertiary)
+                    Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                    Text(caption).textStyle(.caption).foregroundStyle(Theme.textTertiary)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -420,8 +441,18 @@ private struct Pile: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .animation(Motion.animation(reduceMotion), value: hovering)
-        .accessibilityLabel("\(title), \(Formatting.saves(items.count))")
-        .accessibilityHint("Shows this pile")
+        .accessibilityLabel("\(title), \(caption)")
+        .accessibilityHint("Shows these saves as a grid")
+    }
+
+    /// The site's favicon on the front cover, or a laptop for files from this Mac.
+    @ViewBuilder
+    private var siteMark: some View {
+        Favicon(url: pile.faviconURL, domain: pile.domain ?? LibraryStore.localDomain)
+        .padding(3)
+        .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.lineHairline))
+        .accessibilityHidden(true)
     }
 
     private func rotation(_ index: Int) -> Double {

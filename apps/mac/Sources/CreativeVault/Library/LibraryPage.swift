@@ -7,11 +7,15 @@ struct LibraryPage: View {
     let filter: LibraryFilter
 
     private var allItems: [SavedItem] { model.items(for: filter) }
-    private var items: [SavedItem] { allItems.filter { model.kindFilter.matches($0.kind) } }
-    /// Saves still arriving from iCloud on this page. Their kind is not known yet, so a
-    /// kinds filter other than All hides them.
+    /// After the kinds chip and the opened pile, in the page's sort (worked out in the model).
+    private var items: [SavedItem] { model.shownItems(for: filter) }
+    /// Saves still arriving from iCloud on this page. Their kind and site are not known yet,
+    /// so a kinds chip other than All or an opened pile hides them.
     private var allPending: [PendingSave] { model.snapshot.pending(in: filter) }
-    private var pending: [PendingSave] { model.kindFilter == .all ? allPending : [] }
+    private var pending: [PendingSave] { model.kindFilter == .all && model.siteFilter == nil ? allPending : [] }
+    /// The first save at the top of the scroll view, kept in place when the card size or
+    /// the view changes.
+    @ViewState private var topEntry: String?
 
     private var space: Space? {
         switch filter {
@@ -23,49 +27,79 @@ struct LibraryPage: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelToolbar(title: title, onBack: backAction) {
+                if model.viewMode != .stack { SortMenu(filter: filter) }
                 ViewModeSwitch()
                 CaptureButton()
             }
             if case .space = filter, let space, allItems.isEmpty, allPending.isEmpty, space.folders.isEmpty {
                 EmptySpaceView(space: space)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
-                        heading
-                        notices
-                        if case .space = filter, let space, !space.folders.isEmpty {
-                            FoldersSection(space: space)
-                            SectionLabel(title: "Saves")
-                        }
-                        if filter == .all && model.snapshot.items.isEmpty && allPending.isEmpty {
-                            NothingSavedYet()
-                                .padding(.top, 60)
-                        } else {
-                            KindsFilterBar(items: allItems)
-                            if items.isEmpty && pending.isEmpty {
-                                NoMatchesView(filter: filter, hasAny: !allItems.isEmpty || !allPending.isEmpty)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 24) {
+                            heading
+                            notices
+                            if case .space = filter, let space, !space.folders.isEmpty {
+                                FoldersSection(space: space)
+                                SectionLabel(title: "Saves")
+                            }
+                            if filter == .all && model.snapshot.items.isEmpty && allPending.isEmpty {
+                                NothingSavedYet()
+                                    .padding(.top, 60)
                             } else {
-                                switch model.viewMode {
-                                case .grid: SaveGrid(items: items, pending: pending)
-                                case .list: SaveList(items: items, pending: pending)
-                                case .stack: SaveStacks(items: items)
+                                KindsFilterBar(items: allItems)
+                                if items.isEmpty && pending.isEmpty {
+                                    NoMatchesView(filter: filter, hasAny: !allItems.isEmpty || !allPending.isEmpty)
+                                } else {
+                                    switch model.viewMode {
+                                    case .grid: SaveGrid(items: items, pending: pending, sort: model.sort(for: filter))
+                                    case .list: SaveList(items: items, pending: pending, filter: filter)
+                                    case .stack: SaveStacks(items: items)
+                                    }
                                 }
                             }
                         }
+                        .padding(.horizontal, 32)
+                        .padding(.top, 8)
+                        .padding(.bottom, 32)
+                        // A click on the page around the saves clears the selection; a right
+                        // click offers the page's own actions.
+                        .background(
+                            Color.clear.contentShape(Rectangle())
+                                .onTapGesture { model.clearSelection() }
+                                .contextMenu { PageMenuItems(filter: filter, space: space) }
+                        )
                     }
-                    .padding(.horizontal, 32)
-                    .padding(.top, 8)
-                    .padding(.bottom, 32)
-                    // A click on the page around the saves clears the selection.
-                    .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.clearSelection() })
+                    .scrollIndicators(.automatic)
+                    .scrollPosition(id: $topEntry, anchor: .top)
+                    .onChange(of: model.cardSize) { keepTop(proxy) }
+                    .onChange(of: model.viewMode) { keepTop(proxy) }
+                    .simultaneousGesture(pinch)
                 }
-                .scrollIndicators(.automatic)
             }
         }
     }
 
+    /// After a size or view change, the save that was at the top stays at the top. At the top
+    /// of the page nothing moves, so the heading stays in view.
+    private func keepTop(_ proxy: ScrollViewProxy) {
+        guard let id = topEntry, id != items.first.map({ "save-\($0.id)" }) else { return }
+        Task { @MainActor in proxy.scrollTo(id, anchor: .top) }
+    }
+
+    /// Pinch out for larger cards, in for smaller, one step per pinch, in the Grid.
+    private var pinch: some Gesture {
+        MagnifyGesture()
+            .onEnded { value in
+                guard model.viewMode == .grid else { return }
+                if value.magnification > 1.15 { model.stepCardSize(larger: true) }
+                else if value.magnification < 0.87 { model.stepCardSize(larger: false) }
+            }
+    }
+
     private var backAction: (() -> Void)? {
-        switch filter {
+        if model.siteFilter != nil { return { model.closePile() } }
+        return switch filter {
         case .folder(let folder, _): { model.route = .library(.space(folder)) }
         case .website: { model.route = .websites }
         default: nil
@@ -153,7 +187,8 @@ struct LibraryPage: View {
     }
 }
 
-/// All, Sections, Animations, Images, Icons, Fonts, Colours.
+/// All, Sections, Animations, Images, Icons, Fonts, Colours, and the website of an opened
+/// Stack pile as one more chosen pill with a close mark.
 struct KindsFilterBar: View {
     @Environment(AppModel.self) private var model
     let items: [SavedItem]
@@ -166,9 +201,36 @@ struct KindsFilterBar: View {
                 }
                 .accessibilityValue("\(items.filter { filter.matches($0.kind) }.count) saves")
             }
+            if let site = model.siteFilter {
+                Pill(title: site, isSelected: true, trailingSymbol: "xmark") { model.closePile() }
+                    .help("Show every website again")
+                    .accessibilityLabel("\(site), filter")
+                    .accessibilityHint("Removes the filter and goes back to Stack")
+                    .transition(.opacity)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Kinds")
+    }
+}
+
+/// The right click menu of the page around the saves: New Folder in a space, Import Files,
+/// Sort By and View As.
+struct PageMenuItems: View {
+    @Environment(AppModel.self) private var model
+    let filter: LibraryFilter
+    let space: Space?
+
+    var body: some View {
+        if let space {
+            Button("New Folder…") { model.requestNewFolder(in: space) }
+        }
+        Button("Import Files…") { model.importWithPanel(into: space) }
+        Divider()
+        if model.viewMode != .stack {
+            Menu("Sort By") { SortMenuItems(filter: filter) }
+        }
+        Menu("View As") { ViewAsMenuItems() }
     }
 }
 
@@ -180,7 +242,7 @@ private struct FoldersSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionLabel(title: "Folders")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: SaveGrid.minimum, maximum: 420), spacing: SaveGrid.spacing, alignment: .top)], alignment: .leading, spacing: 28) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: model.cardSize.minimum, maximum: model.cardSize.maximum), spacing: model.cardSize.spacing, alignment: .top)], alignment: .leading, spacing: model.cardSize.rowSpacing) {
                 ForEach(space.folders) { folder in
                     FolderPocketCard(space: space, folder: folder, peek: model.folderPeeks["\(space.folder)/\(folder.name)"] ?? [])
                 }

@@ -39,10 +39,6 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
-enum ViewMode: String, CaseIterable, Hashable {
-    case list, grid, stack
-}
-
 enum LibraryState: Equatable {
     case notConfigured
     case ready
@@ -109,7 +105,9 @@ final class AppModel {
     // Library
     private(set) var store: LibraryStore?
     private(set) var manifest = LibraryManifest()
-    private(set) var snapshot = LibrarySnapshot.empty
+    private(set) var snapshot = LibrarySnapshot.empty {
+        didSet { snapshotGeneration += 1 }
+    }
     private(set) var searchIndex = SearchIndex(snapshot: .empty)
     private(set) var libraryState: LibraryState = .notConfigured
     private(set) var diskUsage: Int64 = 0
@@ -126,6 +124,8 @@ final class AppModel {
             if oldValue != route {
                 openSaveID = nil
                 clearSelection()
+                // A pile's website belongs to the page it was opened on.
+                siteFilter = nil
             }
         }
     }
@@ -158,8 +158,27 @@ final class AppModel {
     var quickLookURLs: [URL] = []
     /// The window's undo manager, set by the root view.
     @ObservationIgnored weak var undoManager: UndoManager?
-    var viewMode: ViewMode = .grid
+    /// List, Grid or Stack, remembered between launches.
+    var viewMode: ViewMode = .grid {
+        didSet {
+            guard oldValue != viewMode else { return }
+            // Stack is where a pile's website was picked: back there, show every pile.
+            if viewMode == .stack { siteFilter = nil }
+            updateConfig { $0.viewMode = viewMode }
+        }
+    }
+    /// The grid's card size, remembered between launches.
+    var cardSize: CardSize = .medium {
+        didSet { if oldValue != cardSize { updateConfig { $0.cardSize = cardSize } } }
+    }
     var kindFilter: KindFilter = .all
+    /// The Stack pile opened on this page (`SitePile.id`): its website, or This Mac. Cleared
+    /// when the page changes.
+    var siteFilter: String?
+    /// The page's saves after the kind and site filters, in the page's sort. Worked out once
+    /// per snapshot, filter and sort, never in a view's body.
+    @ObservationIgnored private var shownCache: (key: ShownKey, items: [SavedItem])?
+    @ObservationIgnored private var snapshotGeneration = 0
     var expandedSpaces: Set<String> = []
 
     // Overlays
@@ -183,9 +202,14 @@ final class AppModel {
         self.suggestedLibrary = launch.library
         self.launchWindowSize = launch.windowSize
         Motion.forcedReduce = launch.reduceMotion
+        viewMode = config.viewMode
+        cardSize = config.cardSize
         applyAppearance()
         if config.setupComplete, let url = config.libraryURL {
             openLibrary(at: url)
+            if let page = launch.page { route = .library(page) }
+            siteFilter = launch.site
+            selection = Set(launch.selection)
         }
         refreshExtensionStatus()
         installChromeHelper()
@@ -413,6 +437,68 @@ final class AppModel {
     var openItem: SavedItem? { item(id: openSaveID) }
 
     func items(for filter: LibraryFilter) -> [SavedItem] { snapshot.items(in: filter) }
+
+    private struct ShownKey: Equatable {
+        var generation: Int
+        var filter: LibraryFilter
+        var kind: KindFilter
+        var site: String?
+        var sort: SaveSort
+    }
+
+    /// The saves a page shows: its saves, then the kinds chip and the opened pile's website,
+    /// in the page's sort. Cached, so a view's body never filters or sorts thousands of saves.
+    func shownItems(for filter: LibraryFilter) -> [SavedItem] {
+        let key = ShownKey(generation: snapshotGeneration, filter: filter, kind: kindFilter, site: siteFilter, sort: sort(for: filter))
+        _ = snapshot // keeps the calling view observing the library
+        if let shownCache, shownCache.key == key { return shownCache.items }
+        var items = snapshot.items(in: filter)
+        if kindFilter != .all { items = items.filter { kindFilter.matches($0.kind) } }
+        if let siteFilter { items = SitePile.filter(items, pile: siteFilter) }
+        items = key.sort.apply(items)
+        shownCache = (key, items)
+        return items
+    }
+
+    // MARK: Sort and size
+
+    /// The library page on screen, if any.
+    var currentFilter: LibraryFilter? {
+        if case .library(let filter) = route { return filter }
+        return nil
+    }
+
+    /// A page's sort, newest first unless it was changed.
+    func sort(for filter: LibraryFilter) -> SaveSort {
+        config.sorts[SaveSort.pageKey(filter)] ?? .newest
+    }
+
+    func setSort(_ sort: SaveSort, for filter: LibraryFilter) {
+        let key = SaveSort.pageKey(filter)
+        updateConfig { $0.sorts[key] = sort == .newest ? nil : sort }
+    }
+
+    /// ⌘+ and ⌘−, the View menu and a pinch.
+    func stepCardSize(larger: Bool) {
+        guard let next = larger ? cardSize.larger : cardSize.smaller else { return }
+        withCVAnimation { cardSize = next }
+    }
+
+    /// Opens a Stack pile: the same page as a Grid of that website's saves.
+    func openPile(_ pile: SitePile) {
+        withCVAnimation {
+            viewMode = .grid
+            siteFilter = pile.id
+        }
+    }
+
+    /// The pill's close button and ⌘[ on a pile: every save again, back in Stack.
+    func closePile() {
+        withCVAnimation {
+            siteFilter = nil
+            viewMode = .stack
+        }
+    }
 
     var licenceStatus: LicenceStatus { licenceStore.status(of: licence) }
 
@@ -1265,6 +1351,12 @@ struct LaunchOptions {
     var resetSetup = false
     var windowSize: CGSize?
     var reduceMotion = false
+    /// For checking a page without clicking: `--page space/shapes` opens that page (a
+    /// `SaveSort.pageKey`), `--site linear.app` opens that Stack pile on it, and
+    /// `--select <id>,<id>` selects those saves.
+    var page: LibraryFilter?
+    var site: String?
+    var selection: [String] = []
 
     static var current: LaunchOptions {
         var options = LaunchOptions()
@@ -1274,6 +1366,13 @@ struct LaunchOptions {
         }
         options.resetSetup = args.contains("--reset-setup")
         options.reduceMotion = args.contains("--reduce-motion")
+        func value(_ flag: String) -> String? {
+            guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
+            return args[index + 1]
+        }
+        options.page = value("--page").flatMap(LibraryFilter.init(pageKey:))
+        options.site = value("--site")
+        options.selection = value("--select")?.split(separator: ",").map(String.init) ?? []
         if let index = args.firstIndex(of: "--window-size"), index + 1 < args.count {
             let parts = args[index + 1].split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { options.windowSize = CGSize(width: max(1040, parts[0]), height: max(680, parts[1])) }

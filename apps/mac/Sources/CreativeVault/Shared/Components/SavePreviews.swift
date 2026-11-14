@@ -481,22 +481,35 @@ struct SourceLabel: View {
     let item: SavedItem
 
     var body: some View {
-        HStack(spacing: 8) {
-            Favicon(url: item.faviconURL, domain: item.domain, size: 16)
-            Text(item.domain)
-                .textStyle(.caption)
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+        // On a small card the name would be cut to "nor…app": the favicon alone reads better.
+        ViewThatFits(in: .horizontal) {
+            chip {
+                HStack(spacing: 8) {
+                    Favicon(url: item.faviconURL, domain: item.domain, size: 16)
+                    Text(item.domain)
+                        .textStyle(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .padding(.leading, 4)
+                .padding(.trailing, 8)
+            }
+            chip {
+                Favicon(url: item.faviconURL, domain: item.domain, size: 16).padding(.horizontal, 4)
+            }
         }
-        // A capsule like the kind chip's, so it reads on any picture behind it.
-        .padding(.leading, 4)
-        .padding(.trailing, 8)
-        .padding(.vertical, 4)
-        .background(Theme.surfacePage, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.lineHairline))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("From \(item.domain)")
+        .help(item.domain)
+    }
+
+    /// A capsule like the kind chip's, so it reads on any picture behind it.
+    private func chip(@ViewBuilder _ content: () -> some View) -> some View {
+        content()
+            .padding(.vertical, 4)
+            .background(Theme.surfacePage, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.lineHairline))
     }
 }
 
