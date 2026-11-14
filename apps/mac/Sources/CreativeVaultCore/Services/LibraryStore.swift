@@ -302,6 +302,11 @@ public final class LibraryStore: @unchecked Sendable {
         if let subfolder, !FolderNames.isSafeComponent(subfolder) { throw LibraryError.invalidName(subfolder) }
 
         var save = save
+        // File paths are the store's to set, from what it writes below. Whatever the caller put
+        // in `files`, `source.favicon` or `motion.video` is dropped.
+        save.files = nil
+        save.source.favicon = nil
+        save.motion?.video = nil
         let staging = makeStaging()
         defer { staging.cleanUp() }
         do {

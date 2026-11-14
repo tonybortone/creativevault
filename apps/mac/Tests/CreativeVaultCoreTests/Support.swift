@@ -108,6 +108,10 @@ enum Sample {
     /// A one pixel PNG.
     static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
 
+    /// The smallest bytes that pass as WebP: a RIFF header with the WEBP tag.
+    static let webp = Data("RIFF".utf8) + Data([0x1A, 0, 0, 0]) + Data("WEBPVP8L".utf8) + Data(count: 18)
+    static var webpDataURL: String { "data:image/webp;base64," + webp.base64EncodedString() }
+
     static func jsonObject(_ data: Data) throws -> [String: Any] {
         try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
     }
