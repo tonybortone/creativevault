@@ -210,6 +210,9 @@ final class AppModel {
     let suggestedLibrary: URL?
     /// Library window size from `--window-size <width>x<height>`, for checking small and large windows.
     let launchWindowSize: CGSize?
+    /// The Live tab state asked for with `--live` and `--compare`, for checking.
+    let launchLiveWidth: Int?
+    let launchCompare: Bool
 
     init(configStore: AppConfigStore = AppConfigStore(), licenceStore: LicenceStore = .live(), launch: LaunchOptions = .current) {
         self.configStore = configStore
@@ -220,6 +223,8 @@ final class AppModel {
         self.licence = licenceStore.load()
         self.suggestedLibrary = launch.library
         self.launchWindowSize = launch.windowSize
+        self.launchLiveWidth = launch.liveWidth
+        self.launchCompare = launch.compare
         Motion.forcedReduce = launch.reduceMotion
         viewMode = config.viewMode
         cardSize = config.cardSize
@@ -1534,6 +1539,10 @@ struct LaunchOptions {
     var open: String?
     /// `--settings storage` opens that settings page.
     var settings: SettingsPage?
+    /// `--live <width>` opens a section's Live tab at that width (0: as captured), and
+    /// `--compare` turns Compare on.
+    var liveWidth: Int?
+    var compare = false
 
     static var current: LaunchOptions {
         var options = LaunchOptions()
@@ -1552,6 +1561,8 @@ struct LaunchOptions {
         options.selection = value("--select")?.split(separator: ",").map(String.init) ?? []
         options.open = value("--open")
         options.settings = value("--settings").flatMap(SettingsPage.init(rawValue:))
+        options.liveWidth = value("--live").flatMap(Int.init)
+        options.compare = args.contains("--compare")
         if let index = args.firstIndex(of: "--window-size"), index + 1 < args.count {
             let parts = args[index + 1].split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { options.windowSize = CGSize(width: max(1040, parts[0]), height: max(680, parts[1])) }

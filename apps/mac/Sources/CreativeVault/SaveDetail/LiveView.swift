@@ -16,6 +16,8 @@ struct LiveView: View {
     @ViewState private var split = 0.5
     @ViewState private var screenshot: NSImage?
     @ViewState private var document: String?
+    /// Images or fonts the code points to on the website, which the render cannot show.
+    @ViewState private var missingNote: String?
 
     private var captured: Int { LiveDocument.capturedWidth(item.save) }
 
@@ -27,8 +29,8 @@ struct LiveView: View {
                 let zoom = LiveDocument.zoom(cssWidth: width, available: Double(proxy.size.width - padding * 2))
                 let frameWidth = CGFloat(Double(width) * zoom)
                 // Tall enough for the render, and for the screenshot while comparing.
-                let shotHeight = compare ? (screenshot?.naturalPointSize.height ?? 0) * zoom : 0
-                let frameHeight = max(CGFloat(contentHeight * zoom), shotHeight, 120)
+                let shotHeight = compare ? shotSize(zoom: zoom).height : 0
+                let frameHeight = max(CGFloat((contentHeight * zoom).rounded(.up)), shotHeight, 120)
                 ScrollView(.vertical) {
                     ZStack(alignment: .topLeading) {
                         if let document {
@@ -45,20 +47,33 @@ struct LiveView: View {
                     .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.lineHairline))
                     .overlay(alignment: .trailing) { handle(zoom: zoom).offset(x: 14) }
-                    .frame(maxWidth: .infinity)
                     .padding(padding)
+                    // In the middle of the stage both ways, like previews; a taller render
+                    // scrolls with the stage, never inside itself.
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
                 }
+                .scrollIndicators(frameHeight + padding * 2 > proxy.size.height ? .automatic : .hidden)
+                .scrollBounceBehavior(.basedOnSize)
             }
             .background(Theme.surfaceCard)
             .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            if let missingNote {
+                Label(missingNote, systemImage: "info.circle")
+                    .textStyle(.caption).fontWeight(.regular)
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.horizontal, 4)
+            }
             compareBar
         }
         .task(id: item.id) {
             width = captured
+            if let asked = model.launchLiveWidth, asked > 0 { width = LiveDocument.clamp(asked) }
+            compare = model.launchCompare
             contentHeight = 0
             let html = model.store?.readText(item.htmlURL, limit: 4 * 1024 * 1024) ?? ""
             let css = model.store?.readText(item.cssURL, limit: 4 * 1024 * 1024)
             document = LiveDocument.build(html: html, css: css)
+            missingNote = LiveDocument.missingNote(LiveDocument.missing(html: html, css: css))
             screenshot = await Self.partPicture(item)
         }
     }
@@ -165,11 +180,20 @@ struct LiveView: View {
 
     // MARK: Compare
 
+    /// The screenshot drawn at the render's scale: exactly as wide as the part was on the page
+    /// (the captured width) times the zoom, whatever the capture's pixel ratio, so the two
+    /// line up and the slider swaps like for like.
+    private func shotSize(zoom: Double) -> CGSize {
+        guard let screenshot else { return .zero }
+        let natural = screenshot.naturalPointSize
+        guard natural.width > 0 else { return .zero }
+        let width = Double(captured) * zoom
+        return CGSize(width: width, height: (width * natural.height / natural.width).rounded())
+    }
+
     /// The screenshot over the render, shown up to the split, with a line where they meet.
-    /// Captures are 2x, so the screenshot is drawn at half its pixels times the same zoom.
     private func comparison(_ image: NSImage, zoom: Double, frameWidth: CGFloat, frameHeight: CGFloat) -> some View {
-        let natural = image.naturalPointSize
-        let shown = CGSize(width: natural.width * zoom, height: natural.height * zoom)
+        let shown = shotSize(zoom: zoom)
         let line = frameWidth * split
         return ZStack(alignment: .topLeading) {
             Image(nsImage: image)
@@ -256,7 +280,7 @@ struct LockedWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             // The app may measure the page even with the page's own JavaScript off.
-            webView.evaluateJavaScript("Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)") { [weak self] value, _ in
+            webView.evaluateJavaScript("Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0, document.documentElement.getBoundingClientRect().height))") { [weak self] value, _ in
                 if let height = value as? Double { self?.onHeight(height) }
                 else if let height = value as? Int { self?.onHeight(Double(height)) }
             }

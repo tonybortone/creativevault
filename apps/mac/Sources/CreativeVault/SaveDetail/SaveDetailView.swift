@@ -179,6 +179,14 @@ private struct SectionDetail: View {
 
     private var hasCode: Bool { item.htmlURL != nil || item.cssURL != nil }
 
+    /// `--live` opens on the Live tab once, for checking.
+    @MainActor private static var launchTabUsed = false
+    @MainActor private static func applyLaunchTab(_ model: AppModel, _ tab: Binding<Tab>) {
+        guard !launchTabUsed, model.launchLiveWidth != nil else { return }
+        launchTabUsed = true
+        DispatchQueue.main.async { tab.wrappedValue = .live }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             // A page only offers its code when it has some.
@@ -194,6 +202,7 @@ private struct SectionDetail: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Show")
             }
+            let _ = Self.applyLaunchTab(model, $tab)
             switch tab {
             case .preview where item.kind == .page: WebsitePanel(item: item)
             case .preview: PreviewCard(item: item)

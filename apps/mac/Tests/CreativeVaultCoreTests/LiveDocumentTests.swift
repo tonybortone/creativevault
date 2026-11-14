@@ -64,4 +64,24 @@ struct LiveDocumentTests {
         #expect(LiveDocument.zoom(cssWidth: 375, available: 720) == 1)
         #expect(LiveDocument.presetWidths == [375, 768, 1280, 1440])
     }
+
+    @Test("images and fonts that live on the website are found, data URLs are not")
+    func missingParts() {
+        #expect(LiveDocument.missing(html: #"<img src="data:image/png;base64,AA">"#, css: nil) == [])
+        #expect(LiveDocument.missing(html: #"<img src="https://cdn.site/hero.png">"#, css: nil) == .images)
+        #expect(LiveDocument.missing(html: #"<img srcset="/a.png 2x">"#, css: nil) == .images)
+        #expect(LiveDocument.missing(html: "<div></div>", css: ".hero{background:url(hero.jpg)}") == .images)
+        #expect(LiveDocument.missing(html: "<div></div>", css: ".hero{background:url('data:image/png;base64,AA')}") == [])
+        #expect(LiveDocument.missing(html: "<p></p>", css: "@font-face{font-family:X;src:url(https://fonts.site/x.woff2)}") == .fonts)
+        #expect(LiveDocument.missing(html: "<p></p>", css: "@font-face{font-family:X;src:url(data:font/woff2;base64,AA)}") == [])
+        #expect(LiveDocument.missing(html: #"<style>.a{background:url(/b.png)}</style><img src="x.png">"#, css: "@font-face{src:url(/f.woff)}") == [.images, .fonts])
+        #expect(LiveDocument.missingNote([.images, .fonts]) == "Some images and fonts load only on the website")
+        #expect(LiveDocument.missingNote([]) == nil)
+    }
+
+    @Test("the render never shows its own scrollbars")
+    func noInnerScrollbars() {
+        #expect(LiveDocument.build(html: "<p>Hi</p>", css: nil).contains("::-webkit-scrollbar{display:none}"))
+    }
+
 }
