@@ -251,7 +251,7 @@ private struct SpaceTreeRow: View {
                 Task { @MainActor in
                     var urls: [URL] = []
                     for provider in providers { if let url = await provider.loadFileURL() { urls.append(url) } }
-                    model.importFiles(urls, into: space)
+                    model.drop(urls, on: space)
                 }
                 return true
             }
@@ -334,14 +334,30 @@ struct SpaceMenuItems: View {
     }
 }
 
-/// "8 free saves left" and Unlock, or the trial ended state. Hidden once licensed.
+/// A quiet "14 of 20 free saves left" until 5 are left, then that count with Unlock, or the
+/// trial ended state. Hidden once licensed. It never sells before the app has shown its value.
 private struct TrialCard: View {
     @Environment(AppModel.self) private var model
+    static let unlockFrom = 5
 
     var body: some View {
         switch model.licenceStatus {
         case .licensed:
             EmptyView()
+        case .trial(_, let left) where left > Self.unlockFrom:
+            Button { model.route = .settings(.licence) } label: {
+                Text("\(left) of \(Licence.freeSaves) free saves left")
+                    .textStyle(.caption).fontWeight(.regular)
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Your licence")
+            .accessibilityLabel("\(left) of \(Licence.freeSaves) free saves left")
+            .accessibilityHint("Shows your licence")
         case .trial(_, let left):
             card(title: left == 1 ? "1 free save left" : "\(left) free saves left")
         case .trialEnded:

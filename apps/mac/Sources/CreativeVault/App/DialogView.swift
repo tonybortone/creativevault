@@ -21,7 +21,6 @@ struct DialogView: View {
         case .newSpace: SpaceNameDialog(space: nil)
         case .renameSpace(let space): SpaceNameDialog(space: space)
         case .addPost: AddPostDialog()
-        case .connectAI(let app): ConnectAIDialog(highlighted: app)
         }
     }
 

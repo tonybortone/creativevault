@@ -148,7 +148,7 @@ public struct NativeHost: Sendable {
             return Self.error(.badRequest, "A file could not be read: \(error)")
         }
         guard payload.byteCount <= maxSaveBytes else {
-            return Self.error(.tooBig, "This save is \(payload.byteCount / 1_000_000) MB. The limit is \(maxSaveBytes / 1_000_000) MB.")
+            return Self.error(.tooBig, Self.tooLargeAdvice(bytes: payload.byteCount))
         }
 
         do {
@@ -174,6 +174,12 @@ public struct NativeHost: Sendable {
         } catch {
             return Self.error(.writeFailed, error.localizedDescription)
         }
+    }
+
+    /// Advice for a save over `maxSaveBytes`, worded as what to do next.
+    static func tooLargeAdvice(bytes: Int) -> String {
+        let megabytes = max(1, Int((Double(bytes) / 1_000_000).rounded()))
+        return "This part is very large (\(megabytes) MB). Pick a smaller part or save the page in pieces."
     }
 
     /// A save needs its own size plus `DiskSpace.saveMargin` free on the library's disk. The

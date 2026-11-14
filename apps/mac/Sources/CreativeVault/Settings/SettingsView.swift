@@ -121,14 +121,7 @@ private struct GeneralSettings: View {
                 StorageRow(showsDivider: false)
             }
             SettingsGroup(title: "Capture") {
-                SettingsRow(title: "Start capturing", subtitle: "Works on any page in Chrome, or press the key you set in Chrome") { Kbd(keys: Kbd.chromePicker) }
-                MotionFPSRow()
-                SettingsRow(title: "Ask where to save", subtitle: "Otherwise they go straight to All saves", showsDivider: false) {
-                    CVToggle(label: "Ask where to save", isOn: Binding(
-                        get: { model.settings.capture.destination == .ask },
-                        set: { value in model.updateSettings { $0.capture.destination = value ? .ask : .allSaves } }
-                    ))
-                }
+                SettingsRow(title: "Start capturing", subtitle: "On any page in \(model.browserName), or press the key you set there", showsDivider: false) { Kbd(keys: Kbd.chromePicker) }
             }
         }
     }
@@ -162,19 +155,6 @@ private struct StorageRow: View {
             if let space = model.librarySpace {
                 DiskBar(space: space, libraryBytes: model.diskUsage)
             }
-        }
-    }
-}
-
-private struct MotionFPSRow: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        SettingsRow(title: "Record motion at", subtitle: "Higher is smoother, files are bigger") {
-            PillPicker(options: [(30, "30 fps"), (60, "60 fps")], selection: Binding(
-                get: { model.settings.capture.motionFPS },
-                set: { value in model.updateSettings { $0.capture.motionFPS = value } }
-            ), label: "Record motion at")
         }
     }
 }
@@ -251,34 +231,13 @@ private struct CaptureSettingsPage: View {
                     if model.extensionConnected {
                         StatusBadge(title: "Connected")
                     } else {
-                        Button("Open Chrome") { model.openChrome() }
+                        Button("Open \(model.browserName)") { model.openChrome() }
                             .buttonStyle(PillButtonStyle(kind: .secondary))
                     }
                 }
             }
             SettingsGroup(title: "Capture") {
-                SettingsRow(title: "Start capturing", subtitle: "On any page in Chrome, or press the key you set in Chrome") { Kbd(keys: Kbd.chromePicker) }
-                SettingsRow(title: "Where new saves go", subtitle: "You can always move them later") {
-                    PillPicker(options: [(CaptureSettings.Destination.ask, "Ask every time"), (.allSaves, "All saves")], selection: Binding(
-                        get: { model.settings.capture.destination },
-                        set: { value in model.updateSettings { $0.capture.destination = value } }
-                    ), label: "Where new saves go")
-                }
-                SettingsRow(title: "Hide cookie banners first", subtitle: "Keeps pop ups out of your screenshots", showsDivider: false) {
-                    CVToggle(label: "Hide cookie banners first", isOn: Binding(
-                        get: { model.settings.capture.hideCookieBanners },
-                        set: { value in model.updateSettings { $0.capture.hideCookieBanners = value } }
-                    ))
-                }
-            }
-            SettingsGroup(title: "Motion and images") {
-                MotionFPSRow()
-                SettingsRow(title: "Image format", subtitle: "WebP files are about 30% smaller", showsDivider: false) {
-                    PillPicker(options: [(CaptureSettings.ImageFormat.png, "PNG"), (.webp, "WebP")], selection: Binding(
-                        get: { model.settings.capture.imageFormat },
-                        set: { value in model.updateSettings { $0.capture.imageFormat = value } }
-                    ), label: "Image format")
-                }
+                SettingsRow(title: "Start capturing", subtitle: "On any page in \(model.browserName), or press the key you set there", showsDivider: false) { Kbd(keys: Kbd.chromePicker) }
             }
         }
         .onAppear { model.refreshExtensionStatus() }
@@ -300,7 +259,7 @@ private struct CopyForAISettingsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsGroup(title: "Include by default") {
-                toggleRow("Code", "HTML, CSS and React when we can read it", \.code)
+                toggleRow("Code", "The HTML and CSS of the saved part", \.code)
                 toggleRow("Screenshot", "Attached as an image. Image saves attach their original file", \.screenshot)
                 toggleRow("Fonts and colours", "Names, weights and hex values", \.fontsAndColours)
                 toggleRow("Motion recipe", "Duration, easing and delays", \.motion)
@@ -353,98 +312,14 @@ private struct CopyForAISettingsPage: View {
 
 // MARK: AI connections
 
+/// Nothing to set yet: one quiet line about 1.1, and no buttons that do nothing.
 private struct AIConnectionsPage: View {
-    @Environment(AppModel.self) private var model
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsGroup(title: "Connected apps") {
-                ForEach(Array(AIApp.allCases.enumerated()), id: \.element) { index, app in
-                    AIAppRow(app: app, showsDivider: index < AIApp.allCases.count - 1)
-                }
-            }
-            SettingsGroup(title: "Permissions") {
-                SettingsRow(title: "Let AI add saves", subtitle: "Off means your AI can only read", showsDivider: false) {
-                    CVToggle(label: "Let AI add saves", isOn: .constant(false)).disabled(true)
-                }
-            }
-            Banner(style: .info, title: "MCP connections arrive in version 1.1", message: "Until then, Copy for AI gives any AI a save with its code, fonts, colours and screenshot.")
-        }
-    }
-}
-
-struct AIAppRow: View {
-    @Environment(AppModel.self) private var model
-    let app: AIApp
-    var showsDivider = true
-
-    var body: some View {
-        SettingsRow(title: app.name, subtitle: app.domain, showsDivider: showsDivider) {
-            if app.supportsMCP {
-                Button("Connect") { model.dialog = .connectAI(app) }
-                    .buttonStyle(PillButtonStyle(kind: .secondary))
-                    .accessibilityLabel("Connect \(app.name)")
-            } else {
-                Text("Copy and paste").textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
-            }
-        }
-    }
-}
-
-/// 21 Connect your AI. The MCP server ships in 1.1, so this explains the plan and points to Copy for AI.
-struct ConnectAIDialog: View {
-    @Environment(AppModel.self) private var model
-    let highlighted: AIApp?
-    @FocusState private var focus: Bool
-
-    var body: some View {
-        DialogCard(width: 504) {
-            Text("Connect your AI").textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 8)
-            Text("Use your library with the AI you already have. Connected apps can search your saves on their own. Any other AI gets a save with Copy for AI.")
-                .textStyle(.labelRegular)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 16)
-            VStack(spacing: 0) {
-                ForEach(Array(AIApp.allCases.enumerated()), id: \.element) { index, app in
-                    HStack(spacing: 12) {
-                        Text(String(app.name.prefix(1)))
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Theme.textOnInverse)
-                            .frame(width: 32, height: 32)
-                            .background(Theme.surfaceInverse, in: RoundedRectangle(cornerRadius: 8))
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(app.name).textStyle(.label).foregroundStyle(Theme.textPrimary)
-                            Text(app.domain).textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
-                        }
-                        Spacer()
-                        Text(app.supportsMCP ? "In version 1.1" : "Copy and paste")
-                            .textStyle(.caption)
-                            .fontWeight(.regular)
-                            .foregroundStyle(app == highlighted ? Theme.accentBlueText : Theme.textTertiary)
-                    }
-                    .padding(.vertical, 12)
-                    if index < AIApp.allCases.count - 1 { Rectangle().fill(Theme.lineHairline).frame(height: 1) }
-                }
-            }
-            .padding(.horizontal, 16)
-            .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
-            .padding(.bottom, 16)
-            Text("The CreativeVault MCP server is read only by default and runs on this Mac. It is not built yet.")
-                .textStyle(.caption)
-                .fontWeight(.regular)
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 16)
-            HStack {
-                Spacer()
-                Button("Done") { withCVAnimation { model.dialog = nil } }
-                    .buttonStyle(PillButtonStyle(kind: .primary))
-                    .keyboardShortcut(.defaultAction)
-                    .focused($focus)
-            }
-        }
-        .onAppear { focus = true }
+        Text("Connections to Claude, ChatGPT, Gemini and Cursor are coming in 1.1. Until then, Copy for AI gives any AI a save with its code, fonts, colours and screenshot.")
+            .textStyle(.callout).fontWeight(.regular)
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 520, alignment: .leading)
+            .padding(.top, 4)
     }
 }

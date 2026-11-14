@@ -238,7 +238,7 @@ private struct NoMatchesView: View {
                     .buttonStyle(PillButtonStyle(kind: .secondary))
             } else if filter == .all {
                 HStack(spacing: 12) {
-                    Button { model.startCapture() } label: { Label("Capture from a website", systemImage: "scope") }
+                    Button { model.startCapture() } label: { Label("Open \(model.browserName)", systemImage: "arrow.up.right.square") }
                         .buttonStyle(PillButtonStyle(kind: .primary))
                     Button { model.importWithPanel() } label: { Label("Import files", systemImage: "square.and.arrow.down") }
                         .buttonStyle(PillButtonStyle(kind: .secondary))

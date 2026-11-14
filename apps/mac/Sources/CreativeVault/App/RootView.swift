@@ -148,7 +148,9 @@ struct ContentPanel: View {
         .shadow(color: Shadows.panelColor, radius: 1, y: 1)
         .overlay(alignment: .bottom) { ToastStack() }
         .onDrop(of: [.fileURL], delegate: FileDropDelegate(targeted: $dropTargeted, count: $dropCount) { urls in
-            model.importFiles(urls)
+            // A card dropped back on the window is not a file to import.
+            let files = urls.filter { model.savedItem(at: $0) == nil }
+            if !files.isEmpty { model.importFiles(files) }
         })
         .cvAnimation(value: dropTargeted)
     }

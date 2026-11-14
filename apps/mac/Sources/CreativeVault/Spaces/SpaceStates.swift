@@ -45,7 +45,7 @@ struct NothingSavedYet: View {
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
             HStack(spacing: 12) {
-                Button { model.startCapture() } label: { Label("Capture from a website", systemImage: "scope") }
+                Button { model.startCapture() } label: { Label("Open \(model.browserName)", systemImage: "arrow.up.right.square") }
                     .buttonStyle(PillButtonStyle(kind: .primary))
                 Button { model.importWithPanel(into: space) } label: { Label("Import files", systemImage: "square.and.arrow.down") }
                     .buttonStyle(PillButtonStyle(kind: .secondary))

@@ -226,7 +226,7 @@ struct SetupView: View {
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
                 } else {
                     HStack(spacing: 12) {
-                        Text("Open any website and press")
+                        Text("Open a site you love and press")
                         Kbd(keys: Kbd.chromePicker, large: true)
                     }
                     .font(.system(size: 17, weight: .medium))
@@ -235,7 +235,7 @@ struct SetupView: View {
                     Text("Then click any part of the page. It appears here, with its preview.")
                         .textStyle(.body)
                         .foregroundStyle(Theme.textSecondary)
-                    Button { model.openChrome() } label: { Label("Open Chrome", systemImage: "arrow.up.right.square") }
+                    Button { model.openChrome() } label: { Label("Open \(model.browserName)", systemImage: "arrow.up.right.square") }
                         .buttonStyle(PillButtonStyle(kind: .secondary))
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
@@ -250,12 +250,9 @@ struct SetupView: View {
         .onChange(of: model.snapshot.items.map(\.id)) { _, ids in
             guard arrived == nil, let baseline, let newID = ids.first(where: { !baseline.contains($0) }),
                   let item = model.item(id: newID) else { return }
+            // The first save stays on screen, with what it brought, until the person moves on.
             withCVAnimation(reduceMotion) { arrived = item }
             AccessibilityNotification.Announcement("Your first save is in: \(item.title)").post()
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(3))
-                model.finishSetup()
-            }
         }
     }
 
@@ -391,9 +388,25 @@ private struct FirstSaveCard: View {
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .frame(width: 340, alignment: .leading)
+            Text("\(item.kind.displayName) from \(item.domain)")
+                .textStyle(.caption).fontWeight(.regular)
+                .foregroundStyle(Theme.textSecondary)
+            if !item.receipt.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(item.receipt, id: \.self) { part in
+                        Text(part)
+                            .textStyle(.caption)
+                            .foregroundStyle(Theme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Theme.surfaceCard, in: Capsule())
+                    }
+                }
+                .padding(.top, 4)
+            }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Your first save: \(item.title), \(item.kind.displayName) from \(item.domain)")
+        .accessibilityLabel("Your first save: \(item.title), \(item.kind.displayName) from \(item.domain). It brought \(item.receipt.joined(separator: ", ")).")
     }
 }
 

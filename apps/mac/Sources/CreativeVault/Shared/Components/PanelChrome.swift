@@ -62,7 +62,8 @@ extension PageHeading where Accessory == EmptyView {
     }
 }
 
-/// Black Capture button with the crosshair.
+/// Black "Open Chrome ⌃⇧C" button: it opens the capture browser, where the shortcut starts
+/// capturing. It says what it does; the app itself cannot capture.
 struct CaptureButton: View {
     @Environment(AppModel.self) private var model
 
@@ -70,11 +71,18 @@ struct CaptureButton: View {
         Button {
             model.startCapture()
         } label: {
-            Label("Capture", systemImage: "scope")
-                .labelStyle(.titleAndIcon)
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.up.right.square")
+                Text("Open \(model.browserName)")
+                Text(Kbd.chromePicker.replacingOccurrences(of: " ", with: ""))
+                    .font(CVFonts.mono(size: 12, weight: .medium))
+                    .opacity(0.6)
+            }
         }
         .buttonStyle(PillButtonStyle(kind: .primary))
-        .help("Open Chrome and capture with \(Kbd.chromePicker)")
+        .help("Open \(model.browserName), then press \(Kbd.chromePicker) on any page to capture")
+        .accessibilityLabel("Open \(model.browserName)")
+        .accessibilityHint("Then press Control Shift C on any page to capture")
     }
 }
 

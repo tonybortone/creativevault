@@ -11,7 +11,11 @@ struct CreativeVaultApp: App {
         WindowGroup("CreativeVault", id: "main") {
             RootView()
                 .environment(model)
+                // creativevault:// links land in the open window instead of a new one.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                .onOpenURL { model.handle($0) }
         }
+        .handlesExternalEvents(matching: ["*"])
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1280, height: 800)
@@ -63,7 +67,7 @@ struct AppCommands: Commands {
         CommandMenu("Library") {
             Button("Search") { Task { @MainActor in model.isSearchOpen = true } }
                 .keyboardShortcut("k", modifiers: .command)
-            Button("Capture in Chrome") { Task { @MainActor in model.startCapture() } }
+            Button("Open \(model.browserName) to Capture") { Task { @MainActor in model.startCapture() } }
                 .keyboardShortcut("c", modifiers: [.command, .option])
             Divider()
             Button("All Saves") { Task { @MainActor in model.route = .library(.all) } }

@@ -57,7 +57,6 @@ enum Dialog: Identifiable {
     case newSpace
     case renameSpace(Space)
     case addPost
-    case connectAI(AIApp?)
 
     var id: String {
         switch self {
@@ -68,7 +67,6 @@ enum Dialog: Identifiable {
         case .newSpace: "new-space"
         case .renameSpace(let space): "rename-\(space.folder)"
         case .addPost: "add-post"
-        case .connectAI(let app): "ai-\(app?.rawValue ?? "all")"
         }
     }
 }
@@ -84,37 +82,6 @@ struct Toast: Identifiable, Equatable {
     static func == (lhs: Toast, rhs: Toast) -> Bool { lhs.id == rhs.id }
 }
 
-/// AI apps from Settings › AI connections and the setup flow.
-enum AIApp: String, CaseIterable, Identifiable {
-    case claude, chatgpt, gemini, grok, perplexity, cursor
-
-    var id: String { rawValue }
-
-    var name: String {
-        switch self {
-        case .claude: "Claude"
-        case .chatgpt: "ChatGPT"
-        case .gemini: "Gemini"
-        case .grok: "Grok"
-        case .perplexity: "Perplexity"
-        case .cursor: "Cursor"
-        }
-    }
-
-    var domain: String {
-        switch self {
-        case .claude: "claude.ai"
-        case .chatgpt: "chatgpt.com"
-        case .gemini: "gemini.google.com"
-        case .grok: "grok.com"
-        case .perplexity: "perplexity.ai"
-        case .cursor: "cursor.com"
-        }
-    }
-
-    /// Apps that can connect over MCP. The others use Copy for AI.
-    var supportsMCP: Bool { self != .grok && self != .perplexity }
-}
 
 /// The app's state: per Mac config, the library folder, navigation and overlays.
 @MainActor
@@ -145,6 +112,8 @@ final class AppModel {
         didSet { if oldValue != route { openSaveID = nil } }
     }
     var openSaveID: String?
+    /// A save a `creativevault://save/<id>` link asked for before it was in the library.
+    @ObservationIgnored private var pendingLinkID: String?
     var viewMode: ViewMode = .grid
     var kindFilter: KindFilter = .all
     var expandedSpaces: Set<String> = []
@@ -296,6 +265,10 @@ final class AppModel {
                 self.diskUsage = usage
                 self.librarySpace = space
                 self.libraryState = .ready
+                if let id = self.pendingLinkID, snapshot.item(id: id) != nil {
+                    self.pendingLinkID = nil
+                    withCVAnimation { self.openSaveID = id }
+                }
                 self.licence = self.licenceStore.load()
                 self.refreshExtensionStatus()
                 if let id = self.openSaveID, snapshot.item(id: id) == nil { self.openSaveID = nil }
@@ -427,14 +400,37 @@ final class AppModel {
     }
 
     func move(_ item: SavedItem, to space: Space) {
+        move([item], to: space)
+    }
+
+    /// Moves saves to a space; ones already there stay put and are not counted.
+    func move(_ items: [SavedItem], to space: Space) {
         guard let store else { return }
-        do {
-            try store.move(item, toSpace: space.folder)
-            show(Toast(style: .success, message: "Moved to \(space.name)"))
-            reload()
-        } catch {
-            showError("Could not move \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
+        var moved = 0
+        for item in items where !(item.spaceFolder == space.folder && item.subfolder == nil) {
+            do {
+                try store.move(item, toSpace: space.folder)
+                moved += 1
+            } catch {
+                showError("Could not move \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
+            }
         }
+        if moved > 0 {
+            show(Toast(style: .success, message: moved == 1 ? "Moved to \(space.name)" : "Moved \(moved) saves to \(space.name)"))
+        }
+        reload()
+    }
+
+    /// The save whose folder this is, when it is in this library.
+    func savedItem(at url: URL) -> SavedItem? { snapshot.item(atFolder: url) }
+
+    /// Things dropped on a space: cards (save folders of this library) move there, files are
+    /// imported as new saves.
+    func drop(_ urls: [URL], on space: Space) {
+        let saves = urls.compactMap(savedItem(at:))
+        let files = urls.filter { savedItem(at: $0) == nil }
+        if !saves.isEmpty { move(saves, to: space) }
+        if !files.isEmpty { importFiles(files, into: space) }
     }
 
     /// A copy is a new save: it needs a free save and counts like one.
@@ -469,8 +465,11 @@ final class AppModel {
     func openSource(_ item: SavedItem) {
         if SourceLink.isLocal(item.save) { showInFinder(item); return }
         let html = item.kind == .section || item.kind == .motion ? store?.readText(item.htmlURL, limit: 64 * 1024) : nil
-        guard let url = SourceLink.openURL(for: item.save, html: html) else { return }
-        NSWorkspace.shared.open(url)
+        guard let url = SourceLink.openURL(for: item.save, html: html) else {
+            show(Toast(style: .info, message: "\u{201C}\(item.title)\u{201D} has no web address to open"))
+            return
+        }
+        if !NSWorkspace.shared.open(url) { showError("Could not open \(item.domain) in your browser.") }
     }
 
     func copyLink(_ item: SavedItem) {
@@ -494,14 +493,26 @@ final class AppModel {
     /// (or else the screenshot) as a second item.
     func copyForAI(_ item: SavedItem) {
         let text = copyForAIText(item)
+        // One clipboard item with both the text and the image, so a single paste in a
+        // browser chat carries both (chats read only the first item).
+        let entry = NSPasteboardItem()
+        entry.setString(text, forType: .string)
+        if settings.copyForAI.screenshot, let url = item.imageURL ?? item.screenshotURL, let png = Self.pastePNG(url) {
+            entry.setData(png, forType: .png)
+        }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        var objects: [NSPasteboardWriting] = [text as NSString]
-        if settings.copyForAI.screenshot, let url = item.imageURL ?? item.screenshotURL, let image = NSImage(contentsOf: url) {
-            objects.append(image)
-        }
-        pasteboard.writeObjects(objects)
+        pasteboard.writeObjects([entry])
         show(Toast(style: .success, message: "Copied \u{201C}\(item.title)\u{201D} for AI"))
+    }
+
+    /// PNG bytes of a saved image for the clipboard. SVG and anything ImageIO cannot read are
+    /// drawn by AppKit.
+    static func pastePNG(_ url: URL) -> Data? {
+        if let data = PasteImage.pngData(from: url) { return data }
+        guard let image = NSImage(contentsOf: url), let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+        return bitmap.representation(using: .png, properties: [:])
     }
 
     func copyText(_ text: String, confirmation: String) {
@@ -598,20 +609,26 @@ final class AppModel {
         panel.nameFieldStringValue = "CreativeVault \(Date().formatted(.iso8601.year().month().day())).zip"
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         show(Toast(style: .info, message: "Exporting the library…"))
+        zip(root, to: destination, name: "the library")
+    }
+
+    /// Zips a folder with ditto off the main thread. Success is said only when ditto
+    /// finished without an error.
+    private func zip(_ folder: URL, to destination: URL, name: String) {
         Task.detached {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-            process.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", root.path, destination.path]
+            process.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", folder.path, destination.path]
             do {
                 try process.run()
                 process.waitUntilExit()
                 let ok = process.terminationStatus == 0
                 await MainActor.run { [weak self] in
                     if ok { self?.show(Toast(style: .success, message: "Exported \(destination.lastPathComponent)")) }
-                    else { self?.showError("Could not export the library.") }
+                    else { self?.showError("Could not export \(name).") }
                 }
             } catch {
-                await MainActor.run { [weak self] in self?.showError("Could not export the library: \(error.localizedDescription)") }
+                await MainActor.run { [weak self] in self?.showError("Could not export \(name): \(error.localizedDescription)") }
             }
         }
     }
@@ -674,16 +691,8 @@ final class AppModel {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(space.name).zip"
         guard panel.runModal() == .OK, let destination = panel.url else { return }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        process.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", space.url.path, destination.path]
-        do {
-            try process.run()
-            process.waitUntilExit()
-            show(Toast(style: .success, message: "Exported \(destination.lastPathComponent)"))
-        } catch {
-            showError("Could not export \(space.name): \(error.localizedDescription)")
-        }
+        show(Toast(style: .info, message: "Exporting \(space.name)…"))
+        zip(space.url, to: destination, name: space.name)
     }
 
     /// The space new imports go to when the page is not a space: the first one.
@@ -767,24 +776,74 @@ final class AppModel {
 
     // MARK: Capture
 
-    /// Opens Chrome, where ⌃ ⇧ C (or the key set in Chrome) starts capturing.
+    /// Opens the browser, where ⌃ ⇧ C (or the key set there) starts capturing. The app
+    /// cannot capture by itself, so it never says it does.
     func startCapture() {
         guard !licenceBlocksSaving() else { return }
-        openChrome()
-        show(Toast(style: .info, message: "In Chrome, press \(Kbd.chromePicker) on any page to start capturing, or the key you set in Chrome"))
+        guard openChrome() else { return }
+        show(Toast(style: .info, message: "In \(browserName), press \(Kbd.chromePicker) on any page to start capturing, or the key you set there"))
     }
 
-    func openChrome(url: URL? = nil) {
+    /// The Chromium browser to capture in: the default browser when it is one, else the first
+    /// installed (Chrome, Arc, Brave, Edge, Chromium).
+    let captureBrowser: ChromiumBrowser? = {
         let workspace = NSWorkspace.shared
-        guard let chrome = workspace.urlForApplication(withBundleIdentifier: "com.google.Chrome") else {
-            showError("Google Chrome is not installed. CreativeVault captures from Chrome.")
-            return
+        let defaultBrowser = URL(string: "https://example.org").flatMap { workspace.urlForApplication(toOpen: $0) }.flatMap { Bundle(url: $0)?.bundleIdentifier }
+        return ChromiumBrowser.pick(defaultBrowser: defaultBrowser) { workspace.urlForApplication(withBundleIdentifier: $0) != nil }
+    }()
+
+    /// "Chrome", "Arc", "Brave" or "Edge", for buttons and hints.
+    var browserName: String { captureBrowser?.name ?? "Chrome" }
+
+    /// Opens the capture browser, at `url` when given. Returns false, after saying why, when
+    /// there is none.
+    @discardableResult
+    func openChrome(url: URL? = nil) -> Bool {
+        let workspace = NSWorkspace.shared
+        guard let browser = captureBrowser, let app = workspace.urlForApplication(withBundleIdentifier: browser.bundleID) else {
+            showError("CreativeVault captures in Chrome, Arc, Brave or Edge, and none of them is installed.")
+            return false
         }
         let configuration = NSWorkspace.OpenConfiguration()
         if let url {
-            workspace.open([url], withApplicationAt: chrome, configuration: configuration)
+            workspace.open([url], withApplicationAt: app, configuration: configuration)
         } else {
-            workspace.openApplication(at: chrome, configuration: configuration)
+            workspace.openApplication(at: app, configuration: configuration)
+        }
+        return true
+    }
+
+    // MARK: Links
+
+    /// Answers `creativevault://open`, `save/<id>` and `settings` (`AppLink`). A save that is
+    /// not in the library yet (still being written, or arriving from iCloud) opens as soon as
+    /// it is, or after a few seconds the app says so.
+    func handle(_ url: URL) {
+        guard let link = AppLink(url: url) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        isSearchOpen = false
+        switch link {
+        case .open:
+            withCVAnimation {
+                route = .library(.all)
+                openSaveID = nil
+            }
+        case .settings:
+            withCVAnimation { route = .settings(.general) }
+        case .save(let id):
+            if case .library = route {} else { route = .library(.all) }
+            if snapshot.item(id: id) != nil {
+                withCVAnimation { openSaveID = id }
+                return
+            }
+            pendingLinkID = id
+            reload()
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(6))
+                guard let self, self.pendingLinkID == id else { return }
+                self.pendingLinkID = nil
+                self.show(Toast(style: .info, message: "That save is not in the library yet. If it is syncing from iCloud, it opens from the library once it arrives."))
+            }
         }
     }
 
