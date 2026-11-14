@@ -36,15 +36,15 @@ Motion all comes from `Motion` in `Shared/DesignSystem/Tokens.swift`: one spring
 
 Per Mac files live in `~/Library/Application Support/CreativeVault` (`config.json`, `extension.json`, `licence.lock`). In debug builds, `CREATIVEVAULT_SUPPORT_DIR=<folder>` uses another folder, for example while testing, and `CREATIVEVAULT_HOME=<folder>` puts the Chrome host manifest the app writes under that folder instead of your real Chrome setup (`CREATIVEVAULT_LIBRARY` does the same for the host's library). Release builds ignore all three.
 
-The licence record (the save counter and the activation) lives in the login Keychain, item `com.designcheer.creativevault.licence`, not synchronised, readable by the app and its host. A count left in an old `licence.json` is carried over once. Only an activation that a `LicenceVerifier` accepts unlocks the app; the payment provider is not chosen yet, so today nothing unlocks. Debug builds started with `CREATIVEVAULT_SUPPORT_DIR` keep the record in `licence-test.json` in that folder instead, so tests never touch the real count; release builds with it use a separate Keychain entry. `CREATIVEVAULT_KEYCHAIN_TESTS=1 swift test` also runs the test against the real Keychain.
+The licence record (the save counter and the activation) lives in the login Keychain, item `com.designcheer.creativevault.licence`, not synchronised, readable by the app and its host. A count left in an old `licence.json` is carried over once. Only an activation that a `LicenceVerifier` accepts unlocks the app; the payment provider is not chosen yet, so today nothing unlocks. Debug builds started with `CREATIVEVAULT_SUPPORT_DIR` keep the record in `licence-test.json` in that folder instead, so tests never touch the real count; release builds ignore the variable. `CREATIVEVAULT_KEYCHAIN_TESTS=1 swift test` also runs the test against the real Keychain.
 
-To get a double clickable `build/CreativeVault.app` (unsigned, until Xcode takes over signing):
+To get the distribution `build/CreativeVault.app` (unsigned, until Xcode takes over signing): release, universal (arm64 and x86_64, since macOS 14 includes Intel Macs), with the Chrome host inside:
 
 ```bash
 scripts/make-app.sh
 ```
 
-`make-app.sh` is the distribution build and refuses to package an owner build (`scripts/check-not-owner.sh`).
+It ends with `scripts/check-distribution.sh`, which fails when the app or the host is an owner build (`CreativeVault --build-info`, `creativevault-host --version`) or either is not universal. CI runs the same two steps. For a quick local build of one architecture: `ARCHS=arm64 scripts/make-app.sh debug`.
 
 ### Owner build (free, on your own Mac)
 

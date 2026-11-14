@@ -2,7 +2,7 @@ import AppKit
 import CreativeVaultCore
 import SwiftUI
 
-@main
+/// Started from `main.swift`, which answers `--build-info` first.
 struct CreativeVaultApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @ViewState private var model = AppModel()
