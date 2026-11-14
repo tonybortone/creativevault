@@ -315,7 +315,7 @@ private struct ColourDetail: View {
                 if colours.isEmpty {
                     PreviewCard(item: item).frame(height: 360)
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 116, maximum: 160), spacing: 14)], spacing: 14) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 14) {
                         ForEach(Array(colours.enumerated()), id: \.offset) { _, colour in
                             Swatch(colour: colour)
                         }

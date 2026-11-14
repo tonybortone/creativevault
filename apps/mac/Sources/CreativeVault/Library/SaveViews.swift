@@ -303,7 +303,8 @@ struct MoreMenuButton: View {
                 .background(floating ? Theme.surfacePage : (highlighted ? Theme.surfaceControl : .clear), in: Circle())
                 .shadow(color: floating ? Shadows.floatColor : .clear, radius: 4, y: 2)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("More actions for \(item.title)")

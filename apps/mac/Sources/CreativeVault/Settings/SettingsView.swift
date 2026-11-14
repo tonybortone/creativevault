@@ -9,13 +9,13 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelToolbar(title: "Settings")
-            HStack(alignment: .top, spacing: 36) {
+            HStack(alignment: .top, spacing: 28) {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(SettingsPage.allCases) { item in
                         SettingsNavItem(page: item, selected: item == page)
                     }
                 }
-                .frame(width: 172)
+                .frame(width: 188)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Settings pages")
                 ScrollView {
@@ -56,8 +56,8 @@ private struct SettingsNavItem: View {
                     .font(.system(size: 13, weight: .medium))
                     .frame(width: 16)
                     .accessibilityHidden(true)
-                Text(page.title).textStyle(.labelRegular)
-                Spacer()
+                Text(page.title).textStyle(.labelRegular).lineLimit(1).fixedSize()
+                Spacer(minLength: 0)
             }
             .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
             .padding(.horizontal, 10)

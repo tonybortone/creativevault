@@ -109,7 +109,8 @@ struct LibraryPage: View {
                         .background(Theme.surfacePage, in: Circle())
                         .overlay(Circle().strokeBorder(Theme.lineHairline))
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .accessibilityLabel("Space actions")

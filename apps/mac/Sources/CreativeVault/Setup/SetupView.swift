@@ -387,7 +387,7 @@ private struct OptionCard: View {
                     .frame(width: 24)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).textStyle(.callout).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                    Text(title).textStyle(.callout).foregroundStyle(Theme.textPrimary).lineLimit(1).truncationMode(.middle)
                     Text(subtitle).textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textSecondary)
                 }
                 Spacer()
@@ -440,7 +440,7 @@ private struct NumberedLine<Content: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("\(number)")
+            Text(verbatim: String(number))
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: 26, height: 26)
@@ -467,7 +467,7 @@ private struct HowTile<Picture: View>: View {
                 .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
                 .accessibilityHidden(true)
             HStack(alignment: .top, spacing: 6) {
-                Text("\(number).").foregroundStyle(Theme.textTertiary)
+                Text(verbatim: "\(number).").foregroundStyle(Theme.textTertiary)
                 Text(label).foregroundStyle(Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
             }
             .font(.system(size: 14, weight: .medium))
@@ -488,7 +488,7 @@ private struct SummaryRow: View {
                 Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textPrimary).accessibilityHidden(true)
                 Text(label).textStyle(.labelRegular).foregroundStyle(Theme.textSecondary)
                 Spacer()
-                Text(value).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                Text(value).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1).truncationMode(.middle)
             }
             .padding(.vertical, 11)
             if divider { Rectangle().fill(Theme.lineHairline).frame(height: 1) }

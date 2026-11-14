@@ -135,7 +135,7 @@ struct SidebarItem: View {
                     .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
                 Spacer()
                 if let count {
-                    Text("\(count)")
+                    Text(verbatim: String(count))
                         .textStyle(.micro)
                         .foregroundStyle(Theme.textTertiary)
                         .accessibilityLabel(Formatting.saves(count))
@@ -218,7 +218,7 @@ private struct SpaceTreeRow: View {
                                 .frame(width: 18, height: 18)
                                 .background(Theme.accentBlueSolid, in: Circle())
                         } else {
-                            Text("\(space.saveCount)")
+                            Text(verbatim: String(space.saveCount))
                                 .font(CVFonts.mono(size: 13))
                                 .foregroundStyle(Theme.textTertiary)
                         }
@@ -283,7 +283,7 @@ private struct FolderTreeRow: View {
                 FolderIcon(colour: space.colour)
                 Text(folder.displayName).textStyle(.labelRegular).foregroundStyle(Theme.textPrimary).lineLimit(1)
                 Spacer()
-                Text("\(folder.saveCount)").font(CVFonts.mono(size: 13)).foregroundStyle(Theme.textTertiary)
+                Text(verbatim: String(folder.saveCount)).font(CVFonts.mono(size: 13)).foregroundStyle(Theme.textTertiary)
             }
             .padding(.leading, 32)
             .padding(.trailing, 8)

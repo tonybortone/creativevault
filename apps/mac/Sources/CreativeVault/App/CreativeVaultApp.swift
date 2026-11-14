@@ -27,7 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
-        if Bundle.main.bundleIdentifier == nil {
+        // No .icns yet: draw the icon for the Dock.
+        if Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") == nil {
             NSApp.applicationIconImage = AppIconRenderer.image()
         }
     }

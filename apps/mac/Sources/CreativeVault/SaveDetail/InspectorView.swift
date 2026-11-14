@@ -61,7 +61,7 @@ struct InspectorView: View {
 
                     if let box = item.save.box, let width = box.width, let height = box.height {
                         InspectorField(label: "Size on the page") {
-                            Text("\(Int(width)) × \(Int(height))")
+                            Text(verbatim: "\(Int(width)) × \(Int(height))")
                                 .font(CVFonts.mono(size: 13))
                                 .foregroundStyle(Theme.textPrimary)
                         }

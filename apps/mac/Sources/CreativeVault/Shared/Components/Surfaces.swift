@@ -81,6 +81,8 @@ struct SettingsRow<Trailing: View>: View {
                     Text(title).textStyle(.labelRegular).foregroundStyle(titleColor)
                     if let subtitle {
                         Text(subtitle).textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
                     }
                 }
                 .accessibilityElement(children: .combine)

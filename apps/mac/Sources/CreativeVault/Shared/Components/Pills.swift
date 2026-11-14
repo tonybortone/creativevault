@@ -104,7 +104,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
                         Text(segment.title)
                             .font(.system(size: large ? 15 : 14, weight: .medium))
                         if let count = segment.count {
-                            Text("\(count)")
+                            Text(verbatim: String(count))
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(Theme.textTertiary)
                         }

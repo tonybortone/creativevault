@@ -6,6 +6,7 @@ struct CommandPalette: View {
     @Environment(AppModel.self) private var model
     @ViewState private var query = ""
     @ViewState private var selection = 0
+    @ViewState private var listHeight: CGFloat = 0
     @FocusState private var fieldFocused: Bool
 
     private enum Row: Identifiable {
@@ -91,8 +92,12 @@ struct CommandPalette: View {
                         }
                     }
                     .padding(8)
+                    .background(GeometryReader { proxy in
+                        Color.clear.onAppear { listHeight = proxy.size.height }
+                            .onChange(of: proxy.size.height) { _, height in listHeight = height }
+                    })
                 }
-                .frame(maxHeight: 340)
+                .frame(height: min(max(listHeight, 44), 340))
                 .onChange(of: selection) { _, new in
                     guard rows.indices.contains(new) else { return }
                     proxy.scrollTo(rows[new].id)
