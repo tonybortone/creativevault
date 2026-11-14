@@ -371,6 +371,7 @@ export class Controller {
   private showNotice(error: HostError, retry?: () => void) {
     this.card?.remove();
     const words = describeHostError(error);
+    this.escapeStops();
     const card = noticeCard(words.title, words.detail, () => this.stop(), retry && error.code !== 'trial_ended' ? { label: 'Try again', run: () => {
       card.remove();
       retry();
@@ -398,6 +399,18 @@ export class Controller {
     };
   }
 
+  /** Escape closes an error card, wherever focus is (E5). */
+  private escapeStops() {
+    this.listen('keydown', (e) => {
+      const key = e as KeyboardEvent;
+      // Only while a card is on screen: after Try again the picker has its own Escape.
+      if (!key.isTrusted || key.key !== 'Escape' || !this.card?.isConnected) return;
+      key.preventDefault();
+      key.stopImmediatePropagation();
+      this.stop();
+    });
+  }
+
   /** Sends saves one after another and shows the result. */
   private async deliver(card: ProgressCard, builds: Built[], spaceName: string, onSaved?: () => void) {
     let done = 0;
@@ -406,6 +419,7 @@ export class Controller {
       if (!reply?.ok) {
         const error = reply?.error ?? { code: 'disconnected', message: 'No reply' };
         if (error.code === 'no_space') return this.chooseNewSpace(card, builds.slice(done), onSaved);
+        this.escapeStops();
         const words = describeHostError(error);
         card.error(words.title, words.detail, error.code === 'trial_ended' ? undefined : () => {
           card.el.remove();
@@ -498,6 +512,7 @@ export class Controller {
       card.partDone('part');
       await this.deliver(card, [built], space.name, () => this.highlight?.setState('saved', `Saved to ${space.name}`));
     } catch (e) {
+      this.escapeStops();
       card.error('Could not read this part', e instanceof Error ? e.message : 'Try a smaller part of the page.');
     }
   }
@@ -517,6 +532,7 @@ export class Controller {
       const built = buildPageSave({ space: space.folder, html: page.html, css: page.css, shot: okShot(shot), fonts: page.fonts, colours: page.colours });
       await this.deliver(card, [built], space.name);
     } catch (e) {
+      this.escapeStops();
       card.error('Could not read this page', e instanceof Error ? e.message : 'Try again in a moment.');
     }
   }

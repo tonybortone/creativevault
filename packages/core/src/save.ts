@@ -173,10 +173,10 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const isString = (v: unknown): v is string => typeof v === 'string';
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+/** Only the schemes a page can be saved from; never javascript: or data:. */
 function isUri(value: string): boolean {
   try {
-    const u = new URL(value);
-    return Boolean(u.protocol);
+    return ['http:', 'https:', 'file:'].includes(new URL(value).protocol);
   } catch {
     return false;
   }

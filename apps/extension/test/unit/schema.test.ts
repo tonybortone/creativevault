@@ -63,6 +63,15 @@ describe('save.json validation', () => {
     expect(ours).toBe(theirs);
   });
 
+  it('refuses source URLs that are not http, https or file', () => {
+    // Stricter than the schema's "uri" format, which also takes javascript:.
+    for (const url of ['javascript:alert(1)', 'data:text/html,hi', 'chrome://settings']) {
+      const save = structuredClone(base());
+      save.source.url = url;
+      expect(validateSave(save).map((e) => e.path), url).toContain('source.url');
+    }
+  });
+
   it('every kind in the schema is known to core and the other way round', () => {
     expect([...SAVE_KINDS].sort()).toEqual([...schema.properties.kind.enum].sort());
   });

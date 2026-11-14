@@ -300,6 +300,17 @@ test.describe('capture', () => {
     expect(new Set(sent.map((s) => s.id)).size).toBe(1);
   });
 
+  test('Escape closes the card of a failed save', async ({ page, startPicker, failSaves }) => {
+    failSaves('write_failed');
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await expect(page.getByTestId('cv-progress')).toHaveAttribute('data-state', 'error');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-creativevault]')).toHaveCount(0);
+  });
+
   test('picks another space when the space is gone, and keeps the save id', async ({ page, startPicker, failSaves, library }) => {
     failSaves('no_space');
     await startPicker(page);
