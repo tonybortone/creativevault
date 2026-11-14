@@ -97,6 +97,8 @@ export class Controller {
   private panel: FoundPanel | null = null;
   private card: HTMLElement | null = null;
   private readonly listeners: [string, EventListener][] = [];
+  /** Where focus was on the page before a dialog took it, given back on close. */
+  private returnFocus: HTMLElement | null = null;
 
   run(action: PopupAction) {
     switch (action.action) {
@@ -129,6 +131,9 @@ export class Controller {
     this.overlay.clear();
     this.overlay.unmount();
     this.state = 'idle';
+    const back = this.returnFocus;
+    this.returnFocus = null;
+    if (back?.isConnected) back.focus({ preventScroll: true });
   }
 
   private reset() {
@@ -549,7 +554,9 @@ export class Controller {
   // Found on this page --------------------------------------------------------
 
   openFound(focus: 'fonts' | 'colours') {
+    const before = document.activeElement;
     this.reset();
+    this.returnFocus = before instanceof HTMLElement && before !== this.overlay.host && before !== document.body ? before : null;
     this.state = 'panel';
     this.listen('keydown', (e) => this.onKey(e as KeyboardEvent));
     const fonts = collectFonts(document.body ?? document.documentElement);

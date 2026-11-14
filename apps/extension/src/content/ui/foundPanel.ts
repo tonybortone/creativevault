@@ -103,7 +103,7 @@ export class FoundPanel {
     const titleId = 'cv-found-title';
     this.el = h(
       'aside',
-      { class: 'cv-panel', role: 'dialog', 'aria-labelledby': titleId, 'data-testid': 'cv-found', 'data-entering': '' },
+      { class: 'cv-panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'data-testid': 'cv-found', 'data-entering': '' },
       h(
         'div',
         { class: 'cv-panel-head' },
@@ -128,15 +128,29 @@ export class FoundPanel {
       this.saveButton,
     );
     this.el.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && e.isTrusted) {
+      if (!e.isTrusted) return;
+      if (e.key === 'Escape') {
         e.stopPropagation();
         if (this.picker) this.closePicker();
         else this.onClose();
+      } else if (e.key === 'Tab') {
+        // A modal dialog: Tab and Shift Tab loop inside it (WCAG 2.4.3).
+        const order = this.focusable();
+        if (!order.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const i = order.indexOf(e.composedPath()[0] as HTMLElement);
+        const next = i < 0 ? (e.shiftKey ? order.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + order.length) % order.length;
+        order[next]!.focus({ preventScroll: true });
       }
     });
     requestAnimationFrame(() => requestAnimationFrame(() => this.el.removeAttribute('data-entering')));
     this.update();
     queueMicrotask(() => (input.focus === 'colours' ? swatches[0] : fontRows[0])?.focus({ preventScroll: true }));
+  }
+
+  private focusable(): HTMLElement[] {
+    return [...this.el.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')].filter((el) => el.getClientRects().length > 0);
   }
 
   setSpaces(spaces: Space[], preferred: string | null) {
