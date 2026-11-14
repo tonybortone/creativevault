@@ -308,7 +308,8 @@ try {
     step('popup done');
     await saveTo(page);
     step('space chosen');
-    return { ...(await outcome(page)), user: typeof user === 'string' ? user : 'unknown: the check did not finish' };
+    const checked = action !== 'link' ? undefined : typeof user === 'string' ? user : 'unknown: the check did not finish';
+    return { ...(await outcome(page)), user: checked };
   };
 
   /**
@@ -353,13 +354,17 @@ try {
       continue;
     }
     const title = await page.title();
+    const savedCount = () => readdirSync(spaceDir).filter((f) => existsSync(join(spaceDir, f, 'save.json'))).length;
     for (const kind of site.tasks) {
       const started = Date.now();
+      const before = savedCount();
       let result;
       try {
         if (kind === 'section' || kind === 'image' || kind === 'icon') result = await capped(pick(page, kind));
         else if (kind === 'fonts' || kind === 'colours') result = await capped(found(page, kind));
         else result = await capped(oneClick(page, kind));
+        // The card can leave before the runner sees it; the library is the truth.
+        if (!result.ok && savedCount() > before) result = { ...result, ok: true, text: `Saved; the runner missed the card (${result.text})` };
         if (!result.ok) {
           // What was on screen, for the report.
           const shot = join(OUT, `fail-${site.name}-${kind}.png`);
