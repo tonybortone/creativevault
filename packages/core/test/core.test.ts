@@ -198,6 +198,23 @@ describe('save', () => {
     expect(cleanTitle('   ', 'Fallback')).toBe('Fallback');
   });
 
+  it('never cuts an emoji in half', () => {
+    const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+    // 150 emoji are 300 UTF 16 units but only 150 characters: kept whole.
+    const emoji = '😀'.repeat(150);
+    expect(cleanTitle(emoji)).toBe(emoji);
+    for (const title of ['😀'.repeat(250), `a${'😀'.repeat(250)}`, '👩‍👩‍👧‍👦'.repeat(80), '🇮🇹'.repeat(150)]) {
+      const t = cleanTitle(title);
+      expect(lone.test(t), title.slice(0, 4)).toBe(false);
+      expect([...t].length).toBeLessThanOrEqual(200);
+      expect(t.endsWith('…')).toBe(true);
+      // What the Mac app reads: strict JSON with no lone surrogate escapes.
+      expect(JSON.stringify(t)).not.toMatch(/\\ud[89ab]/i);
+    }
+    // Whole family emoji only: each one is 7 code points.
+    expect(cleanTitle('👩‍👩‍👧‍👦'.repeat(80)).replace('…', '')).toMatch(/^(👩‍👩‍👧‍👦)+$/u);
+  });
+
   it('reads domains', () => {
     expect(domainOf('https://www.stripe.com/pricing')).toBe('stripe.com');
     expect(domainOf('not a url')).toBe('');

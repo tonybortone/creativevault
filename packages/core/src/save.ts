@@ -42,14 +42,37 @@ export function domainOf(url: string): string {
   }
 }
 
-/** Collapses white space and trims to the schema limit on a word boundary. */
+/** Whole characters as people see them, so an emoji or a flag is never split. */
+function graphemes(text: string): string[] {
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    return Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text), (s) => s.segment);
+  }
+  return Array.from(text);
+}
+
+/** Length as JSON Schema counts it: Unicode code points, not UTF 16 units. */
+const codePoints = (text: string) => Array.from(text).length;
+
+/**
+ * Collapses white space and trims to the schema limit on a word boundary.
+ * Cuts between whole characters: a cut inside a surrogate pair leaves a lone
+ * half that the Mac app's JSON reader refuses, which rejected the whole save.
+ */
 export function cleanTitle(title: string, fallback = 'Untitled'): string {
   const t = title.replace(/\s+/g, ' ').trim();
   if (!t) return fallback;
-  if (t.length <= TITLE_MAX) return t;
-  const cut = t.slice(0, TITLE_MAX - 1);
+  if (codePoints(t) <= TITLE_MAX) return t;
+  let cut = '';
+  let used = 0;
+  for (const g of graphemes(t)) {
+    const n = codePoints(g);
+    // Keep one code point for the ellipsis.
+    if (used + n > TITLE_MAX - 1) break;
+    cut += g;
+    used += n;
+  }
   const space = cut.lastIndexOf(' ');
-  return `${(space > TITLE_MAX * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  return `${(space > cut.length * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 function compact<T extends object>(obj: T): T {
