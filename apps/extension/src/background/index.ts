@@ -95,8 +95,8 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return refused ? Promise.resolve(refused) : host.save(message.save, message.files);
     }
     case 'shot:single':
-      if (!tab?.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
-      return singleShot(tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii);
+      if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
+      return singleShot(tab.id, tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii);
     case 'shot:begin':
       if (!tab?.id) return Promise.resolve({ ok: false });
       beginStitch(tab.id, message.width, message.height, message.dpr, { radii: message.radii, previewHeight: message.previewHeight });
@@ -110,9 +110,9 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
     case 'shortcut:get':
       return pickerShortcut().then((shortcut) => ({ shortcut }));
     case 'image:fetch':
-      return fetchImage(message.url);
+      return fetchImage(message.url, tab?.url);
     case 'favicon:fetch':
-      return fetchFavicon(message.urls);
+      return fetchFavicon(message.urls, tab?.url);
     case 'shot:cancel':
       if (tab?.id) cancelStitch(tab.id);
       return Promise.resolve({ ok: true });

@@ -2,7 +2,7 @@
 // asks the background to capture, and stitches tall parts screen by screen.
 
 import { centredClip, cornerRadii, expandRect, noInsets, shadowExtents, symmetric, type Insets } from '../shared/crop';
-import type { Corners, Rect, ShotReply, ToBackground } from '../shared/messages';
+import { TAB_LEFT, type Corners, type Rect, type ShotReply, type ToBackground } from '../shared/messages';
 import { nextFrame, wait } from '../ui/dom';
 
 const MAX_HEIGHT = 12000; // CSS pixels; taller parts are cut at this height.
@@ -86,6 +86,14 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
     }
   };
   let stitching = false;
+  // Hidden even for a moment means the user went to another tab: the capture
+  // stops there. A hidden tab also pauses animation frames, so a check at one
+  // point in time would miss it.
+  let left = document.visibilityState !== 'visible';
+  const onVisibility = () => {
+    if (document.visibilityState !== 'visible') left = true;
+  };
+  document.addEventListener('visibilitychange', onVisibility);
 
   await options.hide();
   try {
@@ -122,8 +130,11 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
     let y = 0;
     let first = true;
     while (y < height) {
+      // The user went to another tab: stop, never stitch what is in front instead.
+      if (left) return { ok: false, error: TAB_LEFT };
       scrollToY(docTop + y);
       await settle();
+      if (left) return { ok: false, error: TAB_LEFT };
       const viewTop = docTop + y - window.scrollY; // where the next slice starts in the window
       const sliceHeight = Math.min(vh - viewTop, height - y);
       if (sliceHeight <= 0) break;
@@ -144,6 +155,7 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
     stitching = false;
     return await send<ShotReply>({ type: 'shot:end' });
   } finally {
+    document.removeEventListener('visibilitychange', onVisibility);
     // A failed slice still ends the stitch, so the worker drops its large canvas.
     if (stitching) void send({ type: 'shot:cancel' }).catch(() => undefined);
     for (const h of hidden) {

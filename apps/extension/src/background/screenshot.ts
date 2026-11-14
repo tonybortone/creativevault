@@ -4,14 +4,12 @@
 
 import { PREVIEW_QUALITY, previewSize } from '../shared/crop';
 import { FAVICON_SIZE, fitSquare } from '../shared/favicon';
-import type { Corners, FaviconReply, Rect, ShotReply } from '../shared/messages';
+import { TAB_LEFT, type Corners, type FaviconReply, type Rect, type ShotReply } from '../shared/messages';
+import { LIMITS, MAX_PIXELS, safeFetch, tooManyPixels } from '../shared/safeFetch';
 
 const MIN_GAP_MS = 520;
 /** Canvas side limit in Chrome is 32767, area limit about 268 million pixels; stay well below. */
 const MAX_SIDE = 16000;
-/** A picture or icon that takes longer than this is skipped, so a slow server never blocks a save. */
-const FETCH_TIMEOUT_MS = 8000;
-
 /** An original image is kept at most this size, so a camera photo stays far below 50 MB as PNG. */
 const MAX_ORIGINAL_SIDE = 4096;
 
@@ -26,11 +24,24 @@ interface EncodeOptions {
 
 let lastCapture = 0;
 
-async function captureTab(windowId: number): Promise<ImageBitmap> {
+/** Throws TAB_LEFT unless this tab is the one in front of its window. */
+async function stillInFront(tabId: number, windowId: number) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab?.active || tab.windowId !== windowId) throw new Error(TAB_LEFT);
+}
+
+/**
+ * The visible tab, which must still be the one being saved: if the user
+ * switched tabs mid capture, captureVisibleTab would take the other one.
+ * Checked before and after, so another tab never ends up in a save.
+ */
+async function captureTab(tabId: number, windowId: number): Promise<ImageBitmap> {
   const wait = lastCapture + MIN_GAP_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  await stillInFront(tabId, windowId);
   lastCapture = Date.now();
   const dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
+  await stillInFront(tabId, windowId);
   const blob = await (await fetch(dataUrl)).blob();
   return createImageBitmap(blob);
 }
@@ -89,9 +100,9 @@ function clampClip(clip: Rect, bitmap: ImageBitmap, scale: number) {
   return { sx, sy, sw, sh };
 }
 
-export async function singleShot(windowId: number, clip: Rect, viewportWidth: number, dpr: number, radii?: Corners): Promise<ShotReply> {
+export async function singleShot(tabId: number, windowId: number, clip: Rect, viewportWidth: number, dpr: number, radii?: Corners): Promise<ShotReply> {
   try {
-    const bitmap = await captureTab(windowId);
+    const bitmap = await captureTab(tabId, windowId);
     const scale = scaleOf(bitmap, viewportWidth, dpr);
     const { sx, sy, sw, sh } = clampClip(clip, bitmap, scale);
     const canvas = new OffscreenCanvas(sw, sh);
@@ -126,7 +137,7 @@ export async function stitchPart(tabId: number, windowId: number, clip: Rect, de
   const session = sessions.get(tabId);
   if (!session) return { ok: false, error: 'No capture in progress' };
   try {
-    const bitmap = await captureTab(windowId);
+    const bitmap = await captureTab(tabId, windowId);
     const scale = scaleOf(bitmap, viewportWidth, session.dpr);
     const { sx, sy, sw, sh } = clampClip(clip, bitmap, scale);
     const k = session.outScale / scale;
@@ -155,14 +166,25 @@ export async function endStitch(tabId: number): Promise<ShotReply> {
  * preview. Works for the page's own origin (activeTab) and for image hosts
  * that allow cross origin reads; the caller falls back to a screenshot.
  */
-export async function fetchImage(url: string): Promise<ShotReply> {
+/** Decodes image bytes, refusing anything over the pixel limit before and after. */
+async function decode(bytes: Uint8Array<ArrayBuffer>, type: string): Promise<ImageBitmap | null> {
+  if (tooManyPixels(bytes)) return null;
+  const bitmap = await createImageBitmap(new Blob([bytes], { type }));
+  if (bitmap.width * bitmap.height > MAX_PIXELS) {
+    bitmap.close();
+    return null;
+  }
+  return bitmap;
+}
+
+export async function fetchImage(url: string, pageUrl?: string): Promise<ShotReply> {
   try {
-    if (!/^(https?|data):/i.test(url)) return { ok: false, error: 'Not a web image' };
-    const response = await fetch(url, { credentials: 'omit', cache: 'force-cache', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    if (!response.ok) return { ok: false, error: `HTTP ${response.status}` };
-    const blob = await response.blob();
-    if (!blob.type.startsWith('image/') || blob.type === 'image/svg+xml') return { ok: false, error: `Cannot decode ${blob.type || 'this file'}` };
-    const bitmap = await createImageBitmap(blob);
+    const file = await safeFetch(url, { pageUrl, max: LIMITS.image, allowData: true });
+    if (!file) return { ok: false, error: 'Not fetched: refused, too large or not there' };
+    const type = file.type || 'image/*';
+    if (!type.startsWith('image/') || type === 'image/svg+xml') return { ok: false, error: `Cannot decode ${type}` };
+    const bitmap = await decode(file.bytes, type);
+    if (!bitmap) return { ok: false, error: 'The image is too large' };
     const fit = Math.min(1, MAX_ORIGINAL_SIDE / Math.max(bitmap.width, bitmap.height));
     const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * fit)), Math.max(1, Math.round(bitmap.height * fit)));
     const ctx = canvas.getContext('2d')!;
@@ -180,16 +202,15 @@ export async function fetchImage(url: string): Promise<ShotReply> {
  * and centred on a transparent square. SVG comes back as text for the page
  * to render. None when nothing loads.
  */
-export async function fetchFavicon(urls: string[]): Promise<FaviconReply> {
+export async function fetchFavicon(urls: string[], pageUrl?: string): Promise<FaviconReply> {
   for (const url of urls.slice(0, 8)) {
     try {
-      const response = await fetch(url, { credentials: 'omit', cache: 'force-cache', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-      if (!response.ok) continue;
-      const blob = await response.blob();
-      if (blob.size === 0 || blob.size > 2_000_000) continue;
-      if (blob.type === 'image/svg+xml' || /\.svg(?:[?#]|$)/i.test(url)) return { ok: true, svg: await blob.text() };
-      if (blob.type && !blob.type.startsWith('image/')) continue;
-      const bitmap = await createImageBitmap(blob);
+      const file = await safeFetch(url, { pageUrl, max: LIMITS.icon, allowData: true });
+      if (!file || file.bytes.length === 0) continue;
+      if (file.type === 'image/svg+xml' || /\.svg(?:[?#]|$)/i.test(url)) return { ok: true, svg: new TextDecoder().decode(file.bytes) };
+      if (file.type && !file.type.startsWith('image/')) continue;
+      const bitmap = await decode(file.bytes, file.type || 'image/x-icon');
+      if (!bitmap) continue;
       const canvas = new OffscreenCanvas(FAVICON_SIZE, FAVICON_SIZE);
       const ctx = canvas.getContext('2d')!;
       ctx.imageSmoothingQuality = 'high';
