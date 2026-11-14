@@ -99,3 +99,53 @@ test("hero pills loop on one clock, never pause for hover or focus, and have a P
   assert.match(state, /paused: userPaused \}\)/);
   assert.match(sentence, /aria-label=\{paused \? "Play the moving words" : "Pause the moving words"\}/);
 });
+
+test("one feature status list: versions come only from lib/features.ts, and every coming feature is tagged", () => {
+  const list = readFileSync(path.join(root, "lib/features.ts"), "utf8");
+  const current = list.match(/export const CURRENT_RELEASE = "(\d+\.\d+)";/)?.[1];
+  assert.ok(current, "CURRENT_RELEASE in lib/features.ts");
+  const features = [...list.matchAll(/^ {2}(\w+): \{ name: "[^"]+", release: "(\d+\.\d+)" \},$/gm)].map(([, id, release]) => ({ id, release }));
+  assert.ok(features.length >= 5, `found ${features.length} features in lib/features.ts`);
+
+  // No copy writes a version number by hand: the FAQ and the tags read it from the list.
+  const code = SOURCES.filter((f) => /\.tsx?$/.test(f) && path.relative(root, f) !== path.join("lib", "features.ts"));
+  const handWritten = code.filter((f) => /\b(?:version|coming in|comes in) \d+\.\d+/i.test(readFileSync(f, "utf8")));
+  assert.deepEqual(handWritten.map((f) => path.relative(root, f)), []);
+
+  const faq = readFileSync(path.join(root, "lib/faq.ts"), "utf8");
+  const tsx = code.filter((f) => f.endsWith(".tsx")).map((f) => readFileSync(f, "utf8")).join("\n");
+  const html = existsSync(page) ? readFileSync(page, "utf8") : null;
+  for (const { id, release } of features.filter((f) => f.release !== current)) {
+    assert.match(tsx, new RegExp(`feature(?::|=) ?"${id}"`), `${id} (${release}) wears a Coming in tag on the page`);
+    assert.match(faq, new RegExp(`isComing\\("${id}"\\)`), `${id} (${release}) is named as coming in the FAQ`);
+    if (html) assert.ok(html.includes(`Coming in ${release}`), `the exported page says Coming in ${release}`);
+  }
+});
+
+test("security headers for the static host: strict CSP, no framing, no sniffing", () => {
+  const headers = readFileSync(path.join(root, "public/_headers"), "utf8");
+  const csp = headers.match(/Content-Security-Policy: (.+)/)?.[1] ?? "";
+  for (const directive of ["default-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'none'", "frame-ancestors 'none'"]) {
+    assert.ok(csp.includes(directive), `CSP has ${directive}`);
+  }
+  assert.doesNotMatch(csp, /\*|https?:|unsafe-eval/, "CSP allows no other origin and no eval");
+  assert.match(headers, /X-Content-Type-Options: nosniff/);
+  assert.match(headers, /Referrer-Policy: strict-origin-when-cross-origin/);
+  assert.match(headers, /Permissions-Policy: .*camera=\(\)/);
+});
+
+test("exported page loads nothing from other origins, so the CSP fits it", { skip: !existsSync(page) && "run npm run build first" }, () => {
+  const html = readFileSync(page, "utf8");
+  const isExternal = (u) => /^(?:https?:)?\/\//.test(u);
+  const urls = [...html.matchAll(/\s(?:src|srcset|imagesrcset|poster)="([^"]+)"/gi)].flatMap((m) =>
+    m[1].split(",").map((s) => s.trim().split(/\s+/)[0]),
+  );
+  const links = [...html.matchAll(/<link\b[^>]*>/g)]
+    .map((m) => m[0])
+    .filter((tag) => !/rel="(?:canonical|alternate)"/.test(tag))
+    .map((tag) => tag.match(/href="([^"]+)"/)?.[1] ?? "");
+  assert.deepEqual([...urls, ...links].filter(isExternal), []);
+  // Inline scripts must be covered by the hashes written into out/_headers after the build.
+  const built = readFileSync(path.join(root, "out/_headers"), "utf8");
+  assert.match(built, /script-src 'self' 'sha256-/, "out/_headers carries the inline script hashes (npm run build)");
+});
