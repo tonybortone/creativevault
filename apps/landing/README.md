@@ -43,8 +43,10 @@ Set `NEXT_PUBLIC_SITE_URL` at build time once the domain is known. It feeds the 
 * System font stack, no self hosted SF Pro.
 * Motion system in `lib/motion.ts`: named springs (smooth is the brand 300 / 30, plus snappy, pop, gentle and float), easings, durations and stagger rules. CSS uses the same springs through `--ease-*` `linear()` curves; `npm test` keeps both in sync. The hero intro is pure CSS so it starts with the first paint.
 * Hero pills: the kind and the AI app scroll up like small vertical strips in a seamless loop, one item every `HERO_STEP_SECONDS` (2.5 s, in `components/hero/hero-state.tsx`), the AI app 180 ms after the kind. They never pause for hover or focus; they stop only off screen or in a hidden tab. The Your AI apps change every 1.5 s and pause on mouse hover and keyboard focus. Screen readers get the full list once, never the changes.
-* Reduced motion: no marquee, no rotation (the full still sentence and the full app grid show instead), no tilt, no travel or blur, everything fades in over 150 ms, the Your AI tabs stop advancing and work on click.
-* Keyboard: skip link, focus ring on every control, menu traps focus and closes on Escape, tabs move with the arrow keys, Home and End, the marquee pauses on focus.
+* Reduced motion: no marquee, no loop (the full still sentence and the full app grid show instead), no tilt, picker or card demos, no travel or blur, everything fades in over 120 ms, the Your AI tabs start paused and work on click or Play.
+* Pausing (WCAG 2.2.2): the hero pills, the Your AI tabs and the sources marquee each have a Pause and Play control. The hero and marquee controls stay invisible until hovered or focused, and stay visible while paused.
+* Save cards: each preview plays a short demo once when it comes into view and replays it (rewind, then play) when a mouse enters the card. Timelines in `components/motion/save-demos.ts`, engine in `components/motion/use-demo.ts`.
+* Keyboard: skip link, focus ring on every control, menu traps focus and closes on Escape, tabs move with the arrow keys, Home and End, every hover effect on a control also shows on keyboard focus.
 * Tap targets are 44 px or more on mobile. No text under 12 px.
 
 ## Checked on 14 November 2026
