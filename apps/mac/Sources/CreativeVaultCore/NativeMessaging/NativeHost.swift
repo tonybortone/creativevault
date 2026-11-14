@@ -74,11 +74,13 @@ public struct HostEnvironment: Sendable {
 /// Handles one native messaging request and returns the JSON response.
 ///
 /// - `{"type":"ping","shortcut":"⌃⇧C"}` → `{"ok":true,"version":"1","freeSavesLeft":N}` (`freeSavesLeft`
-///   left out once licensed; `shortcut`, optional, is the picker shortcut set in Chrome, kept for the app)
+///   left out once licensed; `shortcut`, optional, is the picker shortcut set in Chrome, kept for the app:
+///   no field keeps the known one, an empty one clears it)
 /// - `{"type":"listSpaces"}` → `{"ok":true,"spaces":[{"name","folder","colour","count"}]}`
 /// - `{"type":"createSpace","name"}` → `{"ok":true,"created":true,"space":{…}}`, or the space with the
 ///   same name (ignoring case) and `created` false
 /// - `{"type":"open","url"}` → `{"ok":true}` for `creativevault://open`, `settings` or `save/<ULID>`
+///   (`bad_request` for anything else, `write_failed` when macOS does not take the link)
 /// - `{"type":"save","save":{…},"files":{"screenshot","preview","html","css"}}` → `{"ok":true,"id","path"}`
 /// - errors → `{"ok":false,"error":{"code","message"}}`
 public struct NativeHost: Sendable {
@@ -113,8 +115,16 @@ public struct NativeHost: Sendable {
     // MARK: Requests
 
     private func ping(_ request: [String: Any]) -> Data {
-        // A ping without a shortcut (an older extension, the popup) keeps the one already known.
-        let shortcut = Self.shortcut(request["shortcut"]) ?? ExtensionStatus.load(from: environment.extensionStatusURL)?.shortcut
+        // No shortcut field (an older extension, the popup) keeps the one already known; an
+        // empty one means none is set in Chrome, so the stored one goes; one over 32
+        // characters or with a control character is ignored. Never an error.
+        let known = ExtensionStatus.load(from: environment.extensionStatusURL)?.shortcut
+        let shortcut: String?
+        switch request["shortcut"] {
+        case nil, is NSNull: shortcut = known
+        case let text as String where text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty: shortcut = nil
+        case let value: shortcut = Self.shortcut(value) ?? known
+        }
         let status = ExtensionStatus(lastSeen: environment.now(), origin: environment.origin, shortcut: shortcut)
         try? JSONFiles.write(status, to: environment.extensionStatusURL)
         var reply: [String: Any] = ["ok": true, "version": Self.protocolVersion]
@@ -181,8 +191,9 @@ public struct NativeHost: Sendable {
             return Self.error(.badRequest, "Not a CreativeVault link.")
         }
         guard environment.openURL(link.url) else {
-            // bad_request, so the extension opens the link through Chrome instead.
-            return Self.error(.badRequest, "CreativeVault couldn\u{2019}t open that link.")
+            // A valid link macOS did not take: write_failed (bad_request is only for a
+            // malformed request). Either way the extension opens it through Chrome instead.
+            return Self.error(.writeFailed, "CreativeVault couldn\u{2019}t open that link.")
         }
         return Self.json(["ok": true])
     }
