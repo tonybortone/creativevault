@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(AppKit)
+import AppKit
+#endif
 
 /// Error codes the host returns, as listed in `docs/messaging.md`.
 public enum HostErrorCode: String, Sendable {
@@ -22,6 +25,8 @@ public struct HostEnvironment: Sendable {
     public var trasher: LibraryStore.Trasher
     /// Free bytes on the disk that holds a folder, nil when it cannot be read.
     public var freeSpace: @Sendable (URL) -> Int64?
+    /// Opens one of the app's own links. Nothing by default, so a test never opens the app.
+    public var openURL: @Sendable (URL) -> Bool
 
     public init(
         libraryURL: @escaping @Sendable () -> URL?,
@@ -30,7 +35,8 @@ public struct HostEnvironment: Sendable {
         origin: String? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         trasher: @escaping LibraryStore.Trasher = LibraryStore.systemTrash,
-        freeSpace: @escaping @Sendable (URL) -> Int64? = { DiskSpace.of($0)?.free }
+        freeSpace: @escaping @Sendable (URL) -> Int64? = { DiskSpace.of($0)?.free },
+        openURL: @escaping @Sendable (URL) -> Bool = { _ in false }
     ) {
         self.libraryURL = libraryURL
         self.licence = licence
@@ -39,6 +45,7 @@ public struct HostEnvironment: Sendable {
         self.now = now
         self.trasher = trasher
         self.freeSpace = freeSpace
+        self.openURL = openURL
     }
 
     /// The real environment: `CREATIVEVAULT_LIBRARY` if set, else the library chosen in the app.
@@ -52,15 +59,26 @@ public struct HostEnvironment: Sendable {
             },
             licence: LicenceStore.live(),
             extensionStatusURL: AppPaths.extensionStatus(),
-            origin: origin
+            origin: origin,
+            openURL: { url in
+                #if canImport(AppKit)
+                NSWorkspace.shared.open(url)
+                #else
+                false
+                #endif
+            }
         )
     }
 }
 
 /// Handles one native messaging request and returns the JSON response.
 ///
-/// - `{"type":"ping"}` → `{"ok":true,"version":"1","freeSavesLeft":N}` (`freeSavesLeft` left out once licensed)
+/// - `{"type":"ping","shortcut":"⌃⇧C"}` → `{"ok":true,"version":"1","freeSavesLeft":N}` (`freeSavesLeft`
+///   left out once licensed; `shortcut`, optional, is the picker shortcut set in Chrome, kept for the app)
 /// - `{"type":"listSpaces"}` → `{"ok":true,"spaces":[{"name","folder","colour","count"}]}`
+/// - `{"type":"createSpace","name"}` → `{"ok":true,"created":true,"space":{…}}`, or the space with the
+///   same name (ignoring case) and `created` false
+/// - `{"type":"open","url"}` → `{"ok":true}` for `creativevault://open`, `settings` or `save/<ULID>`
 /// - `{"type":"save","save":{…},"files":{"screenshot","preview","html","css"}}` → `{"ok":true,"id","path"}`
 /// - errors → `{"ok":false,"error":{"code","message"}}`
 public struct NativeHost: Sendable {
@@ -82,8 +100,10 @@ public struct NativeHost: Sendable {
             return Self.error(.badRequest, "The message is not a JSON object.")
         }
         switch request["type"] as? String {
-        case "ping": return ping()
+        case "ping": return ping(request)
         case "listSpaces": return listSpaces()
+        case "createSpace": return createSpace(request)
+        case "open": return open(request)
         case "save": return save(request)
         case let other?: return Self.error(.badRequest, "Unknown message type \(other).")
         case nil: return Self.error(.badRequest, "The message has no type.")
@@ -92,8 +112,10 @@ public struct NativeHost: Sendable {
 
     // MARK: Requests
 
-    private func ping() -> Data {
-        let status = ExtensionStatus(lastSeen: environment.now(), origin: environment.origin)
+    private func ping(_ request: [String: Any]) -> Data {
+        // A ping without a shortcut (an older extension, the popup) keeps the one already known.
+        let shortcut = Self.shortcut(request["shortcut"]) ?? ExtensionStatus.load(from: environment.extensionStatusURL)?.shortcut
+        let status = ExtensionStatus(lastSeen: environment.now(), origin: environment.origin, shortcut: shortcut)
         try? JSONFiles.write(status, to: environment.extensionStatusURL)
         var reply: [String: Any] = ["ok": true, "version": Self.protocolVersion]
         if let left = environment.licence.status.freeSavesLeft { reply["freeSavesLeft"] = left }
@@ -106,10 +128,63 @@ public struct NativeHost: Sendable {
         guard let store = openLibrary() else {
             return Self.error(.libraryMissing, Self.libraryMissingMessage)
         }
-        let spaces = store.load().spaces.map { space -> [String: Any] in
-            ["name": space.name, "folder": space.folder, "colour": space.colour.rawValue, "count": space.saveCount]
-        }
+        let spaces = store.load().spaces.map(Self.spaceObject)
         return Self.json(["ok": true, "spaces": spaces])
+    }
+
+    /// A shortcut as Chrome shows it ("⌃⇧C"): short, printable text, or nothing.
+    static func shortcut(_ value: Any?) -> String? {
+        guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
+              text.count <= 32, !text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else { return nil }
+        return text
+    }
+
+    /// Makes a space the way the app does: the same name rules, the next colour, never two
+    /// spaces with the same name ignoring case (that space comes back with created false).
+    private func createSpace(_ request: [String: Any]) -> Data {
+        guard let raw = request["name"] as? String, let name = LibraryStore.validSpaceName(raw) else {
+            return Self.error(.badRequest, "A space name is 1 to 100 characters, with no control characters.")
+        }
+        guard let store = openLibrary() else {
+            return Self.error(.libraryMissing, Self.libraryMissingMessage)
+        }
+        if let same = Self.space(named: name, in: store) {
+            return Self.json(["ok": true, "created": false, "space": Self.spaceObject(same)])
+        }
+        do {
+            let space = try store.createSpace(name: name, now: environment.now())
+            return Self.json(["ok": true, "created": true, "space": Self.spaceObject(space)])
+        } catch LibraryError.spaceExists {
+            // Made by the app in the meantime.
+            if let same = Self.space(named: name, in: store) {
+                return Self.json(["ok": true, "created": false, "space": Self.spaceObject(same)])
+            }
+            return Self.error(.writeFailed, "Couldn\u{2019}t create that space. Try again.")
+        } catch {
+            return Self.error(.writeFailed, "Couldn\u{2019}t create that space. Check that the library\u{2019}s drive is connected, then try again.")
+        }
+    }
+
+    private static func space(named name: String, in store: LibraryStore) -> Space? {
+        store.load().spaces.first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    private static func spaceObject(_ space: Space) -> [String: Any] {
+        ["name": space.name, "folder": space.folder, "colour": space.colour.rawValue, "count": space.saveCount]
+    }
+
+    /// Opens one of the app's own links, exactly as the app writes them, so the extension
+    /// never needs Chrome's "Open CreativeVault?" prompt or an empty tab.
+    private func open(_ request: [String: Any]) -> Data {
+        guard let text = request["url"] as? String, let url = URL(string: text),
+              let link = AppLink(url: url), link.url.absoluteString == text else {
+            return Self.error(.badRequest, "Not a CreativeVault link.")
+        }
+        guard environment.openURL(link.url) else {
+            // bad_request, so the extension opens the link through Chrome instead.
+            return Self.error(.badRequest, "CreativeVault couldn\u{2019}t open that link.")
+        }
+        return Self.json(["ok": true])
     }
 
     private func save(_ request: [String: Any]) -> Data {
@@ -145,7 +220,7 @@ public struct NativeHost: Sendable {
         } catch DataURL.DecodeError.tooMany(let slot, let limit) {
             return Self.error(.tooBig, "A save can carry at most \(limit) \(slot).")
         } catch {
-            return Self.error(.badRequest, "A file could not be read: \(error)")
+            return Self.error(.badRequest, "A file in the save couldn\u{2019}t be read.")
         }
         guard payload.byteCount <= maxSaveBytes else {
             return Self.error(.tooBig, Self.tooLargeAdvice(bytes: payload.byteCount))

@@ -270,9 +270,17 @@ public final class LibraryStore: @unchecked Sendable {
     // MARK: Spaces
 
     @discardableResult
-    public func createSpace(name: String, colour: SpaceColour? = nil, now: Date = Date()) throws -> Space {
+    /// A space name the app and the extension both take: trimmed, 1 to 100 characters, no
+    /// control characters. Nil when it can't be used.
+    public static func validSpaceName(_ name: String) -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw LibraryError.invalidName(name) }
+        guard !trimmed.isEmpty, trimmed.unicodeScalars.count <= 100,
+              !trimmed.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return nil }
+        return trimmed
+    }
+
+    public func createSpace(name: String, colour: SpaceColour? = nil, now: Date = Date()) throws -> Space {
+        guard let trimmed = Self.validSpaceName(name) else { throw LibraryError.invalidName(name) }
         try prepare()
         let snapshot = load()
         if snapshot.spaces.contains(where: { $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame }) {
