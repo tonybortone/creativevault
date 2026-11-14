@@ -50,18 +50,24 @@ function resolve(pathname) {
   return null;
 }
 
+if (!isFile(path.join(out, "_headers"))) {
+  console.error("No build in out/. Run npm run build first.");
+  process.exit(1);
+}
+
 createServer((req, res) => {
-  let pathname;
   try {
-    pathname = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
+    const pathname = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
+    const file = resolve(pathname) ?? path.join(out, "404.html");
+    const body = readFileSync(file);
+    res.writeHead(file.endsWith("404.html") && !pathname.endsWith("404.html") ? 404 : 200, {
+      ...headers(),
+      "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream",
+    });
+    res.end(body);
   } catch {
-    res.writeHead(400).end();
-    return;
+    // A bad address or a build removed while serving: answer, never crash.
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
   }
-  const file = resolve(pathname) ?? path.join(out, "404.html");
-  res.writeHead(file.endsWith("404.html") && !pathname.endsWith("404.html") ? 404 : 200, {
-    ...headers(),
-    "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream",
-  });
-  res.end(readFileSync(file));
 }).listen(port, "127.0.0.1", () => console.log(`Serving out/ with its _headers on http://127.0.0.1:${port}`));
