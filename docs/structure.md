@@ -120,7 +120,7 @@ Change a contract first, then every part that uses it, in one pull request.
 
 ## Checks
 
-`npm run check` runs every check that exists and skips parts that have no code yet. Run one part with `npm run check -- extension`. See all parts with `npm run check -- --list`.
+`npm run check` runs every check that exists and skips parts that have no code yet. Run one part with `npm run check -- extension`. See all parts with `npm run check -- --list`. The slow end to end tests run only when named: `npm run check -- e2e`.
 
 | Part | Runs when | What it runs |
 | --- | --- | --- |
@@ -130,6 +130,7 @@ Change a contract first, then every part that uses it, in one pull request.
 | `docs` | Always | Links in Markdown files resolve, no em or en dashes in prose |
 | `core`, `extension`, `mcp`, `landing` | The folder has a `package.json` with scripts | Its `lint`, `typecheck`, `build` and `test` scripts, the ones it has. `packages/core` has none: the extension typechecks and tests it |
 | `mac` | `apps/mac/Package.swift` exists, on macOS | `swift build`, and `swift test` when there is a test target |
+| `e2e` | Only when named. `apps/extension` has a `test:e2e` script | Builds the extension, installs Chrome for Testing, runs the Playwright suite with the mock native host |
 
 What each part needs so the check finds it:
 
@@ -146,7 +147,7 @@ One GitHub Actions workflow per part, in `.github/workflows`. Each one runs only
 | --- | --- | --- |
 | `tokens.yml` | Root, tokens, schema, docs | Ubuntu |
 | `core.yml` | `packages/core` | Ubuntu |
-| `extension.yml` | `packages/core`, then `apps/extension` | Ubuntu |
+| `extension.yml` | Two jobs side by side: `packages/core` and `apps/extension` (typecheck, build, unit tests), and the end to end tests (`e2e`) | Ubuntu |
 | `mcp.yml` | `packages/core`, then `packages/mcp` | Ubuntu |
 | `landing.yml` | `apps/landing` | Ubuntu |
 | `mac.yml` | `apps/mac` | macOS 26 |

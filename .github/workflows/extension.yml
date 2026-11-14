@@ -1,6 +1,8 @@
 name: Extension
 
-# Runs when extension or something it depends on changes. Passes with a skip notice while the folder has no code.
+# Runs when the extension or something it depends on changes. Passes with a skip notice while the folder has no code.
+# Two jobs side by side: unit tests and build (fast), and the Playwright suite in Chrome for Testing (slow),
+# so a slow browser test never holds up the unit tests.
 on:
   push:
     paths:
@@ -21,6 +23,7 @@ concurrency:
 
 jobs:
   check:
+    name: Typecheck, build, unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -29,3 +32,22 @@ jobs:
         with:
           node-version: 24
       - run: node scripts/check.mjs core extension
+
+  e2e:
+    name: End to end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/check.mjs e2e
+      - name: Keep screenshots of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: extension-e2e-results
+          path: apps/extension/test-results
+          if-no-files-found: ignore
+          retention-days: 7

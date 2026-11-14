@@ -1,8 +1,9 @@
 // Runs every check in the repository. Parts with no code yet are skipped.
 // CI runs the same script, one part per workflow.
 //
-//   npm run check                    every part
+//   npm run check                    every part except the slow ones
 //   npm run check -- extension mac   only these parts
+//   npm run check -- e2e             the slow end to end tests
 //   npm run check -- --list          list the parts
 //
 // Uses only Node built ins, so it works before anything is installed.
@@ -26,6 +27,7 @@ const parts = [
   { name: 'mcp', dir: 'packages/mcp', about: 'MCP server', run: checkNode },
   { name: 'landing', dir: 'apps/landing', about: 'Landing page', run: checkNode },
   { name: 'mac', dir: 'apps/mac', about: 'Mac app (macOS only)', run: checkSwift },
+  { name: 'e2e', dir: 'apps/extension', about: 'Extension end to end tests in Chrome for Testing (slow, only when named)', run: checkE2E, slow: true },
 ];
 
 const passed = (note = '', warnings = []) => ({ status: 'passed', note, warnings });
@@ -106,6 +108,19 @@ function checkDocs() {
 
 const installed = new Set();
 
+// Installs a Node part's dependencies once per run, at the root when the part is an npm workspace.
+function install(part, warnings) {
+  const rootPkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const installDir = (rootPkg.workspaces ?? []).includes(part.dir) ? root : join(root, part.dir);
+  if (!installed.has(installDir) && !existsSync(join(installDir, 'node_modules'))) {
+    const hasLock = existsSync(join(installDir, 'package-lock.json'));
+    if (!hasLock) warnings.push(`no package-lock.json in ${relative(root, installDir) || 'the root'}, commit the one npm creates`);
+    if (!sh('npm', [hasLock ? 'ci' : 'install', '--no-audit', '--no-fund'], installDir)) return false;
+  }
+  installed.add(installDir);
+  return true;
+}
+
 function checkNode(part) {
   const dir = join(root, part.dir);
   if (!existsSync(join(dir, 'package.json'))) return skipped('no package.json yet');
@@ -122,19 +137,28 @@ function checkNode(part) {
   const warnings = [];
   for (const s of ['build', 'test']) if (!available.includes(s)) warnings.push(`no ${s} script`);
 
-  const rootPkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  const installDir = (rootPkg.workspaces ?? []).includes(part.dir) ? root : dir;
-  if (!installed.has(installDir) && !existsSync(join(installDir, 'node_modules'))) {
-    const hasLock = existsSync(join(installDir, 'package-lock.json'));
-    if (!hasLock) warnings.push(`no package-lock.json in ${relative(root, installDir) || 'the root'}, commit the one npm creates`);
-    if (!sh('npm', [hasLock ? 'ci' : 'install', '--no-audit', '--no-fund'], installDir)) return failed('npm install failed', warnings);
-  }
-  installed.add(installDir);
-
+  if (!install(part, warnings)) return failed('npm install failed', warnings);
   for (const script of available) {
     if (!sh('npm', ['run', script], dir)) return failed(`npm run ${script} failed`, warnings);
   }
   return passed(`ran ${available.join(', ')}`, warnings);
+}
+
+// Builds the extension, installs Chrome for Testing and runs its Playwright suite.
+// The tests install their own mock native host inside each test's Chrome profile.
+function checkE2E(part) {
+  const dir = join(root, part.dir);
+  if (!existsSync(join(dir, 'package.json'))) return skipped('no package.json yet');
+  const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+  if (!pkg.scripts?.['test:e2e']) return skipped('no test:e2e script');
+  const warnings = [];
+  if (!install(part, warnings)) return failed('npm install failed', warnings);
+  if (!sh('npm', ['run', 'build'], dir)) return failed('npm run build failed', warnings);
+  // On a Linux CI runner the browser also needs its system libraries.
+  const browserArgs = process.platform === 'linux' && process.env.CI ? ['--with-deps', 'chromium'] : ['chromium'];
+  if (!sh('npx', ['playwright', 'install', ...browserArgs], dir)) return failed('could not install Chrome for Testing', warnings);
+  if (!sh('npm', ['run', 'test:e2e'], dir)) return failed('npm run test:e2e failed, screenshots in apps/extension/test-results', warnings);
+  return passed('ran build, test:e2e', warnings);
 }
 
 function checkSwift(part) {
@@ -159,6 +183,7 @@ const args = process.argv.slice(2);
 if (args.includes('--list') || args.includes('--help')) {
   console.log('Parts (npm run check -- <part> ...):\n');
   for (const p of parts) console.log(`  ${p.name.padEnd(10)} ${p.about}${p.dir ? `   ${p.dir}` : ''}`);
+  console.log('\nWith no part named, every part runs except the slow ones (e2e).');
   process.exit(0);
 }
 const unknown = args.filter((a) => !parts.some((p) => p.name === a));
@@ -170,6 +195,10 @@ const selected = args.length ? parts.filter((p) => args.includes(p.name)) : part
 
 const results = [];
 for (const part of selected) {
+  if (part.slow && !args.includes(part.name)) {
+    results.push({ part, ...skipped(`slow, run npm run check -- ${part.name}`), seconds: '0.0' });
+    continue;
+  }
   console.log(`\n▸ ${part.name}${part.dir ? ` (${part.dir})` : ''}`);
   const started = Date.now();
   let result;
