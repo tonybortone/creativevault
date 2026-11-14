@@ -1,8 +1,42 @@
 import Foundation
 
 /// What a save is. Matches `kind` in `schema/save.schema.json`.
-public enum SaveKind: String, Codable, CaseIterable, Sendable, Hashable {
+public enum SaveKind: Codable, CaseIterable, Sendable, Hashable {
     case section, image, icon, font, colours, link, page, motion, post, video
+    /// A kind from a newer app or extension. Shown as a plain card and written back unchanged.
+    case unknown(String)
+
+    /// The kinds this app knows.
+    public static let allCases: [SaveKind] = [.section, .image, .icon, .font, .colours, .link, .page, .motion, .post, .video]
+
+    public init(rawValue: String) {
+        self = Self.allCases.first { $0.rawValue == rawValue } ?? .unknown(rawValue)
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .section: "section"
+        case .image: "image"
+        case .icon: "icon"
+        case .font: "font"
+        case .colours: "colours"
+        case .link: "link"
+        case .page: "page"
+        case .motion: "motion"
+        case .post: "post"
+        case .video: "video"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(rawValue)
+    }
 
     /// Name shown on kind tags.
     public var displayName: String {
@@ -17,6 +51,7 @@ public enum SaveKind: String, Codable, CaseIterable, Sendable, Hashable {
         case .motion: "Animation"
         case .post: "Post"
         case .video: "Video"
+        case .unknown: "Save"
         }
     }
 

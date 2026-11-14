@@ -226,3 +226,96 @@ struct FolderWatcherTests {
         #expect(!seen.contains { $0.contains("/.creativevault/") })
     }
 }
+
+/// X4: a save from a newer app or extension keeps what this app does not know.
+@Suite("Unknown fields")
+struct UnknownFieldsTests {
+    static let newerSave = """
+    {
+      "schemaVersion": 1,
+      "id": "01JD8Y3ZQK7V4W2N6P8R0S9ZZZ",
+      "kind": "sticker",
+      "title": "From a newer app",
+      "source": { "url": "https://example.com", "domain": "example.com", "capturedBy": "v2" },
+      "space": "inspiration",
+      "createdAt": "2026-11-13T10:00:00.000Z",
+      "colours": [{ "hex": "#112233", "contrast": 7.5 }],
+      "motion": { "duration": 300, "spring": { "stiffness": 300, "damping": 30 } },
+      "futureField": true,
+      "tags": ["a", "b"],
+      "updatedAt": "2026-11-14T10:00:00.000Z"
+    }
+    """
+
+    func object(at folder: URL) throws -> [String: Any] {
+        try Sample.jsonObject(Data(contentsOf: folder.appendingPathComponent("save.json")))
+    }
+
+    func checkExtras(_ json: [String: Any]) {
+        #expect(json["kind"] as? String == "sticker")
+        #expect(json["futureField"] as? Bool == true)
+        #expect(json["tags"] as? [String] == ["a", "b"])
+        #expect(json["updatedAt"] as? String == "2026-11-14T10:00:00.000Z")
+        #expect((json["source"] as? [String: Any])?["capturedBy"] as? String == "v2")
+        #expect(((json["colours"] as? [[String: Any]])?.first)?["contrast"] as? Double == 7.5)
+        let spring = (json["motion"] as? [String: Any])?["spring"] as? [String: Any]
+        #expect(spring?["stiffness"] as? Int == 300)
+    }
+
+    @Test("update, move and duplicate keep unknown fields, and an unknown kind loads as a plain save")
+    func roundTrip() throws {
+        let library = try TempLibrary()
+        let folder = library.root.appendingPathComponent("spaces/inspiration/2026-11-13-from-a-newer-app-01JD8Y3ZQK7V4W2N6P8R0S9ZZZ", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(Self.newerSave.utf8).write(to: folder.appendingPathComponent("save.json"))
+
+        let store = library.store()
+        let snapshot = store.load()
+        #expect(snapshot.problems.isEmpty)
+        let item = try #require(snapshot.item(id: "01JD8Y3ZQK7V4W2N6P8R0S9ZZZ"))
+        #expect(item.kind == .unknown("sticker"))
+        #expect(item.kind.displayName == "Save")
+        #expect(KindFilter.all.matches(item.kind))
+        #expect(!KindFilter.sections.matches(item.kind))
+
+        var starred = item.save
+        starred.starred = true
+        starred.title = "Renamed"
+        let updated = try store.update(item, with: starred)
+        let afterUpdate = try object(at: updated.folderURL)
+        checkExtras(afterUpdate)
+        #expect(afterUpdate["starred"] as? Bool == true)
+        #expect(afterUpdate["title"] as? String == "Renamed")
+
+        let moved = try store.move(updated, toSpace: "clients")
+        checkExtras(try object(at: moved.folderURL))
+
+        let copy = try store.duplicate(moved)
+        let copied = try object(at: copy.folderURL)
+        checkExtras(copied)
+        #expect(copied["id"] as? String != "01JD8Y3ZQK7V4W2N6P8R0S9ZZZ")
+    }
+
+    @Test("the host keeps unknown fields and kinds it receives")
+    func hostKeepsExtras() throws {
+        let library = try TempLibrary()
+        var incoming = try Sample.jsonObject(Data(Self.newerSave.utf8))
+        incoming["id"] = "01JD8Y3ZQK7V4W2N6P8R0S9YYY"
+        let reply = try Sample.jsonObject(library.host().handle(Sample.request(["type": "save", "save": incoming])))
+        #expect(reply["ok"] as? Bool == true, "\(reply)")
+        let path = try #require(reply["path"] as? String)
+        checkExtras(try object(at: library.root.appendingPathComponent(path)))
+    }
+
+    @Test("JSON values survive a round trip")
+    func jsonValue() throws {
+        let text = #"{"a":null,"b":true,"c":12,"d":1.5,"e":"x","f":[1,"y"],"g":{"h":false}}"#
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+        let again = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
+        #expect(value == again)
+        guard case .object(let fields) = value else { Issue.record("not an object"); return }
+        #expect(fields["c"] == .int(12))
+        #expect(fields["d"] == .double(1.5))
+        #expect(fields["b"] == .bool(true))
+    }
+}

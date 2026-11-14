@@ -22,12 +22,14 @@ struct SaveCodingTests {
         }
     }
 
-    @Test("rejects a missing required field and a bad kind")
-    func rejectsInvalid() {
+    @Test("rejects a missing required field or an empty kind, keeps an unknown kind")
+    func rejectsInvalid() throws {
         let missing = #"{"schemaVersion":1,"kind":"section","title":"x","source":{"url":"u","domain":"d"},"space":"s","createdAt":"2026-11-13T10:00:00Z"}"#
         #expect(throws: (any Error).self) { try JSONDecoder().decode(Save.self, from: Data(missing.utf8)) }
-        let badKind = #"{"schemaVersion":1,"id":"x","kind":"sticker","title":"x","source":{"url":"u","domain":"d"},"space":"s","createdAt":"2026-11-13T10:00:00Z"}"#
-        #expect(throws: (any Error).self) { try JSONDecoder().decode(Save.self, from: Data(badKind.utf8)) }
+        let newKind = #"{"schemaVersion":1,"id":"x","kind":"sticker","title":"x","source":{"url":"u","domain":"d"},"space":"s","createdAt":"2026-11-13T10:00:00Z"}"#
+        #expect(try JSONDecoder().decode(Save.self, from: Data(newKind.utf8)).kind == .unknown("sticker"))
+        let emptyKind = try JSONDecoder().decode(Save.self, from: Data(newKind.replacingOccurrences(of: "sticker", with: "").utf8))
+        #expect(throws: SaveValidationError.missingKind) { try emptyKind.validate() }
         var save = Sample.save()
         save.schemaVersion = 2
         #expect(throws: SaveValidationError.schemaVersion(2)) { try save.validate() }

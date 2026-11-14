@@ -15,6 +15,7 @@ extension SaveKind {
         case .link: .teal
         case .post: .yellow
         case .video: .red
+        case .unknown: .grey
         }
     }
 
@@ -30,6 +31,7 @@ extension SaveKind {
         case .link: "link"
         case .post: "text.bubble"
         case .video: "video"
+        case .unknown: "square"
         }
     }
 }

@@ -1,7 +1,8 @@
 import Foundation
 
-/// The `save.json` file inside every save folder.
-/// Mirrors `schema/save.schema.json` field for field (`additionalProperties: false`).
+/// The `save.json` file inside every save folder, as in `schema/save.schema.json`.
+/// Fields this app does not know are kept in `extras` (on the save and on each part of it)
+/// and written back unchanged, so a save from a newer app or extension never loses them.
 public struct Save: Codable, Hashable, Sendable, Identifiable {
     public static let currentSchemaVersion = 1
 
@@ -19,6 +20,8 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
     public var colours: [Colour]?
     public var fonts: [FontInfo]?
     public var motion: Motion?
+    /// Top level fields this app does not know.
+    public var extras: [String: JSONValue] = [:]
 
     public init(
         id: String,
@@ -57,12 +60,33 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         public var pageTitle: String?
         /// Relative path to the favicon file inside the save folder.
         public var favicon: String?
+        public var extras: [String: JSONValue] = [:]
 
         public init(url: String, domain: String, pageTitle: String? = nil, favicon: String? = nil) {
             self.url = url
             self.domain = domain
             self.pageTitle = pageTitle
             self.favicon = favicon
+        }
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case url, domain, pageTitle, favicon }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            url = try c.decode(String.self, forKey: .url)
+            domain = try c.decode(String.self, forKey: .domain)
+            pageTitle = try c.decodeIfPresent(String.self, forKey: .pageTitle)
+            favicon = try c.decodeIfPresent(String.self, forKey: .favicon)
+            extras = try UnknownFields.decode(from: decoder, known: CodingKeys.self)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            try UnknownFields.encode(extras, to: encoder)
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(url, forKey: .url)
+            try c.encode(domain, forKey: .domain)
+            try c.encodeIfPresent(pageTitle, forKey: .pageTitle)
+            try c.encodeIfPresent(favicon, forKey: .favicon)
         }
     }
 
@@ -74,6 +98,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         public var css: String?
         public var video: String?
         public var fonts: [String]?
+        public var extras: [String: JSONValue] = [:]
 
         public init(
             preview: String? = nil,
@@ -92,7 +117,31 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         }
 
         public var isEmpty: Bool {
-            preview == nil && screenshot == nil && html == nil && css == nil && video == nil && (fonts ?? []).isEmpty
+            preview == nil && screenshot == nil && html == nil && css == nil && video == nil && (fonts ?? []).isEmpty && extras.isEmpty
+        }
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case preview, screenshot, html, css, video, fonts }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            preview = try c.decodeIfPresent(String.self, forKey: .preview)
+            screenshot = try c.decodeIfPresent(String.self, forKey: .screenshot)
+            html = try c.decodeIfPresent(String.self, forKey: .html)
+            css = try c.decodeIfPresent(String.self, forKey: .css)
+            video = try c.decodeIfPresent(String.self, forKey: .video)
+            fonts = try c.decodeIfPresent([String].self, forKey: .fonts)
+            extras = try UnknownFields.decode(from: decoder, known: CodingKeys.self)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            try UnknownFields.encode(extras, to: encoder)
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(preview, forKey: .preview)
+            try c.encodeIfPresent(screenshot, forKey: .screenshot)
+            try c.encodeIfPresent(html, forKey: .html)
+            try c.encodeIfPresent(css, forKey: .css)
+            try c.encodeIfPresent(video, forKey: .video)
+            try c.encodeIfPresent(fonts, forKey: .fonts)
         }
     }
 
@@ -100,10 +149,27 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
     public struct Box: Codable, Hashable, Sendable {
         public var width: Double?
         public var height: Double?
+        public var extras: [String: JSONValue] = [:]
 
         public init(width: Double? = nil, height: Double? = nil) {
             self.width = width
             self.height = height
+        }
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case width, height }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            width = try c.decodeIfPresent(Double.self, forKey: .width)
+            height = try c.decodeIfPresent(Double.self, forKey: .height)
+            extras = try UnknownFields.decode(from: decoder, known: CodingKeys.self)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            try UnknownFields.encode(extras, to: encoder)
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(width, forKey: .width)
+            try c.encodeIfPresent(height, forKey: .height)
         }
     }
 
@@ -112,6 +178,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         public var hex: String
         public var role: String?
         public var coverage: Double?
+        public var extras: [String: JSONValue] = [:]
 
         public init(name: String? = nil, hex: String, role: String? = nil, coverage: Double? = nil) {
             self.name = name
@@ -119,17 +186,56 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
             self.role = role
             self.coverage = coverage
         }
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case name, hex, role, coverage }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = try c.decodeIfPresent(String.self, forKey: .name)
+            hex = try c.decode(String.self, forKey: .hex)
+            role = try c.decodeIfPresent(String.self, forKey: .role)
+            coverage = try c.decodeIfPresent(Double.self, forKey: .coverage)
+            extras = try UnknownFields.decode(from: decoder, known: CodingKeys.self)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            try UnknownFields.encode(extras, to: encoder)
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(name, forKey: .name)
+            try c.encode(hex, forKey: .hex)
+            try c.encodeIfPresent(role, forKey: .role)
+            try c.encodeIfPresent(coverage, forKey: .coverage)
+        }
     }
 
     public struct FontInfo: Codable, Hashable, Sendable {
         public var family: String
         public var weights: [Int]?
         public var usage: String?
+        public var extras: [String: JSONValue] = [:]
 
         public init(family: String, weights: [Int]? = nil, usage: String? = nil) {
             self.family = family
             self.weights = weights
             self.usage = usage
+        }
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case family, weights, usage }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            family = try c.decode(String.self, forKey: .family)
+            weights = try c.decodeIfPresent([Int].self, forKey: .weights)
+            usage = try c.decodeIfPresent(String.self, forKey: .usage)
+            extras = try UnknownFields.decode(from: decoder, known: CodingKeys.self)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            try UnknownFields.encode(extras, to: encoder)
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(family, forKey: .family)
+            try c.encodeIfPresent(weights, forKey: .weights)
+            try c.encodeIfPresent(usage, forKey: .usage)
         }
     }
 
@@ -141,6 +247,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         public var delay: String?
         public var properties: [String]?
         public var trigger: String?
+        public var extras: [String: JSONValue] = [:]
 
         public init(
             video: String? = nil,
@@ -157,11 +264,35 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
             self.properties = properties
             self.trigger = trigger
         }
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case video, duration, easing, delay, properties, trigger }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            video = try c.decodeIfPresent(String.self, forKey: .video)
+            duration = try c.decodeIfPresent(Double.self, forKey: .duration)
+            easing = try c.decodeIfPresent(String.self, forKey: .easing)
+            delay = try c.decodeIfPresent(String.self, forKey: .delay)
+            properties = try c.decodeIfPresent([String].self, forKey: .properties)
+            trigger = try c.decodeIfPresent(String.self, forKey: .trigger)
+            extras = try UnknownFields.decode(from: decoder, known: CodingKeys.self)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            try UnknownFields.encode(extras, to: encoder)
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(video, forKey: .video)
+            try c.encodeIfPresent(duration, forKey: .duration)
+            try c.encodeIfPresent(easing, forKey: .easing)
+            try c.encodeIfPresent(delay, forKey: .delay)
+            try c.encodeIfPresent(properties, forKey: .properties)
+            try c.encodeIfPresent(trigger, forKey: .trigger)
+        }
     }
 
     // MARK: Codable
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case schemaVersion, id, kind, title, source, space, createdAt, starred, note, files, box, colours, fonts, motion
     }
 
@@ -185,9 +316,11 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         colours = try c.decodeIfPresent([Colour].self, forKey: .colours)
         fonts = try c.decodeIfPresent([FontInfo].self, forKey: .fonts)
         motion = try c.decodeIfPresent(Motion.self, forKey: .motion)
+        extras = try UnknownFields.decode(from: decoder, known: CodingKeys.self)
     }
 
     public func encode(to encoder: Encoder) throws {
+        try UnknownFields.encode(extras, to: encoder)
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(schemaVersion, forKey: .schemaVersion)
         try c.encode(id, forKey: .id)
@@ -211,6 +344,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
 public enum SaveValidationError: Error, Equatable, CustomStringConvertible {
     case schemaVersion(Int)
     case emptyID
+    case missingKind
     case titleTooLong
     case missingSourceURL
     case missingDomain
@@ -222,6 +356,7 @@ public enum SaveValidationError: Error, Equatable, CustomStringConvertible {
         switch self {
         case .schemaVersion(let v): "schemaVersion must be 1, got \(v)."
         case .emptyID: "The save has no id."
+        case .missingKind: "The save has no kind."
         case .titleTooLong: "The title is longer than 200 characters."
         case .missingSourceURL: "The save has no source url."
         case .missingDomain: "The save has no source domain."
@@ -237,6 +372,7 @@ extension Save {
     public func validate() throws {
         guard schemaVersion == Save.currentSchemaVersion else { throw SaveValidationError.schemaVersion(schemaVersion) }
         guard !id.trimmingCharacters(in: .whitespaces).isEmpty else { throw SaveValidationError.emptyID }
+        guard !kind.rawValue.isEmpty else { throw SaveValidationError.missingKind }
         guard title.count <= 200 else { throw SaveValidationError.titleTooLong }
         guard !source.url.isEmpty else { throw SaveValidationError.missingSourceURL }
         guard !source.domain.isEmpty else { throw SaveValidationError.missingDomain }
