@@ -12,8 +12,8 @@ Run them in `apps/landing`.
 | --- | --- |
 | `npm ci` | Installs the exact versions from `package-lock.json` |
 | `npm run dev` | Development server on port 4310 |
-| `npm run build` | Static export into `out/` |
-| `npm start` | Serves `out/` on port 4311 |
+| `npm run build` | Static export into `out/`, with the inline script hashes added to `out/_headers` |
+| `npm start` | Serves `out/` on port 4311 with the headers from `out/_headers`, so the preview runs under the real CSP (plain Node, no dependencies) |
 | `npm test` | Copy and asset checks; after a build it also checks the exported page |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript |
