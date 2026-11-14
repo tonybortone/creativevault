@@ -21,6 +21,7 @@ import {
   parseColour,
   parseListSpacesReply,
   parsePingReply,
+  versionMismatch,
   parseSaveReply,
   parseWeight,
   primaryFamily,
@@ -267,6 +268,13 @@ describe('messages', () => {
     expect(parseSaveReply({ ok: true, id: 'a', path: 'spaces/x/y' })).toEqual({ ok: true, id: 'a', path: 'spaces/x/y' });
   });
 
+  it('says which side to update when the contract versions differ', () => {
+    expect(versionMismatch('1')).toBeNull();
+    expect(versionMismatch('2')).toMatchObject({ ok: false, error: { code: 'update_extension' } });
+    expect(versionMismatch('0')).toMatchObject({ ok: false, error: { code: 'update_app' } });
+    expect(versionMismatch('x')).toMatchObject({ ok: false, error: { code: 'update_extension' } });
+  });
+
   it('keeps only well formed spaces', () => {
     const reply = parseListSpacesReply({
       ok: true,
@@ -295,7 +303,7 @@ describe('messages', () => {
     expect(HOST_ERROR_CODES).toEqual(['library_missing', 'no_space', 'too_big', 'write_failed', 'trial_ended', 'bad_request']);
     expect(describeHostError({ code: 'library_missing', message: '' }).title).toBe('Finish setup in the CreativeVault app');
     expect(describeHostError({ code: 'bad_request', message: 'x' }).title).not.toBe(describeHostError({ code: 'other', message: 'x' }).title);
-    for (const code of [...HOST_ERROR_CODES, 'not_installed', 'not_allowed', 'disconnected', 'timeout', 'other']) {
+    for (const code of [...HOST_ERROR_CODES, 'not_installed', 'not_allowed', 'disconnected', 'timeout', 'update_app', 'update_extension', 'other']) {
       const words = describeHostError({ code, message: '' });
       expect(words.title.length).toBeGreaterThan(5);
       expect(words.detail.length).toBeGreaterThan(5);

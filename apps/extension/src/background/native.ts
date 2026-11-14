@@ -12,6 +12,7 @@ import {
   pingRequest,
   requestBytes,
   saveRequest,
+  versionMismatch,
   type ErrorReply,
   type HostRequest,
   type ListSpacesReply,
@@ -83,11 +84,24 @@ export class NativeHost {
     }
   }
 
+  /** Result of the last good ping: 'ok', or the update error when versions differ. */
+  private version: 'ok' | ErrorReply | null = null;
+
   async ping(): Promise<PingReply | ErrorReply> {
-    return parsePingReply(await this.request(pingRequest(), TIMEOUT_MS.ping));
+    const reply = parsePingReply(await this.request(pingRequest(), TIMEOUT_MS.ping));
+    if (reply.ok) this.version = versionMismatch(reply.version) ?? 'ok';
+    return reply;
+  }
+
+  /** Pings once before the first list or save, and refuses when the versions differ. */
+  private async versionError(): Promise<ErrorReply | null> {
+    if (this.version === null) await this.ping();
+    return this.version && this.version !== 'ok' ? this.version : null;
   }
 
   async listSpaces(): Promise<ListSpacesReply | ErrorReply> {
+    const mismatch = await this.versionError();
+    if (mismatch) return mismatch;
     return parseListSpacesReply(await this.request(listSpacesRequest(), TIMEOUT_MS.listSpaces));
   }
 
@@ -96,6 +110,8 @@ export class NativeHost {
     if (requestBytes(request) > MAX_REQUEST_BYTES) {
       return { ok: false, error: { code: 'too_big', message: 'The save is larger than 64 MB.' } };
     }
+    const mismatch = await this.versionError();
+    if (mismatch) return mismatch;
     return parseSaveReply(await this.request(request, TIMEOUT_MS.save));
   }
 }

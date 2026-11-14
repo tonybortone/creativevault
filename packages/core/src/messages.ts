@@ -35,7 +35,7 @@ export const HOST_ERROR_CODES = ['library_missing', 'no_space', 'too_big', 'writ
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];
 
 /** Errors the extension raises itself, never sent by the host. */
-export type ClientErrorCode = 'not_installed' | 'not_allowed' | 'disconnected' | 'bad_reply' | 'timeout';
+export type ClientErrorCode = 'not_installed' | 'not_allowed' | 'disconnected' | 'bad_reply' | 'timeout' | 'update_app' | 'update_extension';
 
 export interface SaveFilesPayload {
   /** data:image/png;base64,... */
@@ -107,6 +107,21 @@ export function spaceColour(value: unknown): SpaceColour | 'neutral' {
   return typeof value === 'string' && (SPACE_COLOURS as readonly string[]).includes(value) ? (value as SpaceColour) : 'neutral';
 }
 
+/**
+ * Compares the contract version from ping with ours. Null when they match,
+ * else an error that says which side to update: the older one.
+ */
+export function versionMismatch(appVersion: string, ours: string = PROTOCOL_VERSION): ErrorReply | null {
+  if (appVersion === ours) return null;
+  const app = Number.parseInt(appVersion, 10);
+  const mine = Number.parseInt(ours, 10);
+  const appOlder = Number.isFinite(app) && Number.isFinite(mine) && app < mine;
+  return {
+    ok: false,
+    error: { code: appOlder ? 'update_app' : 'update_extension', message: `The app speaks contract version ${appVersion}, the extension ${ours}.` },
+  };
+}
+
 export function parseListSpacesReply(reply: unknown): ListSpacesReply | ErrorReply {
   if (!isObject(reply)) return badReply('listSpaces');
   if (reply.ok === false) return parseError(reply);
@@ -139,6 +154,10 @@ export function describeHostError(error: HostError): { title: string; detail: st
         title: 'CreativeVault app not found',
         detail: 'Install the Mac app and open it once. It connects Chrome to your library.',
       };
+    case 'update_app':
+      return { title: 'Update CreativeVault', detail: 'The Mac app is older than this extension. Update the app, then save again.' };
+    case 'update_extension':
+      return { title: 'Update the extension', detail: 'CreativeVault on your Mac is newer than this extension. Update it in Chrome, then save again.' };
     case 'not_allowed':
       return {
         title: 'Chrome is not allowed to reach the app',

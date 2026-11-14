@@ -1,7 +1,7 @@
 // Service worker: routes messages, injects the content script on demand,
 // takes screenshots and talks to the Mac app.
 
-import { domainOf } from '@creativevault/core';
+import { domainOf, versionMismatch } from '@creativevault/core';
 import type { PopupAction, PopupState, ToBackground, ToContent } from '../shared/messages';
 import { restrictedReason } from '../shared/restricted';
 import { PICKER_COMMAND, pickerShortcut } from '../shared/shortcut';
@@ -56,7 +56,8 @@ async function popupState(tabId: number): Promise<PopupState> {
     favicon: tab.favIconUrl && /^(https?|data):/.test(tab.favIconUrl) ? tab.favIconUrl : null,
     capturable: !restricted,
     reason: restricted ? `${restricted.title}. ${restricted.detail}` : null,
-    host: ping,
+    // Tell the user to update the older side before they pick anything.
+    host: ping.ok ? (versionMismatch(ping.version) ?? ping) : ping,
     firstRun: !settings.firstRunDone,
   };
 }

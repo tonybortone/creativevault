@@ -1,6 +1,7 @@
 // Toolbar popup: start the picker, one click saves, and the Can't capture
 // state for pages Chrome keeps to itself.
 
+import { describeHostError } from '@creativevault/core';
 import type { PopupAction, PopupState, ToBackground } from '../shared/messages';
 import { DERIVED_TOKENS } from '../ui/tokens';
 import { appIconSvg, icon, type IconName } from '../ui/icons';
@@ -56,12 +57,14 @@ function hostStatus(state: PopupState): { tone: 'ok' | 'warn'; text: string } {
   if (state.host.ok) return { tone: 'ok', text: 'Ready to capture' };
   if (state.host.error.code === 'not_installed') return { tone: 'warn', text: 'App not found' };
   if (state.host.error.code === 'not_allowed') return { tone: 'warn', text: 'App not connected' };
+  if (state.host.error.code.startsWith('update_')) return { tone: 'warn', text: 'Update needed' };
   return { tone: 'warn', text: 'App not answering' };
 }
 
 function hostWarning(code: string): string {
   if (code === 'not_installed') return 'Install the Mac app to save';
   if (code === 'not_allowed') return 'Run the Chrome step of setup again in the app';
+  if (code.startsWith('update_')) return describeHostError({ code, message: '' }).title;
   return 'Open CreativeVault on your Mac';
 }
 

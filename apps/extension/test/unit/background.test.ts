@@ -47,6 +47,18 @@ describe('NativeHost', () => {
     expect(words('Error when communicating with the native messaging host.').detail).toMatch(/smaller part/i);
   });
 
+  it('refuses to save when the app speaks another contract version', async () => {
+    const sent: string[] = [];
+    const host = new NativeHost(async (_h, message) => {
+      sent.push((message as { type: string }).type);
+      return (message as { type: string }).type === 'ping' ? { ok: true, version: '2' } : { ok: true, id: 'X', path: 'p' };
+    });
+    // The first save pings first, then stops: nothing is written with a mismatch.
+    expect(await host.save(save(), {})).toMatchObject({ ok: false, error: { code: 'update_extension' } });
+    expect(await host.listSpaces()).toMatchObject({ ok: false, error: { code: 'update_extension' } });
+    expect(sent).toEqual(['ping']);
+  });
+
   it('passes app errors through', async () => {
     const host = new NativeHost(async () => ({ ok: false, error: { code: 'trial_ended', message: 'Used up' } }));
     expect(await host.save(save(), {})).toEqual({ ok: false, error: { code: 'trial_ended', message: 'Used up' } });
