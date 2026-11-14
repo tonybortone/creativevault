@@ -6,7 +6,8 @@ export type PickMode = 'section' | 'motion' | 'image' | 'icon';
 
 /** What the popup asks for. */
 export type PopupAction =
-  | { action: 'pick'; mode: PickMode }
+  /** toggle: from the shortcut, which ends picking when it is on, like other Mac tools. */
+  | { action: 'pick'; mode: PickMode; toggle?: boolean }
   | { action: 'found'; focus: 'fonts' | 'colours' }
   | { action: 'page' }
   | { action: 'link' }

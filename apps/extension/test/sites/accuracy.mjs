@@ -489,7 +489,10 @@ function planPick(el, { mode, point }) {
       if (media && (media === el || el.contains(media))) return { ...s, ups: 0 };
       continue;
     }
-    const leaf = stack[0];
+    // The picker takes the block around text (picking.ts blockAround), so start from there.
+    const REPLACED = new Set(['IMG', 'SVG', 'svg', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME', 'INPUT', 'BUTTON', 'SELECT', 'TEXTAREA', 'OBJECT', 'EMBED']);
+    let leaf = stack[0];
+    while (leaf && leaf.parentElement && leaf.parentElement !== document.body && !REPLACED.has(leaf.tagName) && getComputedStyle(leaf).display === 'inline') leaf = leaf.parentElement;
     if (!leaf || !(leaf === el || el.contains(leaf))) continue;
     let ups = 0;
     for (let e = leaf; e !== el; e = e.parentElement) ups++;

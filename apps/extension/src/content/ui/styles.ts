@@ -96,6 +96,9 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-bar button:hover, .cv-bar button:focus-visible { color: var(--cv-on-toast); }
 .cv-bar button[aria-pressed="true"] { background: var(--cv-toast-pill-bg); color: var(--cv-toast-pill-text); }
 .cv-bar button:active { transform: scale(0.97); }
+.cv-bar { align-items: center; }
+.cv-bar-rule { width: 1px; height: 20px; margin: 0 4px; background: var(--cv-toast-key); flex: none; }
+.cv-bar .cv-bar-done { color: var(--cv-on-toast); }
 .cv-bar { transition: opacity var(--cv-move) var(--cv-ease), transform var(--cv-move) var(--cv-ease); }
 /* Save to opens where the bar is; the bar steps back while it is open. */
 .cv-bar[data-away] { opacity: 0; transform: translateX(-50%) scale(0.96); pointer-events: none; }
@@ -331,14 +334,18 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-check .cv-icon { visibility: hidden; }
 [aria-checked="true"] > .cv-check { background: var(--cv-accent-blue-solid); border-color: var(--cv-accent-blue-solid); }
 [aria-checked="true"] > .cv-check .cv-icon { visibility: visible; }
+/* A colour turned off steps back, so what will be saved is clear. */
+.cv-swatch[aria-pressed="false"] { opacity: 0.35; transform: scale(0.92); }
 .cv-aa { font-size: 20px; font-weight: 600; line-height: 24px; width: 30px; flex: none; color: var(--cv-text-primary); overflow: hidden; }
 .cv-font-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .cv-font-text strong { font: var(--cv-text-label); color: var(--cv-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-font-text span { font: var(--cv-text-caption); color: var(--cv-text-tertiary); }
-.cv-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.cv-swatches { display: flex; flex-wrap: wrap; gap: 8px 4px; }
+.cv-swatch-item { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; width: 56px; }
+.cv-swatch-hex { font: var(--cv-text-micro); color: var(--cv-text-tertiary); font-variant-numeric: tabular-nums; }
 .cv-swatch {
   width: 36px; height: 36px; border-radius: 8px; padding: 4px;
-  transition: transform var(--cv-fast) var(--cv-ease);
+  transition: transform var(--cv-fast) var(--cv-ease), opacity var(--cv-fast) var(--cv-ease);
   display: inline-flex; align-items: flex-end; justify-content: flex-end;
   border: 1px solid color-mix(in srgb, var(--cv-text-primary) 8%, transparent);
 }

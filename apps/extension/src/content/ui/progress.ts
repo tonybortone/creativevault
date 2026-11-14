@@ -136,10 +136,11 @@ export class ProgressCard {
     if (!this.el.isConnected && this.layer) this.layer.append(this.el);
   }
 
-  /** Replaced before it was shown: it never will be. */
+  /** Replaced or given up: it never shows, and goes if it is on screen. */
   cancel() {
     window.clearTimeout(this.mountTimer);
     this.layer = null;
+    this.el.remove();
   }
 
   get mounted(): boolean {

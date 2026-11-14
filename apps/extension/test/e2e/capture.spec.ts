@@ -215,6 +215,25 @@ test.describe('capture', () => {
     await expect.poll(ring).not.toContain('0px 0px 0px 2px');
   });
 
+  test('Done on the bar ends picking for mouse users, and text picks its block', async ({ page, startPicker }) => {
+    await startPicker(page);
+    // Hovering a word in a link picks the paragraph around it.
+    const inline = page.locator('a, strong, em, span').filter({ hasText: /\S/ }).first();
+    if (await inline.count()) {
+      const block = await inline.evaluate((el) => {
+        let e: Element = el;
+        while (e.parentElement && getComputedStyle(e).display === 'inline') e = e.parentElement;
+        const r = e.getBoundingClientRect();
+        return `${Math.round(r.width)} × ${Math.round(r.height)}`;
+      });
+      await inline.hover({ force: true });
+      await expect(page.getByTestId('cv-label')).toContainText(block);
+    }
+    await page.getByTestId('cv-bar').getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByTestId('cv-bar')).toHaveCount(0);
+    await expect(page.locator('[data-creativevault]')).toHaveCount(0);
+  });
+
   test('clicks while picking never reach the page', async ({ page, startPicker }) => {
     await page.evaluate(() => {
       (window as unknown as { clicks: number }).clicks = 0;
@@ -257,7 +276,7 @@ test.describe('capture', () => {
     };
     await pick('#photo', '3'); // Image, an SVG file
     await pick('#poster', '3'); // Image, a PNG with a srcset
-    await pick('#icon-bolt', '4'); // Icon, inline SVG
+    await pick('#icon-bolt', '3'); // Image mode saves an inline SVG as an icon
 
     const [image, poster, icon] = readLibrary(library);
     for (const item of [image!, poster!, icon!]) {

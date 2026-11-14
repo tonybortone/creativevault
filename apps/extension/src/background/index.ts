@@ -108,7 +108,7 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
     }
     return;
   }
-  await run(tab.id, { action: 'pick', mode: 'section' });
+  await run(tab.id, { action: 'pick', mode: 'section', toggle: true });
 });
 
 function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Promise<unknown> | undefined {

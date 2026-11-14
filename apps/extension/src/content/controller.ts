@@ -23,6 +23,7 @@ import { ProgressCard, noticeCard, type Part, type SavedThumb } from './ui/progr
 import { freeSavesNote, liftAndLand, receiptParts, receiptSwatches } from './ui/receipt';
 import { SpacePicker } from './ui/spacePicker';
 import { plural } from '../ui/dom';
+import { blockAround, motionHint } from './picking';
 
 type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog';
 
@@ -79,6 +80,21 @@ function outermostSvg(el: Element): Element | null {
 
 const MEDIA = new Set(['IMG', 'PICTURE', 'VIDEO', 'CANVAS']);
 
+const HINT_SESSIONS = 5;
+const INTRO_SESSIONS = 3;
+
+/** Counts picking sessions in chrome.storage.local; the count after this one. */
+async function pickSessions(): Promise<number> {
+  try {
+    const { pickSessions: n } = await chrome.storage.local.get('pickSessions');
+    const next = (typeof n === 'number' && Number.isFinite(n) ? n : 0) + 1;
+    await chrome.storage.local.set({ pickSessions: next });
+    return next;
+  } catch {
+    return 1;
+  }
+}
+
 /**
  * The target at a point, from every element there, top first. Images and
  * icons are often under a transparent link or overlay, so those modes look
@@ -104,7 +120,8 @@ export function targetFor(el: Element | null, mode: PickMode): Element | null {
   switch (mode) {
     case 'section':
     case 'motion':
-      return el;
+      // Text inside a block (a span, a link, a bold word) means the block; ↓ still reaches the text.
+      return blockAround(el);
     case 'image': {
       const media = outermostSvg(el) ?? el.closest('picture,img,video,canvas');
       if (media) return media;
@@ -137,6 +154,9 @@ export class Controller {
   private current: Element | null = null;
   private downStack: Element[] = [];
   private picker: SpacePicker | null = null;
+  /** The key hint rides along for the first few picking sessions, and for keyboard users. */
+  private showKeys = true;
+  private usedKeys = false;
   /** Spaces asked for as a flow starts, so Save to never shows a loading row. */
   private prefetch: Promise<Prefetched> | null = null;
   private panel: FoundPanel | null = null;
@@ -149,6 +169,8 @@ export class Controller {
   run(action: PopupAction) {
     switch (action.action) {
       case 'pick':
+        // The shortcut again while picking ends it.
+        if (action.toggle && (this.state === 'picking' || this.state === 'choosing')) return this.stop();
         return this.startPicking(action.mode);
       case 'found':
         return this.openFound(action.focus);
@@ -172,7 +194,8 @@ export class Controller {
     this.picker = null;
     this.panel = null;
     this.card = null;
-    this.progress?.cancel();
+    // A card still waiting to show never will; one on screen fades with the rest.
+    if (this.progress && !this.progress.mounted) this.progress.cancel();
     this.progress = null;
     this.current = null;
     this.downStack = [];
@@ -229,6 +252,14 @@ export class Controller {
 
     this.attachPickListeners();
 
+    this.usedKeys = false;
+    void pickSessions().then((n) => {
+      this.showKeys = n <= HINT_SESSIONS;
+      if (this.state !== 'picking') return;
+      if (this.current) this.setCurrent(this.current);
+      // The very first times, one line says what to do.
+      if (n <= INTRO_SESSIONS) this.highlight?.flash('Hover anything, click to save it', 3000);
+    });
     const start = targetInStack(this.overlay.pageElementsAt(window.innerWidth / 2, window.innerHeight / 3), mode);
     if (start) this.setCurrent(start);
     this.overlay.announce(
@@ -275,7 +306,8 @@ export class Controller {
   }
 
   private chooseBarItem(item: BarItem) {
-    if (item === 'fonts' || item === 'colours') return this.openFound(item);
+    if (item === 'done') return this.stop();
+    if (item === 'found') return this.openFound('fonts');
     if (item === 'page') return this.chooseSpaceThen((space) => this.savePage(space), 'Whole page');
     this.mode = item;
     this.bar?.setMode(item);
@@ -292,8 +324,9 @@ export class Controller {
   private setCurrent(el: Element) {
     this.current = el;
     const r = el.getBoundingClientRect();
-    const text = `${MODE_LABEL[this.mode]} · ${Math.round(r.width)} × ${Math.round(r.height)}`;
-    this.highlight?.show(el, text, { hint: this.state === 'picking' });
+    // Motion mode says what moves here before anyone clicks.
+    const text = this.mode === 'motion' ? motionHint(el) : `${MODE_LABEL[this.mode]} · ${Math.round(r.width)} × ${Math.round(r.height)}`;
+    this.highlight?.show(el, text, { hint: this.state === 'picking' && (this.showKeys || this.usedKeys) });
   }
 
   /** Our own UI, except the shield, which stands in for the page. */
@@ -352,6 +385,7 @@ export class Controller {
         if (cur) void this.select(e.shiftKey);
         return true;
       case 'ArrowUp': {
+        this.usedKeys = true;
         const parent = cur?.parentElement;
         if (cur && parent && parent !== document.body && parent !== document.documentElement) {
           this.downStack.push(cur);
@@ -361,6 +395,7 @@ export class Controller {
         return true;
       }
       case 'ArrowDown': {
+        this.usedKeys = true;
         if (!cur) return true;
         const back = this.downStack.pop();
         const child = back && cur.contains(back) ? back : [...cur.children].find(visible);
@@ -653,8 +688,9 @@ export class Controller {
    * and send the same saves, with the same ids, to the space chosen.
    */
   private chooseNewSpace(card: ProgressCard, builds: Built[], opts: DeliverOptions) {
-    card.el.remove();
+    card.cancel();
     this.card = null;
+    this.progress = null;
     this.state = 'choosing';
     this.overlay.announce('That space is gone. Pick another space.');
     // Fresh spaces: the one that was there is gone.

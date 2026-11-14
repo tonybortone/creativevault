@@ -123,7 +123,8 @@ export class FoundPanel {
         'section',
         { class: 'cv-group', 'aria-label': 'Colours' },
         h('h3', { class: 'cv-group-title' }, `Colours · ${input.colours.length}`),
-        h('div', { class: 'cv-swatches' }, ...swatches),
+        // Each swatch with its hex under it, so what will be saved reads at a glance.
+        h('div', { class: 'cv-swatches' }, ...swatches.map((b, i) => h('span', { class: 'cv-swatch-item' }, b, h('span', { class: 'cv-swatch-hex', 'aria-hidden': 'true' }, input.colours[i]!.hex)))),
       ),
       h('div', { class: 'cv-spacer' }),
       this.saveTo,
