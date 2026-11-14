@@ -232,9 +232,15 @@ describe('save', () => {
 
   it('saves links without tokens, signatures or OAuth fragments', () => {
     const save = createSave({ kind: 'link', title: 'x', url: 'https://app.example.com/login?code=abc&state=1&lang=en#id_token=eyJ', space: 'a', now: new Date(0) });
-    expect(save.source.url).toBe('https://app.example.com/login?state=1&lang=en');
+    expect(save.source.url).toBe('https://app.example.com/login?lang=en');
     expect(scrubUrl('https://example.com/p?keyword=a&codec=b&api_key=c')).toBe('https://example.com/p?keyword=a&codec=b');
     expect(scrubUrl('https://example.com/p?session_id=1')).toBe('https://example.com/p');
+    // The usual OAuth, signed URL and login parameters.
+    for (const name of ['token', 'access_token', 'id_token', 'code', 'state', 'sig', 'signature', 'key', 'auth', 'session', 'X-Amz-Signature', 'X-Goog-Credential', 'pwd', 'sid', 'ticket', 'hmac', 'nonce', 'email']) {
+      expect(scrubUrl(`https://example.com/p?${name}=s3cret&page=2`), name).toBe('https://example.com/p?page=2');
+    }
+    // Words that only contain one of those stay.
+    expect(scrubUrl('https://example.com/p?statement=1&keyword=a&codec=b')).toBe('https://example.com/p?statement=1&keyword=a&codec=b');
     expect(scrubUrl('https://example.com/p#section')).toBe('https://example.com/p#section');
     expect(scrubUrl('file:///Users/me/a.html?token=1')).toBe('file:///Users/me/a.html?token=1');
     expect(scrubUrl('not a url')).toBe('not a url');

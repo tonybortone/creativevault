@@ -117,6 +117,22 @@ test.describe('capture', () => {
     expect(await cta.evaluate((el) => el.matches(':hover'))).toBe(false);
   });
 
+  test('a page address with a token never reaches the saved files', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/landing.html?token=s3cret&ref=mail#access_token=xyz`);
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    const files = ['save.json', 'code/index.html', 'code/styles.css'].map((f) => readFileSync(join(item!.dir, f), 'utf8'));
+    for (const [i, text] of files.entries()) {
+      expect(text, `file ${i}`).not.toContain('s3cret');
+      expect(text, `file ${i}`).not.toContain('access_token');
+    }
+    expect(files[1]).toContain('landing.html?ref=mail');
+  });
+
   test('the outline glides to a new part, and moves at once under reduced motion', async ({ page, startPicker }) => {
     await startPicker(page);
     await page.locator('#hero h1').hover({ force: true });
