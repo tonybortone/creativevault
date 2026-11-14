@@ -318,6 +318,25 @@ struct BuildTests {
         for _ in 0..<20 { try licence.recordSave() }
         #expect(licence.status == .trialEnded)
     }
+
+    /// `lipo -archs` lists architectures in no fixed order (CI printed "x86_64 arm64").
+    @Test("the distribution check counts arm64 and x86_64 as universal in either order")
+    func distributionArchCheck() throws {
+        let script = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("scripts/check-distribution.sh")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = [script.path, "--self-test"]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        try process.run()
+        process.waitUntilExit()
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(process.terminationStatus == 0, "\(text)")
+        #expect(text.contains("self test passed"))
+    }
 }
 
 /// Security audit finding 3: the owner licence only applies on the owner's Mac.

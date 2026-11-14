@@ -157,7 +157,7 @@ struct NativeHostTests {
         let response = try send(library.host(), [
             "type": "save",
             "save": Sample.saveObject(Sample.save(title: "Hero from Chrome")),
-            "files": ["screenshot": png, "preview": png.replacingOccurrences(of: "image/png", with: "image/webp"), "html": "<section></section>", "css": "section{}"],
+            "files": ["screenshot": png, "preview": Sample.webpDataURL, "html": "<section></section>", "css": "section{}"],
         ])
         #expect(response["ok"] as? Bool == true, "\(response)")
         #expect(response["id"] as? String == "01JD8Y3ZQK7V4W2N6P8R0S1T2V")
@@ -217,7 +217,7 @@ struct NativeHostTests {
     @Test("too_big when the files are larger than the limit")
     func tooBig() throws {
         let library = try TempLibrary()
-        let big = "data:image/png;base64," + Data(count: 2048).base64EncodedString()
+        let big = "data:image/png;base64," + (Sample.png + Data(count: 2048)).base64EncodedString()
         let response = try send(library.host(maxSaveBytes: 1024), ["type": "save", "save": Sample.saveObject(Sample.save()), "files": ["screenshot": big]])
         #expect(errorCode(response) == "too_big")
         #expect(library.store().load().items.count == 13)
@@ -253,6 +253,71 @@ struct NativeHostTests {
         #expect(String(decoding: svg.data, as: UTF8.self) == "<svg></svg>")
         #expect(svg.blob.fileExtension == "svg")
         #expect(throws: DataURL.DecodeError.notADataURL) { try DataURL.decode("https://example.com/a.png") }
+    }
+
+    @Test("each slot accepts only its own types, sizes and real file bytes")
+    func strictSlots() throws {
+        let png64 = Sample.png.base64EncodedString()
+        // Scheme and base64 flag in any case.
+        #expect(try DataURL.decode("DATA:image/PNG;BASE64," + png64, as: .screenshot).data == Sample.png)
+        // Percent encoding decodes to the exact bytes, not to UTF8 text.
+        let percent = "data:image/png," + Sample.png.map { String(format: "%%%02X", $0) }.joined()
+        #expect(try DataURL.decode(percent, as: .favicon).data == Sample.png)
+        #expect(throws: DataURL.DecodeError.badPercentEncoding) { try DataURL.decode("data:image/png,%8", as: .favicon) }
+        // Stray characters in base64 are refused.
+        #expect(throws: DataURL.DecodeError.badBase64) { try DataURL.decode("data:image/png;base64,iVBOR w0K!", as: .screenshot) }
+        // A type the slot does not take.
+        #expect(throws: DataURL.DecodeError.wrongType(slot: "screenshot", mimeType: "text/html")) {
+            try DataURL.decode("data:text/html;base64," + Data("<script>".utf8).base64EncodedString(), as: .screenshot)
+        }
+        #expect(throws: DataURL.DecodeError.wrongType(slot: "favicon", mimeType: "image/svg+xml")) {
+            try DataURL.decode("data:image/svg+xml,%3Csvg%3E%3C/svg%3E", as: .favicon)
+        }
+        #expect(throws: DataURL.DecodeError.wrongType(slot: "video", mimeType: "image/png")) { try DataURL.decode("data:image/png;base64," + png64, as: .video) }
+        // Bytes that are not the declared type.
+        #expect(throws: DataURL.DecodeError.contentMismatch(slot: "preview", mimeType: "image/webp")) {
+            try DataURL.decode("data:image/webp;base64," + png64, as: .preview)
+        }
+        // Over the slot's size, refused from the encoded length.
+        let bigIcon = "data:image/png;base64," + (Sample.png + Data(count: DataURL.Slot.favicon.maxBytes)).base64EncodedString()
+        #expect(throws: DataURL.DecodeError.tooBig(slot: "favicon", limit: DataURL.Slot.favicon.maxBytes)) { try DataURL.decode(bigIcon, as: .favicon) }
+        #expect(try DataURL.decode(Sample.webpDataURL, as: .preview).blob.fileExtension == "webp")
+        #expect(try DataURL.decode("data:video/webm;base64," + Data([0x1A, 0x45, 0xDF, 0xA3, 0, 0]).base64EncodedString(), as: .video).blob.fileExtension == "webm")
+    }
+
+    @Test("bad files reply bad_request or too_big and write nothing")
+    func badFiles() throws {
+        let library = try TempLibrary()
+        let host = library.host()
+        func reply(_ files: Any) throws -> String? {
+            try errorCode(send(host, ["type": "save", "save": Sample.saveObject(Sample.save()), "files": files]))
+        }
+        #expect(try reply(["screenshot": "data:text/html;base64,PHNjcmlwdD4="]) == "bad_request")
+        #expect(try reply(["preview": "data:image/webp;base64," + Sample.png.base64EncodedString()]) == "bad_request")
+        #expect(try reply(["screenshot": 42]) == "bad_request")
+        #expect(try reply(["html": ["not": "text"]]) == "bad_request")
+        #expect(try reply("not an object") == "bad_request")
+        let bigIcon = "data:image/png;base64," + (Sample.png + Data(count: DataURL.Slot.favicon.maxBytes)).base64EncodedString()
+        #expect(try reply(["favicon": bigIcon]) == "too_big")
+        #expect(library.store().load().items.count == 13)
+        #expect(library.licence.load().savesMade == 0)
+    }
+
+    @Test("file paths the client sends are ignored; the host sets its own")
+    func clientPathsIgnored() throws {
+        let library = try TempLibrary()
+        var object = try Sample.saveObject(Sample.save(title: "Paths"))
+        var source = object["source"] as? [String: Any] ?? [:]
+        source["favicon"] = "../../../../etc/passwd"
+        object["source"] = source
+        object["files"] = ["preview": "/Users/someone/secret.png", "html": "../outside.html"]
+        object["motion"] = ["video": "/Users/someone/movie.mp4"]
+        let reply = try send(library.host(), ["type": "save", "save": object, "files": ["preview": Sample.webpDataURL]])
+        let path = try #require(reply["path"] as? String)
+        let json = try Sample.jsonObject(Data(contentsOf: library.root.appendingPathComponent(path).appendingPathComponent("save.json")))
+        #expect((json["source"] as? [String: Any])?["favicon"] == nil)
+        #expect((json["motion"] as? [String: Any])?["video"] == nil)
+        #expect(json["files"] as? [String: String] == ["preview": "preview.webp"])
     }
 
     @Test("the host manifest Chrome reads")

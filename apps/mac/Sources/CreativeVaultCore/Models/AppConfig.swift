@@ -63,6 +63,18 @@ public enum AppPaths {
     public static func isInICloudDrive(_ url: URL) -> Bool {
         url.standardizedFileURL.path.contains("/Library/Mobile Documents/")
     }
+
+    /// The library that stays on this Mac: `~/CreativeVault`. The home folder itself is never
+    /// synced by iCloud (unlike Desktop and Documents, which can be).
+    public static var localLibrary: URL {
+        URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("CreativeVault", isDirectory: true)
+    }
+
+    /// True when iCloud Drive is turned on for this user, so its folder exists.
+    public static var iCloudDriveAvailable: Bool {
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: defaultLibrary.deletingLastPathComponent().path, isDirectory: &isFolder) && isFolder.boolValue
+    }
 }
 
 /// Per Mac settings: where the library is, setup state, appearance, profile.
@@ -74,7 +86,6 @@ public struct AppConfig: Codable, Hashable, Sendable {
     public var theme: Theme
     public var colourfulPreviews: Bool
     public var profileName: String?
-    public var profileEmail: String?
     /// Banners and notices the user closed.
     public var dismissedNotices: [String]
 
@@ -84,7 +95,6 @@ public struct AppConfig: Codable, Hashable, Sendable {
         theme: Theme = .auto,
         colourfulPreviews: Bool = true,
         profileName: String? = nil,
-        profileEmail: String? = nil,
         dismissedNotices: [String] = []
     ) {
         self.libraryPath = libraryPath
@@ -92,12 +102,11 @@ public struct AppConfig: Codable, Hashable, Sendable {
         self.theme = theme
         self.colourfulPreviews = colourfulPreviews
         self.profileName = profileName
-        self.profileEmail = profileEmail
         self.dismissedNotices = dismissedNotices
     }
 
     enum CodingKeys: String, CodingKey {
-        case libraryPath, setupComplete, theme, colourfulPreviews, profileName, profileEmail, dismissedNotices
+        case libraryPath, setupComplete, theme, colourfulPreviews, profileName, dismissedNotices
     }
 
     public init(from decoder: Decoder) throws {
@@ -107,7 +116,6 @@ public struct AppConfig: Codable, Hashable, Sendable {
         theme = (try? c.decodeIfPresent(Theme.self, forKey: .theme)) ?? .auto
         colourfulPreviews = try c.decodeIfPresent(Bool.self, forKey: .colourfulPreviews) ?? true
         profileName = try c.decodeIfPresent(String.self, forKey: .profileName)
-        profileEmail = try c.decodeIfPresent(String.self, forKey: .profileEmail)
         dismissedNotices = try c.decodeIfPresent([String].self, forKey: .dismissedNotices) ?? []
     }
 

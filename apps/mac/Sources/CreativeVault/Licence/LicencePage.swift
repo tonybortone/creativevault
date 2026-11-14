@@ -6,7 +6,6 @@ struct LicencePage: View {
     @Environment(AppModel.self) private var model
     @ViewState private var editingProfile = false
     @ViewState private var name = ""
-    @ViewState private var email = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -30,8 +29,8 @@ struct LicencePage: View {
                 .padding(16)
                 .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
             }
-            if !model.isDismissed("no-account") {
-                Banner(style: .info, title: "No account, no cloud", message: "Your library lives in a folder on your Mac. We never see your saves.", onClose: { model.dismiss("no-account") })
+            if !model.isDismissed("privacy") {
+                Banner(style: .info, title: "We never receive your saves.", message: "No account, no analytics.", onClose: { model.dismiss("privacy") })
             }
         }
     }
@@ -41,15 +40,9 @@ struct LicencePage: View {
         HStack(spacing: 16) {
             Avatar(name: model.config.profileName ?? "")
             if editingProfile {
-                VStack(spacing: 8) {
-                    TextField("Your name", text: $name).textFieldStyle(.roundedBorder)
-                    TextField("Email for your receipt", text: $email).textFieldStyle(.roundedBorder)
-                }
+                TextField("Your name", text: $name).textFieldStyle(.roundedBorder)
                 Button("Save") {
-                    model.updateConfig {
-                        $0.profileName = name.isEmpty ? nil : name
-                        $0.profileEmail = email.isEmpty ? nil : email
-                    }
+                    model.updateConfig { $0.profileName = name.isEmpty ? nil : name }
                     editingProfile = false
                 }
                 .buttonStyle(PillButtonStyle(kind: .primary))
@@ -57,13 +50,12 @@ struct LicencePage: View {
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(model.config.profileName ?? "Add your name").textStyle(.callout).foregroundStyle(Theme.textPrimary)
-                    Text("\(model.config.profileEmail ?? "No email") · used only for your receipt")
+                    Text("Kept on this Mac. Your receipt comes from the payment provider.")
                         .textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
                 }
                 Spacer()
                 Button("Edit") {
                     name = model.config.profileName ?? ""
-                    email = model.config.profileEmail ?? ""
                     editingProfile = true
                 }
                 .buttonStyle(PillButtonStyle(kind: .secondary))
@@ -86,8 +78,10 @@ struct LicencePage: View {
                 .accessibilityLabel("Free saves used")
                 .accessibilityValue("\(model.licence.savesMade) of \(Licence.freeSaves)")
             HStack(spacing: 16) {
-                ForEach(["Unlimited saves", "Motion capture", "AI connections", "All 1.x updates", "Up to \(Licence.maxMacs) Macs"], id: \.self) { CheckLine(text: $0) }
+                ForEach(["Unlimited saves", "All 1.x updates", "Up to \(Licence.maxMacs) Macs"], id: \.self) { CheckLine(text: $0) }
             }
+            Text(Licence.comingNext)
+                .textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
             if model.licenceStatus == .unreadable {
                 Button("Try again") { model.refreshLicence() }
                     .buttonStyle(PillButtonStyle(kind: .primary))

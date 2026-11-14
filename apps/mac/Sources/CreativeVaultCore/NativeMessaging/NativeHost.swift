@@ -130,9 +130,14 @@ public struct NativeHost: Sendable {
             return Self.error(.noSpace, "The space \(save.space) is not in the library.")
         }
 
+        if let files = request["files"], !(files is NSNull), !(files is [String: Any]) {
+            return Self.error(.badRequest, "files must be an object.")
+        }
         let payload: SaveFilesPayload
         do {
             payload = try Self.files(from: request["files"] as? [String: Any] ?? [:])
+        } catch DataURL.DecodeError.tooBig(let slot, let limit) {
+            return Self.error(.tooBig, "The \(slot) is over \(limit / 1024) KB.")
         } catch {
             return Self.error(.badRequest, "A file could not be read: \(error)")
         }
@@ -170,14 +175,32 @@ public struct NativeHost: Sendable {
 
     // MARK: Files
 
+    /// Reads `files`. Each data URL is decoded for its own slot (`DataURL.Slot`), `html` and
+    /// `css` must be text within `DataURL.maxTextBytes`. A value of the wrong kind is an error,
+    /// never skipped.
     static func files(from object: [String: Any]) throws -> SaveFilesPayload {
+        func value(_ key: String) -> Any? {
+            guard let value = object[key], !(value is NSNull) else { return nil }
+            return value
+        }
+        func file(_ slot: DataURL.Slot) throws -> FileBlob? {
+            guard let raw = value(slot.rawValue) else { return nil }
+            guard let string = raw as? String else { throw DataURL.DecodeError.notADataURL }
+            return try DataURL.decode(string, as: slot).blob
+        }
+        func text(_ key: String) throws -> String? {
+            guard let raw = value(key) else { return nil }
+            guard let string = raw as? String else { throw DataURL.DecodeError.notText(key) }
+            guard string.utf8.count <= DataURL.maxTextBytes else { throw DataURL.DecodeError.tooBig(slot: key, limit: DataURL.maxTextBytes) }
+            return string
+        }
         var payload = SaveFilesPayload()
-        if let screenshot = object["screenshot"] as? String { payload.screenshot = try DataURL.decode(screenshot).blob }
-        if let preview = object["preview"] as? String { payload.preview = try DataURL.decode(preview).blob }
-        if let video = object["video"] as? String { payload.video = try DataURL.decode(video).blob }
-        if let favicon = object["favicon"] as? String { payload.favicon = try DataURL.decode(favicon).blob }
-        payload.html = object["html"] as? String
-        payload.css = object["css"] as? String
+        payload.screenshot = try file(.screenshot)
+        payload.preview = try file(.preview)
+        payload.video = try file(.video)
+        payload.favicon = try file(.favicon)
+        payload.html = try text("html")
+        payload.css = try text("css")
         return payload
     }
 
@@ -192,7 +215,8 @@ public struct NativeHost: Sendable {
     }
 }
 
-/// `data:image/png;base64,…` URLs as sent by the extension.
+/// `data:image/png;base64,…` URLs as sent by the extension. Read strictly: each file slot
+/// accepts only its own types, up to its own size, and the bytes must start like that type.
 public enum DataURL {
     public struct Decoded {
         public var mimeType: String
@@ -200,19 +224,142 @@ public enum DataURL {
         public var blob: FileBlob { FileBlob(data: data, fileExtension: DataURL.fileExtension(for: mimeType)) }
     }
 
-    public enum DecodeError: Error, Equatable { case notADataURL, badBase64 }
+    public enum DecodeError: Error, Equatable, CustomStringConvertible {
+        case notADataURL
+        case badBase64
+        case badPercentEncoding
+        case notText(String)
+        case wrongType(slot: String, mimeType: String)
+        case contentMismatch(slot: String, mimeType: String)
+        case tooBig(slot: String, limit: Int)
 
-    public static func decode(_ string: String) throws -> Decoded {
-        guard string.hasPrefix("data:"), let comma = string.firstIndex(of: ",") else { throw DecodeError.notADataURL }
-        let header = string[string.index(string.startIndex, offsetBy: 5)..<comma]
-        let body = String(string[string.index(after: comma)...])
-        let parts = header.split(separator: ";").map(String.init)
-        let mime = parts.first.flatMap { $0.isEmpty ? nil : $0.lowercased() } ?? "text/plain"
-        if parts.contains("base64") {
-            guard let data = Data(base64Encoded: body, options: .ignoreUnknownCharacters) else { throw DecodeError.badBase64 }
+        public var description: String {
+            switch self {
+            case .notADataURL: "not a data URL"
+            case .badBase64: "the base64 data is not valid"
+            case .badPercentEncoding: "the percent encoding is not valid"
+            case .notText(let slot): "\(slot) must be text"
+            case .wrongType(let slot, let mime): "\(slot) cannot be \(mime)"
+            case .contentMismatch(let slot, let mime): "\(slot) is not a real \(mime) file"
+            case .tooBig(let slot, let limit): "\(slot) is over \(limit / 1024) KB"
+            }
+        }
+    }
+
+    /// The files a save can carry, with the types and sizes each one accepts.
+    public enum Slot: String, CaseIterable, Sendable {
+        case preview, screenshot, favicon, video
+
+        public var allowedTypes: Set<String> {
+            switch self {
+            case .preview, .screenshot: ["image/webp", "image/png", "image/jpeg", "image/jpg"]
+            case .favicon: ["image/png", "image/webp", "image/jpeg", "image/jpg", "image/gif", "image/x-icon", "image/vnd.microsoft.icon"]
+            case .video: ["video/webm", "video/mp4", "video/quicktime"]
+            }
+        }
+
+        public var maxBytes: Int {
+            switch self {
+            case .preview: 20_000_000
+            case .screenshot: 40_000_000
+            case .favicon: 512 * 1024
+            case .video: 50_000_000
+            }
+        }
+    }
+
+    /// Text files (`html`, `css`) accepted up to this size each.
+    public static let maxTextBytes = 10_000_000
+
+    /// Decodes `string` for `slot`: the type must be one the slot accepts, the size within its
+    /// limit (checked from the encoded length before anything is decoded) and the bytes must
+    /// start with that type's signature.
+    public static func decode(_ string: String, as slot: Slot) throws -> Decoded {
+        let decoded = try decode(string, maxBytes: slot.maxBytes, slot: slot.rawValue)
+        guard slot.allowedTypes.contains(decoded.mimeType) else {
+            throw DecodeError.wrongType(slot: slot.rawValue, mimeType: decoded.mimeType)
+        }
+        guard hasSignature(decoded.data, of: decoded.mimeType) else {
+            throw DecodeError.contentMismatch(slot: slot.rawValue, mimeType: decoded.mimeType)
+        }
+        return decoded
+    }
+
+    /// Parses any data URL. The scheme and the `base64` flag are case insensitive; base64 must
+    /// be exact (no stray characters), and plain data is percent decoded to bytes.
+    public static func decode(_ string: String, maxBytes: Int = .max, slot: String = "file") throws -> Decoded {
+        let utf8 = string.utf8
+        guard utf8.count >= 5, String(string.prefix(5)).lowercased() == "data:",
+              let comma = utf8.firstIndex(of: UInt8(ascii: ",")) else { throw DecodeError.notADataURL }
+        let header = String(string[string.index(string.startIndex, offsetBy: 5)..<comma])
+        let body = string[string.index(after: comma)...]
+        let parts = header.split(separator: ";", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        let mime = parts.first.flatMap { $0.isEmpty ? nil : $0 } ?? "text/plain"
+        guard mime.split(separator: "/").count == 2 else { throw DecodeError.notADataURL }
+        let encodedLength = body.utf8.count
+
+        if parts.dropFirst().contains("base64") {
+            guard encodedLength / 4 * 3 - 2 <= maxBytes else { throw DecodeError.tooBig(slot: slot, limit: maxBytes) }
+            guard let data = Data(base64Encoded: String(body)) else { throw DecodeError.badBase64 }
+            guard data.count <= maxBytes else { throw DecodeError.tooBig(slot: slot, limit: maxBytes) }
             return Decoded(mimeType: mime, data: data)
         }
-        return Decoded(mimeType: mime, data: Data((body.removingPercentEncoding ?? body).utf8))
+        // Each byte takes one to three characters (`%XX`).
+        guard encodedLength / 3 <= maxBytes else { throw DecodeError.tooBig(slot: slot, limit: maxBytes) }
+        let data = try percentDecoded(body.utf8)
+        guard data.count <= maxBytes else { throw DecodeError.tooBig(slot: slot, limit: maxBytes) }
+        return Decoded(mimeType: mime, data: data)
+    }
+
+    static func percentDecoded<C: Collection>(_ bytes: C) throws -> Data where C.Element == UInt8 {
+        func hex(_ byte: UInt8) -> UInt8? {
+            switch byte {
+            case UInt8(ascii: "0")...UInt8(ascii: "9"): byte - UInt8(ascii: "0")
+            case UInt8(ascii: "a")...UInt8(ascii: "f"): byte - UInt8(ascii: "a") + 10
+            case UInt8(ascii: "A")...UInt8(ascii: "F"): byte - UInt8(ascii: "A") + 10
+            default: nil
+            }
+        }
+        var out = Data()
+        out.reserveCapacity(bytes.count)
+        var index = bytes.startIndex
+        while index != bytes.endIndex {
+            let byte = bytes[index]
+            if byte == UInt8(ascii: "%") {
+                let first = bytes.index(after: index)
+                guard first != bytes.endIndex else { throw DecodeError.badPercentEncoding }
+                let second = bytes.index(after: first)
+                guard second != bytes.endIndex, let high = hex(bytes[first]), let low = hex(bytes[second]) else {
+                    throw DecodeError.badPercentEncoding
+                }
+                out.append(high << 4 | low)
+                index = bytes.index(after: second)
+            } else {
+                out.append(byte)
+                index = bytes.index(after: index)
+            }
+        }
+        return out
+    }
+
+    /// True when `data` starts the way a file of `mime` does.
+    static func hasSignature(_ data: Data, of mime: String) -> Bool {
+        let bytes = [UInt8](data.prefix(12))
+        func starts(_ prefix: [UInt8], at offset: Int = 0) -> Bool {
+            bytes.count >= offset + prefix.count && Array(bytes[offset..<offset + prefix.count]) == prefix
+        }
+        func ascii(_ text: String) -> [UInt8] { Array(text.utf8) }
+        switch mime {
+        case "image/png": return starts([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        case "image/jpeg", "image/jpg": return starts([0xFF, 0xD8, 0xFF])
+        case "image/webp": return starts(ascii("RIFF")) && starts(ascii("WEBP"), at: 8)
+        case "image/gif": return starts(ascii("GIF87a")) || starts(ascii("GIF89a"))
+        case "image/x-icon", "image/vnd.microsoft.icon": return starts([0x00, 0x00, 0x01, 0x00])
+        case "video/webm": return starts([0x1A, 0x45, 0xDF, 0xA3])
+        case "video/mp4": return starts(ascii("ftyp"), at: 4)
+        case "video/quicktime": return ["ftyp", "moov", "mdat", "wide", "free", "skip"].contains { starts(ascii($0), at: 4) }
+        default: return false
+        }
     }
 
     public static func fileExtension(for mime: String) -> String {

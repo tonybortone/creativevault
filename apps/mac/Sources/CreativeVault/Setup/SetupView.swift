@@ -9,7 +9,7 @@ struct SetupView: View {
     @Environment(\.cvReduceMotion) private var reduceMotion
     @ViewState private var step: Step = .library
     @ViewState private var forward = true
-    @ViewState private var customFolder: URL?
+    @ViewState private var choice: LibraryChoice?
     @ViewState private var extensionSeen = false
     @ViewState private var error: String?
     /// Saves in the library when the last screen opened; one more means the first save came in.
@@ -18,7 +18,18 @@ struct SetupView: View {
 
     enum Step: Int, CaseIterable { case library = 1, chrome, firstSave }
 
-    private var libraryURL: URL { customFolder ?? AppPaths.defaultLibrary }
+    /// Where the library goes. Nothing is picked for the user: iCloud Drive and this Mac are
+    /// offered side by side, and another folder is one click away.
+    enum LibraryChoice: Equatable { case iCloud, thisMac, folder(URL) }
+
+    private var libraryURL: URL? {
+        switch choice {
+        case .iCloud: AppPaths.defaultLibrary
+        case .thisMac: AppPaths.localLibrary
+        case .folder(let url): url
+        case nil: nil
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,7 +46,7 @@ struct SetupView: View {
         .background(Theme.surfacePage)
         .ignoresSafeArea()
         .onAppear {
-            if let suggested = model.suggestedLibrary { customFolder = suggested }
+            if let suggested = model.suggestedLibrary { choice = .folder(suggested) }
             model.refreshExtensionStatus()
             extensionSeen = model.extensionConnected
         }
@@ -69,18 +80,47 @@ struct SetupView: View {
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 16)
-            (Text("Your library lives in ") + Text(AppPaths.shortDisplayName(for: libraryURL)).foregroundColor(Theme.textPrimary))
+            Text("Where should your library live?")
                 .textStyle(.body)
                 .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .frame(width: 440)
-                .help(libraryURL.standardizedFileURL.path)
-                .accessibilityLabel("Your library lives in \(AppPaths.displayName(for: libraryURL))")
                 .padding(.bottom, 24)
+            HStack(spacing: 12) {
+                LibraryOption(
+                    symbol: "icloud",
+                    title: "iCloud Drive",
+                    detail: AppPaths.iCloudDriveAvailable ? "Synced by Apple to your other Macs" : "Turn on iCloud Drive in System Settings first",
+                    isSelected: choice == .iCloud,
+                    isEnabled: AppPaths.iCloudDriveAvailable
+                ) { select(.iCloud) }
+                LibraryOption(
+                    symbol: "laptopcomputer",
+                    title: "Only on this Mac",
+                    detail: "A CreativeVault folder in your home folder",
+                    isSelected: choice == .thisMac,
+                    isEnabled: true
+                ) { select(.thisMac) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 440)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Library location")
+            .padding(.bottom, 16)
+            if case .folder(let url) = choice {
+                (Text("Your library lives in ") + Text(AppPaths.shortDisplayName(for: url)).foregroundColor(Theme.textPrimary))
+                    .textStyle(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .frame(width: 440)
+                    .help(url.standardizedFileURL.path)
+                    .accessibilityLabel("Your library lives in \(AppPaths.displayName(for: url))")
+                    .padding(.bottom, 16)
+            }
             Button("Get started", action: start)
                 .buttonStyle(PillButtonStyle(kind: .primary))
                 .keyboardShortcut(.defaultAction)
+                .disabled(libraryURL == nil)
+                .padding(.top, 8)
                 .padding(.bottom, 16)
             Button("Choose another folder", action: chooseFolder)
                 .buttonStyle(.plain)
@@ -251,8 +291,14 @@ struct SetupView: View {
 
     // MARK: Actions
 
+    private func select(_ new: LibraryChoice) {
+        error = nil
+        withCVAnimation(reduceMotion) { choice = new }
+    }
+
     private func start() {
         error = nil
+        guard let libraryURL else { return }
         do {
             try model.beginSetup(library: libraryURL)
             go(to: .chrome)
@@ -274,8 +320,58 @@ struct SetupView: View {
         panel.prompt = "Use this folder"
         panel.message = "Choose where your library lives"
         if panel.runModal() == .OK, let url = panel.url {
-            customFolder = url
+            select(.folder(url))
         }
+    }
+}
+
+/// One of the two equal library choices in setup: a card that selects, never a default.
+private struct LibraryOption: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    let isSelected: Bool
+    let isEnabled: Bool
+    let action: () -> Void
+    @ViewState private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: symbol)
+                        .font(.system(size: 20))
+                        .foregroundStyle(Theme.textPrimary)
+                        .accessibilityHidden(true)
+                    Spacer()
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 16))
+                        .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textTertiary)
+                        .accessibilityHidden(true)
+                }
+                .padding(.bottom, 4)
+                Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary)
+                Text(detail)
+                    .textStyle(.caption).fontWeight(.regular)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+                    .strokeBorder(isSelected ? Theme.textPrimary : (hovering ? Theme.lineStrong : .clear), lineWidth: isSelected ? 2 : 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.5)
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title). \(detail)")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }
 

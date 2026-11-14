@@ -211,6 +211,25 @@ struct LibraryNameTests {
         #expect(AppPaths.shortDisplayName(for: URL(fileURLWithPath: "/private/tmp/scratchpad/onb-light/library")) == "… › onb-light › library")
         #expect(AppPaths.shortDisplayName(for: URL(fileURLWithPath: "/Volumes/Work")) == "Volumes › Work")
     }
+
+    @Test("the library that stays on this Mac is outside iCloud Drive and outside Documents")
+    func localLibrary() {
+        let local = AppPaths.localLibrary
+        #expect(!AppPaths.isInICloudDrive(local))
+        #expect(local.deletingLastPathComponent().standardizedFileURL.path == URL(fileURLWithPath: NSHomeDirectory()).standardizedFileURL.path)
+        #expect(local.lastPathComponent == "CreativeVault")
+        #expect(AppPaths.isInICloudDrive(AppPaths.defaultLibrary))
+    }
+
+    @Test("an email left in an old config.json is dropped, never written again")
+    func noProfileEmail() throws {
+        let old = Data(#"{"setupComplete":true,"profileName":"Ada","profileEmail":"ada@example.com"}"#.utf8)
+        let config = try JSONDecoder().decode(AppConfig.self, from: old)
+        #expect(config.profileName == "Ada")
+        let written = String(decoding: try JSONEncoder().encode(config), as: UTF8.self)
+        #expect(!written.contains("profileEmail"))
+        #expect(!written.contains("ada@example.com"))
+    }
 }
 
 @Suite("Brand glyphs")

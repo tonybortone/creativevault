@@ -5,7 +5,30 @@
 #
 #   scripts/check-distribution.sh <path/to/CreativeVault.app>
 #   ALLOW_SINGLE_ARCH=1 scripts/check-distribution.sh <app>    local builds only
+#   scripts/check-distribution.sh --self-test                  checks the architecture test itself
 set -eu
+
+# True when the space separated list $1 holds both arm64 and x86_64, in any order.
+is_universal() {
+    case " $1 " in *" arm64 "*) ;; *) return 1 ;; esac
+    case " $1 " in *" x86_64 "*) ;; *) return 1 ;; esac
+}
+
+# lipo prints the architectures in no fixed order: both orders must pass, anything less must not.
+self_test() {
+    for LIST in "arm64 x86_64" "x86_64 arm64" "x86_64  arm64"; do
+        is_universal "$LIST" || { echo "error: self test: \"$LIST\" should count as universal" >&2; return 1; }
+    done
+    for LIST in "arm64" "x86_64" "arm64e x86_64h" ""; do
+        if is_universal "$LIST"; then echo "error: self test: \"$LIST\" should not count as universal" >&2; return 1; fi
+    done
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+    self_test && echo "self test passed"
+    exit $?
+fi
+self_test
 
 APP="$1"
 STATUS=0
@@ -32,14 +55,11 @@ check_edition "CreativeVault" "$("$APP/Contents/MacOS/CreativeVault" --build-inf
 
 if [ "${ALLOW_SINGLE_ARCH:-0}" != "1" ]; then
     for BINARY in CreativeVault creativevault-host; do
-        ARCHS="$(lipo -archs "$APP/Contents/MacOS/$BINARY")"
-        case " $ARCHS " in
-            *" arm64 "*" x86_64 "* | *" x86_64 "*" arm64 "*) ;;
-            *)
-                echo "error: $BINARY in $APP is not universal (has: $ARCHS). Build with scripts/make-app.sh release." >&2
-                STATUS=1
-                ;;
-        esac
+        ARCHS="$(lipo -archs "$APP/Contents/MacOS/$BINARY" | xargs)"
+        if ! is_universal "$ARCHS"; then
+            echo "error: $BINARY in $APP is not universal (has: $ARCHS). Build with scripts/make-app.sh release." >&2
+            STATUS=1
+        fi
     done
 fi
 
