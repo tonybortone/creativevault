@@ -175,7 +175,8 @@ struct AccentTones {
     static let teal = AccentTones(solid: Theme.accentTealSolid, text: Theme.accentTealText, soft: Theme.accentTealSoft, tint: Theme.accentTealTint)
     static let yellow = AccentTones(solid: Theme.accentYellowSolid, text: Theme.accentYellowText, soft: Theme.accentYellowSoft, tint: Theme.accentYellowTint)
     static let indigo = AccentTones(solid: Theme.accentIndigoSolid, text: Theme.accentIndigoText, soft: Theme.accentIndigoSoft, tint: Theme.accentIndigoTint)
-    static let grey = AccentTones(solid: Theme.textTertiary, text: Theme.textSecondary, soft: Theme.lineStrong, tint: Theme.surfaceCard)
+    /// For a space or kind without an accent of its own.
+    static let neutral = AccentTones(solid: Theme.textTertiary, text: Theme.textSecondary, soft: Theme.lineStrong, tint: Theme.surfaceCard)
 }
 
 // MARK: State

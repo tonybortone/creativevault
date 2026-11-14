@@ -15,7 +15,7 @@ extension SaveKind {
         case .link: .teal
         case .post: .yellow
         case .video: .red
-        case .unknown: .grey
+        case .unknown: .neutral
         }
     }
 
@@ -48,7 +48,7 @@ extension SpaceColour {
         case .yellow: .yellow
         case .red: .red
         case .indigo: .indigo
-        case .grey: .grey
+        case .other: .neutral
         }
     }
 }

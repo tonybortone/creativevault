@@ -1,15 +1,50 @@
 import Foundation
 
-/// Folder colours for spaces, like Finder tags.
-public enum SpaceColour: String, Codable, CaseIterable, Sendable, Hashable {
-    case blue, pink, green, orange, purple, teal, yellow, red, indigo, grey
+/// Folder colours for spaces, like Finder tags: only the nine accent names in
+/// `packages/tokens` (docs/messaging.md, listSpaces).
+public enum SpaceColour: Codable, CaseIterable, Sendable, Hashable {
+    case blue, pink, green, orange, purple, teal, yellow, red, indigo
+    /// Any other name (a newer app's, or the old `grey`): kept as written, shown as neutral.
+    case other(String)
 
-    public var displayName: String { rawValue.capitalized }
+    /// The colours the app offers and writes.
+    public static let allCases: [SpaceColour] = [.blue, .pink, .green, .orange, .purple, .teal, .yellow, .red, .indigo]
 
-    /// Unknown colours from a newer app version fall back to blue.
+    /// Shown where a space has no colour of its own.
+    public static let neutral = SpaceColour.other("")
+
+    public init(rawValue: String) {
+        let name = rawValue.lowercased()
+        self = Self.allCases.first { $0.rawValue == name } ?? .other(rawValue)
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .blue: "blue"
+        case .pink: "pink"
+        case .green: "green"
+        case .orange: "orange"
+        case .purple: "purple"
+        case .teal: "teal"
+        case .yellow: "yellow"
+        case .red: "red"
+        case .indigo: "indigo"
+        case .other(let name): name
+        }
+    }
+
+    public var displayName: String {
+        if case .other = self { return "Neutral" }
+        return rawValue.capitalized
+    }
+
     public init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = SpaceColour(rawValue: raw.lowercased()) ?? .blue
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(rawValue)
     }
 
     /// The colour a new space gets, cycling through the palette.

@@ -46,7 +46,7 @@ struct InspectorView: View {
 
                     InspectorField(label: "Space") {
                         HStack(spacing: 8) {
-                            FolderIcon(colour: model.space(item.spaceFolder)?.colour ?? .grey)
+                            FolderIcon(colour: model.space(item.spaceFolder)?.colour ?? .neutral)
                             Text([model.space(item.spaceFolder)?.name ?? item.spaceFolder, item.subfolder.map { SpaceFolder(name: $0, saveCount: 0).displayName }].compactMap { $0 }.joined(separator: " › "))
                                 .textStyle(.labelRegular)
                                 .foregroundStyle(Theme.textPrimary)

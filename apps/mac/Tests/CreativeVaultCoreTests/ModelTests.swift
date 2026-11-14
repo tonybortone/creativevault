@@ -174,3 +174,31 @@ struct SearchTests {
         #expect(SearchText.matchRanges(in: "Floating nav from linear.app", query: "linear").count == 1)
     }
 }
+
+/// Contract: space colours are only the nine accent names; anything else is kept and shown neutral.
+@Suite("Space colours")
+struct SpaceColourTests {
+    @Test("the app offers exactly the nine accent names from the tokens")
+    func nineNames() {
+        #expect(Set(SpaceColour.allCases.map(\.rawValue)) == ["blue", "green", "orange", "pink", "purple", "red", "teal", "yellow", "indigo"])
+        #expect(!SpaceColour.allCases.map(\.rawValue).contains("grey"))
+    }
+
+    @Test("an old grey or unknown colour is kept as written and is not offered")
+    func unknownKept() throws {
+        let library = try TempLibrary()
+        let store = library.store()
+        let url = library.root.appendingPathComponent("spaces/clients/space.json")
+        var object = try Sample.jsonObject(Data(contentsOf: url))
+        object["colour"] = "grey"
+        try JSONSerialization.data(withJSONObject: object).write(to: url)
+        let space = try #require(store.load().space("clients"))
+        #expect(space.colour == .other("grey"))
+        #expect(space.colour.displayName == "Neutral")
+        var info = space.info
+        info.name = "Clients renamed"
+        try store.updateSpace("clients", info: info)
+        #expect(try Sample.jsonObject(Data(contentsOf: url))["colour"] as? String == "grey")
+        #expect(SpaceColour(rawValue: "Teal") == .teal)
+    }
+}
