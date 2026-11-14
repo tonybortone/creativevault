@@ -60,13 +60,13 @@ struct CommandPalette: View {
                     .accessibilityLabel("Search")
                 Kbd(keys: "esc")
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 20)
             .frame(height: 52)
             Rectangle().fill(Theme.lineHairline).frame(height: 1)
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         if rows.isEmpty {
                             Text("No saves match \u{201C}\(query)\u{201D}")
                                 .textStyle(.labelRegular)
@@ -78,8 +78,8 @@ struct CommandPalette: View {
                             Text(title)
                                 .textStyle(.label)
                                 .foregroundStyle(Theme.textSecondary)
-                                .padding(.horizontal, 10)
-                                .padding(.top, 10)
+                                .padding(.horizontal, 12)
+                                .padding(.top, 12)
                                 .padding(.bottom, 4)
                                 .accessibilityAddTraits(.isHeader)
                             ForEach(sectionRows) { row in
@@ -103,7 +103,7 @@ struct CommandPalette: View {
                     proxy.scrollTo(rows[new].id)
                 }
             }
-            HStack(spacing: 14) {
+            HStack(spacing: 16) {
                 Label("move", systemImage: "arrow.up.arrow.down")
                 Label("open", systemImage: "return")
                 Spacer()
@@ -112,7 +112,7 @@ struct CommandPalette: View {
             .textStyle(.caption)
             .fontWeight(.regular)
             .foregroundStyle(Theme.textTertiary)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 20)
             .frame(height: 36)
             .background(Theme.surfaceRaised)
             .accessibilityHidden(true)
@@ -173,7 +173,7 @@ struct CommandPalette: View {
                 Kbd(keys: "⌥⌘C")
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .frame(height: 38)
         .background(selected ? Theme.surfaceControl : .clear, in: RoundedRectangle(cornerRadius: 10))
         .contentShape(Rectangle())

@@ -18,7 +18,7 @@ struct WebsitesPage: View {
         VStack(spacing: 0) {
             PanelToolbar(title: "Websites") { CaptureButton() }
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 24) {
                     PageHeading(title: "Websites", subtitle: "Every site you saved from. Open one to see everything you took from it.")
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
@@ -31,7 +31,7 @@ struct WebsitesPage: View {
                             .focused($searchFocused)
                             .accessibilityLabel("Search websites")
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 16)
                     .frame(width: 324, height: 36)
                     .background(Theme.surfacePage, in: Capsule())
                     .overlay(Capsule().strokeBorder(searchFocused ? Theme.lineFocus : Theme.lineStrong, lineWidth: searchFocused ? 2 : 1))
@@ -43,13 +43,13 @@ struct WebsitesPage: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 60)
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 190, maximum: 260), spacing: 18, alignment: .top)], alignment: .leading, spacing: 18) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 190, maximum: 260), spacing: 20, alignment: .top)], alignment: .leading, spacing: 20) {
                             ForEach(sites) { WebsiteCard(site: $0) }
                         }
                     }
                 }
                 .padding(.horizontal, 32)
-                .padding(.top, 6)
+                .padding(.top, 8)
                 .padding(.bottom, 32)
             }
         }
@@ -73,9 +73,9 @@ private struct WebsiteCard: View {
                     .textStyle(.caption)
                     .fontWeight(.regular)
                     .foregroundStyle(Theme.textTertiary)
-                    .padding(.top, 2)
+                    .padding(.top, 4)
                     .padding(.bottom, 12)
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     ForEach(site.recent) { item in
                         SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 11)
                             .frame(width: 54, height: 34)
@@ -84,7 +84,7 @@ private struct WebsiteCard: View {
                     }
                 }
             }
-            .padding(14)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(hovering ? Theme.surfaceControl : Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
             .contentShape(RoundedRectangle(cornerRadius: Radius.panel))

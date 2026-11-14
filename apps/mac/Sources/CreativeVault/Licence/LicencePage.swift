@@ -9,17 +9,17 @@ struct LicencePage: View {
     @ViewState private var email = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 24) {
             profile
             licenceCard
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 SectionLabel(title: "This Mac")
                 HStack(spacing: 12) {
                     Image(systemName: "laptopcomputer")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(Host.current().localizedName ?? "This Mac").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
                         Text("Your licence can be used on up to \(Licence.maxMacs) Macs").textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
                     }
@@ -27,7 +27,7 @@ struct LicencePage: View {
                     Button("Restore purchase") { model.dialog = .licenceKey }
                         .buttonStyle(PillButtonStyle(kind: .secondary))
                 }
-                .padding(14)
+                .padding(16)
                 .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
             }
             if !model.isDismissed("no-account") {
@@ -38,7 +38,7 @@ struct LicencePage: View {
 
     @ViewBuilder
     private var profile: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 16) {
             Avatar(name: model.config.profileName ?? "")
             if editingProfile {
                 VStack(spacing: 8) {
@@ -55,7 +55,7 @@ struct LicencePage: View {
                 .buttonStyle(PillButtonStyle(kind: .primary))
                 .keyboardShortcut(.defaultAction)
             } else {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(model.config.profileName ?? "Add your name").textStyle(.callout).foregroundStyle(Theme.textPrimary)
                     Text("\(model.config.profileEmail ?? "No email") · used only for your receipt")
                         .textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
@@ -69,13 +69,13 @@ struct LicencePage: View {
                 .buttonStyle(PillButtonStyle(kind: .secondary))
             }
         }
-        .padding(14)
+        .padding(16)
         .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
     }
 
     @ViewBuilder
     private var licenceCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline) {
                 Text(statusTitle).textStyle(.label).foregroundStyle(Theme.textPrimary)
                 Spacer()
@@ -89,7 +89,7 @@ struct LicencePage: View {
                 ForEach(["Unlimited saves", "Motion capture", "AI connections", "All 1.x updates", "Up to \(Licence.maxMacs) Macs"], id: \.self) { CheckLine(text: $0) }
             }
             if model.licenceStatus != .licensed {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Button("Unlock for \(Licence.price)") { model.dialog = .licenceKey }
                         .buttonStyle(PillButtonStyle(kind: .primary))
                     Button { model.dialog = .licenceKey } label: { Label("I have a licence key", systemImage: "key") }
@@ -97,7 +97,7 @@ struct LicencePage: View {
                 }
             }
         }
-        .padding(18)
+        .padding(20)
         .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: Radius.panel))
         .overlay(RoundedRectangle(cornerRadius: Radius.panel).strokeBorder(Theme.lineStrong))
     }

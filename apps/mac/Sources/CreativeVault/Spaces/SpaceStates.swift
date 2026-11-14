@@ -8,15 +8,15 @@ struct EmptySpaceView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 14) {
+            HStack(spacing: 16) {
                 FolderIcon(colour: space.colour, size: 40)
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text(space.name).textStyle(.title).foregroundStyle(Theme.textPrimary).accessibilityAddTraits(.isHeader)
                     Text("Empty · new space").textStyle(.callout).foregroundStyle(Theme.textTertiary)
                 }
             }
             .padding(.horizontal, 32)
-            .padding(.top, 6)
+            .padding(.top, 8)
 
             Spacer()
             NothingSavedYet(space: space)
@@ -32,9 +32,9 @@ struct NothingSavedYet: View {
     var space: Space?
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             EmptyTilesIllustration()
-                .padding(.bottom, 26)
+                .padding(.bottom, 28)
             Text("Nothing saved here yet")
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
@@ -44,7 +44,7 @@ struct NothingSavedYet: View {
                 .fontWeight(.regular)
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Button { model.startCapture() } label: { Label("Capture from a website", systemImage: "scope") }
                     .buttonStyle(PillButtonStyle(kind: .primary))
                 Button { model.importWithPanel(into: space) } label: { Label("Import files", systemImage: "square.and.arrow.down") }
@@ -59,7 +59,7 @@ struct NothingSavedYet: View {
             .textStyle(.caption)
             .fontWeight(.regular)
             .foregroundStyle(Theme.textTertiary)
-            .padding(.top, 18)
+            .padding(.top, 20)
         }
         .frame(maxWidth: .infinity)
     }
@@ -67,7 +67,7 @@ struct NothingSavedYet: View {
 
 /// Three blank tiles with kind icons. No pictures that could pass for saves.
 struct EmptyTilesIllustration: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cvReduceMotion) private var reduceMotion
     @ViewState private var appeared = false
 
     var body: some View {
@@ -111,7 +111,7 @@ struct DropZoneView: View {
                 .fill(Theme.accentBlueTint)
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 .strokeBorder(Theme.accentBlueSolid, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-            VStack(spacing: 14) {
+            VStack(spacing: 16) {
                 Image(systemName: "square.and.arrow.down")
                     .font(.system(size: 26, weight: .medium))
                     .foregroundStyle(Theme.markWhite)
@@ -141,7 +141,7 @@ struct FolderMissingView: View {
         VStack(spacing: 0) {
             PanelToolbar(title: "All saves")
             Spacer()
-            VStack(spacing: 14) {
+            VStack(spacing: 16) {
                 DialogIcon(symbol: "icloud.slash", tones: .orange, size: 64)
                     .padding(.bottom, 4)
                 Text("We can\u{2019}t find your library")
@@ -153,13 +153,13 @@ struct FolderMissingView: View {
                     .textStyle(.body)
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Button { findFolder() } label: { Label("Find the folder…", systemImage: "magnifyingglass") }
                         .buttonStyle(PillButtonStyle(kind: .primary))
                     Button("Start a new library") { startNew() }
                         .buttonStyle(PillButtonStyle(kind: .secondary))
                 }
-                .padding(.top, 6)
+                .padding(.top, 8)
                 Text("Nothing is deleted. Nothing changes until you choose.")
                     .textStyle(.caption)
                     .fontWeight(.regular)

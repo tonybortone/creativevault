@@ -10,7 +10,7 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             PanelToolbar(title: "Settings")
             HStack(alignment: .top, spacing: 28) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     ForEach(SettingsPage.allCases) { item in
                         SettingsNavItem(page: item, selected: item == page)
                     }
@@ -36,7 +36,7 @@ struct SettingsView: View {
             }
             .padding(.leading, 28)
             .padding(.trailing, 36)
-            .padding(.top, 2)
+            .padding(.top, 4)
         }
     }
 }
@@ -51,7 +51,7 @@ private struct SettingsNavItem: View {
         Button {
             withCVAnimation { model.route = .settings(page) }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: page.symbol)
                     .font(.system(size: 13, weight: .medium))
                     .frame(width: 16)
@@ -60,8 +60,8 @@ private struct SettingsNavItem: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             .background(selected ? Theme.surfaceCard : (hovering ? Theme.surfaceRaised : .clear), in: RoundedRectangle(cornerRadius: 10))
             .contentShape(RoundedRectangle(cornerRadius: 10))
             .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 10))
@@ -78,11 +78,11 @@ private struct SettingsGroup<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             SectionLabel(title: title)
             SettingsCard { content }
         }
-        .padding(.bottom, 22)
+        .padding(.bottom, 24)
     }
 }
 
@@ -196,7 +196,7 @@ private struct StorageSettings: View {
                     action: { model.updateSettings { $0.storageLimitGB = nextLimit($0.storageLimitGB) } },
                     onClose: { model.dismiss("storage-full") }
                 )
-                .padding(.bottom, 22)
+                .padding(.bottom, 24)
             }
             SettingsGroup(title: "Library") {
                 SettingsRow(title: "Location", subtitle: model.libraryDisplayName) {
@@ -331,14 +331,14 @@ private struct CopyForAISettingsPage: View {
                     ), label: "Copy as")
                 }
             }
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 SectionLabel(title: "What gets copied")
                 Text(previewText)
                     .font(CVFonts.mono(size: 13, weight: .regular))
                     .foregroundStyle(Theme.textPrimary)
                     .lineSpacing(5)
                     .textSelection(.enabled)
-                    .padding(14)
+                    .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
                     .accessibilityLabel("Example of what gets copied")
@@ -431,7 +431,7 @@ struct ConnectAIDialog: View {
                             .frame(width: 32, height: 32)
                             .background(Theme.surfaceInverse, in: RoundedRectangle(cornerRadius: 8))
                             .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 1) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(app.name).textStyle(.label).foregroundStyle(Theme.textPrimary)
                             Text(app.domain).textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
                         }
@@ -441,11 +441,11 @@ struct ConnectAIDialog: View {
                             .fontWeight(.regular)
                             .foregroundStyle(app == highlighted ? Theme.accentBlueText : Theme.textTertiary)
                     }
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 12)
                     if index < AIApp.allCases.count - 1 { Rectangle().fill(Theme.lineHairline).frame(height: 1) }
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
             .padding(.bottom, 16)
             Text("The CreativeVault MCP server is read only by default and runs on this Mac. It is not built yet.")

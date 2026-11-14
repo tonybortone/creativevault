@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 /// Setup flow on first launch, then the library window.
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @ViewState private var window: NSWindow?
 
     var body: some View {
@@ -19,6 +20,7 @@ struct RootView: View {
             }
         }
         .background(WindowAccessor { window = $0 })
+        .environment(\.cvReduceMotion, systemReduceMotion || Motion.forcedReduce)
         .onAppear { model.applyAppearance() }
         .onChange(of: model.config.setupComplete, initial: true) { _, done in
             resize(window, forLibrary: done)
@@ -35,7 +37,7 @@ struct RootView: View {
         guard let window else { return }
         window.isMovableByWindowBackground = true
         window.titlebarAppearsTransparent = true
-        let size = forLibrary ? NSSize(width: 1280, height: 800) : NSSize(width: 880, height: 600)
+        let size = forLibrary ? (model.launchWindowSize ?? NSSize(width: 1280, height: 800)) : NSSize(width: 880, height: 600)
         if forLibrary {
             window.styleMask.insert(.resizable)
         } else {
@@ -102,7 +104,7 @@ struct WindowAccessor: NSViewRepresentable {
 /// The library window: sidebar on the raised surface, pages in a rounded panel.
 struct MainView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cvReduceMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var model = model
@@ -125,6 +127,7 @@ struct MainView: View {
 /// The white panel that holds every page.
 struct ContentPanel: View {
     @Environment(AppModel.self) private var model
+    @Namespace private var hero
     @ViewState private var dropTargeted = false
     @ViewState private var dropCount = 0
 
@@ -132,10 +135,11 @@ struct ContentPanel: View {
         ZStack {
             Theme.surfacePage
             page
+                .environment(\.heroNamespace, hero)
             if dropTargeted, model.libraryState == .ready {
                 DropZoneView(count: dropCount, destination: dropDestinationName)
                     .padding(.top, 60)
-                    .padding([.horizontal, .bottom], 14)
+                    .padding([.horizontal, .bottom], 16)
                     .cvTransition(.bottom)
             }
         }
@@ -163,9 +167,10 @@ struct ContentPanel: View {
             FolderMissingView(lastSeen: nil)
         case .ready:
             if let item = model.openItem {
+                // Grows from its card (heroGeometry); the rest fades in around it.
                 SaveDetailView(item: item)
                     .id(item.id)
-                    .cvTransition(.trailing)
+                    .transition(.opacity)
             } else {
                 switch model.route {
                 case .library(.content):
@@ -268,7 +273,7 @@ struct ToastStack: View {
                     .cvTransition(.bottom)
             }
         }
-        .padding(.bottom, 22)
+        .padding(.bottom, 24)
     }
 }
 
@@ -277,7 +282,7 @@ struct ToastView: View {
     let onClose: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(tint)
@@ -297,7 +302,7 @@ struct ToastView: View {
             .accessibilityLabel("Close")
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
         .background(Theme.surfaceToast, in: Capsule())
         .shadow(color: Shadows.floatColor, radius: 10, y: 4)
         .accessibilityElement(children: .contain)

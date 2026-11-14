@@ -7,7 +7,7 @@ struct KindTag: View {
     @ViewState private var hovering = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Image(systemName: kind.symbol)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(kind.tones.solid)
@@ -16,8 +16,8 @@ struct KindTag: View {
                 .textStyle(.caption)
                 .foregroundStyle(kind.tones.text)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .background(kind.tones.tint, in: RoundedRectangle(cornerRadius: 10))
         .overlay { if hovering { RoundedRectangle(cornerRadius: 10).strokeBorder(kind.tones.soft) } }
         .onHover { hovering = $0 }
@@ -61,7 +61,7 @@ struct PillPicker<Value: Hashable>: View {
     var label: String
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             ForEach(options, id: \.0) { value, title in
                 Pill(title: title, isSelected: selection == value, size: .small) {
                     withCVAnimation { selection = value }
@@ -89,13 +89,13 @@ struct SegmentedSwitch<Value: Hashable>: View {
     @Namespace private var pill
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             ForEach(segments, id: \.value) { segment in
                 let selected = segment.value == selection
                 Button {
                     withCVAnimation { selection = segment.value }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         if let symbol = segment.symbol {
                             Image(systemName: symbol)
                                 .font(.system(size: large ? 14 : 13, weight: .medium))
@@ -127,7 +127,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(3)
+        .padding(4)
         .background(Theme.surfaceCard, in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.lineHairline))
         .accessibilityElement(children: .contain)
@@ -156,12 +156,12 @@ struct StatusBadge: View {
     var tones: AccentTones = .green
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Circle().fill(tones.solid).frame(width: 6, height: 6).accessibilityHidden(true)
             Text(title).textStyle(.caption).foregroundStyle(tones.text)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
         .background(tones.tint, in: Capsule())
         .accessibilityElement(children: .combine)
     }
@@ -174,7 +174,7 @@ struct TickBar: View {
     var ticks = 40
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             ForEach(0..<ticks, id: \.self) { index in
                 RoundedRectangle(cornerRadius: 1)
                     .fill(Double(index) / Double(ticks) < value ? tones.solid : Theme.lineHairline)

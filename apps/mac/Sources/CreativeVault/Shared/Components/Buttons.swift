@@ -22,7 +22,7 @@ private struct PillButtonBody: View {
     @ViewState private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isFocused) private var isFocused
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cvReduceMotion) private var reduceMotion
 
     /// Hover and keyboard focus look the same (CLAUDE.md: hover actions also on focus).
     private var active: Bool { hovering || isFocused }

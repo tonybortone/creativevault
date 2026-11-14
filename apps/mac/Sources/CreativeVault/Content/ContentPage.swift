@@ -33,7 +33,7 @@ struct ContentPage: View {
                     .buttonStyle(PillButtonStyle(kind: .primary))
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 24) {
                     PageHeading(title: "Content", subtitle: "Posts, articles and videos you saved as ideas, by platform")
                     SegmentedSwitch(
                         segments: [
@@ -59,7 +59,7 @@ struct ContentPage: View {
                         }
                     }
                     if shown.isEmpty {
-                        VStack(spacing: 10) {
+                        VStack(spacing: 12) {
                             Text(tab == .written ? "No posts yet" : "No videos yet")
                                 .textStyle(.headline).foregroundStyle(Theme.textPrimary)
                             Text("Paste a link from X, Substack, LinkedIn, Threads, Instagram, YouTube or TikTok.")
@@ -75,13 +75,13 @@ struct ContentPage: View {
                             ForEach(shown) { PostRow(item: $0) }
                         }
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 16, alignment: .top)], spacing: 22) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 16, alignment: .top)], spacing: 24) {
                             ForEach(shown) { VideoTile(item: $0) }
                         }
                     }
                 }
                 .padding(.horizontal, 32)
-                .padding(.top, 6)
+                .padding(.top, 8)
                 .padding(.bottom, 32)
             }
         }
@@ -100,7 +100,7 @@ private struct PlatformCard: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Group {
                     if let symbol {
                         Image(systemName: symbol)
@@ -117,14 +117,14 @@ private struct PlatformCard: View {
                     }
                 }
                 .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary)
                     Text(subtitle).textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity)
             .background(selected ? Theme.surfacePage : (hovering ? Theme.surfaceControl : Theme.surfaceCard), in: RoundedRectangle(cornerRadius: Radius.control))
             .overlay { if selected { RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Theme.lineStrong) } }
@@ -150,16 +150,16 @@ private struct PostRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 16) {
             Button { model.open(item) } label: {
-                HStack(spacing: 14) {
+                HStack(spacing: 16) {
                     SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 16)
                         .frame(width: 50, height: 50)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.lineHairline))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.title).textStyle(.body).fontWeight(.regular).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             Favicon(url: item.faviconURL, domain: item.domain)
                             Text(meta).textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
                         }
@@ -210,8 +210,8 @@ private struct VideoTile: View {
                         Text(Duration.seconds(duration / 1000).formatted(.time(pattern: .minuteSecond)))
                             .font(CVFonts.mono(size: 12))
                             .foregroundStyle(Theme.textOnToast)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
                             .background(Theme.surfaceToast, in: RoundedRectangle(cornerRadius: 6))
                             .padding(8)
                     }
@@ -245,7 +245,7 @@ struct AddPostDialog: View {
             CVTextField(placeholder: "https://", text: $link, focused: focus)
                 .focused($focus)
                 .onSubmit(submit)
-                .padding(.bottom, 14)
+                .padding(.bottom, 16)
             if !model.snapshot.spaces.isEmpty {
                 Picker("Save to", selection: $spaceFolder) {
                     ForEach(model.snapshot.spaces) { space in
@@ -255,7 +255,7 @@ struct AddPostDialog: View {
                 .pickerStyle(.menu)
                 .padding(.bottom, 20)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Spacer()
                 Button("Cancel") { withCVAnimation { model.dialog = nil } }
                     .buttonStyle(PillButtonStyle(kind: .secondary))

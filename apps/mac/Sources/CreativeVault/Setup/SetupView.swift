@@ -6,7 +6,7 @@ import SwiftUI
 /// save from Chrome arrives live on the last one.
 struct SetupView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cvReduceMotion) private var reduceMotion
     @ViewState private var step: Step = .library
     @ViewState private var forward = true
     @ViewState private var customFolder: URL?
@@ -43,9 +43,10 @@ struct SetupView: View {
 
     private var transition: AnyTransition {
         if reduceMotion { return .opacity }
+        // A calm push: the next screen comes in a short way from the side it continues to.
         return .asymmetric(
-            insertion: .opacity.combined(with: .offset(x: forward ? 40 : -40)),
-            removal: .opacity.combined(with: .offset(x: forward ? -40 : 40))
+            insertion: .opacity.combined(with: .offset(x: forward ? 48 : -48)),
+            removal: .opacity.combined(with: .offset(x: forward ? -48 : 48))
         )
     }
 
@@ -62,7 +63,7 @@ struct SetupView: View {
 
     private var libraryStep: some View {
         VStack(spacing: 0) {
-            AppIconView(size: 72, mono: true).padding(.bottom, 26)
+            AppIconView(size: 72, mono: true).padding(.bottom, 28)
             Text("Welcome to CreativeVault")
                 .textStyle(.title)
                 .foregroundStyle(Theme.textPrimary)
@@ -76,11 +77,11 @@ struct SetupView: View {
                 .frame(width: 440)
                 .help(libraryURL.standardizedFileURL.path)
                 .accessibilityLabel("Your library lives in \(AppPaths.displayName(for: libraryURL))")
-                .padding(.bottom, 22)
+                .padding(.bottom, 24)
             Button("Get started", action: start)
                 .buttonStyle(PillButtonStyle(kind: .primary))
                 .keyboardShortcut(.defaultAction)
-                .padding(.bottom, 14)
+                .padding(.bottom, 16)
             Button("Choose another folder", action: chooseFolder)
                 .buttonStyle(.plain)
                 .textStyle(.caption)
@@ -92,7 +93,7 @@ struct SetupView: View {
                     .foregroundStyle(Theme.accentRedText)
                     .multilineTextAlignment(.center)
                     .frame(width: 440)
-                    .padding(.top, 14)
+                    .padding(.top, 16)
             }
             if !BuildInfo.isOwnerBuild {
                 Text("Free for your first \(Licence.freeSaves) saves")
@@ -113,13 +114,13 @@ struct SetupView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     NumberedLine(number: 1) { Text("Click Add to Chrome, then Add extension") }
                     NumberedLine(number: 2) {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 12) {
                             Text("Pin CreativeVault to the toolbar")
                             Image(systemName: "puzzlepiece.extension").accessibilityHidden(true)
                         }
                     }
                     NumberedLine(number: 3) {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 12) {
                             Text("On any page, press")
                             Kbd(keys: Kbd.chromePicker)
                             Text("or the key you set in Chrome").foregroundStyle(Theme.textTertiary)
@@ -178,12 +179,13 @@ struct SetupView: View {
 
     private var firstSaveStep: some View {
         StepPage(title: arrived == nil ? "Try your first save" : "Your first save is in", subtitle: "") {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 24) {
                 if let item = arrived {
+                    // Lands with a small settle: the app spring overshoots a touch from 90 percent.
                     FirstSaveCard(item: item)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
                 } else {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 12) {
                         Text("Open any website and press")
                         Kbd(keys: Kbd.chromePicker, large: true)
                     }
@@ -222,7 +224,7 @@ struct SetupView: View {
     private var bottomBar: some View {
         VStack(spacing: 0) {
             Rectangle().fill(Theme.lineHairline).frame(height: 1)
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 ProgressDots(current: step.rawValue, total: Step.allCases.count)
                 Spacer()
                 Button("Back") { go(to: Step(rawValue: step.rawValue - 1) ?? .library, forward: false) }
@@ -282,7 +284,7 @@ private struct FirstSaveCard: View {
     let item: SavedItem
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             SaveArtboard(item: item)
                 .overlay(alignment: .bottom) { CardBottomRow(item: item) }
             .frame(width: 340, height: 255)
@@ -356,7 +358,7 @@ private struct ProgressDots: View {
     let total: Int
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             ForEach(1...total, id: \.self) { index in
                 Capsule()
                     .fill(index <= current ? Theme.textPrimary : Theme.lineStrong)
@@ -366,7 +368,7 @@ private struct ProgressDots: View {
                 .textStyle(.caption)
                 .fontWeight(.regular)
                 .foregroundStyle(Theme.textSecondary)
-                .padding(.leading, 6)
+                .padding(.leading, 8)
         }
         .cvAnimation(value: current)
         .accessibilityElement(children: .ignore)

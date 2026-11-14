@@ -12,21 +12,21 @@ struct TrialEndedDialog: View {
             Text("You\u{2019}ve used your \(Licence.freeSaves) free saves")
                 .textStyle(.headline)
                 .foregroundStyle(Theme.textPrimary)
-                .padding(.bottom, 10)
+                .padding(.bottom, 12)
             Text("Everything you saved stays here. You can still open, search and copy it. Unlock to keep saving.")
                 .textStyle(.labelRegular)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 16)
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 CheckLine(text: "Unlimited saves and motion capture")
                 CheckLine(text: "Connect Claude, ChatGPT and more")
             }
-            .padding(14)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.control))
             .padding(.bottom, 16)
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Spacer()
                 Button("Not now") { withCVAnimation { model.dialog = nil } }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
@@ -36,7 +36,7 @@ struct TrialEndedDialog: View {
                     .keyboardShortcut(.defaultAction)
                     .focused($focus)
             }
-            .padding(.bottom, 14)
+            .padding(.bottom, 16)
             Text("One payment, no subscription")
                 .textStyle(.caption)
                 .fontWeight(.regular)
@@ -72,7 +72,7 @@ struct LicenceKeyDialog: View {
         DialogCard(width: 420) {
             DialogIcon(symbol: "key", tones: .blue).padding(.bottom, 16)
             Text("Enter your licence key")
-                .textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 10)
+                .textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 12)
             Text("Your key arrives by email after you pay \(Licence.price) once. It works on up to \(Licence.maxMacs) Macs.")
                 .textStyle(.labelRegular).foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -80,16 +80,16 @@ struct LicenceKeyDialog: View {
             CVTextField(placeholder: "Licence key", text: $key, focused: focus)
                 .focused($focus)
                 .onSubmit(activate)
-                .padding(.bottom, 10)
+                .padding(.bottom, 12)
             if let error {
                 Text(error)
                     .textStyle(.caption)
                     .foregroundStyle(Theme.accentRedText)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 12)
                     .accessibilityAddTraits(.updatesFrequently)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Spacer()
                 Button("Cancel") { withCVAnimation { model.dialog = nil } }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
@@ -99,7 +99,7 @@ struct LicenceKeyDialog: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(checking || key.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .padding(.top, 6)
+            .padding(.top, 8)
         }
         .onAppear { focus = true }
     }

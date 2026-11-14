@@ -30,7 +30,9 @@ Library, space, Recent, Starred, Content, Websites and Search all have honest em
 
 The sample library in `Tests/CreativeVaultCoreTests/Fixtures` is only for the tests. The app never bundles or loads it.
 
-Options for development: `--library <path>` preselects a folder in step 1 of setup (handy to keep test runs out of iCloud Drive), `--reset-setup` shows the setup flow again.
+Options for development: `--library <path>` preselects a folder in step 1 of setup (handy to keep test runs out of iCloud Drive), `--reset-setup` shows the setup flow again, `--window-size 1040x680` opens the library window at that size (1040 by 680 is the smallest), and `--reduce-motion` applies the reduced motion path (120 ms fades, no shimmer, no card growth) as if macOS asked for it.
+
+Motion all comes from `Motion` in `Shared/DesignSystem/Tokens.swift`: one spring (stiffness 300, damping 30) and a 120 ms fade for reduced motion. New saves spring into the grid while the others make room, a card grows into its detail view and back (Escape closes), cards lift and scale their artboard a little on hover or keyboard focus, the sidebar selection and the List, Grid, Stack highlight slide, toasts slide in and out, a downloading save has a quiet shimmer, and setup moves with a short push and lands the first save with a small settle. Spacing and padding are on the 4 px grid, and no text is under 12 pt.
 
 Per Mac files live in `~/Library/Application Support/CreativeVault` (`config.json`, `extension.json`, `licence.lock`). Set `CREATIVEVAULT_SUPPORT_DIR=<folder>` to use another folder, for example while testing, and `CREATIVEVAULT_HOME=<folder>` so the Chrome host manifest the app writes goes under that folder instead of your real Chrome setup.
 

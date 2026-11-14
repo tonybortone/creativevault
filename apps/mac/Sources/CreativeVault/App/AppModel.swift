@@ -155,6 +155,8 @@ final class AppModel {
 
     /// Folder chosen on the command line with `--library <path>`, offered in setup.
     let suggestedLibrary: URL?
+    /// Library window size from `--window-size <width>x<height>`, for checking small and large windows.
+    let launchWindowSize: CGSize?
 
     init(configStore: AppConfigStore = AppConfigStore(), licenceStore: LicenceStore = .live(), launch: LaunchOptions = .current) {
         self.configStore = configStore
@@ -164,6 +166,8 @@ final class AppModel {
         self.config = config
         self.licence = licenceStore.load()
         self.suggestedLibrary = launch.library
+        self.launchWindowSize = launch.windowSize
+        Motion.forcedReduce = launch.reduceMotion
         applyAppearance()
         if config.setupComplete, let url = config.libraryURL {
             openLibrary(at: url)
@@ -278,7 +282,12 @@ final class AppModel {
             let usage = store.diskUsage()
             await MainActor.run { [weak self] in
                 guard let self, generation == self.reloadGeneration else { return }
-                self.snapshot = snapshot
+                // Later changes animate: a new save springs in and the others make room.
+                if self.snapshot.items.isEmpty {
+                    self.snapshot = snapshot
+                } else {
+                    withCVAnimation { self.snapshot = snapshot }
+                }
                 self.searchIndex = index
                 self.manifest = manifest
                 self.diskUsage = usage
@@ -797,10 +806,14 @@ final class AppModel {
 }
 
 /// Command line options for development: `--library <path>` preselects a folder in setup,
-/// `--reset-setup` shows the setup flow again. The app never ships or loads sample content.
+/// `--reset-setup` shows the setup flow again, `--window-size 1040x680` sizes the library
+/// window, `--reduce-motion` applies the reduced motion path as if macOS asked for it.
+/// The app never ships or loads sample content.
 struct LaunchOptions {
     var library: URL?
     var resetSetup = false
+    var windowSize: CGSize?
+    var reduceMotion = false
 
     static var current: LaunchOptions {
         var options = LaunchOptions()
@@ -809,6 +822,11 @@ struct LaunchOptions {
             options.library = URL(fileURLWithPath: (args[index + 1] as NSString).expandingTildeInPath, isDirectory: true)
         }
         options.resetSetup = args.contains("--reset-setup")
+        options.reduceMotion = args.contains("--reduce-motion")
+        if let index = args.firstIndex(of: "--window-size"), index + 1 < args.count {
+            let parts = args[index + 1].split(separator: "x").compactMap { Double($0) }
+            if parts.count == 2 { options.windowSize = CGSize(width: max(1040, parts[0]), height: max(680, parts[1])) }
+        }
         return options
     }
 }

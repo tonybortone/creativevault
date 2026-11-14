@@ -4,15 +4,20 @@ import SwiftUI
 /// Sidebar: search, Library, the Spaces tree, the trial card and Settings.
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
+    @Namespace private var selection
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        content.environment(\.sidebarNamespace, selection)
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 4) {
             // Room for the window controls, 20 px from the top left.
             Color.clear.frame(height: 24)
             Spacer().frame(height: 10)
             SearchFieldButton()
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     SidebarLabel(title: "Library")
                     SidebarItem(title: "All saves", symbol: "square.grid.2x2", tint: Theme.accentBlueSolid, count: model.snapshot.items.count, route: .library(.all))
                     SidebarItem(title: "Recent", symbol: "clock", tint: Theme.accentBlueSolid, count: model.snapshot.count(.recent), route: .library(.recent))
@@ -35,7 +40,7 @@ struct SidebarView: View {
             SidebarItem(title: "Settings", symbol: "gearshape", tint: Theme.textSecondary, count: nil, route: .settings(.general), matchesAnySettings: true)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 14)
+        .padding(.vertical, 16)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Sidebar")
     }
@@ -55,8 +60,8 @@ private struct SidebarLabel<Trailing: View>: View {
             trailing
         }
         .padding(.horizontal, 8)
-        .padding(.top, 18)
-        .padding(.bottom, 6)
+        .padding(.top, 20)
+        .padding(.bottom, 8)
     }
 }
 
@@ -141,11 +146,11 @@ struct SidebarItem: View {
                         .accessibilityLabel(Formatting.saves(count))
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             .background {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 10).fill(Theme.surfaceSelected).hairlineShadow()
+                    RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSelected).hairlineShadow().sidebarSelectionGeometry()
                 } else if hovering {
                     RoundedRectangle(cornerRadius: 10).fill(Theme.surfaceControl.opacity(0.6))
                 }
@@ -162,7 +167,7 @@ struct SidebarItem: View {
 /// A space in the tree, with its folders when open. Files dropped on it are saved there.
 private struct SpaceTreeRow: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let space: Space
     @ViewState private var hovering = false
     @ViewState private var dropTargeted = false
@@ -178,7 +183,7 @@ private struct SpaceTreeRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Button {
                     withCVAnimation {
@@ -236,7 +241,7 @@ private struct SpaceTreeRow: View {
                     RoundedRectangle(cornerRadius: 8).fill(Theme.accentBlueTint)
                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accentBlueSolid))
                 } else if isSelected {
-                    RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSelected).hairlineShadow()
+                    RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSelected).hairlineShadow().sidebarSelectionGeometry()
                 } else if hovering {
                     RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceControl.opacity(0.6))
                 }
@@ -290,7 +295,7 @@ private struct FolderTreeRow: View {
             .frame(height: 32)
             .background {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSelected).hairlineShadow()
+                    RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSelected).hairlineShadow().sidebarSelectionGeometry()
                 } else if hovering {
                     RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceControl.opacity(0.6))
                 }
@@ -345,7 +350,7 @@ private struct TrialCard: View {
     }
 
     private func card(title: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary)
             Button("Unlock for \(Licence.price)") {
                 model.route = .settings(.licence)

@@ -21,6 +21,7 @@ struct SaveDetailView: View {
             }
             HStack(alignment: .top, spacing: 0) {
                 main
+                    .heroGeometry(item.id)
                     .padding(.leading, 28)
                     .padding(.trailing, 28)
                     .padding(.bottom, 24)
@@ -35,6 +36,14 @@ struct SaveDetailView: View {
         }
         .onExitCommand { model.closeDetail() }
         .onDeleteCommand { model.requestDelete(item) }
+        .background {
+            // Escape closes even when nothing has keyboard focus; dialogs and search keep theirs.
+            Button("Close") { model.closeDetail() }
+                .keyboardShortcut(.cancelAction)
+                .disabled(model.dialog != nil || model.isSearchOpen)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
     }
 
     @ViewBuilder
@@ -72,7 +81,7 @@ struct PreviewCard: View {
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .overlay(alignment: .topTrailing) {
             IconButton(symbol: "arrow.up.right.square", label: "Open on \(item.domain)", floating: true) { model.openSource(item) }
-                .padding(14)
+                .padding(16)
         }
     }
 }
@@ -89,8 +98,8 @@ private struct SectionDetail: View {
     private var hasCode: Bool { item.htmlURL != nil || item.cssURL != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
                 Pill(title: "Preview", isSelected: tab == .preview, size: .small) { withCVAnimation { tab = .preview } }
                 Pill(title: "Code", isSelected: tab == .code, size: .small) { withCVAnimation { tab = .code } }
                     .disabled(!hasCode)
@@ -138,8 +147,8 @@ struct CodeBlock: View {
                 Button { model.copyText(code, confirmation: "\(title) copied") } label: { Label("Copy", systemImage: "doc.on.doc") }
                     .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             Rectangle().fill(Theme.lineHairline).frame(height: 1)
             ScrollView(.horizontal) {
                 Text(code)
@@ -147,7 +156,7 @@ struct CodeBlock: View {
                     .foregroundStyle(Theme.textPrimary)
                     .textSelection(.enabled)
                     .lineSpacing(3)
-                    .padding(14)
+                    .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -180,7 +189,7 @@ private struct FontDetail: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(Formatting.plural(fonts.count, "font")) on \(item.domain)")
@@ -193,7 +202,7 @@ private struct FontDetail: View {
                     Spacer()
                     IconButton(symbol: "arrow.up.right.square", label: "Open on \(item.domain)") { model.openSource(item) }
                 }
-                .padding(.bottom, 6)
+                .padding(.bottom, 8)
                 if !model.isDismissed("fonts-licence") {
                     Banner(
                         style: .warning,
@@ -211,7 +220,7 @@ private struct FontDetail: View {
                     FontRow(item: item, font: font)
                 }
             }
-            .padding(.top, 2)
+            .padding(.top, 4)
         }
     }
 }
@@ -234,14 +243,14 @@ private struct FontRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 16) {
             Text("Aa")
                 .font(.custom(font.family, size: 26).weight(.medium))
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: 56, height: 56)
                 .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.control))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(font.family).textStyle(.callout).foregroundStyle(Theme.textPrimary)
                 if !detail.isEmpty {
                     Text(detail).textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
@@ -314,14 +323,14 @@ private struct ColourDetail: View {
                 if colours.isEmpty {
                     PreviewCard(item: item).frame(height: 360)
                 } else {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 14) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: 4), spacing: 16) {
                         ForEach(Array(colours.enumerated()), id: \.offset) { _, colour in
                             Swatch(colour: colour)
                         }
                     }
                 }
             }
-            .padding(.top, 2)
+            .padding(.top, 4)
         }
     }
 }
@@ -353,7 +362,7 @@ private struct Swatch: View {
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Theme.textPrimary)
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 8)
                             .background(Theme.surfacePage, in: Capsule())
                             .floatShadow()
                     }
@@ -365,7 +374,7 @@ private struct Swatch: View {
                             Text(colour.hex.uppercased()).font(CVFonts.mono(size: 12))
                         }
                         .foregroundStyle(label)
-                        .padding(10)
+                        .padding(12)
                     }
                 }
                 .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
