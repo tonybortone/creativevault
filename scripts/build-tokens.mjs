@@ -1,6 +1,7 @@
 // Generates CSS and Swift from packages/tokens/tokens.json.
 // Run: node scripts/build-tokens.mjs           writes packages/tokens/dist
 //      node scripts/build-tokens.mjs --check   fails if dist is out of date
+// Both fail, and write nothing, when a text colour is under 4.5 on a surface it sits on.
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,47 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tokens = JSON.parse(readFileSync(join(root, 'packages/tokens/tokens.json'), 'utf8'));
 const out = join(root, 'packages/tokens/dist');
 const checkOnly = process.argv.includes('--check');
+
+// Contrast: every text colour must reach WCAG AA (4.5) on every surface it can sit on,
+// in light and in dark. The rules are in docs/design.md, section Contrast.
+const MIN_CONTRAST = 4.5;
+const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const luminance = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => linear(parseInt(hex.slice(i, i + 2), 16) / 255));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+const hues = [...new Set(Object.keys(tokens.theme).filter((n) => n.startsWith('accent/')).map((n) => n.split('/')[1]))];
+const neutralSurfaces = ['surface/page', 'surface/raised', 'surface/card', 'surface/control', 'surface/selected'];
+const tints = hues.map((h) => `accent/${h}/tint`);
+const softs = hues.map((h) => `accent/${h}/soft`);
+const textOn = {
+  'text/primary': [...neutralSurfaces, ...tints, ...softs],
+  'text/secondary': [...neutralSurfaces, ...tints, ...softs],
+  'text/tertiary': [...neutralSurfaces, ...tints],
+  'text/on-inverse': ['surface/inverse'],
+  ...Object.fromEntries(hues.map((h) => [`accent/${h}/text`, [...neutralSurfaces, `accent/${h}/tint`, `accent/${h}/soft`]])),
+};
+const pairs = [];
+for (const mode of ['light', 'dark']) {
+  for (const [text, surfaces] of Object.entries(textOn)) {
+    for (const surface of surfaces) {
+      const fg = tokens.theme[text]?.[mode];
+      const bg = tokens.theme[surface]?.[mode];
+      if (!fg || !bg) throw new Error(`Missing token for the contrast check: ${fg ? surface : text}`);
+      pairs.push({ mode, text, surface, fg, bg, ratio: contrast(fg, bg) });
+    }
+  }
+}
+const low = pairs.filter((p) => p.ratio < MIN_CONTRAST);
+if (low.length) {
+  for (const p of low) console.error(`${p.mode}: ${p.text} ${p.fg} on ${p.surface} ${p.bg} is ${p.ratio.toFixed(2)}`);
+  console.error(`${low.length} of ${pairs.length} text and surface pairs are under ${MIN_CONTRAST}. Change the text colour in packages/tokens/tokens.json and in Figma, see docs/design.md.`);
+  process.exit(1);
+}
 
 const cssName = (name) => `--cv-${name.replaceAll('/', '-')}`;
 const swiftName = (name) => name.split(/[/-]/).map((p, i) => (i === 0 ? p : p[0].toUpperCase() + p.slice(1))).join('');
@@ -70,9 +112,9 @@ if (checkOnly) {
     console.error(`Out of date: ${stale.join(', ')}. Run npm run tokens and commit the result.`);
     process.exit(1);
   }
-  console.log(`Tokens up to date (${Object.keys(tokens.theme).length} colours)`);
+  console.log(`Tokens up to date (${Object.keys(tokens.theme).length} colours, ${pairs.length} contrast pairs at ${MIN_CONTRAST} or more)`);
 } else {
   mkdirSync(out, { recursive: true });
   for (const [name, text] of Object.entries(files)) writeFileSync(join(out, name), text);
-  console.log(`Wrote ${Object.keys(tokens.theme).length} colours to tokens.css and Theme.swift`);
+  console.log(`Wrote ${Object.keys(tokens.theme).length} colours to tokens.css and Theme.swift, ${pairs.length} contrast pairs at ${MIN_CONTRAST} or more`);
 }

@@ -125,7 +125,7 @@ Change a contract first, then every part that uses it, in one pull request.
 | Part | Runs when | What it runs |
 | --- | --- | --- |
 | `root` | Always | Every npm workspace listed in the root `package.json` has a `package.json` |
-| `tokens` | Always | `packages/tokens/dist` matches `tokens.json` |
+| `tokens` | Always | `packages/tokens/dist` matches `tokens.json`, and every text colour is at least 4.5 on the surfaces it sits on ([`docs/design.md`](design.md#contrast)) |
 | `schema` | Always | `schema/save.schema.json` is valid JSON with the required fields |
 | `docs` | Always | Links in Markdown files resolve, no em or en dashes in prose |
 | `core`, `extension`, `mcp`, `landing` | The folder has a `package.json` with scripts | Its `lint`, `typecheck`, `build` and `test` scripts, the ones it has. `packages/core` has none: the extension typechecks and tests it |
