@@ -11,7 +11,7 @@ export const SITE_NAME = "CreativeVault";
 export const SITE_TITLE = "CreativeVault: save any part of any website for your AI";
 
 export const SITE_DESCRIPTION =
-  "Save sections, animations and colours from any website with their code and motion, in a private library on your Mac. Ready for Claude, ChatGPT and your other AI apps. Free for 20 saves, then 49 € once.";
+  "Save sections, colours, fonts and animation timing from any website, with their code, in a private library on your Mac. Paste any save into Claude, ChatGPT or any AI chat. Free for 20 saves, then 49 € once.";
 
 /**
  * Placeholder links until the Mac download and the Chrome Web Store listing exist.

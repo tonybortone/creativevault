@@ -28,7 +28,7 @@ export function Hero() {
               </p>
               <HeroSentence />
               <p className="intro-rise-blur type-lead mx-auto max-w-[680px] text-pretty text-center text-fg-2" style={delay(0.42)}>
-                Each save keeps its code, its motion and where you found it, in a private library on your Mac.
+                Each save keeps its code, its motion timing and where you found it, in a private library on your Mac.
               </p>
             </div>
 

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev --port 4310",
     "prebuild": "node --test test/launch.test.mjs",
-    "build": "next build",
+    "build": "next build && node scripts/csp-hashes.mjs",
     "start": "npx --yes serve@14 out -l 4311",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

@@ -18,7 +18,6 @@ export const metadata: Metadata = {
     "Mac app",
     "Chrome extension",
     "Copy for AI",
-    "MCP",
   ],
   alternates: { canonical: "/" },
   openGraph: {

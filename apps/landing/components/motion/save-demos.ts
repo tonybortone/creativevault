@@ -33,9 +33,9 @@ function press(el: Element | null, at: number): DemoStep {
 }
 
 /*
- * Motion: the recording. The object replays the saved animation exactly as the inspector shows it
+ * Motion: reading the timing. The object replays the saved animation exactly as the inspector shows it
  * (120 ms delay, 600 ms, cubic-bezier(0.16, 1, 0.3, 1)) along the dashed path. Each ghost appears as the object
- * passes it, the playhead sweeps the 720 ms timeline in real time, and the status turns from Recording to Saved.
+ * passes it, the playhead sweeps the 720 ms timeline in real time, and the status turns from Reading timing to Saved.
  */
 /** The path M 12 72 C 40 72, 56 24, 86 24 sampled at 17 even steps, relative to the end point, in percent of the canvas. */
 const MOTION_PATH_STEPS = [
