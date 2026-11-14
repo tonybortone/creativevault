@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import Testing
 @testable import CreativeVaultCore
 
@@ -233,11 +234,47 @@ struct LicenceTests {
         #expect(library.licence.load().savesMade == 13)
     }
 
-    @Test("a damaged licence record counts as a used trial, never a fresh one")
+    @Test("a record that cannot be read is unreadable, never trial ended or a fresh trial")
     func damagedRecord() throws {
         let library = try TempLibrary(copyFixture: false)
         try Data("not json".utf8).write(to: library.support.appendingPathComponent("licence-test.json"))
-        #expect(library.licence.status == .trialEnded)
+        #expect(library.licence.status == .unreadable)
+        #expect(!library.licence.status.canSave)
+        #expect(library.licence.status.freeSavesLeft == nil)
+        #expect(throws: LicenceError.self) { try library.licence.recordSave() }
+    }
+
+    /// Fails the first `failures` reads, then works.
+    final class FlakyVault: LicenceVault, @unchecked Sendable {
+        var failures: Int
+        var stored: Data?
+        init(failures: Int, stored: Data?) { self.failures = failures; self.stored = stored }
+        func read() throws -> Data? {
+            if failures > 0 { failures -= 1; throw LicenceError.storeUnavailable(errSecInteractionNotAllowed) }
+            return stored
+        }
+        func write(_ data: Data) throws { stored = data }
+    }
+
+    @Test("a Keychain read that fails once is retried; failing twice shows unreadable")
+    func retry() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let lock = library.support.appendingPathComponent("licence.lock")
+        let record = Data(#"{"savesMade":3}"#.utf8)
+        #expect(LicenceStore(vault: FlakyVault(failures: 1, stored: record), lockURL: lock).status == .trial(used: 3, left: 17))
+        #expect(LicenceStore(vault: FlakyVault(failures: 2, stored: record), lockURL: lock).status == .unreadable)
+    }
+
+    @Test("a bad counter never drops a valid licence")
+    func badCounterKeepsLicence() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let licence = library.licence(verifier: TestVerifier())
+        try licence.storeActivation(ActivationRecord(key: "CV-TEST-KEY-0001", proof: Data("signed".utf8), activatedAt: Sample.date))
+        let url = library.support.appendingPathComponent("licence-test.json")
+        var object = try Sample.jsonObject(Data(contentsOf: url))
+        object["savesMade"] = "not a number"
+        try JSONSerialization.data(withJSONObject: object).write(to: url)
+        #expect(licence.status == .licensed)
     }
 
     @Test("activation is not available until payments open")

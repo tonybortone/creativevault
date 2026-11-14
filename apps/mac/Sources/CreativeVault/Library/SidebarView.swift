@@ -346,14 +346,16 @@ private struct TrialCard: View {
             card(title: left == 1 ? "1 free save left" : "\(left) free saves left")
         case .trialEnded:
             card(title: "Your free saves are used")
+        case .unreadable:
+            card(title: "Couldn\u{2019}t read your licence", button: "Try again") { model.refreshLicence() }
         }
     }
 
-    private func card(title: String) -> some View {
+    private func card(title: String, button: String? = nil, action: (() -> Void)? = nil) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary)
-            Button("Unlock for \(Licence.price)") {
-                model.route = .settings(.licence)
+            Button(button ?? "Unlock for \(Licence.price)") {
+                if let action { action() } else { model.route = .settings(.licence) }
             }
             .buttonStyle(PillButtonStyle(kind: .primary, fullWidth: true))
         }

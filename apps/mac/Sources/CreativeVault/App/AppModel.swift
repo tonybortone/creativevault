@@ -436,7 +436,7 @@ final class AppModel {
     /// A copy is a new save: it needs a free save and counts like one.
     func duplicate(_ item: SavedItem) {
         guard let store else { return }
-        guard licenceStatus.canSave else { dialog = .trialEnded; return }
+        guard !licenceBlocksSaving() else { return }
         do {
             try CountedWrites(store: store, licence: licenceStore).duplicate(item)
             licence = licenceStore.load()
@@ -671,10 +671,7 @@ final class AppModel {
         var saved = 0
         var skipped = 0
         for url in urls {
-            guard licenceStatus.canSave else {
-                dialog = .trialEnded
-                break
-            }
+            guard !licenceBlocksSaving() else { break }
             guard LibraryStore.ImportKind.of(url) != nil else { skipped += 1; continue }
             do {
                 // Counted only when the file was read and written.
@@ -712,7 +709,7 @@ final class AppModel {
             showError("That doesn't look like a link.")
             return false
         }
-        guard licenceStatus.canSave else { dialog = .trialEnded; return false }
+        guard !licenceBlocksSaving() else { return false }
         let domain = Platform.normalisedDomain(host)
         let kind: SaveKind = Platform(domain: domain)?.isVideo == true ? .video : .post
         let save = Save(id: ULID.make(), kind: kind, title: url.absoluteString, source: .init(url: url.absoluteString, domain: domain), space: target.folder, createdAt: Date())
@@ -736,7 +733,7 @@ final class AppModel {
 
     /// Opens Chrome, where ⌃ ⇧ C (or the key set in Chrome) starts capturing.
     func startCapture() {
-        guard licenceStatus.canSave else { dialog = .trialEnded; return }
+        guard !licenceBlocksSaving() else { return }
         openChrome()
         show(Toast(style: .info, message: "In Chrome, press \(Kbd.chromePicker) on any page to start capturing, or the key you set in Chrome"))
     }
@@ -758,6 +755,22 @@ final class AppModel {
     // MARK: Licence
 
     func refreshLicence() { licence = licenceStore.load() }
+
+    /// True when the licence stops a save, after saying why: the trial ended dialog, or, when
+    /// the licence could not be read, an error with Retry (never "trial ended" for that).
+    private func licenceBlocksSaving() -> Bool {
+        refreshLicence()
+        switch licenceStatus {
+        case .trialEnded:
+            dialog = .trialEnded
+            return true
+        case .unreadable:
+            showError("Couldn\u{2019}t read your licence, try again.") { [weak self] in self?.refreshLicence() }
+            return true
+        case .trial, .licensed:
+            return false
+        }
+    }
 
     func activateLicence(key: String) async -> String? {
         do {

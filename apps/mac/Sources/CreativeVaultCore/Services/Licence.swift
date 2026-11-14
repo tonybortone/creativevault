@@ -7,12 +7,17 @@ public enum LicenceStatus: Equatable, Sendable {
     case trial(used: Int, left: Int)
     case trialEnded
     case licensed
+    /// The licence record could not be read, even after a retry (a locked Keychain, a denied
+    /// prompt). Never shown as "trial ended": the app asks to try again, and nothing is saved
+    /// until it can be read.
+    case unreadable
 
     public var canSave: Bool {
         switch self {
         case .trial: true
         case .trialEnded: false
         case .licensed: true
+        case .unreadable: false
         }
     }
 
@@ -44,10 +49,13 @@ public struct ActivationRecord: Codable, Hashable, Sendable {
 public struct LicenceState: Codable, Hashable, Sendable {
     public var savesMade: Int
     public var activation: ActivationRecord?
+    /// True when the record could not be read; never stored.
+    public var readFailed = false
 
-    public init(savesMade: Int = 0, activation: ActivationRecord? = nil) {
+    public init(savesMade: Int = 0, activation: ActivationRecord? = nil, readFailed: Bool = false) {
         self.savesMade = savesMade
         self.activation = activation
+        self.readFailed = readFailed
     }
 
     enum CodingKeys: String, CodingKey { case savesMade, activation }
@@ -106,7 +114,7 @@ public enum LicenceError: Error, Equatable, LocalizedError {
         case .invalidKey: "That licence key doesn't look right."
         case .activationUnavailable: "Licence keys can be activated once payments open with version 1."
         case .lockUnavailable: "CreativeVault could not open its licence lock."
-        case .storeUnavailable(let status): "CreativeVault could not read its licence from the Keychain (error \(status))."
+        case .storeUnavailable: "Couldn\u{2019}t read your licence, try again."
         }
     }
 }
@@ -259,16 +267,18 @@ public struct LicenceStore: Sendable {
         return LicenceStore(vault: KeychainLicenceVault(account: "licence"), lockURL: lock, legacyURL: AppPaths.licence(in: support))
     }
 
-    /// The record for display. A record that cannot be read or decoded counts as a used trial,
-    /// never as a fresh one.
+    /// The record for display. One that cannot be read, even after a retry, is marked
+    /// `readFailed` and shows as `.unreadable`: never as a fresh trial, and never as "trial
+    /// ended" to someone who may have paid.
     public func load() -> LicenceState {
-        (try? loadForWrite()) ?? LicenceState(savesMade: Licence.freeSaves)
+        (try? loadForWrite()) ?? LicenceState(readFailed: true)
     }
 
     public var status: LicenceStatus { status(of: load()) }
 
     public func status(of state: LicenceState) -> LicenceStatus {
         if BuildInfo.isOwnerBuild { return .licensed }
+        if state.readFailed { return .unreadable }
         if let activation = state.activation, verifier.isValid(activation) { return .licensed }
         if state.savesMade >= Licence.freeSaves { return .trialEnded }
         return .trial(used: state.savesMade, left: Licence.freeSaves - state.savesMade)
@@ -326,10 +336,29 @@ public struct LicenceStore: Sendable {
 
     // MARK: Private
 
+    /// Reads the record, retrying once after a short pause when the store fails (a Keychain
+    /// prompt or a locked keychain). The counter and the activation are read separately, so a
+    /// bad counter never drops a valid licence. Data that is not a record at all throws.
     private func loadForWrite() throws -> LicenceState {
         var state: LicenceState
-        if let data = try vault.read() {
-            state = (try? JSONDecoder().decode(LicenceState.self, from: data)) ?? LicenceState(savesMade: Licence.freeSaves)
+        let data: Data?
+        do {
+            data = try vault.read()
+        } catch {
+            Thread.sleep(forTimeInterval: 0.2)
+            data = try vault.read()
+        }
+        if let data {
+            guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw LicenceError.storeUnavailable(errSecDecode)
+            }
+            // A missing or broken counter counts as a used trial, never a fresh one.
+            let saves = (object["savesMade"] as? Int).map { max(0, $0) } ?? Licence.freeSaves
+            let activation = (object["activation"]).flatMap { value -> ActivationRecord? in
+                guard JSONSerialization.isValidJSONObject(value), let json = try? JSONSerialization.data(withJSONObject: value) else { return nil }
+                return try? JSONDecoder().decode(ActivationRecord.self, from: json)
+            }
+            state = LicenceState(savesMade: saves, activation: activation)
         } else {
             state = LicenceState()
         }

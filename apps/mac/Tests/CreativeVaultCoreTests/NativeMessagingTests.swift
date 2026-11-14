@@ -180,6 +180,17 @@ struct NativeHostTests {
         #expect(library.store().load().items.count == 13)
     }
 
+    @Test("an unreadable licence replies write_failed with a retry message, never trial_ended")
+    func unreadableLicence() throws {
+        let library = try TempLibrary()
+        try Data("not json".utf8).write(to: library.support.appendingPathComponent("licence-test.json"))
+        let response = try send(library.host(), ["type": "save", "save": Sample.saveObject(Sample.save(title: "Paying user"))])
+        #expect(errorCode(response) == "write_failed")
+        let message = (response["error"] as? [String: Any])?["message"] as? String
+        #expect(message == "Couldn\u{2019}t read your licence, try again.")
+        #expect(library.store().load().items.count == 13)
+    }
+
     @Test("no_space for a space that is not in the library")
     func noSpace() throws {
         let library = try TempLibrary()
@@ -290,6 +301,19 @@ struct NativeHostTests {
         let moved = try fakeApp(in: library.base, named: "Applications/CreativeVault.app")
         #expect(try HostInstaller.ensureInstalled(appExecutable: moved, home: home) != .unchanged)
         #expect(HostManifest.installed(home: home)?.path == HostInstaller.helperURL(appExecutable: moved).path)
+    }
+
+    @Test("a translocated app writes no manifest and asks to be moved to Applications")
+    func translocated() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let app = try fakeApp(in: library.base, named: "AppTranslocation/0A1B2C/d/CreativeVault.app")
+        #expect(HostInstaller.isTemporaryLocation(app))
+        #expect(throws: HostInstaller.InstallError.temporaryLocation(app.path)) {
+            try HostInstaller.ensureInstalled(appExecutable: app, home: home)
+        }
+        #expect(HostManifest.installed(home: home) == nil)
+        #expect(!HostInstaller.isTemporaryLocation(try fakeApp(in: library.base, named: "Applications/CreativeVault.app")))
     }
 
     @Test("ids added by the install script are kept, and a missing helper is an error")

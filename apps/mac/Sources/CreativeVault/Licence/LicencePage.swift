@@ -88,7 +88,10 @@ struct LicencePage: View {
             HStack(spacing: 16) {
                 ForEach(["Unlimited saves", "Motion capture", "AI connections", "All 1.x updates", "Up to \(Licence.maxMacs) Macs"], id: \.self) { CheckLine(text: $0) }
             }
-            if model.licenceStatus != .licensed {
+            if model.licenceStatus == .unreadable {
+                Button("Try again") { model.refreshLicence() }
+                    .buttonStyle(PillButtonStyle(kind: .primary))
+            } else if model.licenceStatus != .licensed {
                 HStack(spacing: 12) {
                     Button("Unlock for \(Licence.price)") { model.dialog = .licenceKey }
                         .buttonStyle(PillButtonStyle(kind: .primary))
@@ -107,6 +110,7 @@ struct LicencePage: View {
         case .licensed: "Unlocked · thank you"
         case .trial(_, let left): "Free trial · \(left) of \(Licence.freeSaves) saves left"
         case .trialEnded: "Free trial ended · \(Licence.freeSaves) of \(Licence.freeSaves) saves used"
+        case .unreadable: "Couldn\u{2019}t read your licence, try again"
         }
     }
 

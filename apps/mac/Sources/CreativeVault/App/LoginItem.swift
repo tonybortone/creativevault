@@ -1,4 +1,5 @@
 import AppKit
+import CreativeVaultCore
 import ServiceManagement
 
 /// Settings › General › Open at login. Off by default. Uses SMAppService; when macOS refuses
@@ -19,6 +20,9 @@ enum LoginItem {
     }
 
     static func setEnabled(_ enabled: Bool) throws {
+        if enabled, let executable = Bundle.main.executableURL, HostInstaller.isTemporaryLocation(executable) {
+            throw HostInstaller.InstallError.temporaryLocation(executable.path)
+        }
         if enabled {
             do {
                 try SMAppService.mainApp.register()
