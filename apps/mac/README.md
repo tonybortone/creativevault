@@ -40,6 +40,8 @@ scripts/make-app.sh
 
 ## Install the messaging host
 
+The app does this itself: on every launch, and again in the setup Chrome step, it points `com.designcheer.creativevault.json` at the `creativevault-host` next to its own executable (`CreativeVault.app/Contents/MacOS`), for the extension id `mlpepodlbdlfobmbcnfmamochhhnohgg`. It rewrites the file when the app has moved, keeps ids another tool added, and shows an error when the file cannot be written. Without the app, for example while working on the extension alone:
+
 ```bash
 scripts/install-host.sh
 ```

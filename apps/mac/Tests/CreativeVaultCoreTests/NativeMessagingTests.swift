@@ -197,6 +197,52 @@ struct NativeHostTests {
         #expect(HostManifest.isValidExtensionID("abcdefghijklmnopabcdefghijklmnop"))
         #expect(!HostManifest.isValidExtensionID("ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP"))
     }
+
+    /// A fake `CreativeVault.app/Contents/MacOS` with both executables in it.
+    func fakeApp(in base: URL, named name: String) throws -> URL {
+        let macOS = base.appendingPathComponent("\(name)/Contents/MacOS", isDirectory: true)
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        for file in ["CreativeVault", "creativevault-host"] {
+            let url = macOS.appendingPathComponent(file)
+            try Data("#!/bin/sh\n".utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        return macOS.appendingPathComponent("CreativeVault")
+    }
+
+    @Test("the app's launch path installs the manifest into a temporary home, and rewrites it when the app moves")
+    func appInstallsManifest() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let app = try fakeApp(in: library.base, named: "First/CreativeVault.app")
+
+        let first = try HostInstaller.ensureInstalled(appExecutable: app, home: home)
+        #expect(first == .installed([HostManifest.chromeManifestURL(home: home)]))
+        let installed = try #require(HostManifest.installed(home: home))
+        #expect(installed.path == HostInstaller.helperURL(appExecutable: app).path)
+        #expect(installed.allowed_origins == ["chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/"])
+
+        #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home) == .unchanged)
+
+        let moved = try fakeApp(in: library.base, named: "Applications/CreativeVault.app")
+        #expect(try HostInstaller.ensureInstalled(appExecutable: moved, home: home) != .unchanged)
+        #expect(HostManifest.installed(home: home)?.path == HostInstaller.helperURL(appExecutable: moved).path)
+    }
+
+    @Test("ids added by the install script are kept, and a missing helper is an error")
+    func installKeepsIDsAndNeedsHelper() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let app = try fakeApp(in: library.base, named: "CreativeVault.app")
+        try HostManifest(executable: URL(fileURLWithPath: "/old/creativevault-host"), extensionIDs: ["abcdefghijklmnopabcdefghijklmnop"]).install(home: home)
+        try HostInstaller.ensureInstalled(appExecutable: app, home: home)
+        #expect(Set(HostManifest.installed(home: home)?.allowed_origins ?? []) == [
+            "chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/", "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
+        ])
+
+        try FileManager.default.removeItem(at: HostInstaller.helperURL(appExecutable: app))
+        #expect(throws: HostInstaller.InstallError.self) { try HostInstaller.ensureInstalled(appExecutable: app, home: home) }
+    }
 }
 
 /// Runs the real `creativevault-host` binary over pipes, the way Chrome does.

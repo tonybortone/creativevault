@@ -156,9 +156,13 @@ struct SetupView: View {
                 }
                 .foregroundStyle(extensionSeen ? Theme.textPrimary : Theme.textTertiary)
                 .accessibilityElement(children: .combine)
+                if let helperError = model.chromeHelperError {
+                    Text(helperError).textStyle(.caption).foregroundStyle(Theme.textPrimary)
+                }
             }
         }
         .task {
+            model.installChromeHelper()
             // The host writes extension.json when the extension pings it.
             while !Task.isCancelled && !extensionSeen {
                 try? await Task.sleep(for: .seconds(2))

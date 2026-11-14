@@ -65,4 +65,66 @@ public struct HostManifest: Codable, Hashable, Sendable {
     public static func installed(home: URL = URL(fileURLWithPath: NSHomeDirectory())) -> HostManifest? {
         try? JSONFiles.read(HostManifest.self, from: chromeManifestURL(home: home))
     }
+
+    /// The files `install` writes: Chrome's always, the others when that browser is installed.
+    public static func destinations(home: URL = URL(fileURLWithPath: NSHomeDirectory())) -> [URL] {
+        let fm = FileManager.default
+        return browserDirectories(home: home).enumerated().compactMap { index, dir in
+            index == 0 || fm.fileExists(atPath: dir.deletingLastPathComponent().path)
+                ? dir.appendingPathComponent("\(NativeHost.hostName).json") : nil
+        }
+    }
+}
+
+/// Keeps Chrome's host manifest pointing at the `creativevault-host` inside this copy of the app.
+/// The app runs it on every launch and again in the setup Chrome step, so a normal install
+/// connects without any script, and moving the app rewrites the path.
+public enum HostInstaller {
+    /// The id the `key` in the extension's manifest gives, for the unpacked build and the store build.
+    public static let extensionIDs = ["mlpepodlbdlfobmbcnfmamochhhnohgg"]
+
+    public enum Outcome: Equatable, Sendable {
+        case unchanged
+        case installed([URL])
+    }
+
+    public enum InstallError: Error, Equatable, LocalizedError {
+        case helperMissing(String)
+        case writeFailed(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .helperMissing: "The Chrome helper is missing from CreativeVault. Install the app again."
+            case .writeFailed(let reason): "CreativeVault could not connect to Chrome: \(reason)"
+            }
+        }
+    }
+
+    /// The host sits next to the app's executable, in `CreativeVault.app/Contents/MacOS`.
+    public static func helperURL(appExecutable: URL) -> URL {
+        appExecutable.resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("creativevault-host")
+    }
+
+    /// Writes the manifest when it is missing, points somewhere else, or lacks one of our ids.
+    /// Ids another tool added (for example `scripts/install-host.sh <id>`) are kept.
+    @discardableResult
+    public static func ensureInstalled(
+        appExecutable: URL,
+        home: URL = URL(fileURLWithPath: NSHomeDirectory()),
+        extensionIDs: [String] = HostInstaller.extensionIDs
+    ) throws -> Outcome {
+        let helper = helperURL(appExecutable: appExecutable)
+        guard FileManager.default.isExecutableFile(atPath: helper.path) else { throw InstallError.helperMissing(helper.path) }
+        var manifest = HostManifest(executable: helper, extensionIDs: extensionIDs)
+        for origin in HostManifest.installed(home: home)?.allowed_origins ?? [] where !manifest.allowed_origins.contains(origin) {
+            manifest.allowed_origins.append(origin)
+        }
+        let current = HostManifest.destinations(home: home).map { try? JSONFiles.read(HostManifest.self, from: $0) }
+        if current.allSatisfy({ $0 == manifest }) { return .unchanged }
+        do {
+            return .installed(try manifest.install(home: home))
+        } catch {
+            throw InstallError.writeFailed(error.localizedDescription)
+        }
+    }
 }

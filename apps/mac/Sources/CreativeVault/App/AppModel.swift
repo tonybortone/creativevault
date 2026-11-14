@@ -168,6 +168,24 @@ final class AppModel {
             openLibrary(at: url)
         }
         refreshExtensionStatus()
+        installChromeHelper()
+    }
+
+    /// Why Chrome cannot reach the app, when writing the host manifest failed.
+    private(set) var chromeHelperError: String?
+
+    /// Points Chrome's host manifest at the `creativevault-host` in this app. Runs on every launch
+    /// and in the setup Chrome step; rewrites the file when the app has moved.
+    func installChromeHelper() {
+        guard let executable = Bundle.main.executableURL else { return }
+        do {
+            try HostInstaller.ensureInstalled(appExecutable: executable)
+            chromeHelperError = nil
+        } catch {
+            let message = error.localizedDescription
+            if chromeHelperError != message { showError(message) }
+            chromeHelperError = message
+        }
     }
 
     // MARK: Config
