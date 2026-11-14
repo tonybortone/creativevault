@@ -4,5 +4,6 @@ export * from './folders';
 export * from './colour';
 export * from './fonts';
 export * from './save';
+export * from './privacy';
 export * from './messages';
 export * from './markdown';

@@ -516,6 +516,9 @@ function sizeDeclarations(el: Element, cs: CSSStyleDeclaration): string[] {
   return out;
 }
 
+/** Computed values hold absolute url()s; drop secret query parameters from them too. */
+const withCleanUrls = (value: string) => (value.includes('url(') ? absoluteCssUrls(value, document.baseURI) : value);
+
 export async function computedCss(root: Element, pairs: Map<Element, Element>, sheets: LoadedSheets, maxElements = 3000): Promise<CssResult> {
   const started = performance.now();
   const defaults = new Defaults();
@@ -541,7 +544,7 @@ export async function computedCss(root: Element, pairs: Map<Element, Element>, s
         if (INHERITED.has(name) && parentSnap) {
           if (parentSnap.get(name) === value) continue; // inherited, the parent rule covers it
         } else if (base.get(name) === value) continue;
-        decls.push(`${name}: ${value}`);
+        decls.push(`${name}: ${withCleanUrls(value)}`);
       }
       decls.push(...sizeDeclarations(original, cs));
       const cls = `cv-${++index}`;
@@ -557,7 +560,7 @@ export async function computedCss(root: Element, pairs: Map<Element, Element>, s
         for (const [name, value] of pSnap) {
           if (!keepProperty(name) && name !== 'width' && name !== 'height') continue;
           if (INHERITED.has(name) ? snap.get(name) === value : pseudoDefaults.get(name) === value) continue;
-          pDecls.push(`${name}: ${value}`);
+          pDecls.push(`${name}: ${withCleanUrls(value)}`);
         }
         const pr = formatRule(`.${cls}${pseudo}`, pDecls);
         if (pr) blocks.push(pr);

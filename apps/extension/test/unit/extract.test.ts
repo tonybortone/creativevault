@@ -101,6 +101,24 @@ describe('clean HTML', () => {
     expect(pairs.get(root)).toBe(clone);
   });
 
+  it('keeps secrets out of URLs and data attributes', () => {
+    document.body.innerHTML = `
+      <div class="card" data-user="ana@example.com" data-csrf="abc" data-state="open" data-variant="product-card-large"
+           data-key="9fK2mQ7xLp0Zr4Tb8Wc1Vd6N" data-jwt-free="eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln">
+        <a href="https://example.com/welcome?token=s3cret&utm_source=mail&ref=top#access_token=xyz">Link</a>
+        <a href="https://example.com/docs#pricing">Anchor</a>
+        <img src="https://cdn.example.com/a.png?X-Amz-Signature=deadbeef&X-Amz-Expires=60&w=800" alt="">
+        <div style="background: url('https://cdn.example.com/b.png?sig=1&expires=2')"></div>
+      </div>`;
+    const html = cleanCopy(document.querySelector('.card')!, 'https://example.com/').clone.outerHTML;
+    for (const secret of ['s3cret', 'access_token', 'xyz', 'deadbeef', 'X-Amz', 'sig=', 'expires=', 'ana@example.com', '9fK2mQ7x', 'eyJhbGci', 'data-csrf="abc"']) {
+      expect(html, secret).not.toContain(secret);
+    }
+    for (const kept of ['utm_source=mail', 'ref=top', '#pricing', 'w=800', 'data-state="open"', 'data-variant="product-card-large"', 'data-csrf=""']) {
+      expect(html, kept).toContain(kept);
+    }
+  });
+
   it('wraps a part in a document that keeps its ancestors classes', () => {
     document.documentElement.setAttribute('data-theme', 'dark');
     document.body.innerHTML = '<main class="page" data-track="1"><div class="grid"><article class="card"><h2>Card</h2></article></div></main>';

@@ -1,6 +1,8 @@
 // Clean copy of a page element: no scripts, no event handlers, no secrets,
-// absolute URLs. Returns the clone plus a map from each original element to
+// absolute URLs without secret query parameters. Returns the clone plus a map from each original element to
 // its clone, so the CSS step can tag elements when it needs to.
+
+import { scrubUrl, secretAttributeName, secretValue } from '@creativevault/core';
 
 const DROP_TAGS = new Set(['SCRIPT', 'NOSCRIPT', 'TEMPLATE', 'STYLE', 'BASE', 'META', 'OBJECT', 'EMBED', 'APPLET']);
 const URL_ATTRS = ['src', 'href', 'poster', 'action', 'formaction', 'cite', 'background', 'xlink:href', 'data'];
@@ -19,7 +21,7 @@ export function absoluteUrl(value: string, base: string): string {
   if (!v || v.startsWith('#') || /^(data|blob|mailto|tel):/i.test(v)) return v;
   if (/^\s*javascript:/i.test(v)) return '#';
   try {
-    return new URL(v, base).href;
+    return scrubUrl(new URL(v, base).href);
   } catch {
     return v;
   }
@@ -56,6 +58,7 @@ function cleanAttributes(original: Element, clone: Element, base: string) {
     else if (name === 'srcset' || name === 'imagesrcset') clone.setAttribute(attr.name, absoluteSrcset(attr.value, base));
     else if (name === 'style') clone.setAttribute('style', absoluteCssUrls(attr.value, base));
     else if (attr.value.trim().toLowerCase().startsWith('javascript:')) clone.setAttribute(attr.name, '#');
+    else if (name.startsWith('data-') && (secretAttributeName(name) || secretValue(attr.value))) clone.setAttribute(attr.name, '');
   }
 
   const tag = original.tagName;
@@ -69,7 +72,7 @@ function cleanAttributes(original: Element, clone: Element, base: string) {
   if (tag === 'IMG') {
     const img = original as HTMLImageElement;
     // Lazy loaders often leave a placeholder in src; the browser knows the real one.
-    if (img.currentSrc) clone.setAttribute('src', img.currentSrc);
+    if (img.currentSrc) clone.setAttribute('src', absoluteUrl(img.currentSrc, base));
     clone.removeAttribute('loading');
   }
   if (tag === 'FORM') clone.removeAttribute('action');

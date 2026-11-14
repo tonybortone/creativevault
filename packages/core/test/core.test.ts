@@ -6,6 +6,8 @@ import {
   buildPalette,
   cleanTitle,
   sourceDomain,
+  scrubUrl,
+  secretValue,
   colourDistance,
   copyForAI,
   createSave,
@@ -222,6 +224,20 @@ describe('save', () => {
     expect(validateSave(save)).toEqual([]);
     expect(sourceDomain('https://www.stripe.com/x')).toBe('stripe.com');
     expect(validateSave({ ...save, source: { ...save.source, domain: '' } })).toEqual([{ path: 'source.domain', message: 'must not be empty' }]);
+  });
+
+  it('saves links without tokens, signatures or OAuth fragments', () => {
+    const save = createSave({ kind: 'link', title: 'x', url: 'https://app.example.com/login?code=abc&state=1&lang=en#id_token=eyJ', space: 'a', now: new Date(0) });
+    expect(save.source.url).toBe('https://app.example.com/login?state=1&lang=en');
+    expect(scrubUrl('https://example.com/p?keyword=a&codec=b&api_key=c')).toBe('https://example.com/p?keyword=a&codec=b');
+    expect(scrubUrl('https://example.com/p?session_id=1')).toBe('https://example.com/p');
+    expect(scrubUrl('https://example.com/p#section')).toBe('https://example.com/p#section');
+    expect(scrubUrl('file:///Users/me/a.html?token=1')).toBe('file:///Users/me/a.html?token=1');
+    expect(scrubUrl('not a url')).toBe('not a url');
+    expect(secretValue('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln')).toBe(true);
+    expect(secretValue('9fK2mQ7xLp0Zr4Tb8Wc1Vd6N')).toBe(true);
+    expect(secretValue('product-card-large-2024')).toBe(false);
+    expect(secretValue('open')).toBe(false);
   });
 
   it('reads domains', () => {

@@ -13,6 +13,7 @@ import {
   type SaveKind,
   type SaveMotion,
 } from './types';
+import { scrubUrl } from './privacy';
 import { ulid } from './ulid';
 
 export const TITLE_MAX = 200;
@@ -103,7 +104,8 @@ export function createSave(input: NewSave): Save {
     kind: input.kind,
     title: cleanTitle(input.title, domainOf(input.url) || 'Untitled'),
     source: compact({
-      url: input.url,
+      // No tokens, signatures or OAuth fragments in a saved link.
+      url: scrubUrl(input.url),
       domain: sourceDomain(input.url),
       pageTitle: input.pageTitle ? input.pageTitle.replace(/\s+/g, ' ').trim() || undefined : undefined,
     }),
