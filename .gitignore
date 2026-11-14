@@ -7,6 +7,12 @@ build/
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
 DerivedData/
+.swiftpm/
+coverage/
+.next/
+.astro/
+.vercel/
+*.tsbuildinfo
 
 # Local files
 .DS_Store
@@ -15,3 +21,5 @@ DerivedData/
 *.log
 .vscode/
 .idea/
+.claude/settings.local.json
+.claude/worktrees/

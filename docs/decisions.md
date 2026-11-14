@@ -22,6 +22,14 @@ Change if: native messaging proves unreliable. Fallback: the extension writes to
 
 One folder per space, one folder per save with a `save.json` and its files (see `docs/spec.md`). The user can open it in Finder, sync it with iCloud, back it up with Time Machine. The app may keep a search index next to it, but the folder is always the truth.
 
+## Node parts: npm, one lockfile per part for now
+
+Every Node part (extension, landing, core, MCP server) uses npm and commits its own `package-lock.json`. The parts are built on separate branches, so separate lockfiles merge without conflicts. `npm run check` installs and checks each part on its own.
+
+`packages/core` is source only, with no dependencies. The extension imports it through a path alias (`tsconfig.json` paths and the Vite alias) and runs its tests, so it needs no install of its own.
+
+Change when: `packages/core` needs npm dependencies, or a second part (the MCP server) imports it. Then those parts join the npm workspaces in the root `package.json` and one root lockfile replaces theirs.
+
 ## MCP server: TypeScript
 
 The Model Context Protocol SDK is most mature in TypeScript. The server reads the library folder and is read only by default. It ships inside the Mac app and is started by AI apps through their MCP settings.

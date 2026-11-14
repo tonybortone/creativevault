@@ -18,13 +18,25 @@ Project instructions for Claude Code sessions in this repository.
 
 ## Structure
 
+The full map is in `docs/structure.md`. In short:
+
 - `apps/extension`: Chrome extension, TypeScript, Manifest V3.
 - `apps/mac`: SwiftUI app, built with Swift Package Manager for now, Xcode later for signing.
+- `apps/landing`: the landing page.
 - `packages/core`: shared types and folder rules. `schema/save.schema.json` is the contract between all parts.
 - `packages/mcp`: MCP server over stdio. Read only by default.
 - `packages/tokens`: `tokens.json` is the source, `scripts/build-tokens.mjs` generates CSS and Swift.
 
+Contracts change first, then every part that uses them, in one pull request: `schema/save.schema.json`, `docs/messaging.md` (extension to Mac app), `docs/spec.md` (folder layout, Copy for AI).
+
+## Checks
+
+- Run `npm run check` before you push. CI runs the same script, one workflow per part in `.github/workflows`.
+- Node parts use npm, with `build` and `test` scripts and a committed `package-lock.json`. `test` must exit, not watch.
+- The Mac app keeps `Package.swift` in `apps/mac`, with a test target.
+
 ## Git
 
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `style:`, `refactor:`, `test:`).
+- One branch per part. Merge into `main` through a pull request when checks are green.
 - Commit and push after significant work.

@@ -1,13 +1,14 @@
 // Generates CSS and Swift from packages/tokens/tokens.json.
-// Run: node scripts/build-tokens.mjs
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+// Run: node scripts/build-tokens.mjs           writes packages/tokens/dist
+//      node scripts/build-tokens.mjs --check   fails if dist is out of date
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tokens = JSON.parse(readFileSync(join(root, 'packages/tokens/tokens.json'), 'utf8'));
 const out = join(root, 'packages/tokens/dist');
-mkdirSync(out, { recursive: true });
+const checkOnly = process.argv.includes('--check');
 
 const cssName = (name) => `--cv-${name.replaceAll('/', '-')}`;
 const swiftName = (name) => name.split(/[/-]/).map((p, i) => (i === 0 ? p : p[0].toUpperCase() + p.slice(1))).join('');
@@ -34,7 +35,6 @@ ${dark.replaceAll('\n  ', '\n    ').replace(/^  /, '    ')}
 ${dark}
 }
 `;
-writeFileSync(join(out, 'tokens.css'), css);
 
 // Swift: dynamic colours that follow light and dark mode
 const hexToRGB = (h) => [1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4));
@@ -60,6 +60,19 @@ enum Theme {
 ${swiftColours}
 }
 `;
-writeFileSync(join(out, 'Theme.swift'), swift);
+const files = { 'tokens.css': css, 'Theme.swift': swift };
 
-console.log(`Wrote ${Object.keys(tokens.theme).length} colours to tokens.css and Theme.swift`);
+if (checkOnly) {
+  const stale = Object.entries(files)
+    .filter(([name, text]) => !existsSync(join(out, name)) || readFileSync(join(out, name), 'utf8') !== text)
+    .map(([name]) => `packages/tokens/dist/${name}`);
+  if (stale.length) {
+    console.error(`Out of date: ${stale.join(', ')}. Run npm run tokens and commit the result.`);
+    process.exit(1);
+  }
+  console.log(`Tokens up to date (${Object.keys(tokens.theme).length} colours)`);
+} else {
+  mkdirSync(out, { recursive: true });
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(out, name), text);
+  console.log(`Wrote ${Object.keys(tokens.theme).length} colours to tokens.css and Theme.swift`);
+}

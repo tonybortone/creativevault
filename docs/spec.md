@@ -14,7 +14,8 @@ CreativeVault/
       space.json            name, colour, created
       2026-11-13-linear-hero-01JD8.../
         save.json           the save, see schema/save.schema.json
-        preview.webp        thumbnail, 600 px wide
+        preview.webp        the element alone, up to 2400 px on the long side
+        favicon.png         the site's icon, 128 px
         screenshot.png      full size capture
         code/
           index.html
@@ -38,7 +39,7 @@ See `schema/save.schema.json`. Main fields:
 | `id` | Unique id (ULID) |
 | `kind` | `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, and in 1.1 `motion`, `post`, `video` |
 | `title` | Short name, editable |
-| `source` | `url`, `domain`, `title` of the page, `favicon` file |
+| `source` | `url`, `domain` (never empty, `This Mac` for files and imports), `title` of the page, `favicon` file |
 | `space` | Space folder name |
 | `createdAt` | ISO date |
 | `starred` | true or false |
