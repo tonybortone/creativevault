@@ -21,7 +21,11 @@ private struct PillButtonBody: View {
     let fullWidth: Bool
     @ViewState private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Hover and keyboard focus look the same (CLAUDE.md: hover actions also on focus).
+    private var active: Bool { hovering || isFocused }
 
     var body: some View {
         configuration.label
@@ -49,16 +53,16 @@ private struct PillButtonBody: View {
         switch kind {
         case .primary, .danger: Theme.textOnInverse
         case .secondary: Theme.textPrimary
-        case .quiet: hovering ? Theme.textPrimary : Theme.textSecondary
+        case .quiet: active ? Theme.textPrimary : Theme.textSecondary
         }
     }
 
     private var background: Color {
         switch kind {
-        case .primary: Theme.surfaceInverse.opacity(hovering || configuration.isPressed ? 0.82 : 1)
-        case .danger: Theme.accentRedText.opacity(hovering || configuration.isPressed ? 0.88 : 1)
-        case .secondary: hovering ? Theme.surfaceRaised : Theme.surfacePage
-        case .quiet: hovering ? Theme.surfaceRaised : .clear
+        case .primary: Theme.surfaceInverse.opacity(active || configuration.isPressed ? 0.82 : 1)
+        case .danger: Theme.accentRedText.opacity(active || configuration.isPressed ? 0.88 : 1)
+        case .secondary: active ? Theme.surfaceRaised : Theme.surfacePage
+        case .quiet: active ? Theme.surfaceRaised : .clear
         }
     }
 }

@@ -750,6 +750,8 @@ final class AppModel {
 
     func show(_ toast: Toast) {
         withCVAnimation { toasts.append(toast) }
+        // VoiceOver reads a toast as it appears, not only when the user moves to it (WCAG 4.1.3).
+        AccessibilityNotification.Announcement(toast.message).post()
         let id = toast.id
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(toast.style == .error ? 8 : 4))
