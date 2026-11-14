@@ -390,9 +390,8 @@
 .marquee-track {
   animation: marquee 24s linear infinite;
 }
-.marquee:hover .marquee-track,
-.marquee:focus-within .marquee-track,
-.marquee[data-paused="true"] .marquee-track {
+/* Without JavaScript only: once the page is live, the marquee glides to a stop instead (sources.tsx). */
+.marquee:not([data-ready]):hover .marquee-track {
   animation-play-state: paused;
 }
 

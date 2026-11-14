@@ -8,7 +8,9 @@ import { cn } from "@/lib/cn";
 import { FAQ } from "@/lib/faq";
 
 /**
- * Accordion: the first question is open. A click opens or closes one on the spring and the chevron turns.
+ * Accordion: the first question is open. Opening makes room on the brand spring and the answer arrives into it
+ * (fades in and settles down 6 px, 75 ms behind the room), the chevron turns on the pop spring. Closing is quicker:
+ * the answer fades first, then the room closes. Reduced motion: the answer fades over 120 ms, nothing moves.
  * Closed answers stay in the page (inert, so they are skipped by keyboard and screen readers until opened).
  */
 export function Questions() {
@@ -57,7 +59,7 @@ export function Questions() {
                       strokeWidth={2}
                       aria-hidden="true"
                       className={cn(
-                        "shrink-0 text-fg-2 transition-transform duration-500 ease-spring group-hover:text-fg motion-reduce:transition-none",
+                        "shrink-0 text-fg-2 transition-[rotate,color] duration-[550ms] ease-pop group-hover:text-fg group-focus-visible:text-fg motion-reduce:transition-none",
                         isOpen && "rotate-180",
                       )}
                     />
@@ -65,16 +67,25 @@ export function Questions() {
                 </h3>
                 <div
                   id={panel}
-                  role="region"
-                  aria-labelledby={button}
                   inert={!isOpen}
                   className={cn(
-                    "grid transition-[grid-template-rows,opacity,margin] duration-500 ease-spring motion-reduce:transition-none",
-                    isOpen ? "-mt-3 grid-rows-[1fr] opacity-100 md:-mt-5" : "mt-0 grid-rows-[0fr] opacity-0",
+                    "grid transition-[grid-template-rows,margin] motion-reduce:transition-none",
+                    isOpen
+                      ? "-mt-3 grid-rows-[1fr] duration-[510ms] ease-spring md:-mt-5"
+                      : "mt-0 grid-rows-[0fr] delay-[60ms] duration-[260ms] ease-in",
                   )}
                 >
                   <div className="overflow-hidden">
-                    <p className="type-card-body pb-5 pr-8 text-fg-2 md:type-body md:pb-7">{item.a}</p>
+                    <p
+                      className={cn(
+                        "type-card-body pb-5 pr-8 text-fg-2 transition-[opacity,translate] md:type-body md:pb-7 motion-reduce:translate-y-0 motion-reduce:duration-[120ms]",
+                        isOpen
+                          ? "translate-y-0 opacity-100 delay-75 duration-[420ms] ease-out"
+                          : "-translate-y-1.5 opacity-0 duration-[140ms] ease-in",
+                      )}
+                    >
+                      {item.a}
+                    </p>
                   </div>
                 </div>
               </li>

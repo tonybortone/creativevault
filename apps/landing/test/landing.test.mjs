@@ -87,12 +87,15 @@ test("CSS spring easings match the motion system in lib/motion.ts", () => {
   }
 });
 
-test("hero pills loop on one clock and never pause for hover or focus", () => {
+test("hero pills loop on one clock, never pause for hover or focus, and have a Pause control", () => {
   const state = readFileSync(path.join(root, "components/hero/hero-state.tsx"), "utf8");
   const sentence = readFileSync(path.join(root, "components/hero/hero-sentence.tsx"), "utf8");
   assert.match(state, /export const HERO_STEP_SECONDS = \d+(\.\d+)?;/, "one named constant for the step");
   assert.match(state, /interval: HERO_STEP_SECONDS \* 1000/, "the clock uses the constant");
   for (const source of [state, sentence]) {
-    assert.doesNotMatch(source, /useHoverFocusPause|focusin|onPointerEnter|paused:/);
+    assert.doesNotMatch(source, /useHoverFocusPause|focusin|onPointerEnter/);
   }
+  // The only thing that stops the clock on screen is the visitor's own Pause (WCAG 2.2.2).
+  assert.match(state, /paused: userPaused \}\)/);
+  assert.match(sentence, /aria-label=\{paused \? "Play the moving words" : "Pause the moving words"\}/);
 });

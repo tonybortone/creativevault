@@ -2,7 +2,8 @@
 
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import type { CSSProperties, Key, ReactNode } from "react";
+import { Pause, Play } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type Key, type ReactNode } from "react";
 import { FlipGroup } from "@/components/motion/flip";
 import { cn } from "@/lib/cn";
 import { springs, staggers } from "@/lib/motion";
@@ -27,9 +28,9 @@ function Word({ i, children }: { i: number; children: ReactNode }) {
  * Where a chip sits in the line. Middle alignment puts the chip text a little low and makes the line
  * taller than in Figma, so the slot is lifted by 0.15em and overhangs the line box by the same amount.
  */
-function ChipSlot({ i, children }: { i: number; children: ReactNode }) {
+function ChipSlot({ i, children, anchor = false }: { i: number; children: ReactNode; anchor?: boolean }) {
   return (
-    <span data-flip="" className="intro-chip relative -top-[0.15em] -my-[0.15em] inline-block align-middle" style={at(i)}>
+    <span data-flip="" data-pause-anchor={anchor || undefined} className="intro-chip relative -top-[0.15em] -my-[0.15em] inline-block align-middle" style={at(i)}>
       {children}
     </span>
   );
@@ -204,12 +205,59 @@ function AiScroller({ index }: { index: number }) {
 }
 
 /**
+ * The quiet Pause and Play control for the hero pills (WCAG 2.2.2: moving content needs a way to stop it).
+ * It sits just after the "your AI" pill and stays invisible until the mouse is over the sentence or it
+ * has keyboard focus, so the loop looks the same for anyone who never uses it. Once paused it stays visible,
+ * so the way back is always in sight. Reduced motion: hidden, nothing moves.
+ */
+function HeroPause() {
+  const { paused, setPaused, titleRef } = useHero();
+  const button = useRef<HTMLButtonElement>(null);
+  const [spot, setSpot] = useState<{ left: number; top: number } | null>(null);
+
+  // Sit 12 px after the "your AI" pill. Its line never changes width, so the control never jumps with the loop.
+  useLayoutEffect(() => {
+    const title = titleRef.current;
+    const anchor = title?.querySelector<HTMLElement>("[data-pause-anchor]");
+    const parent = button.current?.offsetParent;
+    if (!title || !anchor || !parent) return;
+    const place = () => {
+      let left = anchor.offsetWidth + 12;
+      let top = anchor.offsetHeight / 2;
+      for (let n: HTMLElement | null = anchor; n && n !== parent; n = n.offsetParent as HTMLElement | null) {
+        left += n.offsetLeft;
+        top += n.offsetTop;
+      }
+      setSpot({ left, top });
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(title);
+    return () => ro.disconnect();
+  }, [titleRef]);
+
+  return (
+    <button
+      ref={button}
+      type="button"
+      onClick={() => setPaused(!paused)}
+      aria-label={paused ? "Play the moving words" : "Pause the moving words"}
+      data-paused={paused}
+      style={spot ? { left: spot.left, top: spot.top } : undefined}
+      className="absolute bottom-2 right-0 flex size-8 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-card text-fg-2 opacity-0 transition-[opacity,scale] duration-[380ms] ease-snappy hover:text-fg focus-visible:opacity-100 active:scale-[0.92] group-hover/hero:opacity-100 data-[paused=true]:opacity-100 motion-reduce:hidden [&[style]]:bottom-auto [&[style]]:right-auto"
+    >
+      {paused ? <Play size={13} strokeWidth={2.25} fill="currentColor" aria-hidden="true" /> : <Pause size={13} strokeWidth={2.25} fill="currentColor" aria-hidden="true" />}
+    </button>
+  );
+}
+
+/**
  * The hero sentence.
  *
  * Moving: "Save [one kind] from any website, ready for [your AI]". Both pills scroll like small vertical strips
  * on one clock (HERO_STEP_SECONDS in hero-state): the kind scrolls up to the next one, the AI app follows 180 ms
- * later, then they hold. The loop never rewinds and never pauses for hover or focus; it stops only off screen
- * or in a hidden tab. The pill width follows the word and the line re-centres with transforms (FlipGroup).
+ * later, then they hold. The loop never rewinds and never pauses for hover or focus; it stops off screen,
+ * in a hidden tab, or when the visitor presses the quiet Pause control next to it. The pill width follows the word and the line re-centres with transforms (FlipGroup).
  * Reduced motion: the full still sentence from Figma with every chip.
  * Screen readers always get the full sentence once, from the visually hidden copy.
  */
@@ -219,71 +267,74 @@ export function HeroSentence() {
   const k = KINDS[kind];
 
   return (
-    <h1
-      ref={titleRef}
-      id="hero-title"
-      className="type-hero mx-auto text-center text-fg leading-[48px] [--overlap:-7px] md:leading-[76px] md:[--overlap:-12px] lg:leading-[86px]"
-    >
-      <span className="sr-only">Save sections, animations and colours from any website, ready for your AI.</span>
+    <div className="group/hero relative w-full">
+      <h1
+        ref={titleRef}
+        id="hero-title"
+        className="type-hero mx-auto text-center text-fg leading-[48px] [--overlap:-7px] md:leading-[76px] md:[--overlap:-12px] lg:leading-[86px]"
+      >
+        <span className="sr-only">Save sections, animations and colours from any website, ready for your AI.</span>
 
-      <span aria-hidden="true" className="block motion-reduce:hidden">
-        <FlipGroup className="block" spring="gentle">
-          <span className="block lg:inline">
-            <Word i={0}>Save</Word>{" "}
+        <span aria-hidden="true" className="block motion-reduce:hidden">
+          <FlipGroup className="block" spring="gentle">
+            <span className="block lg:inline">
+              <Word i={0}>Save</Word>{" "}
+              <ChipSlot i={1}>
+                <Pill>
+                  <ScrollWindow id={k.label}>
+                    <PillItem tilt={k.tilt} picture={k.picture} label={k.label} />
+                  </ScrollWindow>
+                </Pill>
+              </ChipSlot>
+            </span>{" "}
+            <span className="block lg:inline">
+              <Word i={2}>from</Word> <Word i={3}>any</Word> <Word i={4}>website,</Word>
+            </span>{" "}
+            <span className="block">
+              <Word i={5}>ready</Word> <Word i={6}>for</Word>{" "}
+              <ChipSlot i={7} anchor>
+                <Pill wide>
+                  <PillItem tilt={0} picture={<AiScroller index={aiShown} />} label="your AI" wide />
+                </Pill>
+              </ChipSlot>
+            </span>
+          </FlipGroup>
+        </span>
+
+        <span aria-hidden="true" className="mx-auto hidden max-w-[900px] motion-reduce:block">
+          <Word i={0}>Save</Word>{" "}
+          {/* The comma stays on the line of its chip, as in Figma. */}
+          <span className="whitespace-nowrap">
             <ChipSlot i={1}>
               <Pill>
-                <ScrollWindow id={k.label}>
-                  <PillItem tilt={k.tilt} picture={k.picture} label={k.label} />
-                </ScrollWindow>
+                <PillItem tilt={KINDS[0].tilt} picture={KINDS[0].picture} label="sections" />
               </Pill>
             </ChipSlot>
+            <span className="intro-word ml-1.5 md:ml-3.5" style={at(2)}>
+              ,
+            </span>
           </span>{" "}
-          <span className="block lg:inline">
-            <Word i={2}>from</Word> <Word i={3}>any</Word> <Word i={4}>website,</Word>
-          </span>{" "}
-          <span className="block">
-            <Word i={5}>ready</Word> <Word i={6}>for</Word>{" "}
-            <ChipSlot i={7}>
-              <Pill wide>
-                <PillItem tilt={0} picture={<AiScroller index={aiShown} />} label="your AI" wide />
-              </Pill>
-            </ChipSlot>
-          </span>
-        </FlipGroup>
-      </span>
-
-      <span aria-hidden="true" className="mx-auto hidden max-w-[900px] motion-reduce:block">
-        <Word i={0}>Save</Word>{" "}
-        {/* The comma stays on the line of its chip, as in Figma. */}
-        <span className="whitespace-nowrap">
-          <ChipSlot i={1}>
+          <ChipSlot i={3}>
             <Pill>
-              <PillItem tilt={KINDS[0].tilt} picture={KINDS[0].picture} label="sections" />
+              <PillItem tilt={KINDS[1].tilt} picture={KINDS[1].picture} label="animations" />
+            </Pill>
+          </ChipSlot>{" "}
+          <Word i={4}>and</Word>{" "}
+          <ChipSlot i={5}>
+            <Pill>
+              <PillItem tilt={KINDS[2].tilt} picture={KINDS[2].picture} label="colours" />
+            </Pill>
+          </ChipSlot>{" "}
+          <Word i={6}>from</Word> <Word i={7}>any</Word> <Word i={8}>website,</Word> <Word i={9}>ready</Word>{" "}
+          <Word i={10}>for</Word>{" "}
+          <ChipSlot i={11}>
+            <Pill>
+              <PillItem tilt={0} picture={<AiStack />} label="your AI" />
             </Pill>
           </ChipSlot>
-          <span className="intro-word ml-1.5 md:ml-3.5" style={at(2)}>
-            ,
-          </span>
-        </span>{" "}
-        <ChipSlot i={3}>
-          <Pill>
-            <PillItem tilt={KINDS[1].tilt} picture={KINDS[1].picture} label="animations" />
-          </Pill>
-        </ChipSlot>{" "}
-        <Word i={4}>and</Word>{" "}
-        <ChipSlot i={5}>
-          <Pill>
-            <PillItem tilt={KINDS[2].tilt} picture={KINDS[2].picture} label="colours" />
-          </Pill>
-        </ChipSlot>{" "}
-        <Word i={6}>from</Word> <Word i={7}>any</Word> <Word i={8}>website,</Word> <Word i={9}>ready</Word>{" "}
-        <Word i={10}>for</Word>{" "}
-        <ChipSlot i={11}>
-          <Pill>
-            <PillItem tilt={0} picture={<AiStack />} label="your AI" />
-          </Pill>
-        </ChipSlot>
-      </span>
-    </h1>
+        </span>
+      </h1>
+      <HeroPause />
+    </div>
   );
 }

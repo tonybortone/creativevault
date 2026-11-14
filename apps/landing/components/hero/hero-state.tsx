@@ -44,6 +44,9 @@ type HeroState = {
   pointing: boolean;
   /** The save under the pointer in the app window, or null. */
   setPointed: (save: number | null) => void;
+  /** True after the visitor pressed Pause (WCAG 2.2.2). */
+  paused: boolean;
+  setPaused: (paused: boolean) => void;
 };
 
 const HeroContext = createContext<HeroState | null>(null);
@@ -57,15 +60,17 @@ export function useHero() {
 /**
  * Shared state of the hero, so the sentence and the app window move as one.
  * One clock drives both pills: every HERO_STEP_SECONDS the kind scrolls to the next one and the AI app follows.
- * It never pauses for hover or focus; it only stops while the sentence is off screen or the tab is hidden,
- * where nobody can see it stop. Reduced motion: no clock, the still sentence shows every item.
+ * It never pauses for hover or focus; it stops while the sentence is off screen or the tab is hidden, where nobody
+ * can see it stop, and when the visitor presses the quiet Pause control (HeroPause, for WCAG 2.2.2).
+ * Reduced motion: no clock, the still sentence shows every item.
  * The picker in the app window points at the save for the current kind, or at the save under the pointer.
  */
 export function HeroProvider({ children }: { children: ReactNode }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [pointed, setPointed] = useState<number | null>(null);
+  const [userPaused, setPaused] = useState(false);
 
-  const { index: step } = useRotation({ count: STEPS, interval: HERO_STEP_SECONDS * 1000, ref: titleRef });
+  const { index: step } = useRotation({ count: STEPS, interval: HERO_STEP_SECONDS * 1000, ref: titleRef, paused: userPaused });
 
   const kind = step % SENTENCE_KINDS.length;
   const ai = step % AI_APP_COUNT;
@@ -78,8 +83,10 @@ export function HeroProvider({ children }: { children: ReactNode }) {
       target: pointed ?? SAVE_FOR_KIND[kind],
       pointing: pointed !== null,
       setPointed,
+      paused: userPaused,
+      setPaused,
     }),
-    [kind, ai, pointed],
+    [kind, ai, pointed, userPaused],
   );
 
   return <HeroContext.Provider value={value}>{children}</HeroContext.Provider>;

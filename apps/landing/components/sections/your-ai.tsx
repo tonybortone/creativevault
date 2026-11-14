@@ -1,8 +1,8 @@
 "use client";
 
-import { AnimatePresence, useInView, useReducedMotion } from "motion/react";
+import { AnimatePresence, useInView, useReducedMotion, type Transition } from "motion/react";
 import * as m from "motion/react-m";
-import { ArrowUp, Check, CodeXml } from "lucide-react";
+import { ArrowUp, Check, CodeXml, Pause, Play } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Reveal } from "@/components/motion/reveal";
 import { Swap } from "@/components/motion/swap";
@@ -11,7 +11,7 @@ import { Picture } from "@/components/ui/picture";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
 import { cn } from "@/lib/cn";
-import { spring, stagger } from "@/lib/motion";
+import { blur, duration, ease, springs, staggerDelay, staggers } from "@/lib/motion";
 import { useHoverFocusPause, useRotation } from "@/lib/use-rotation";
 
 /** Each step plays for 6 s (spec section 4). The bar's CSS animation is the timer, so pausing it pauses both. */
@@ -35,19 +35,40 @@ const STEPS: Array<{ tab: string; sentence: string; picture: (paused: boolean) =
   },
 ];
 
-/** Your AI: three title only tabs with 6 s progress bars, one picture and one sentence per step. */
+/** A part of a step's picture arriving `at` seconds after the step starts. Reduced motion: no travel. */
+function useArrive() {
+  const reduce = useReducedMotion();
+  return (at: number, { y = 10, scale = 1 }: { y?: number; scale?: number } = {}) => ({
+    initial: reduce ? { opacity: 0 } : { opacity: 0, y, scale },
+    animate: { opacity: 1, y: 0, scale: 1 },
+    transition: (reduce
+      ? { duration: duration.instant }
+      : { default: { ...springs.smooth, delay: at }, opacity: { duration: duration.base, ease: ease.out, delay: at } }) as Transition,
+  });
+}
+
+/**
+ * Your AI: three title only tabs with 6 s progress bars, one picture and one sentence per step.
+ * A Pause and Play button next to the tabs stops the steps and the bar (WCAG 2.2.2); under reduced motion the
+ * steps start paused and Play starts them. Hover or keyboard focus on the stage also pauses.
+ * Steps overlap as they change: the old one lifts and blurs away while the new one rises, so the stage is never empty.
+ */
 export function YourAi() {
   const reduce = useReducedMotion();
   const [step, setStep] = useState(0);
   const [run, setRun] = useState(0); // bumps to restart the bar when a tab is chosen
+  const [userPaused, setUserPaused] = useState<boolean | null>(null);
   const { paused: stagePaused, bind: stagePause } = useHoverFocusPause();
   const stage = useRef<HTMLDivElement>(null);
   const tablist = useRef<HTMLDivElement>(null);
   const inView = useInView(stage, { amount: 0.4 });
   const base = useId();
 
-  const autoplay = !reduce;
-  const running = autoplay && inView && !stagePaused;
+  // Paused by the visitor, or by default under reduced motion until they press Play.
+  const paused = userPaused ?? Boolean(reduce);
+  // The bar animates unless reduced motion is on and the visitor never asked for Play.
+  const animated = !reduce || userPaused === false;
+  const running = animated && !paused && inView && !stagePaused;
 
   const choose = (i: number, focus = false) => {
     setStep(i);
@@ -99,13 +120,13 @@ export function YourAi() {
       />
 
       <div className="flex w-full flex-col gap-5 md:gap-9">
-        <Reveal delay={stagger}>
+        <Reveal delay={staggers.group} className="flex items-end gap-2 md:justify-center md:gap-6">
           <div
             ref={tablist}
             role="tablist"
             aria-label="How CreativeVault works with your AI"
             onKeyDown={onKeyDown}
-            className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 md:mx-auto md:w-fit md:gap-6 md:overflow-visible md:px-0"
+            className="no-scrollbar -ml-5 flex min-w-0 flex-1 gap-4 overflow-x-auto pl-5 md:ml-0 md:w-fit md:flex-none md:gap-6 md:overflow-visible md:pl-0"
           >
             {STEPS.map((s, i) => {
               const active = i === step;
@@ -122,7 +143,7 @@ export function YourAi() {
                   className="group flex w-[170px] shrink-0 flex-col gap-3 pb-1 text-left md:w-[260px] md:gap-4"
                 >
                   <span aria-hidden="true" className="relative block h-0.5 w-full overflow-hidden rounded-[1px] bg-line-strong">
-                    {active && autoplay ? (
+                    {active && animated ? (
                       <span
                         key={`${step}-${run}`}
                         className="ai-bar absolute inset-0 origin-left bg-fg"
@@ -140,16 +161,16 @@ export function YourAi() {
                     <span
                       aria-hidden="true"
                       className={cn(
-                        "flex size-6 shrink-0 items-center justify-center rounded-full text-[13px] font-medium transition-colors duration-500 ease-spring",
-                        active ? "bg-inverse text-on-inverse" : "border border-line-strong text-fg-3 group-hover:text-fg-2",
+                        "flex size-6 shrink-0 items-center justify-center rounded-full text-[13px] font-medium transition-colors duration-[380ms] ease-snappy",
+                        active ? "bg-inverse text-on-inverse" : "border border-line-strong text-fg-3 group-hover:text-fg-2 group-focus-visible:text-fg-2",
                       )}
                     >
                       {i + 1}
                     </span>
                     <span
                       className={cn(
-                        "type-label whitespace-nowrap transition-colors duration-500 ease-spring md:type-card-title",
-                        active ? "text-fg" : "text-fg-3 group-hover:text-fg-2",
+                        "type-label whitespace-nowrap transition-colors duration-[380ms] ease-snappy md:type-card-title",
+                        active ? "text-fg" : "text-fg-3 group-hover:text-fg-2 group-focus-visible:text-fg-2",
                       )}
                     >
                       {s.tab}
@@ -159,9 +180,22 @@ export function YourAi() {
               );
             })}
           </div>
+          <button
+            type="button"
+            onClick={() => setUserPaused(!paused)}
+            aria-label={paused ? "Play" : "Pause"}
+            aria-controls={`${base}-panel`}
+            className="mb-1 flex size-11 shrink-0 items-center justify-center rounded-full border border-line text-fg-2 transition-[background-color,color,scale] duration-[380ms] ease-snappy hover:bg-elevated hover:text-fg focus-visible:bg-elevated focus-visible:text-fg active:scale-[0.92] md:size-9"
+          >
+            {paused ? (
+              <Play size={14} strokeWidth={2.25} fill="currentColor" aria-hidden="true" />
+            ) : (
+              <Pause size={14} strokeWidth={2.25} fill="currentColor" aria-hidden="true" />
+            )}
+          </button>
         </Reveal>
 
-        <Reveal delay={stagger * 2}>
+        <Reveal delay={staggers.group * 2} variant="media">
           <div
             ref={stage}
             id={`${base}-panel`}
@@ -171,22 +205,36 @@ export function YourAi() {
             {...stagePause}
             className="relative flex min-h-[440px] flex-col items-center justify-center overflow-hidden rounded-[28px] border border-line bg-card px-4 py-10 md:min-h-[520px] md:rounded-[32px] md:px-12 md:py-12"
           >
-            <AnimatePresence mode="wait" initial={false}>
+            <AnimatePresence mode="popLayout" initial={false}>
               <m.div
                 key={step}
                 className="flex w-full flex-col items-center gap-7 md:gap-10"
-                initial={{ opacity: 0, y: reduce ? 0 : 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: reduce ? 0 : -10 }}
-                transition={reduce ? { duration: 0.15 } : { ...spring, opacity: { duration: 0.24 } }}
+                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 14, filter: `blur(${blur.small}px)` }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  filter: "blur(0px)",
+                  transition: reduce
+                    ? { duration: duration.instant }
+                    : {
+                        default: { ...springs.smooth, delay: 0.06 },
+                        opacity: { duration: duration.base, ease: ease.out, delay: 0.06 },
+                        filter: { duration: duration.base, ease: ease.out, delay: 0.06 },
+                      },
+                }}
+                exit={
+                  reduce
+                    ? { opacity: 0, transition: { duration: duration.instant } }
+                    : { opacity: 0, y: -10, filter: `blur(${blur.small}px)`, transition: { duration: duration.fast, ease: ease.in } }
+                }
               >
                 <m.div
                   className="flex w-full justify-center"
                   initial={{ scale: reduce ? 1 : 0.96 }}
                   animate={{ scale: 1 }}
-                  transition={spring}
+                  transition={springs.gentle}
                 >
-                  {current.picture(stagePaused)}
+                  {current.picture(stagePaused || paused)}
                 </m.div>
                 <p className="type-lead max-w-[620px] text-pretty text-center text-fg-2">{current.sentence}</p>
               </m.div>
@@ -198,16 +246,25 @@ export function YourAi() {
   );
 }
 
-/** Step 1: a "Copy for AI" button above a chat box that holds the Card lift save. */
+/**
+ * Step 1: a "Copy for AI" button above a chat box that holds the Card lift save.
+ * The button is pressed, the save drops into the chat as if pasted, then the message and the send button follow.
+ */
 function CopyForAiPicture() {
+  const arrive = useArrive();
   return (
     <div className="flex w-full max-w-[600px] flex-col items-center gap-4 md:gap-[18px]" aria-hidden="true">
-      <span className="flex items-center gap-2 rounded-pill bg-inverse py-[9px] pl-3.5 pr-[18px] text-on-inverse shadow-[0_10px_24px_-8px_rgba(0,0,0,0.35)]">
+      <m.span
+        className="flex items-center gap-2 rounded-pill bg-inverse py-[9px] pl-3.5 pr-[18px] text-on-inverse shadow-[0_10px_24px_-8px_rgba(0,0,0,0.35)]"
+        initial={{ scale: 1 }}
+        animate={{ scale: [1, 0.94, 1] }}
+        transition={{ duration: 0.36, times: [0, 0.3, 1], ease: ease.out, delay: 0.25 }}
+      >
         <CodeXml size={16} strokeWidth={2} />
         <span className="type-label text-[15px]">Copy for AI</span>
-      </span>
+      </m.span>
       <div className="flex w-full flex-col gap-3.5 rounded-[20px] border border-line-strong bg-canvas p-3 shadow-[0_24px_48px_-8px_rgba(0,0,0,0.45)] md:gap-[18px] md:rounded-[24px] md:p-4">
-        <div className="flex w-fit max-w-full items-center gap-3.5 rounded-[16px] bg-elevated py-2 pl-2 pr-4">
+        <m.div className="flex w-fit max-w-full items-center gap-3.5 rounded-[16px] bg-elevated py-2 pl-2 pr-4" {...arrive(0.45, { y: -18, scale: 0.96 })}>
           <Picture name="card-lift" alt="" width={224} height={140} className="w-16 shrink-0 overflow-hidden rounded-[10px] md:w-28" />
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="type-label text-[15px] text-fg">Card lift</span>
@@ -216,12 +273,17 @@ function CopyForAiPicture() {
               <span className="md:hidden">Code and timing</span>
             </span>
           </span>
-        </div>
-        <p className="type-label font-normal text-fg md:type-body">Make my pricing cards lift like this.</p>
+        </m.div>
+        <m.p className="type-label font-normal text-fg md:type-body" {...arrive(0.7, { y: 6 })}>
+          Make my pricing cards lift like this.
+        </m.p>
         <span className="flex justify-end">
-          <span className="flex size-8 items-center justify-center rounded-full bg-inverse text-on-inverse md:size-9">
+          <m.span
+            className="flex size-8 items-center justify-center rounded-full bg-inverse text-on-inverse md:size-9"
+            {...arrive(0.9, { y: 0, scale: 0.6 })}
+          >
             <ArrowUp size={16} strokeWidth={2} />
-          </span>
+          </m.span>
         </span>
       </div>
     </div>
@@ -250,21 +312,28 @@ function ConnectPicture({ paused }: { paused: boolean }) {
 
       <div aria-hidden="true" className="flex flex-col items-center gap-4 motion-reduce:hidden">
         <span className="relative flex size-[124px] items-center justify-center rounded-[34px] border border-line-strong bg-elevated shadow-[0_16px_32px_-8px_rgba(0,0,0,0.35)] md:size-[148px] md:rounded-[40px]">
-          <Swap id={app.name} className="size-14 md:size-16" distance="60%">
+          <Swap id={app.name} className="size-14 md:size-16" distance="30%">
             <Favicon name={app.name} size={64} radius={14} className="size-14 md:size-16" />
           </Swap>
-          <span className="absolute -bottom-1.5 -right-1.5 flex size-8 items-center justify-center rounded-full border-[3px] border-card bg-green text-on-inverse">
+          {/* The check pops each time an app connects. */}
+          <m.span
+            key={app.name}
+            className="absolute -bottom-1.5 -right-1.5 flex size-8 items-center justify-center rounded-full border-[3px] border-card bg-green text-on-inverse"
+            initial={{ scale: 0.4, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ scale: { ...springs.pop, delay: 0.18 }, opacity: { duration: 0.16, delay: 0.18 } }}
+          >
             <Check size={16} strokeWidth={3} />
-          </span>
+          </m.span>
         </span>
-        <Swap id={app.name} className="h-6 w-40" distance="100%">
+        <Swap id={app.name} className="h-6 w-40" distance="60%">
           <span className="type-label text-[15px] text-fg">{app.label}</span>
         </Swap>
         <span className="flex gap-1.5">
           {APPS.map((a, i) => (
             <span
               key={a.name}
-              className={cn("size-1.5 rounded-full transition-colors duration-500 ease-spring", i === index ? "bg-fg" : "bg-line-strong")}
+              className={cn("size-1.5 rounded-full transition-colors duration-[380ms] ease-snappy", i === index ? "bg-fg" : "bg-line-strong")}
             />
           ))}
         </span>
@@ -290,30 +359,45 @@ function ConnectPicture({ paused }: { paused: boolean }) {
 /** The Arc palette in the "Made with" pill (sample content). */
 const ARC = ["#0a0a0a", "#5856d6", "#ff2d55", "#ffd60a", "#f2f2f7"];
 
-/** Step 3: "Made with your Arc palette and Card lift" above a page built in that palette. */
+/**
+ * Step 3: "Made with your Arc palette and Card lift" above a page built in that palette.
+ * The palette dots drop into the pill one by one, then the built page rises into place.
+ */
 function BuildPicture() {
+  const arrive = useArrive();
+  const reduce = useReducedMotion();
   return (
     <div className="flex w-full max-w-[600px] flex-col items-center gap-[18px]">
       <span className="flex items-center gap-2.5 rounded-pill border border-line-strong bg-elevated py-[7px] pl-2 pr-4" aria-hidden="true">
         <span className="flex">
           {ARC.map((c, i) => (
-            <span
+            <m.span
               key={c}
               className="block size-[18px] rounded-full border-2 border-elevated"
               style={{ backgroundColor: c, marginLeft: i === 0 ? 0 : -5 }}
+              initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.3, y: -6 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={
+                reduce
+                  ? { duration: duration.instant }
+                  : { default: { ...springs.pop, delay: 0.2 + staggerDelay(i, 0.05) }, opacity: { duration: 0.16, delay: 0.2 + staggerDelay(i, 0.05) } }
+              }
             />
           ))}
         </span>
         <span className="type-caption text-fg md:type-label md:text-[15px]">Made with your Arc palette and Card lift</span>
       </span>
-      <div className="w-full overflow-hidden rounded-[14px] border border-line-strong shadow-[0_24px_48px_-8px_rgba(0,0,0,0.45)] md:rounded-[18px]">
+      <m.div
+        className="w-full overflow-hidden rounded-[14px] border border-line-strong shadow-[0_24px_48px_-8px_rgba(0,0,0,0.45)] md:rounded-[18px]"
+        {...arrive(0.45, { y: 24, scale: 0.97 })}
+      >
         <Picture
           name="ai-result"
           alt="A pricing page built by an AI with the saved Arc palette and the Card lift motion."
           width={1200}
           height={544}
         />
-      </div>
+      </m.div>
     </div>
   );
 }
