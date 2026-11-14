@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createSave, MAX_REQUEST_BYTES } from '@creativevault/core';
+import { createSave, describeHostError, MAX_REQUEST_BYTES } from '@creativevault/core';
 import { NativeHost, errorFromChrome, type Send } from '../../src/background/native';
 import { restrictedReason } from '../../src/shared/restricted';
 import { formatShortcut } from '../../src/shared/shortcut';
@@ -34,9 +34,17 @@ describe('NativeHost', () => {
       throw new Error(text);
     };
     expect(await new NativeHost(fail('Specified native messaging host not found.')).ping()).toMatchObject({ ok: false, error: { code: 'not_installed' } });
-    expect(await new NativeHost(fail('Access to the specified native messaging host is forbidden.')).ping()).toMatchObject({ ok: false, error: { code: 'not_installed' } });
+    expect(await new NativeHost(fail('Access to the specified native messaging host is forbidden.')).ping()).toMatchObject({ ok: false, error: { code: 'not_allowed' } });
     expect(await new NativeHost(fail('Native host has exited.')).ping()).toMatchObject({ ok: false, error: { code: 'disconnected' } });
-    expect(errorFromChrome('Error when communicating with the native messaging host.').error.code).toBe('disconnected');
+    expect(errorFromChrome('Error when communicating with the native messaging host.').error.code).toBe('too_big');
+  });
+
+  it('gives each Chrome error the advice from docs/messaging.md', () => {
+    const words = (text: string) => describeHostError(errorFromChrome(text).error);
+    expect(words('Specified native messaging host not found.').title).toBe('CreativeVault app not found');
+    expect(words('Access to the specified native messaging host is forbidden.').detail).toMatch(/setup/i);
+    expect(words('Native host has exited.').detail).toMatch(/try again/i);
+    expect(words('Error when communicating with the native messaging host.').detail).toMatch(/smaller part/i);
   });
 
   it('passes app errors through', async () => {

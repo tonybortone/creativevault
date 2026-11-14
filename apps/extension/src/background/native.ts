@@ -25,16 +25,21 @@ const TIMEOUT_MS = { ping: 4000, listSpaces: 6000, save: 60000 } as const;
 
 export type Send = (host: string, message: object) => Promise<unknown>;
 
-/** Maps Chrome's runtime.lastError text to a contract error code. */
+/**
+ * Maps Chrome's runtime.lastError text to an error code, one per row of the
+ * "When the app is not reachable" table in docs/messaging.md.
+ */
 export function errorFromChrome(message: string): ErrorReply {
   const m = message.toLowerCase();
-  if (m.includes('not found') || m.includes('forbidden') || m.includes('invalid native messaging host')) {
-    return { ok: false, error: { code: 'not_installed', message } };
-  }
-  if (m.includes('exited') || m.includes('communicating') || m.includes('disconnected')) {
-    return { ok: false, error: { code: 'disconnected', message } };
-  }
-  return { ok: false, error: { code: 'disconnected', message } };
+  const code = (c: string): ErrorReply => ({ ok: false, error: { code: c, message } });
+  // "Specified native messaging host not found." The app is not installed, or setup did not finish.
+  if (m.includes('not found') || m.includes('invalid native messaging host')) return code('not_installed');
+  // "Access to the specified native messaging host is forbidden." The id is not in allowed_origins.
+  if (m.includes('forbidden')) return code('not_allowed');
+  // "Error when communicating with the native messaging host." Too big, or broken framing.
+  if (m.includes('communicating')) return code('too_big');
+  // "Native host has exited." and anything else: the app went away before replying.
+  return code('disconnected');
 }
 
 const chromeSend: Send = (host, message) =>

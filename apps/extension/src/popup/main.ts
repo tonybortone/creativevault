@@ -55,7 +55,14 @@ function head(): HTMLElement {
 function hostStatus(state: PopupState): { tone: 'ok' | 'warn'; text: string } {
   if (state.host.ok) return { tone: 'ok', text: 'Ready to capture' };
   if (state.host.error.code === 'not_installed') return { tone: 'warn', text: 'App not found' };
+  if (state.host.error.code === 'not_allowed') return { tone: 'warn', text: 'App not connected' };
   return { tone: 'warn', text: 'App not answering' };
+}
+
+function hostWarning(code: string): string {
+  if (code === 'not_installed') return 'Install the Mac app to save';
+  if (code === 'not_allowed') return 'Run the Chrome step of setup again in the app';
+  return 'Open CreativeVault on your Mac';
 }
 
 function renderCannotCapture(state: PopupState, shortcut: string | null) {
@@ -170,7 +177,7 @@ function renderReady(state: PopupState, shortcut: string | null) {
         h(
           'div',
           { class: 'text' },
-          h('strong', {}, state.host.error.code === 'not_installed' ? 'Install the Mac app to save' : 'Open CreativeVault on your Mac'),
+          h('strong', {}, hostWarning(state.host.error.code)),
           h('span', {}, 'You can pick things now. Saving needs the app, it writes to your library folder.'),
         ),
       ),

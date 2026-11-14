@@ -23,7 +23,7 @@ export const HOST_ERROR_CODES = ['no_space', 'too_big', 'write_failed', 'trial_e
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];
 
 /** Errors the extension raises itself, never sent by the host. */
-export type ClientErrorCode = 'not_installed' | 'disconnected' | 'bad_reply' | 'timeout';
+export type ClientErrorCode = 'not_installed' | 'not_allowed' | 'disconnected' | 'bad_reply' | 'timeout';
 
 export interface SaveFilesPayload {
   /** data:image/png;base64,... */
@@ -120,6 +120,11 @@ export function describeHostError(error: HostError): { title: string; detail: st
       return {
         title: 'CreativeVault app not found',
         detail: 'Install the Mac app and open it once. It connects Chrome to your library.',
+      };
+    case 'not_allowed':
+      return {
+        title: 'Chrome is not allowed to reach the app',
+        detail: 'Open CreativeVault and run the Chrome step of setup again.',
       };
     case 'disconnected':
     case 'timeout':
