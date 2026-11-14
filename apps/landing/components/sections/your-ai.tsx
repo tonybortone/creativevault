@@ -5,17 +5,19 @@ import * as m from "motion/react-m";
 import { ArrowUp, Check, CodeXml } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Reveal } from "@/components/motion/reveal";
+import { Swap } from "@/components/motion/swap";
 import { Favicon, type FaviconName } from "@/components/ui/favicon";
 import { Picture } from "@/components/ui/picture";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
 import { cn } from "@/lib/cn";
 import { spring, stagger } from "@/lib/motion";
+import { useHoverFocusPause, useRotation } from "@/lib/use-rotation";
 
 /** Each step plays for 6 s (spec section 4). The bar's CSS animation is the timer, so pausing it pauses both. */
 const STEP_SECONDS = 6;
 
-const STEPS: Array<{ tab: string; sentence: string; picture: () => ReactNode }> = [
+const STEPS: Array<{ tab: string; sentence: string; picture: (paused: boolean) => ReactNode }> = [
   {
     tab: "Copy for AI",
     sentence: "Click Copy for AI on any save. Paste it into any chat, code included.",
@@ -24,7 +26,7 @@ const STEPS: Array<{ tab: string; sentence: string; picture: () => ReactNode }> 
   {
     tab: "Connect your AI",
     sentence: "Or connect Claude, ChatGPT, Gemini or Cursor once. They open your library by themselves.",
-    picture: () => <ConnectPicture />,
+    picture: (paused) => <ConnectPicture paused={paused} />,
   },
   {
     tab: "Build in your style",
@@ -38,14 +40,14 @@ export function YourAi() {
   const reduce = useReducedMotion();
   const [step, setStep] = useState(0);
   const [run, setRun] = useState(0); // bumps to restart the bar when a tab is chosen
-  const [hovered, setHovered] = useState(false);
+  const { paused: stagePaused, bind: stagePause } = useHoverFocusPause();
   const stage = useRef<HTMLDivElement>(null);
   const tablist = useRef<HTMLDivElement>(null);
   const inView = useInView(stage, { amount: 0.4 });
   const base = useId();
 
   const autoplay = !reduce;
-  const running = autoplay && inView && !hovered;
+  const running = autoplay && inView && !stagePaused;
 
   const choose = (i: number, focus = false) => {
     setStep(i);
@@ -166,8 +168,7 @@ export function YourAi() {
             role="tabpanel"
             aria-labelledby={`${base}-tab-${step}`}
             tabIndex={0}
-            onPointerEnter={(e) => e.pointerType === "mouse" && setHovered(true)}
-            onPointerLeave={() => setHovered(false)}
+            {...stagePause}
             className="relative flex min-h-[440px] flex-col items-center justify-center overflow-hidden rounded-[28px] border border-line bg-card px-4 py-10 md:min-h-[520px] md:rounded-[32px] md:px-12 md:py-12"
           >
             <AnimatePresence mode="wait" initial={false}>
@@ -185,7 +186,7 @@ export function YourAi() {
                   animate={{ scale: 1 }}
                   transition={spring}
                 >
-                  {current.picture()}
+                  {current.picture(stagePaused)}
                 </m.div>
                 <p className="type-lead max-w-[620px] text-pretty text-center text-fg-2">{current.sentence}</p>
               </m.div>
@@ -234,25 +235,55 @@ const APPS: Array<{ name: FaviconName; label: string }> = [
   { name: "cursor", label: "Cursor" },
 ];
 
-/** Step 2: Claude, ChatGPT, Gemini and Cursor as app tiles, each with a green check. 2 by 2 on phones. */
-function ConnectPicture() {
+/**
+ * Step 2: one AI app at a time, each with a green check. The four apps take 1.5 s each,
+ * so all of them show within the 6 s step. Reduced motion: all four tiles, 2 by 2 on phones.
+ */
+function ConnectPicture({ paused }: { paused: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { index } = useRotation({ count: APPS.length, interval: (STEP_SECONDS * 1000) / APPS.length, ref, paused });
+  const app = APPS[index];
+
   return (
-    <ul className="grid grid-cols-2 gap-x-8 gap-y-6 md:grid-cols-4 md:gap-11" aria-label="Connected AI apps">
-      {APPS.map((a) => (
-        <li key={a.name} className="flex flex-col items-center gap-3.5">
-          <span className="relative flex size-24 items-center justify-center rounded-[28px] border border-line-strong bg-elevated shadow-[0_16px_32px_-8px_rgba(0,0,0,0.35)] md:size-[124px] md:rounded-[34px]">
-            <Favicon name={a.name} size={48} radius={10.5} />
-            <span className="absolute -bottom-1.5 -right-1.5 flex size-7 items-center justify-center rounded-full border-[3px] border-card bg-green text-on-inverse">
-              <Check size={14} strokeWidth={3} aria-hidden="true" />
+    <div ref={ref} className="flex w-full justify-center">
+      <p className="sr-only">Claude, ChatGPT, Gemini and Cursor, each connected.</p>
+
+      <div aria-hidden="true" className="flex flex-col items-center gap-4 motion-reduce:hidden">
+        <span className="relative flex size-[124px] items-center justify-center rounded-[34px] border border-line-strong bg-elevated shadow-[0_16px_32px_-8px_rgba(0,0,0,0.35)] md:size-[148px] md:rounded-[40px]">
+          <Swap id={app.name} className="size-14 md:size-16" distance="60%">
+            <Favicon name={app.name} size={64} radius={14} className="size-14 md:size-16" />
+          </Swap>
+          <span className="absolute -bottom-1.5 -right-1.5 flex size-8 items-center justify-center rounded-full border-[3px] border-card bg-green text-on-inverse">
+            <Check size={16} strokeWidth={3} />
+          </span>
+        </span>
+        <Swap id={app.name} className="h-6 w-40" distance="100%">
+          <span className="type-label text-[15px] text-fg">{app.label}</span>
+        </Swap>
+        <span className="flex gap-1.5">
+          {APPS.map((a, i) => (
+            <span
+              key={a.name}
+              className={cn("size-1.5 rounded-full transition-colors duration-500 ease-spring", i === index ? "bg-fg" : "bg-line-strong")}
+            />
+          ))}
+        </span>
+      </div>
+
+      <ul aria-hidden="true" className="hidden grid-cols-2 gap-x-8 gap-y-6 motion-reduce:grid md:grid-cols-4 md:gap-11">
+        {APPS.map((a) => (
+          <li key={a.name} className="flex flex-col items-center gap-3.5">
+            <span className="relative flex size-24 items-center justify-center rounded-[28px] border border-line-strong bg-elevated shadow-[0_16px_32px_-8px_rgba(0,0,0,0.35)] md:size-[124px] md:rounded-[34px]">
+              <Favicon name={a.name} size={48} radius={10.5} />
+              <span className="absolute -bottom-1.5 -right-1.5 flex size-7 items-center justify-center rounded-full border-[3px] border-card bg-green text-on-inverse">
+                <Check size={14} strokeWidth={3} />
+              </span>
             </span>
-          </span>
-          <span className="type-label text-[15px] text-fg">
-            {a.label}
-            <span className="sr-only">, connected</span>
-          </span>
-        </li>
-      ))}
-    </ul>
+            <span className="type-label text-[15px] text-fg">{a.label}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

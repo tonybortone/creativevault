@@ -15,7 +15,7 @@ export function Hero() {
         <div className="flex w-full flex-col items-center gap-10">
           <div className="flex w-full flex-col items-center gap-[18px] md:gap-6">
             <p
-              className="intro-rise inline-flex items-center gap-2 rounded-pill border border-line bg-card py-1.5 pl-1.5 pr-3.5"
+              className="intro-rise inline-flex items-center gap-2.5 rounded-pill border border-line bg-card py-1.5 pl-2 pr-5"
               style={delay(0, 10)}
             >
               <AppIcon size={22} />
