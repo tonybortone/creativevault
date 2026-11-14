@@ -9,6 +9,13 @@ struct SaveDetailView: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelToolbar(title: item.title, onBack: { model.closeDetail() }) {
+                if item.isLocal || item.webURL != nil {
+                    IconButton(
+                        symbol: item.isLocal ? "folder" : "arrow.up.right",
+                        label: item.isLocal ? "Reveal in Finder" : "Open \(item.domain) in your browser"
+                    ) { model.openSource(item) }
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                }
                 IconButton(
                     symbol: item.save.starred ? "star.fill" : "star",
                     label: item.save.starred ? "Unstar" : "Star",
@@ -46,8 +53,17 @@ struct SaveDetailView: View {
         }
     }
 
-    @ViewBuilder
+    /// The preview, and under it where it came from. Links, posts, videos and pages show
+    /// the page itself as the preview.
     private var main: some View {
+        VStack(spacing: 16) {
+            stage
+            SourceStrip(item: item)
+        }
+    }
+
+    @ViewBuilder
+    private var stage: some View {
         switch item.kind {
         case .motion:
             MotionDetail(item: item)
@@ -57,34 +73,30 @@ struct SaveDetailView: View {
             ColourDetail(item: item)
         case .section, .page:
             SectionDetail(item: item)
+        case .link, .post, .video:
+            WebsitePanel(item: item)
         default:
             PreviewCard(item: item)
         }
     }
 }
 
-/// The big rounded card that shows the original image of an image save, or else the
-/// screenshot, with "open on the website" in its corner. SVG is drawn as an image, never
-/// opened as a document, so a script inside it never runs.
+/// The big rounded stage that shows the original image of an image save, or else the
+/// screenshot, in the middle with the same room on every side (`PreviewStage`). SVG is drawn
+/// as an image, never opened as a document, so a script inside it never runs.
 struct PreviewCard: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
 
     var body: some View {
-        ZStack {
-            Theme.surfaceCard
-            // The saved thing exactly in the middle, aspect kept, never blown up past its size.
-            CenteredFileImage(url: item.imageURL ?? item.screenshotURL, cornerRadius: Radius.panel) {
-                KindPlaceholder(kind: item.kind, colourful: model.config.colourfulPreviews, iconSize: 44)
-            }
-            .padding(36)
-            .accessibilityLabel(item.imageURL != nil ? "Image of \(item.title)" : "Screenshot of \(item.title)")
+        PreviewStage(
+            url: item.imageURL ?? item.screenshotURL,
+            label: item.imageURL != nil ? "Image of \(item.title)" : "Screenshot of \(item.title)"
+        ) {
+            KindPlaceholder(kind: item.kind, colourful: model.config.colourfulPreviews, iconSize: 44)
         }
+        .background(Theme.surfaceCard)
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .overlay(alignment: .topTrailing) {
-            IconButton(symbol: "arrow.up.right.square", label: "Open on \(item.domain)", floating: true) { model.openSource(item) }
-                .padding(16)
-        }
     }
 }
 
@@ -101,14 +113,18 @@ private struct SectionDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 8) {
-                Pill(title: "Preview", isSelected: tab == .preview, size: .small) { withCVAnimation { tab = .preview } }
-                Pill(title: "Code", isSelected: tab == .code, size: .small) { withCVAnimation { tab = .code } }
-                    .disabled(!hasCode)
+            // A page only offers its code when it has some.
+            if item.kind == .section || hasCode {
+                HStack(spacing: 8) {
+                    Pill(title: item.kind == .page ? "Page" : "Preview", isSelected: tab == .preview, size: .small) { withCVAnimation { tab = .preview } }
+                    Pill(title: "Code", isSelected: tab == .code, size: .small) { withCVAnimation { tab = .code } }
+                        .disabled(!hasCode)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Show")
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Show")
             switch tab {
+            case .preview where item.kind == .page: WebsitePanel(item: item)
             case .preview: PreviewCard(item: item)
             case .code: CodeView(item: item)
             }
@@ -202,7 +218,6 @@ private struct FontDetail: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
-                    IconButton(symbol: "arrow.up.right.square", label: "Open on \(item.domain)") { model.openSource(item) }
                 }
                 .padding(.bottom, 8)
                 if !model.isDismissed("fonts-licence") {
@@ -320,7 +335,6 @@ private struct ColourDetail: View {
                             .textStyle(.callout).fontWeight(.regular).foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
-                    IconButton(symbol: "arrow.up.right.square", label: "Open on \(item.domain)") { model.openSource(item) }
                 }
                 if colours.isEmpty {
                     PreviewCard(item: item).frame(height: 360)

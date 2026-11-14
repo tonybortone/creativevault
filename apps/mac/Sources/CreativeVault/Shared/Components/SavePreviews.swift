@@ -22,11 +22,12 @@ struct SaveArtboard: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let inset = proxy.size.width * 0.11
+            // The same room on every side, at least enough for the bottom row, so the saved
+            // thing sits exactly in the middle of the card both ways.
+            let inset = max(proxy.size.width * 0.1, CardBottomRow.clearance)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, inset)
-                .padding(.vertical, max(inset * 0.8, CardBottomRow.clearance))
+                .padding(inset)
         }
         .accessibilityHidden(true)
     }

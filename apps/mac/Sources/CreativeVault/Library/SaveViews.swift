@@ -63,7 +63,7 @@ struct SaveCard: View {
     @ViewState private var keyboardFocus = false
     @FocusState private var focus: Part?
 
-    enum Part { case card, star, copy, more }
+    enum Part { case card, star, copy, open, more }
 
     private var active: Bool { hovering || keyboardFocus }
 
@@ -96,6 +96,12 @@ struct SaveCard: View {
                     }
                     .buttonStyle(.plain)
                     .focused($focus, equals: .copy)
+                    if item.webURL != nil {
+                        IconButton(symbol: "arrow.up.right", label: "Open \(item.domain) in your browser", size: 28, bordered: false, floating: true) {
+                            model.openSource(item)
+                        }
+                        .focused($focus, equals: .open)
+                    }
                     MoreMenuButton(item: item, floating: true)
                         .focused($focus, equals: .more)
                 }
@@ -162,7 +168,7 @@ struct SaveList: View {
                 Text("Name").frame(maxWidth: .infinity, alignment: .leading)
                 Text("Type").frame(width: 130, alignment: .leading)
                 Text("Added").frame(width: 84, alignment: .trailing)
-                Color.clear.frame(width: 28, height: 1)
+                Color.clear.frame(width: SaveRow.actionsWidth, height: 1)
             }
             .textStyle(.label)
             .foregroundStyle(Theme.textSecondary)
@@ -184,6 +190,8 @@ struct SaveList: View {
 struct SaveRow: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
+    /// Open website and the … menu at the end of the row.
+    static let actionsWidth: CGFloat = 28 + 4 + 28
     @ViewState private var hovering = false
     @ViewState private var keyboardFocus = false
     @FocusState private var focused: Bool
@@ -221,8 +229,18 @@ struct SaveRow: View {
             .buttonStyle(.plain)
             .focused($focused)
             .accessibilityLabel("\(item.title), \(item.kind.displayName) from \(item.domain), saved \(Formatting.spokenAge(item.createdAt))\(item.save.starred ? ", starred" : "")")
-            MoreMenuButton(item: item, floating: false, highlighted: active)
-                .frame(width: 28)
+            HStack(spacing: 4) {
+                if item.webURL != nil {
+                    IconButton(symbol: "arrow.up.right", label: "Open \(item.domain) in your browser", size: 28, bordered: false, tint: active ? Theme.textPrimary : Theme.textTertiary) {
+                        model.openSource(item)
+                    }
+                } else {
+                    Color.clear.frame(width: 28, height: 28)
+                }
+                MoreMenuButton(item: item, floating: false, highlighted: active)
+                    .frame(width: 28)
+            }
+            .frame(width: Self.actionsWidth)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -323,6 +341,9 @@ struct ItemMenuItems: View {
 
     var body: some View {
         Button("Open") { model.open(item) }
+        if item.webURL != nil {
+            Button("Open website") { model.openSource(item) }
+        }
         Button("Copy for AI") { model.copyForAI(item) }
         Button("Copy link") { model.copyLink(item) }
         Button(item.save.starred ? "Unstar" : "Star") { model.toggleStar(item) }
@@ -434,7 +455,7 @@ struct DownloadingRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Color.clear.frame(width: 130 + 84 + 28 + 32, height: 1)
+            Color.clear.frame(width: 130 + 84 + SaveRow.actionsWidth + 32, height: 1)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

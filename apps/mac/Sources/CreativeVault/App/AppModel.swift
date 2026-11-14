@@ -462,9 +462,15 @@ final class AppModel {
         NSWorkspace.shared.activateFileViewerSelecting([item.folderURL])
     }
 
+    /// Opens the page a save came from in the default browser. A section or an animation
+    /// opens scrolled to the saved part, by a text fragment of its first visible words
+    /// (`SourceLink`); without words it is the plain page. A file from this Mac is shown in
+    /// the Finder instead. Nothing but `http` and `https` is ever opened.
     func openSource(_ item: SavedItem) {
-        guard let url = URL(string: item.save.source.url), url.scheme == "https" || url.scheme == "http" || url.isFileURL else { return }
-        if url.isFileURL { showInFinder(item) } else { NSWorkspace.shared.open(url) }
+        if SourceLink.isLocal(item.save) { showInFinder(item); return }
+        let html = item.kind == .section || item.kind == .motion ? store?.readText(item.htmlURL, limit: 64 * 1024) : nil
+        guard let url = SourceLink.openURL(for: item.save, html: html) else { return }
+        NSWorkspace.shared.open(url)
     }
 
     func copyLink(_ item: SavedItem) {

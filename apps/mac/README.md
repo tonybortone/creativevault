@@ -108,8 +108,10 @@ The library folder follows `docs/spec.md` section 1: `library.json`, `spaces/<sp
 
 ## What works
 
+- Where it came from: every save shows its site, page title and save date under the preview, with Open website (Reveal in Finder for a file from this Mac). It is also on each card and list row, in the right click menu, in the detail toolbar and on ⇧⌘O. A section or animation opens scrolled to the saved part: the link carries a text fragment (`#:~:text=`) of the first visible words of its saved HTML, encoded, only for http and https (`SourceLink`); a browser that cannot find them opens the plain page. Links, posts, videos and pages show the page itself in a plain browser window, scrolling when tall. `box` is only the part's size, so the part cannot be outlined on a page picture yet.
+- Previews sit in the middle of the card and the detail stage with the same room on every side (`PreviewFit`): small things grow to a readable size, at most twice their natural size so they stay sharp; wide and tall things fit whole; a much taller section scrolls in the detail. Cut out images (a logo on a clear background) sit on the canvas without a frame, on a backing of the opposite tone when they would vanish into it (`ImageTraits`).
 - Setup in three screens (black and white, first save shown live), gallery cards with previews drawn from each save, library grid, list and stack, kinds filter, starred, recent, spaces tree with folders, content (written and video), websites, ⌘K search with matched letters in bold, drop files on the window or on a space, empty space, delete dialog, the save details (section with code, animation with player and recipe, fonts, colours with exports), all settings pages, licence, trial ended, folder missing, iCloud paused, light and dark, toasts.
-- Keyboard: ⌘K search, ⌘1 to ⌘3 views, ⌘N new space, ⌘, settings, ⌘[ back, ⇧⌘C Copy for AI, ⌘D star, ⌫ delete, Esc closes dialogs. Hover actions also appear on focus. Springs at 300/30, Reduce motion swaps travel for a 120 ms fade.
+- Keyboard: ⌘K search, ⌘1 to ⌘3 views, ⌘N new space, ⌘, settings, ⌘[ back, ⇧⌘C Copy for AI, ⇧⌘O open website, ⌘D star, ⌫ delete, Esc closes dialogs. Hover actions also appear on focus. Springs at 300/30, Reduce motion swaps travel for a 120 ms fade.
 
 ## Left to do
 

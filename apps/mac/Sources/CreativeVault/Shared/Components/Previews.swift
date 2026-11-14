@@ -1,5 +1,6 @@
 import AppKit
 import CreativeVaultCore
+import ObjectiveC
 import SwiftUI
 
 /// Loads images off the main thread and keeps them in memory.
@@ -13,7 +14,11 @@ final class ImageCache: @unchecked Sendable {
 
     func load(_ url: URL) async -> NSImage? {
         if let image = cached(url) { return image }
-        let image = await Task.detached(priority: .userInitiated) { NSImage(contentsOf: url) }.value
+        let image = await Task.detached(priority: .userInitiated) { () -> NSImage? in
+            let image = NSImage(contentsOf: url)
+            _ = image?.traits // measured here, off the main thread, once
+            return image
+        }.value
         if let image { cache.setObject(image, forKey: url as NSURL) }
         return image
     }
@@ -47,25 +52,96 @@ struct FileImage<Placeholder: View>: View {
     }
 }
 
-/// A saved image, exactly in the middle of its space both ways, aspect kept, never cropped.
-/// It never grows past its own size (captures are 2x, so half its pixels, at least 48 pt),
-/// so a tiny icon stays crisp and centred instead of being blown up.
+/// A saved image exactly in the middle of its space both ways, whole, never cropped
+/// (`PreviewFit`). A small thing (an icon, a button, a line of text) grows towards
+/// `readableShare` of the space's width, at most twice its natural size so it stays sharp;
+/// a big one shrinks to fit. A cut out image (a logo on a clear background) sits straight on
+/// the canvas without a frame, on a backing of the opposite neutral when it would vanish
+/// into the canvas, like a black logo in dark mode. Anything else is framed: rounded, a
+/// hairline and a soft shadow.
 struct CenteredImage: View {
     let image: NSImage
     var cornerRadius: CGFloat = 9
     var shadow = true
+    var readableShare: CGFloat = 0.45
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let natural = image.naturalPointSize
+        GeometryReader { proxy in
+            let traits = image.traits
+            let backed = traits.needsBacking(onCanvasLuminance: scheme == .dark ? 0.11 : 0.96)
+            let pad = backed ? min(24, max(8, min(proxy.size.width, proxy.size.height) * 0.08)) : 0
+            let room = CGSize(width: max(0, proxy.size.width - pad * 2), height: max(0, proxy.size.height - pad * 2))
+            let size = PreviewFit.size(natural: image.naturalPointSize, available: room, readableLongSide: proxy.size.width * readableShare)
+            Group {
+                if backed {
+                    picture(size)
+                        .padding(pad)
+                        .background(scheme == .dark ? Color(white: 0.93) : Color(white: 0.16), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                } else if traits.isCutOut {
+                    picture(size)
+                } else {
+                    picture(size)
+                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(Theme.lineHairline))
+                        .shadow(color: shadow ? Shadows.floatColor : .clear, radius: 10, y: 5)
+                }
+            }
+            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+        }
+    }
+
+    private func picture(_ size: CGSize) -> some View {
         Image(nsImage: image)
             .resizable()
             .interpolation(.high)
-            .aspectRatio(contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(Theme.lineHairline))
-            .shadow(color: shadow ? Shadows.floatColor : .clear, radius: 10, y: 5)
-            .frame(maxWidth: natural.width, maxHeight: natural.height)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .frame(width: size.width, height: size.height)
+    }
+}
+
+/// The detail stage: the saved image in the middle with the same room on every side. A page
+/// much taller than the stage scrolls at a readable width instead of shrinking to a sliver.
+struct PreviewStage<Placeholder: View>: View {
+    let url: URL?
+    var padding: CGFloat = 40
+    var label: String
+    @ViewBuilder var placeholder: Placeholder
+    @ViewState private var image: NSImage?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let room = CGSize(width: max(0, proxy.size.width - padding * 2), height: max(0, proxy.size.height - padding * 2))
+            if let image {
+                let natural = image.naturalPointSize
+                if PreviewFit.scrolls(natural: natural, available: room) {
+                    let size = PreviewFit.scrollingSize(natural: natural, width: room.width, readableLongSide: room.width * 0.4)
+                    ScrollView(.vertical) {
+                        Image(nsImage: image)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: size.width, height: size.height)
+                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.lineHairline))
+                            .frame(maxWidth: .infinity)
+                            .padding(padding)
+                    }
+                    .accessibilityLabel(label)
+                } else {
+                    CenteredImage(image: image, readableShare: 0.4)
+                        .padding(padding)
+                        .accessibilityElement()
+                        .accessibilityLabel(label)
+                }
+            } else {
+                placeholder
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+        }
+        .task(id: url) {
+            guard let url else { image = nil; return }
+            image = ImageCache.shared.cached(url)
+            if image == nil { image = await ImageCache.shared.load(url) }
+        }
     }
 }
 
@@ -96,18 +172,27 @@ struct CenteredFileImage<Placeholder: View>: View {
 }
 
 extension NSImage {
-    /// The size to show a capture at: half its pixels (captures are 2x), at least 48 pt on its
-    /// short side so a small icon is still visible.
+    /// The size of a capture on a Retina screen: half its pixels, since captures are 2x.
+    /// A vector image (SVG) has no pixels and keeps its own size.
     var naturalPointSize: CGSize {
         let pixels = representations.reduce(CGSize.zero) { CGSize(width: max($0.width, CGFloat($1.pixelsWide)), height: max($0.height, CGFloat($1.pixelsHigh))) }
-        var points = pixels.width > 0 ? CGSize(width: pixels.width / 2, height: pixels.height / 2) : size
-        let shortSide = min(points.width, points.height)
-        if shortSide > 0, shortSide < 48 {
-            let scale = 48 / shortSide
-            points = CGSize(width: points.width * scale, height: points.height * scale)
-        }
-        return points
+        return pixels.width > 0 ? PreviewFit.naturalSize(pixels: pixels) : size
     }
+
+    nonisolated(unsafe) private static var traitsKey: UInt8 = 0
+
+    /// How see through and how light the image is (`ImageTraits`), measured once and kept.
+    var traits: ImageTraits {
+        if let box = objc_getAssociatedObject(self, &Self.traitsKey) as? TraitsBox { return box.value }
+        let measured = cgImage(forProposedRect: nil, context: nil, hints: nil).map(ImageTraits.measure) ?? ImageTraits(transparentFraction: 0, luminance: nil)
+        objc_setAssociatedObject(self, &Self.traitsKey, TraitsBox(measured), .OBJC_ASSOCIATION_RETAIN)
+        return measured
+    }
+}
+
+private final class TraitsBox: NSObject {
+    let value: ImageTraits
+    init(_ value: ImageTraits) { self.value = value }
 }
 
 /// Small thumbnail of a save (list rows, stacks, websites, search): its own preview, or a
