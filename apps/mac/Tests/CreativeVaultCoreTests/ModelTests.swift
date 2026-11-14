@@ -212,3 +212,30 @@ struct LibraryNameTests {
         #expect(AppPaths.shortDisplayName(for: URL(fileURLWithPath: "/Volumes/Work")) == "Volumes › Work")
     }
 }
+
+@Suite("Brand glyphs")
+struct BrandGlyphTests {
+    func close(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.05 }
+
+    @Test("SVG paths: lines, relative moves, curves and arcs")
+    func parser() {
+        let square = SVGPath.parse("M0 0h24v24H0z").boundingBoxOfPath
+        #expect(square == CGRect(x: 0, y: 0, width: 24, height: 24))
+        let circle = SVGPath.parse("M12 0a12 12 0 1 1 0 24a12 12 0 1 1 0-24z").boundingBoxOfPath
+        #expect(close(circle.minX, 0) && close(circle.maxX, 24) && close(circle.minY, 0) && close(circle.maxY, 24))
+        let compact = SVGPath.parse("M2 2l.5.5-.5.5c1 0 1 1 1 1s1 1 2 1a1 1 0 011 1z").boundingBoxOfPath
+        #expect(compact.width > 0 && compact.height > 0)
+    }
+
+    @Test("every brand glyph from Simple Icons draws inside its 24 by 24 box")
+    func glyphs() {
+        #expect(BrandGlyphs.version == "16.37.0")
+        #expect(BrandGlyphs.all.count == 15)
+        for (slug, glyph) in BrandGlyphs.all {
+            let box = SVGPath.parse(glyph.path).boundingBoxOfPath
+            #expect(box.width > 10 && box.height > 10, "\(slug) is too small: \(box)")
+            #expect(box.minX > -0.5 && box.minY > -0.5 && box.maxX < 24.5 && box.maxY < 24.5, "\(slug) leaves its box: \(box)")
+            #expect(HexColour.isValid("#" + glyph.hex), "\(slug) colour \(glyph.hex)")
+        }
+    }
+}

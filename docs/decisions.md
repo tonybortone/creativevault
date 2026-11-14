@@ -29,3 +29,9 @@ The Model Context Protocol SDK is most mature in TypeScript. The server reads th
 ## Payments: to decide
 
 Lemon Squeezy or Paddle, both handle EU VAT and licence keys. Decide before version 1.
+
+## Brand marks for sources: Simple Icons 16.37.0
+
+Where a save came from is shown with that site's own favicon, written by the extension. Social and portfolio sites (X, Instagram, YouTube, TikTok, Threads, Substack, Pinterest, Dribbble, Behance, Reddit, Facebook, Vimeo, Medium, Bluesky, Mastodon) have poor favicons, so the Mac app draws their real mark instead: a small app icon tile in the brand colour with a white glyph, Instagram with its own gradient. The glyphs and colours come from Simple Icons (https://simpleicons.org), npm package `simple-icons`, pinned at version 16.37.0, licence CC0 1.0. Only the SVG paths and colours are copied into the app (`apps/mac/Sources/CreativeVaultCore/Brands/BrandGlyphs.swift`, made by `apps/mac/ThirdParty/simple-icons/generate.py`); the licence and the Simple Icons disclaimer are in `apps/mac/ThirdParty/simple-icons`. The brands are trademarks of their owners and are shown only to name the source. LinkedIn is not in Simple Icons, so it shows its own favicon.
+
+Change if: a brand owner asks us to stop, or a newer Simple Icons version changes or removes a mark. Then update the pinned version with the generator and record it here.

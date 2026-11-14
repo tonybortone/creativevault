@@ -109,7 +109,11 @@ private struct PlatformCard: View {
                             .frame(width: 28, height: 28)
                             .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: 7))
                     } else if let domain, let brand = SourceBrand(domain: domain) {
-                        BrandMark(brand: brand, size: 28)
+                        if brand.glyph != nil {
+                            BrandTile(brand: brand, size: 28)
+                        } else {
+                            BrandMark(brand: brand, size: 28)
+                        }
                     }
                 }
                 .accessibilityHidden(true)

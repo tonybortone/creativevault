@@ -1,3 +1,4 @@
+import CreativeVaultCore
 import Foundation
 import SwiftUI
 
@@ -128,5 +129,59 @@ struct BrandMark: View {
             .frame(width: size, height: size)
             .background(Theme.surfaceInverse, in: RoundedRectangle(cornerRadius: size >= 28 ? 7 : max(3, size * 0.25), style: .continuous))
             .accessibilityLabel(brand.name)
+    }
+}
+
+extension SourceBrand {
+    /// The brand's Simple Icons glyph and colour. LinkedIn has none (Simple Icons removed it at
+    /// LinkedIn's request), so it shows its own saved favicon instead.
+    var glyph: (hex: String, path: String)? { BrandGlyphs.all[rawValue] }
+}
+
+/// A brand as a small app icon: a rounded square in the brand colour with the white glyph.
+/// Instagram gets its own gradient.
+struct BrandTile: View {
+    let brand: SourceBrand
+    var size: CGFloat = 28
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
+        ZStack {
+            background
+            if let glyph = brand.glyph {
+                SVGGlyph(data: glyph.path)
+                    .fill(Color.white)
+                    .padding(size * 0.2)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Theme.lineHairline))
+        .accessibilityLabel(brand.name)
+    }
+
+    @ViewBuilder
+    private var background: some View {
+        if brand == .instagram {
+            LinearGradient(
+                colors: [Color(hex: "#FEDA75"), Color(hex: "#FA7E1E"), Color(hex: "#D62976"), Color(hex: "#962FBF"), Color(hex: "#4F5BD5")],
+                startPoint: .bottomLeading,
+                endPoint: .topTrailing
+            )
+        } else {
+            Color(hex: "#" + (brand.glyph?.hex ?? "777777"))
+        }
+    }
+}
+
+/// A Simple Icons path (24 by 24), scaled to fit and centred.
+struct SVGGlyph: Shape {
+    let data: String
+
+    func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width, rect.height) / 24
+        var transform = CGAffineTransform(translationX: rect.midX - 12 * scale, y: rect.midY - 12 * scale).scaledBy(x: scale, y: scale)
+        let cgPath = SVGPath.path(data)
+        return Path(cgPath.copy(using: &transform) ?? cgPath)
     }
 }

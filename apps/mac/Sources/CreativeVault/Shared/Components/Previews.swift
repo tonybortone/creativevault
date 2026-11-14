@@ -163,10 +163,10 @@ struct KindPlaceholder: View {
     }
 }
 
-/// The icon of where a save came from, everywhere a source shows. Social platforms always get
-/// their mark from the Content page (their favicons are poor); any other site its own saved
-/// favicon (`source.favicon`, a 128 px PNG from the extension); with neither, the first letter
-/// in a neutral chip. Never a coloured dot.
+/// The icon of where a save came from, everywhere a source shows. Social and portfolio sites
+/// get their real brand mark as a small app icon tile (`BrandTile`, Simple Icons), because
+/// their favicons are poor; any other site its own saved favicon (`source.favicon`, a 128 px
+/// PNG from the extension); with neither, the first letter in a neutral chip. Never a dot.
 struct Favicon: View {
     let url: URL?
     let domain: String
@@ -174,8 +174,8 @@ struct Favicon: View {
 
     var body: some View {
         Group {
-            if let brand = SourceBrand(domain: domain) {
-                BrandMark(brand: brand, size: size)
+            if let brand = SourceBrand(domain: domain), brand.glyph != nil {
+                BrandTile(brand: brand, size: size)
             } else {
                 FileImage(url: url, contentMode: .fit) {
                     Text(domain.first.map { String($0).uppercased() } ?? "•")
