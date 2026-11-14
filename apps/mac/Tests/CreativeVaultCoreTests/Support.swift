@@ -67,7 +67,12 @@ final class TempLibrary {
 
     var licence: LicenceStore { licence() }
 
-    func host(maxSaveBytes: Int = NativeHost.maxSaveBytes, now: Date = Date(timeIntervalSince1970: 1_794_600_000)) -> NativeHost {
+    /// The free space defaults to plenty, so no test depends on this Mac's real disk.
+    func host(
+        maxSaveBytes: Int = NativeHost.maxSaveBytes,
+        now: Date = Date(timeIntervalSince1970: 1_794_600_000),
+        freeSpace: @escaping @Sendable (URL) -> Int64? = { _ in 500_000_000_000 }
+    ) -> NativeHost {
         let root = self.root
         let environment = HostEnvironment(
             libraryURL: { root },
@@ -75,7 +80,8 @@ final class TempLibrary {
             extensionStatusURL: support.appendingPathComponent("extension.json"),
             origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
             now: { now },
-            trasher: trasher
+            trasher: trasher,
+            freeSpace: freeSpace
         )
         return NativeHost(environment: environment, maxSaveBytes: maxSaveBytes)
     }

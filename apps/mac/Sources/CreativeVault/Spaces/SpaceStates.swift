@@ -9,7 +9,7 @@ struct EmptySpaceView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
-                FolderIcon(colour: space.colour, size: 40)
+                FolderGlyph(colour: space.colour, size: 40)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(space.name).textStyle(.title).foregroundStyle(Theme.textPrimary).accessibilityAddTraits(.isHeader)
                     Text("Empty · new space").textStyle(.callout).foregroundStyle(Theme.textTertiary)
@@ -45,16 +45,27 @@ struct NothingSavedYet: View {
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
             HStack(spacing: 12) {
-                Button { model.startCapture() } label: { Label("Capture from a website", systemImage: "scope") }
+                Button { model.startCapture() } label: { Label("Open \(model.browserName)", systemImage: "arrow.up.right.square") }
                     .buttonStyle(PillButtonStyle(kind: .primary))
                 Button { model.importWithPanel(into: space) } label: { Label("Import files", systemImage: "square.and.arrow.down") }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
             }
             .padding(.top, 4)
-            HStack(spacing: 8) {
-                Text("Tip: press")
-                Kbd(keys: Kbd.chromePicker, large: false)
-                Text("on any page to start capturing")
+            // The tip only works once Chrome can reach the app.
+            Group {
+                if model.extensionConnected {
+                    HStack(spacing: 8) {
+                        Text("Tip: press")
+                        Kbd(keys: model.pickerShortcut, large: false)
+                        Text("on any page to start capturing")
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        Text("\(model.browserName) isn\u{2019}t connected yet.")
+                        Button("Set up \(model.browserName)") { withCVAnimation { model.route = .settings(.capture) } }
+                            .buttonStyle(LinkButtonStyle())
+                    }
+                }
             }
             .textStyle(.caption)
             .fontWeight(.regular)
@@ -142,9 +153,9 @@ struct FolderMissingView: View {
             PanelToolbar(title: "All saves")
             Spacer()
             VStack(spacing: 16) {
-                DialogIcon(symbol: "icloud.slash", tones: .orange, size: 64)
+                DialogIcon(symbol: "folder.badge.questionmark", tones: .orange, size: 64)
                     .padding(.bottom, 4)
-                Text("We can\u{2019}t find your library")
+                Text("Your library folder can\u{2019}t be found")
                     .font(.system(size: 28, weight: .bold))
                     .tracking(-0.28)
                     .foregroundStyle(Theme.textPrimary)
@@ -198,7 +209,7 @@ struct FolderMissingView: View {
             try LibraryStore(root: url).prepare()
             model.chooseLibrary(url)
         } catch {
-            model.showError(error.localizedDescription)
+            model.showError("Couldn\u{2019}t start a library in that folder. Choose one you can save to, like a folder in Documents.")
         }
     }
 }

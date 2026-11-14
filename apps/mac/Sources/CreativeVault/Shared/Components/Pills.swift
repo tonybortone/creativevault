@@ -2,9 +2,9 @@ import CreativeVaultCore
 import SwiftUI
 
 /// The kind of a save: tinted fill, solid icon, darker label.
+/// The kind of a save. Not clickable, so it has no hover state.
 struct KindTag: View {
     let kind: SaveKind
-    @ViewState private var hovering = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -19,8 +19,6 @@ struct KindTag: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(kind.tones.tint, in: RoundedRectangle(cornerRadius: 10))
-        .overlay { if hovering { RoundedRectangle(cornerRadius: 10).strokeBorder(kind.tones.soft) } }
-        .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Type: \(kind.displayName)")
     }
@@ -31,6 +29,10 @@ struct Pill: View {
     let title: String
     let isSelected: Bool
     var size: PillSize = .regular
+    /// A symbol after the title, such as the close mark of a filter pill.
+    var trailingSymbol: String? = nil
+    /// A count after the title, quieter than it ("Fonts 3").
+    var count: Int? = nil
     let action: () -> Void
     @ViewState private var hovering = false
 
@@ -38,7 +40,15 @@ struct Pill: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title)
+            HStack(spacing: 6) {
+                Text(title)
+                if let count {
+                    Text(verbatim: String(count)).monospacedDigit().opacity(0.6)
+                }
+                if let trailingSymbol {
+                    Image(systemName: trailingSymbol).font(.system(size: 9, weight: .bold))
+                }
+            }
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isSelected ? Theme.textOnInverse : (hovering ? Theme.textPrimary : Theme.textSecondary))
                 .padding(.horizontal, 12)
@@ -87,6 +97,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
     var label: String
     var large = false
     @Namespace private var pill
+    @Environment(\.cvReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 4) {
@@ -114,10 +125,11 @@ struct SegmentedSwitch<Value: Hashable>: View {
                     .padding(.vertical, large ? 8 : 6)
                     .background {
                         if selected {
+                            // Slides between segments; crossfades under Reduce motion.
                             Capsule()
                                 .fill(Theme.surfaceSelected)
                                 .hairlineShadow()
-                                .matchedGeometryEffect(id: "pill", in: pill)
+                                .matchedGeometryEffect(id: reduceMotion ? "pill-\(segment.title)" : "pill", in: pill)
                         }
                     }
                     .contentShape(Capsule())
@@ -167,22 +179,33 @@ struct StatusBadge: View {
     }
 }
 
-/// Storage meter from the Interaction kit: ticks fill from the left.
-struct TickBar: View {
-    let value: Double
-    var tones: AccentTones = .blue
+/// Disk meter from the Interaction kit: ticks fill from the left with how full the disk
+/// that holds the library is. The library's own share leads in the accent colour when it is
+/// big enough to fill a tick; the rest of the used space is neutral, free space is a soft line.
+struct DiskBar: View {
+    let space: DiskSpace
+    let libraryBytes: Int64
     var ticks = 40
+
+    private var usedTicks: Int { Int((space.usedFraction * Double(ticks)).rounded()) }
+    private var libraryTicks: Int { min(usedTicks, Int((space.fraction(of: libraryBytes) * Double(ticks)).rounded())) }
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(0..<ticks, id: \.self) { index in
                 RoundedRectangle(cornerRadius: 1)
-                    .fill(Double(index) / Double(ticks) < value ? tones.solid : Theme.lineHairline)
+                    .fill(colour(at: index))
                     .frame(width: 2.5, height: 18)
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("Storage used")
-        .accessibilityValue("\(Int((value * 100).rounded())) percent")
+        .accessibilityLabel("Space on \(space.volumeName)")
+        .accessibilityValue("\(Int((space.usedFraction * 100).rounded())) percent full, \(Formatting.bytes(space.free)) free, the library uses \(Formatting.bytes(libraryBytes))")
+    }
+
+    private func colour(at index: Int) -> Color {
+        if index < libraryTicks { return AccentTones.blue.solid }
+        if index < usedTicks { return space.isNearlyFull ? AccentTones.orange.solid : Theme.textTertiary }
+        return Theme.lineStrong
     }
 }

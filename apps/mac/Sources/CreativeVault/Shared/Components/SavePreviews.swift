@@ -22,33 +22,138 @@ struct SaveArtboard: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let inset = proxy.size.width * 0.11
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, inset)
-                .padding(.vertical, max(inset * 0.8, CardBottomRow.clearance))
+            // Drawn previews keep the same room on every side, at least enough for the
+            // bottom row. Pictures run edge to edge (`EdgeToEdgeImage`).
+            let inset = max(proxy.size.width * 0.1, CardBottomRow.clearance)
+            Group {
+                if let drawn = drawnKind {
+                    drawnContent(drawn)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(inset)
+                } else {
+                    EdgeToEdgeImage(url: item.previewURL, kind: item.kind, placeholder: item.savedColour)
+                }
+            }
         }
         .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private var content: some View {
+    private enum Drawn { case colours, font, motion, site }
+
+    /// Saves drawn from their data rather than a picture.
+    private var drawnKind: Drawn? {
         switch item.kind {
-        case .colours where !(item.save.colours ?? []).isEmpty:
-            DrawnArtboard { SwatchesPreview(colours: item.save.colours ?? []) }
-        case .font:
-            DrawnArtboard { FontSpecimenPreview(item: item) }
-        case .motion:
-            MotionPreview(item: item, playing: playing)
-        case .link, .post, .video, .page:
-            if item.previewURL != nil {
-                ArtboardImage(url: item.previewURL, kind: item.kind)
-            } else {
-                DrawnArtboard { SitePreview(item: item) }
-            }
-        default:
-            ArtboardImage(url: item.previewURL, kind: item.kind)
+        case .colours where !(item.save.colours ?? []).isEmpty: .colours
+        case .font: .font
+        case .motion: .motion
+        case .link, .post, .video, .page: item.previewURL == nil ? .site : nil
+        default: nil
         }
+    }
+
+    @ViewBuilder
+    private func drawnContent(_ drawn: Drawn) -> some View {
+        switch drawn {
+        case .colours: DrawnArtboard { SwatchesPreview(colours: item.save.colours ?? []) }
+        case .font: DrawnArtboard { FontSpecimenPreview(item: item) }
+        case .motion: MotionPreview(item: item, playing: playing)
+        case .site: DrawnArtboard { SitePreview(item: item) }
+        }
+    }
+}
+
+extension SavedItem {
+    /// The save's own main colour, shown while its picture loads the first time.
+    var savedColour: RGBColour? {
+        guard let colours = save.colours, !colours.isEmpty else { return nil }
+        let main = colours.max { ($0.coverage ?? 0) < ($1.coverage ?? 0) } ?? colours[0]
+        return HexColour.components(main.hex).map { RGBColour(red: $0.0, green: $0.1, blue: $0.2) }
+    }
+}
+
+/// A saved picture that fills its card. A big one runs edge to edge on its own background
+/// colour: a wide one across the full width, a tall page from its top, fading into that
+/// colour at the bottom. A small or see through one sits in the middle with even room, so a
+/// button keeps its shape. While it loads, the card shows the file's edge colour (or the
+/// save's main colour), then a downsampled copy, never a full size decode.
+struct EdgeToEdgeImage: View {
+    let url: URL?
+    let kind: SaveKind
+    var placeholder: RGBColour? = nil
+    var minInset: CGFloat = CardBottomRow.clearance
+    var cornerRadius: CGFloat = 9
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.cvReduceMotion) private var reduceMotion
+    @ViewState private var thumb: ThumbnailCache.Thumb?
+    @ViewState private var missing = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            // Decode width in steps of 160 px, so resizing the window does not decode again
+            // for every point.
+            let target = max(160, Int((size.width * displayScale / 160).rounded(.up)) * 160)
+            ZStack {
+                canvas(size)
+                if let thumb {
+                    placed(thumb, in: size)
+                        .transition(.opacity)
+                } else if missing {
+                    PreviewMissing(kind: kind)
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            .task(id: "\(url?.path ?? "")#\(target)") { await load(width: target) }
+        }
+    }
+
+    private func isLarge(_ thumb: ThumbnailCache.Thumb, in size: CGSize) -> Bool {
+        !thumb.traits.isCutOut && thumb.natural.width >= size.width * 0.75
+    }
+
+    private func canvas(_ size: CGSize) -> Color {
+        if let thumb {
+            return isLarge(thumb, in: size) ? thumb.traits.edge.map(Color.init) ?? Theme.surfacePage : Theme.surfaceCard
+        }
+        if let url, let edge = ThumbnailCache.shared.edge(url) { return Color(edge) }
+        return placeholder.map(Color.init) ?? Theme.surfaceCard
+    }
+
+    @ViewBuilder
+    private func placed(_ thumb: ThumbnailCache.Thumb, in size: CGSize) -> some View {
+        if isLarge(thumb, in: size) {
+            let height = size.width * thumb.natural.height / max(thumb.natural.width, 1)
+            let picture = Image(nsImage: thumb.image).resizable().interpolation(.high).frame(width: size.width, height: height)
+            if height > size.height, height <= size.height * 1.4 {
+                // A little taller than the card (a square image): whole, by its height.
+                let width = size.height * thumb.natural.width / max(thumb.natural.height, 1)
+                Image(nsImage: thumb.image).resizable().interpolation(.high).frame(width: width, height: size.height)
+            } else if height > size.height {
+                // A tall page: its top, fading into its own background.
+                picture
+                    .frame(width: size.width, height: size.height, alignment: .top)
+                    .clipped()
+                    .overlay(alignment: .bottom) {
+                        let fade = thumb.traits.edge.map(Color.init) ?? Theme.surfacePage
+                        LinearGradient(colors: [fade.opacity(0), fade], startPoint: .top, endPoint: .bottom)
+                            .frame(height: size.height * 0.3)
+                    }
+            } else {
+                picture
+            }
+        } else {
+            CenteredImage(image: thumb.image, cornerRadius: cornerRadius, readableShare: 0.45, naturalSize: thumb.natural)
+                .padding(max(size.width * 0.1, minInset))
+        }
+    }
+
+    private func load(width: Int) async {
+        guard let url else { missing = true; return }
+        if let hit = ThumbnailCache.shared.cached(url, width: width) { thumb = hit; return }
+        let loaded = await ThumbnailCache.shared.load(url, width: width)
+        if reduceMotion { thumb = loaded } else { withAnimation(.easeOut(duration: 0.2)) { thumb = loaded } }
+        missing = loaded == nil
     }
 }
 
@@ -105,7 +210,7 @@ struct PreviewMissing: View {
         VStack(spacing: 8) {
             KindPlaceholder(kind: kind, colourful: false, iconSize: 24)
                 .frame(width: 44, height: 44)
-            Text("Preview missing")
+            Text("No preview")
                 .textStyle(.caption)
                 .foregroundStyle(Theme.textTertiary)
         }
@@ -376,16 +481,35 @@ struct SourceLabel: View {
     let item: SavedItem
 
     var body: some View {
-        HStack(spacing: 8) {
-            Favicon(url: item.faviconURL, domain: item.domain, size: 16)
-            Text(item.domain)
-                .textStyle(.caption)
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+        // On a small card the name would be cut to "nor…app": the favicon alone reads better.
+        ViewThatFits(in: .horizontal) {
+            chip {
+                HStack(spacing: 8) {
+                    Favicon(url: item.faviconURL, domain: item.domain, size: 16)
+                    Text(item.domain)
+                        .textStyle(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .padding(.leading, 4)
+                .padding(.trailing, 8)
+            }
+            chip {
+                Favicon(url: item.faviconURL, domain: item.domain, size: 16).padding(.horizontal, 4)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("From \(item.domain)")
+        .help(item.domain)
+    }
+
+    /// A capsule like the kind chip's, so it reads on any picture behind it.
+    private func chip(@ViewBuilder _ content: () -> some View) -> some View {
+        content()
+            .padding(.vertical, 4)
+            .background(Theme.surfacePage, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.lineHairline))
     }
 }
 

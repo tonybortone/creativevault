@@ -2,6 +2,7 @@ import AppKit
 import CreativeVaultCore
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Pages in the content panel.
 enum Route: Hashable {
@@ -11,35 +12,27 @@ enum Route: Hashable {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case general, storage, capture, copyForAI, ai, licence
+    case general, storage, capture, licence
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: "General"
-        case .storage: "Library and storage"
-        case .capture: "Capture"
-        case .copyForAI: "Copy for AI"
-        case .ai: "AI connections"
-        case .licence: "Licence and profile"
+        case .storage: "Library"
+        case .capture: "Capture and Copy for AI"
+        case .licence: "Licence"
         }
     }
 
     var symbol: String {
         switch self {
         case .general: "gearshape"
-        case .storage: "cloud"
+        case .storage: "folder"
         case .capture: "scope"
-        case .copyForAI: "chevron.left.forwardslash.chevron.right"
-        case .ai: "powerplug"
         case .licence: "checkmark.circle"
         }
     }
-}
-
-enum ViewMode: String, CaseIterable, Hashable {
-    case list, grid, stack
 }
 
 enum LibraryState: Equatable {
@@ -50,27 +43,37 @@ enum LibraryState: Equatable {
 }
 
 enum Dialog: Identifiable {
-    case delete(SavedItem)
     case deleteAll
     case trialEnded
     case licenceKey
     case newSpace
     case renameSpace(Space)
     case addPost
-    case connectAI(AIApp?)
+    case trashSpace(Space)
+    case renameSave(SavedItem)
+    case newFolder(Space)
+    case trashFolder(Space, SpaceFolder)
 
     var id: String {
         switch self {
-        case .delete(let item): "delete-\(item.id)"
         case .deleteAll: "delete-all"
         case .trialEnded: "trial-ended"
         case .licenceKey: "licence-key"
         case .newSpace: "new-space"
         case .renameSpace(let space): "rename-\(space.folder)"
         case .addPost: "add-post"
-        case .connectAI(let app): "ai-\(app?.rawValue ?? "all")"
+        case .trashSpace(let space): "trash-space-\(space.folder)"
+        case .renameSave(let item): "rename-save-\(item.id)"
+        case .newFolder(let space): "new-folder-\(space.folder)"
+        case .trashFolder(let space, let folder): "trash-folder-\(space.folder)-\(folder.name)"
         }
     }
+}
+
+/// What is being renamed in place in the sidebar.
+enum SidebarRename: Equatable {
+    case space(String)
+    case folder(space: String, name: String)
 }
 
 struct Toast: Identifiable, Equatable {
@@ -84,37 +87,6 @@ struct Toast: Identifiable, Equatable {
     static func == (lhs: Toast, rhs: Toast) -> Bool { lhs.id == rhs.id }
 }
 
-/// AI apps from Settings › AI connections and the setup flow.
-enum AIApp: String, CaseIterable, Identifiable {
-    case claude, chatgpt, gemini, grok, perplexity, cursor
-
-    var id: String { rawValue }
-
-    var name: String {
-        switch self {
-        case .claude: "Claude"
-        case .chatgpt: "ChatGPT"
-        case .gemini: "Gemini"
-        case .grok: "Grok"
-        case .perplexity: "Perplexity"
-        case .cursor: "Cursor"
-        }
-    }
-
-    var domain: String {
-        switch self {
-        case .claude: "claude.ai"
-        case .chatgpt: "chatgpt.com"
-        case .gemini: "gemini.google.com"
-        case .grok: "grok.com"
-        case .perplexity: "perplexity.ai"
-        case .cursor: "cursor.com"
-        }
-    }
-
-    /// Apps that can connect over MCP. The others use Copy for AI.
-    var supportsMCP: Bool { self != .grok && self != .perplexity }
-}
 
 /// The app's state: per Mac config, the library folder, navigation and overlays.
 @MainActor
@@ -129,10 +101,17 @@ final class AppModel {
     // Library
     private(set) var store: LibraryStore?
     private(set) var manifest = LibraryManifest()
-    private(set) var snapshot = LibrarySnapshot.empty
+    private(set) var snapshot = LibrarySnapshot.empty {
+        didSet { snapshotGeneration += 1 }
+    }
+    /// The library folder has been read at least once since it was opened. Until then the
+    /// pages show no empty state and the sidebar no zero counts.
+    private(set) var hasLoadedOnce = false
     private(set) var searchIndex = SearchIndex(snapshot: .empty)
     private(set) var libraryState: LibraryState = .notConfigured
     private(set) var diskUsage: Int64 = 0
+    /// Free and total space on the disk that holds the library, read with `diskUsage`.
+    private(set) var librarySpace: DiskSpace?
     private(set) var extensionStatus: ExtensionStatus?
     private var watcher: FolderWatcher?
     private var reloadGeneration = 0
@@ -140,11 +119,85 @@ final class AppModel {
 
     // Navigation
     var route: Route = .library(.all) {
-        didSet { if oldValue != route { openSaveID = nil } }
+        didSet {
+            if oldValue != route {
+                openSaveID = nil
+                clearSelection()
+                // A pile's website and a kinds chip belong to the page they were chosen on.
+                siteFilter = nil
+                kindFilter = .all
+            }
+        }
     }
     var openSaveID: String?
-    var viewMode: ViewMode = .grid
+    /// The save the open and close animation flies between: set on open, and once the slide
+    /// has settled after moving to the previous or next save.
+    private(set) var heroID: String?
+    /// The direction of the last move between saves in the detail, for its slide.
+    private(set) var detailForward = true
+    /// Counts moves between saves, so the hidden grid can follow the open save.
+    private(set) var detailSteps = 0
+    /// A save a `creativevault://save/<id>` link asked for before it was in the library.
+    @ObservationIgnored private var pendingLinkID: String?
+
+    /// The three newest saves of each folder, keyed "space/folder", for the pocket cards.
+    /// Worked out with the snapshot, so a card never filters thousands of saves.
+    private(set) var folderPeeks: [String: [SavedItem]] = [:]
+
+    nonisolated static func folderPeeks(_ items: [SavedItem]) -> [String: [SavedItem]] {
+        var groups: [String: [SavedItem]] = [:]
+        for item in items {
+            guard let folder = item.subfolder else { continue }
+            groups["\(item.spaceFolder)/\(folder)", default: []].append(item)
+        }
+        return groups.mapValues { Array($0.sorted { $0.createdAt > $1.createdAt }.prefix(3)) }
+    }
+
+    /// Every site saved from, worked out with the snapshot instead of on every render.
+    private(set) var websites: [Website] = []
+
+    /// Saves that just arrived, ringed for a moment in the grid.
+    private(set) var justArrived: Set<String> = []
+    /// Counts arrivals, and how many came in the last one, for the "3 new saves" pill.
+    private(set) var arrivalTick = 0
+    private(set) var lastArrivalCount = 0
+    /// Saves that arrived while CreativeVault was behind another app, ringed when it is back.
+    @ObservationIgnored private var arrivedWhileAway: Set<String> = []
+    @ObservationIgnored private var activeObserver: NSObjectProtocol?
+
+    /// The space or folder being renamed in place in the sidebar.
+    var sidebarRename: SidebarRename?
+
+    // Selection, like the Finder: a click selects, ⌘ click toggles, ⇧ click extends from the
+    // anchor, ⌘A selects all, Escape clears. Actions on a selected save apply to them all.
+    var selection: Set<String> = []
+    @ObservationIgnored var selectionAnchor: String?
+    /// Quick Look's current file and the files it can step through.
+    var quickLookURL: URL?
+    var quickLookURLs: [URL] = []
+    /// The window's undo manager, set by the root view.
+    @ObservationIgnored weak var undoManager: UndoManager?
+    /// List, Grid or Stack, remembered between launches.
+    var viewMode: ViewMode = .grid {
+        didSet {
+            guard oldValue != viewMode else { return }
+            // Stack is where a pile's website was picked: back there, show every pile.
+            if viewMode == .stack { siteFilter = nil }
+            updateConfig { $0.viewMode = viewMode }
+        }
+    }
+    /// The grid's card size, remembered between launches.
+    var cardSize: CardSize = .medium {
+        didSet { if oldValue != cardSize { updateConfig { $0.cardSize = cardSize } } }
+    }
     var kindFilter: KindFilter = .all
+    /// The Stack pile opened on this page (`SitePile.id`): its website, or This Mac. Cleared
+    /// when the page changes.
+    var siteFilter: String?
+    /// The page's saves after the kind and site filters, in the page's sort. Worked out once
+    /// per snapshot, filter and sort, never in a view's body.
+    @ObservationIgnored private var shownCache: (key: ShownKey, items: [SavedItem])?
+    @ObservationIgnored private var snapshotGeneration = 0
     var expandedSpaces: Set<String> = []
 
     // Overlays
@@ -157,6 +210,9 @@ final class AppModel {
     let suggestedLibrary: URL?
     /// Library window size from `--window-size <width>x<height>`, for checking small and large windows.
     let launchWindowSize: CGSize?
+    /// The Live tab state asked for with `--live` and `--compare`, for checking.
+    let launchLiveWidth: Int?
+    let launchCompare: Bool
 
     init(configStore: AppConfigStore = AppConfigStore(), licenceStore: LicenceStore = .live(), launch: LaunchOptions = .current) {
         self.configStore = configStore
@@ -167,13 +223,65 @@ final class AppModel {
         self.licence = licenceStore.load()
         self.suggestedLibrary = launch.library
         self.launchWindowSize = launch.windowSize
+        self.launchLiveWidth = launch.liveWidth
+        self.launchCompare = launch.compare
         Motion.forcedReduce = launch.reduceMotion
+        viewMode = config.viewMode
+        cardSize = config.cardSize
         applyAppearance()
         if config.setupComplete, let url = config.libraryURL {
             openLibrary(at: url)
+            if let page = launch.page { route = .library(page) }
+            if let settings = launch.settings { route = .settings(settings) }
+            siteFilter = launch.site
+            selection = Set(launch.selection)
+            if let id = launch.open { pendingLinkID = id; heroID = id }
         }
         refreshExtensionStatus()
         installChromeHelper()
+        refreshBundledExtension()
+        activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.appBecameActive() }
+        }
+    }
+
+    // MARK: Chrome extension in the app
+
+    /// The folder the person drags into the browser's extensions page.
+    var extensionFolder: URL { BundledExtension.installedFolder() }
+
+    /// This build carries the extension (`Contents/Resources/Chrome Extension`).
+    var hasBundledExtension: Bool { BundledExtension.bundled() != nil }
+
+    /// After an app update, the folder the browser loads the extension from is refreshed in
+    /// place. Nothing happens before setup made it.
+    func refreshBundledExtension() {
+        let destination = extensionFolder
+        Task.detached(priority: .utility) {
+            _ = try? BundledExtension.refreshIfInstalled(from: BundledExtension.bundled(), to: destination)
+        }
+    }
+
+    /// Setup's Set up Chrome: copies the extension to Application Support, puts the
+    /// extensions page address on the clipboard, opens the browser and shows the folder in
+    /// the Finder, ready to drag in. Returns false, after saying why, when it cannot.
+    func setUpChrome() -> Bool {
+        guard let source = BundledExtension.bundled() else {
+            showError("This copy of CreativeVault is incomplete. Download the app again, then click Set up Chrome.")
+            return false
+        }
+        do {
+            try BundledExtension.install(from: source, to: extensionFolder)
+        } catch {
+            showError("Couldn\u{2019}t get the Chrome extension ready. Check that your Mac has free space, then click Set up Chrome again.")
+            return false
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(BundledExtension.extensionsPage, forType: .string)
+        guard openChrome() else { return false }
+        NSWorkspace.shared.activateFileViewerSelecting([extensionFolder])
+        return true
     }
 
     /// Why Chrome cannot reach the app, when writing the host manifest failed.
@@ -186,7 +294,7 @@ final class AppModel {
         do {
             try LoginItem.setEnabled(enabled)
         } catch {
-            showError("Could not change Open at login: \(error.localizedDescription)")
+            showError("Couldn\u{2019}t change Open at login. You can set it in System Settings \u{203A} General \u{203A} Login Items.")
         }
         opensAtLogin = LoginItem.isEnabled
     }
@@ -212,7 +320,7 @@ final class AppModel {
         change(&copy)
         guard copy != config else { return }
         config = copy
-        do { try configStore.save(copy) } catch { showError("Could not save your settings: \(error.localizedDescription)") }
+        do { try configStore.save(copy) } catch { showError("Couldn\u{2019}t save that setting. Try again, or quit and reopen CreativeVault.") }
         applyAppearance()
     }
 
@@ -235,6 +343,7 @@ final class AppModel {
 
     func openLibrary(at url: URL) {
         watcher?.stop()
+        hasLoadedOnce = false
         let store = LibraryStore(root: url)
         guard store.exists else {
             self.store = nil
@@ -246,7 +355,7 @@ final class AppModel {
         do {
             try store.prepare()
         } catch {
-            showError("Could not prepare the library folder: \(error.localizedDescription)")
+            showError("Couldn\u{2019}t open your library folder. Check that its drive is connected, or choose another in Settings.")
         }
         self.store = store
         manifest = store.loadManifest()
@@ -280,18 +389,38 @@ final class AppModel {
             codeCache.keepOnly(snapshot.items)
             let manifest = store.loadManifest()
             let usage = store.diskUsage()
+            let space = DiskSpace.of(store.root)
+            let peeks = AppModel.folderPeeks(snapshot.items)
+            let websites = snapshot.websites
             await MainActor.run { [weak self] in
                 guard let self, generation == self.reloadGeneration else { return }
-                // Later changes animate: a new save springs in and the others make room.
-                if self.snapshot.items.isEmpty {
+                // Later changes animate: a new save springs in and the others make room. A big
+                // import, or a change while the app is behind another, swaps at once.
+                let before = Set(self.snapshot.items.map(\.id))
+                let after = Set(snapshot.items.map(\.id))
+                let inserted = after.subtracting(before)
+                let bulk = inserted.count + before.subtracting(after).count > 24
+                let active = NSApp?.isActive ?? true
+                if before.isEmpty || bulk || !active {
                     self.snapshot = snapshot
                 } else {
                     withCVAnimation { self.snapshot = snapshot }
                 }
+                if !before.isEmpty, !inserted.isEmpty, !bulk {
+                    if active { self.markArrived(inserted) } else { self.arrivedWhileAway.formUnion(inserted) }
+                }
+                self.websites = websites
+                self.hasLoadedOnce = true
                 self.searchIndex = index
+                self.folderPeeks = peeks
                 self.manifest = manifest
                 self.diskUsage = usage
+                self.librarySpace = space
                 self.libraryState = .ready
+                if let id = self.pendingLinkID, snapshot.item(id: id) != nil {
+                    self.pendingLinkID = nil
+                    withCVAnimation { self.openSaveID = id }
+                }
                 self.licence = self.licenceStore.load()
                 self.refreshExtensionStatus()
                 if let id = self.openSaveID, snapshot.item(id: id) == nil { self.openSaveID = nil }
@@ -314,7 +443,7 @@ final class AppModel {
         change(&manifest.settings)
         guard manifest != self.manifest else { return }
         self.manifest = manifest
-        do { try store.saveManifest(manifest) } catch { showError("Could not save the library settings: \(error.localizedDescription)") }
+        do { try store.saveManifest(manifest) } catch { showError("Couldn\u{2019}t save that change to your library. Try again.") }
     }
 
     /// Setup step 1: prepares the library, makes a first space named "Inspiration" when it has
@@ -351,11 +480,113 @@ final class AppModel {
 
     func items(for filter: LibraryFilter) -> [SavedItem] { snapshot.items(in: filter) }
 
+    private struct ShownKey: Equatable {
+        var generation: Int
+        var filter: LibraryFilter
+        var kind: KindFilter
+        var site: String?
+        var sort: SaveSort
+    }
+
+    /// The saves a page shows: its saves, then the kinds chip and the opened pile's website,
+    /// in the page's sort. Cached, so a view's body never filters or sorts thousands of saves.
+    func shownItems(for filter: LibraryFilter) -> [SavedItem] {
+        let key = ShownKey(generation: snapshotGeneration, filter: filter, kind: kindFilter, site: siteFilter, sort: sort(for: filter))
+        _ = snapshot // keeps the calling view observing the library
+        if let shownCache, shownCache.key == key { return shownCache.items }
+        var items = snapshot.items(in: filter)
+        if kindFilter != .all { items = items.filter { kindFilter.matches($0.kind) } }
+        if let siteFilter { items = SitePile.filter(items, pile: siteFilter) }
+        items = key.sort.apply(items)
+        shownCache = (key, items)
+        return items
+    }
+
+    /// How many of a page's saves each kinds chip would show, for VoiceOver. Cached per
+    /// snapshot and page.
+    func kindCounts(for filter: LibraryFilter) -> [KindFilter: Int] {
+        if let kindCountCache, kindCountCache.generation == snapshotGeneration, kindCountCache.filter == filter {
+            return kindCountCache.counts
+        }
+        let items = snapshot.items(in: filter)
+        var counts: [KindFilter: Int] = [:]
+        for kind in KindFilter.allCases { counts[kind] = items.reduce(0) { $0 + (kind.matches($1.kind) ? 1 : 0) } }
+        kindCountCache = (snapshotGeneration, filter, counts)
+        return counts
+    }
+
+    @ObservationIgnored private var kindCountCache: (generation: Int, filter: LibraryFilter, counts: [KindFilter: Int])?
+
+    // MARK: Sort and size
+
+    /// The picker shortcut the extension reported in its last ping, or the default one.
+    var pickerShortcut: String {
+        let reported = extensionStatus?.shortcut?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return reported.isEmpty ? Kbd.chromePicker : reported
+    }
+
+    /// The name of the page on screen, for the detail's Back button.
+    var pageTitle: String {
+        switch route {
+        case .library(.all): "All saves"
+        case .library(.recent): "Recent"
+        case .library(.starred): "Starred"
+        case .library(.content): "Content"
+        case .library(.space(let folder)): space(folder)?.name ?? "Space"
+        case .library(.folder(_, let name)): SpaceFolder(name: name, saveCount: 0).displayName
+        case .library(.website(let domain)): domain
+        case .websites: "Websites"
+        case .settings: "Settings"
+        }
+    }
+
+    /// The library page on screen, if any.
+    var currentFilter: LibraryFilter? {
+        if case .library(let filter) = route { return filter }
+        return nil
+    }
+
+    /// A page's sort, newest first unless it was changed.
+    func sort(for filter: LibraryFilter) -> SaveSort {
+        config.sorts[SaveSort.pageKey(filter)] ?? .newest
+    }
+
+    func setSort(_ sort: SaveSort, for filter: LibraryFilter) {
+        let key = SaveSort.pageKey(filter)
+        updateConfig { $0.sorts[key] = sort == .newest ? nil : sort }
+    }
+
+    /// ⌘+ and ⌘−, the View menu and a pinch.
+    func stepCardSize(larger: Bool) {
+        guard let next = larger ? cardSize.larger : cardSize.smaller else { return }
+        withCVAnimation { cardSize = next }
+    }
+
+    /// Opens a Stack pile: the same page as a Grid of that website's saves.
+    func openPile(_ pile: SitePile) {
+        withCVAnimation {
+            viewMode = .grid
+            siteFilter = pile.id
+        }
+    }
+
+    /// The pill's close button and ⌘[ on a pile: every save again, back in Stack.
+    func closePile() {
+        withCVAnimation {
+            siteFilter = nil
+            viewMode = .stack
+        }
+    }
+
     var licenceStatus: LicenceStatus { licenceStore.status(of: licence) }
 
     // MARK: Actions on saves
 
     func open(_ item: SavedItem) {
+        // The detail acts on this save alone.
+        selection = [item.id]
+        selectionAnchor = item.id
+        heroID = item.id
         withCVAnimation { openSaveID = item.id }
     }
 
@@ -363,22 +594,89 @@ final class AppModel {
         withCVAnimation { openSaveID = nil }
     }
 
+    /// The order the detail steps through: the page's own saves, as the page shows them.
+    var detailSequence: [SavedItem] {
+        currentFilter.map(shownItems(for:)) ?? snapshot.items
+    }
+
+    /// The save before or after the open one on its page, if any.
+    func neighbour(forward: Bool) -> SavedItem? {
+        let sequence = detailSequence
+        guard let id = openSaveID, let index = sequence.firstIndex(where: { $0.id == id }) else { return nil }
+        let next = index + (forward ? 1 : -1)
+        return sequence.indices.contains(next) ? sequence[next] : nil
+    }
+
+    /// ← and → or the toolbar chevrons in the detail: the next save slides in 24 pt from the
+    /// side it comes from. The hidden grid follows, so Back grows into the right card.
+    func showNeighbour(forward: Bool) {
+        guard let next = neighbour(forward: forward) else { return }
+        detailForward = forward
+        selection = [next.id]
+        selectionAnchor = next.id
+        detailSteps += 1
+        withCVAnimation { openSaveID = next.id }
+        let id = next.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            if self?.openSaveID == id { self?.heroID = id }
+        }
+    }
+
+    /// Rings the new saves for a moment and announces them. The ring fades over 1.6 s.
+    private func markArrived(_ ids: Set<String>) {
+        justArrived.formUnion(ids)
+        lastArrivalCount = ids.count
+        arrivalTick += 1
+        let titles = ids.compactMap { snapshot.item(id: $0) }
+        if titles.count == 1, let save = titles.first {
+            AccessibilityNotification.Announcement("New save: \(save.title), from \(save.domain)").post()
+        } else {
+            AccessibilityNotification.Announcement("\(Formatting.plural(ids.count, "new save"))").post()
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            self?.justArrived.subtract(ids)
+        }
+    }
+
+    /// Back from another app: the saves that arrived meanwhile get their ring now.
+    func appBecameActive() {
+        guard !arrivedWhileAway.isEmpty else { return }
+        let ids = arrivedWhileAway.filter { snapshot.item(id: $0) != nil }
+        arrivedWhileAway = []
+        if !ids.isEmpty { markArrived(ids) }
+    }
+
+    /// Stars or unstars a save, or the whole selection it is part of: when any of them is
+    /// not starred yet, they all get the star. ⌘Z puts each back as it was.
     func toggleStar(_ item: SavedItem) {
-        mutate(item) { $0.starred.toggle() }
+        let items = targets(for: item)
+        let star = items.contains { !$0.save.starred }
+        let before = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.save.starred) })
+        for target in items where target.save.starred != star { mutate(target) { $0.starred = star } }
+        registerUndo(star ? "Star" : "Unstar") { model in
+            for (id, starred) in before { if let current = model.item(id: id) { model.mutate(current) { $0.starred = starred } } }
+        }
     }
 
     func rename(_ item: SavedItem, to title: String) {
         let trimmed = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, trimmed != item.title else { return }
+        let old = item.save.title
         mutate(item) { $0.title = trimmed }
+        registerUndo("Rename") { model in if let current = model.item(id: item.id) { model.mutate(current) { $0.title = old } } }
     }
 
     func setNote(_ item: SavedItem, _ note: String) {
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let old = item.save.note
+        guard (trimmed.isEmpty ? nil : trimmed) != old else { return }
         mutate(item) { $0.note = trimmed.isEmpty ? nil : trimmed }
+        registerUndo("Note") { model in if let current = model.item(id: item.id) { model.mutate(current) { $0.note = old } } }
     }
 
-    private func mutate(_ item: SavedItem, _ change: (inout Save) -> Void) {
+    fileprivate func mutate(_ item: SavedItem, _ change: (inout Save) -> Void) {
         guard let store else { return }
         var save = item.save
         change(&save)
@@ -386,8 +684,70 @@ final class AppModel {
             let updated = try store.update(item, with: save)
             replace(updated)
         } catch {
-            showError("Could not update \(item.title): \(error.localizedDescription)")
+            showError("Couldn\u{2019}t save your change to \u{201C}\(item.title)\u{201D}. Try again.")
         }
+    }
+
+    // MARK: Selection
+
+    var selectedItems: [SavedItem] { snapshot.items.filter { selection.contains($0.id) } }
+
+    /// What an action on `item` applies to: the whole selection when `item` is in a selection
+    /// of two or more, else just `item`.
+    func targets(for item: SavedItem) -> [SavedItem] {
+        selection.count > 1 && selection.contains(item.id) ? selectedItems : [item]
+    }
+
+    /// A click on a save in `items` (the page, in its order): plain selects only it, ⌘
+    /// toggles it, ⇧ selects the range from the anchor.
+    func select(_ item: SavedItem, in items: [SavedItem], toggle: Bool = false, extend: Bool = false) {
+        if extend, let anchor = selectionAnchor,
+           let from = items.firstIndex(where: { $0.id == anchor }), let to = items.firstIndex(where: { $0.id == item.id }) {
+            selection = Set(items[min(from, to)...max(from, to)].map(\.id))
+        } else if toggle {
+            if selection.contains(item.id) { selection.remove(item.id) } else { selection.insert(item.id) }
+            selectionAnchor = item.id
+        } else {
+            selection = [item.id]
+            selectionAnchor = item.id
+        }
+    }
+
+    func selectAll(_ items: [SavedItem]) {
+        selection = Set(items.map(\.id))
+        selectionAnchor = items.first?.id
+    }
+
+    func clearSelection() {
+        if !selection.isEmpty { selection = [] }
+        selectionAnchor = nil
+    }
+
+    // MARK: Quick Look
+
+    /// The file Quick Look shows for a save: the original image, else the preview.
+    nonisolated static func peekURL(_ item: SavedItem) -> URL? { item.imageURL ?? item.previewURL ?? item.screenshotURL }
+
+    /// Space: Quick Look on the selection (or `item`), starting at `item`.
+    func quickLook(_ item: SavedItem) {
+        let urls = targets(for: item).compactMap(Self.peekURL)
+        guard let start = Self.peekURL(item) ?? urls.first else {
+            show(Toast(style: .info, message: "\u{201C}\(item.title)\u{201D} has no picture to preview"))
+            return
+        }
+        quickLookURLs = urls.isEmpty ? [start] : urls
+        quickLookURL = start
+    }
+
+    // MARK: Undo
+
+    /// Registers an undo on the window's undo manager. The handler runs on the main actor.
+    private func registerUndo(_ name: String, _ handler: @escaping @MainActor (AppModel) -> Void) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { model in
+            MainActor.assumeIsolated { handler(model) }
+        }
+        undoManager.setActionName(name)
     }
 
     private func replace(_ item: SavedItem) {
@@ -396,19 +756,53 @@ final class AppModel {
         }
     }
 
-    func requestDelete(_ item: SavedItem) { dialog = .delete(item) }
+    /// Delete or Move to Trash on a save: it (or the selection it is in) goes to the Trash at
+    /// once, with Undo in the toast and on ⌘Z. Nothing asks first; the Trash keeps it.
+    func requestDelete(_ item: SavedItem) { trash(targets(for: item)) }
 
-    func delete(_ item: SavedItem) {
-        guard let store else { return }
-        do {
-            try store.trash(item)
-            if openSaveID == item.id { openSaveID = nil }
-            snapshot.items.removeAll { $0.id == item.id }
-            show(Toast(style: .success, message: "Moved \u{201C}\(item.title)\u{201D} to the Trash"))
-            reload()
-        } catch {
-            showError("Could not delete \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
+    func delete(_ item: SavedItem) { trash([item]) }
+
+    func trash(_ items: [SavedItem]) {
+        guard let store, !items.isEmpty else { return }
+        var moved: [(original: URL, trashed: URL)] = []
+        var gone: Set<String> = []
+        for item in items {
+            do {
+                if let trashed = try store.trash(item) { moved.append((item.folderURL, trashed)) }
+                gone.insert(item.id)
+            } catch {
+                showError("Couldn\u{2019}t move \u{201C}\(item.title)\u{201D} to the Trash. Use Show in Finder to delete it there.")
+            }
         }
+        guard !gone.isEmpty else { return }
+        if let open = openSaveID, gone.contains(open) { openSaveID = nil }
+        selection.subtract(gone)
+        withCVAnimation { snapshot.items.removeAll { gone.contains($0.id) } }
+        let message = gone.count == 1
+            ? "Moved \u{201C}\(items.first { gone.contains($0.id) }?.title ?? "the save")\u{201D} to the Trash"
+            : "Moved \(gone.count) saves to the Trash"
+        registerUndo("Move to Trash") { model in model.putBack(moved) }
+        show(Toast(style: .success, message: message, actionTitle: moved.isEmpty ? nil : "Undo", action: moved.isEmpty ? nil : { [weak self] in
+            guard let self else { return }
+            if self.undoManager?.undoActionName == "Move to Trash", self.undoManager?.canUndo == true { self.undoManager?.undo() } else { self.putBack(moved) }
+        }))
+        reload()
+    }
+
+    /// Undo of Move to Trash: each save folder comes back where it was.
+    private func putBack(_ moved: [(original: URL, trashed: URL)]) {
+        guard let store else { return }
+        var back = 0
+        for entry in moved {
+            do {
+                try store.restore(trashed: entry.trashed, to: entry.original)
+                back += 1
+            } catch {
+                showError("Couldn\u{2019}t put that save back. It\u{2019}s still in the Trash, where you can drag it out.")
+            }
+        }
+        if back > 0 { show(Toast(style: .success, message: back == 1 ? "Put back from the Trash" : "Put \(back) saves back from the Trash")) }
+        reload()
     }
 
     func deleteAllSaves() {
@@ -418,19 +812,76 @@ final class AppModel {
             show(Toast(style: .success, message: "Moved \(Formatting.saves(count)) to the Trash"))
             reload()
         } catch {
-            showError("Could not delete the saves: \(error.localizedDescription)")
+            showError("Some saves couldn\u{2019}t move to the Trash. Click Delete all to try again.")
         }
     }
 
-    func move(_ item: SavedItem, to space: Space) {
+    func move(_ item: SavedItem, to space: Space, folder: String? = nil) {
+        move(targets(for: item), to: space, folder: folder)
+    }
+
+    /// Moves saves to a space, or one of its folders; ones already there stay put and are
+    /// not counted. ⌘Z moves each back where it was.
+    func move(_ items: [SavedItem], to space: Space, folder: String? = nil) {
         guard let store else { return }
-        do {
-            try store.move(item, toSpace: space.folder)
-            show(Toast(style: .success, message: "Moved to \(space.name)"))
-            reload()
-        } catch {
-            showError("Could not move \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
+        var undo: [(id: String, space: String, folder: String?)] = []
+        for item in items where !(item.spaceFolder == space.folder && item.subfolder == folder) {
+            do {
+                try store.move(item, toSpace: space.folder, subfolder: folder)
+                undo.append((item.id, item.spaceFolder, item.subfolder))
+            } catch {
+                showError("Couldn\u{2019}t move \u{201C}\(item.title)\u{201D} to \(space.name). Try again.")
+            }
         }
+        if !undo.isEmpty {
+            let place = folder.map { "\(SpaceFolder(name: $0, saveCount: 0).displayName) in \(space.name)" } ?? space.name
+            show(Toast(style: .success, message: undo.count == 1 ? "Moved to \(place)" : "Moved \(undo.count) saves to \(place)"))
+            registerUndo("Move") { model in model.moveBack(undo) }
+        }
+        reload()
+    }
+
+    private func moveBack(_ entries: [(id: String, space: String, folder: String?)]) {
+        guard let store else { return }
+        let current = store.load()
+        for entry in entries {
+            guard let item = current.item(id: entry.id) else { continue }
+            try? store.move(item, toSpace: entry.space, subfolder: entry.folder)
+        }
+        reload()
+    }
+
+    /// Drops on a space or a folder: dragged saves (the save type, checked first) move
+    /// there; files from the Finder are imported as new saves.
+    func drop(_ providers: [NSItemProvider], on space: Space, folder: String? = nil) {
+        Task { @MainActor in
+            var ids: [String] = []
+            var files: [URL] = []
+            for provider in providers {
+                if provider.hasItemConformingToTypeIdentifier(UTType.creativeVaultSave.identifier),
+                   let drag = await provider.loadSaveDrag() {
+                    ids.append(contentsOf: drag.ids)
+                } else if let url = await provider.loadFileURL() {
+                    files.append(url)
+                }
+            }
+            let saves = ids.compactMap { snapshot.item(id: $0) } + files.compactMap(savedItem(at:))
+            let newFiles = files.filter { savedItem(at: $0) == nil }
+            if !saves.isEmpty { move(saves, to: space, folder: folder) }
+            if !newFiles.isEmpty { importFiles(newFiles, into: space) }
+        }
+    }
+
+    /// The save whose folder this is, when it is in this library.
+    func savedItem(at url: URL) -> SavedItem? { snapshot.item(atFolder: url) }
+
+    /// Things dropped on a space: cards (save folders of this library) move there, files are
+    /// imported as new saves.
+    func drop(_ urls: [URL], on space: Space) {
+        let saves = urls.compactMap(savedItem(at:))
+        let files = urls.filter { savedItem(at: $0) == nil }
+        if !saves.isEmpty { move(saves, to: space) }
+        if !files.isEmpty { importFiles(files, into: space) }
     }
 
     /// A copy is a new save: it needs a free save and counts like one.
@@ -445,7 +896,7 @@ final class AppModel {
             licence = licenceStore.load()
             dialog = .trialEnded
         } catch {
-            showError("Could not duplicate \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
+            showError("Couldn\u{2019}t duplicate \u{201C}\(item.title)\u{201D}. Check that your Mac has free space, then try again.")
         }
     }
 
@@ -458,9 +909,18 @@ final class AppModel {
         NSWorkspace.shared.activateFileViewerSelecting([item.folderURL])
     }
 
+    /// Opens the page a save came from in the default browser. A section or an animation
+    /// opens scrolled to the saved part, by a text fragment of its first visible words
+    /// (`SourceLink`); without words it is the plain page. A file from this Mac is shown in
+    /// the Finder instead. Nothing but `http` and `https` is ever opened.
     func openSource(_ item: SavedItem) {
-        guard let url = URL(string: item.save.source.url), url.scheme == "https" || url.scheme == "http" || url.isFileURL else { return }
-        if url.isFileURL { showInFinder(item) } else { NSWorkspace.shared.open(url) }
+        if SourceLink.isLocal(item.save) { showInFinder(item); return }
+        let html = item.kind == .section || item.kind == .motion ? store?.readText(item.htmlURL, limit: 64 * 1024) : nil
+        guard let url = SourceLink.openURL(for: item.save, html: html) else {
+            show(Toast(style: .info, message: "\u{201C}\(item.title)\u{201D} has no web address to open"))
+            return
+        }
+        if !NSWorkspace.shared.open(url) { showError("Couldn\u{2019}t open \(item.domain). Use Copy Link and paste it into your browser.") }
     }
 
     func copyLink(_ item: SavedItem) {
@@ -474,24 +934,77 @@ final class AppModel {
 
     func copyForAIText(_ item: SavedItem, settings: CopyForAISettings? = nil) -> String {
         let settings = settings ?? self.settings.copyForAI
+        return CopyForAI.build(copyForAIInput(item, settings: settings), settings: settings)
+    }
+
+    private func copyForAIInput(_ item: SavedItem, settings: CopyForAISettings) -> CopyForAI.Input {
         let html = settings.code ? store?.readText(item.htmlURL) : nil
         let css = settings.code ? store?.readText(item.cssURL) : nil
-        let input = CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.screenshotURL != nil, hasImage: item.imageURL != nil)
-        return CopyForAI.build(input, settings: settings)
+        return CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.previewURL != nil, hasImage: item.imageURL != nil)
     }
 
     /// Puts the Markdown (or JSON) on the clipboard, plus the original image of an image save
     /// (or else the screenshot) as a second item.
-    func copyForAI(_ item: SavedItem) {
-        let text = copyForAIText(item)
+    /// The save whose Copy for AI button reads "Copied" for a moment.
+    private(set) var copiedID: String?
+
+    /// `inline`: from a Copy for AI button, which also confirms in place ("Copied" with a
+    /// check for 1.5 s). The short toast always shows, since Copy for AI often runs from a
+    /// menu or the keyboard.
+    func copyForAI(_ item: SavedItem, inline: Bool = false) {
+        let options = settings.copyForAI
+        let input = copyForAIInput(item, settings: options)
+        // One clipboard item with both the text and the image, so a single paste in a
+        // browser chat carries both (chats read only the first item).
+        let entry = NSPasteboardItem()
+        entry.setString(CopyForAI.build(input, settings: options), forType: .string)
+        // The part alone (or the original image), never the whole page.
+        var attached = false
+        if options.screenshot, let url = item.previewURL, let png = Self.pastePNG(url) {
+            entry.setData(png, forType: .png)
+            attached = true
+        }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        var objects: [NSPasteboardWriting] = [text as NSString]
-        if settings.copyForAI.screenshot, let url = item.imageURL ?? item.screenshotURL, let image = NSImage(contentsOf: url) {
-            objects.append(image)
+        pasteboard.writeObjects([entry])
+        show(Toast(style: .success, message: CopyForAI.summary(input, settings: options, attached: attached)))
+        guard inline else { return }
+        withAnimation(Motion.fade) { copiedID = item.id }
+        let id = item.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard let self, self.copiedID == id else { return }
+            withAnimation(Motion.fade) { self.copiedID = nil }
         }
-        pasteboard.writeObjects(objects)
-        show(Toast(style: .success, message: "Copied \u{201C}\(item.title)\u{201D} for AI"))
+    }
+
+    /// Copy Image: the picture alone, as PNG.
+    func copyImage(_ item: SavedItem) {
+        guard let url = Self.peekURL(item), let png = Self.pastePNG(url) else {
+            show(Toast(style: .info, message: "\u{201C}\(item.title)\u{201D} has no picture to copy"))
+            return
+        }
+        let entry = NSPasteboardItem()
+        entry.setData(png, forType: .png)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects([entry])
+        show(Toast(style: .success, message: "Image copied"))
+    }
+
+    /// Copy Code: the saved HTML, then the CSS.
+    func copyCode(_ item: SavedItem) {
+        let parts = [store?.readText(item.htmlURL, limit: 4 * 1024 * 1024), store?.readText(item.cssURL, limit: 4 * 1024 * 1024)].compactMap { $0 }
+        guard !parts.isEmpty else { return }
+        copyText(parts.joined(separator: "\n\n"), confirmation: "Code copied")
+    }
+
+    /// PNG bytes of a saved image for the clipboard. SVG and anything ImageIO cannot read are
+    /// drawn by AppKit.
+    nonisolated static func pastePNG(_ url: URL) -> Data? {
+        if let data = PasteImage.pngData(from: url) { return data }
+        guard let image = NSImage(contentsOf: url), let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+        return bitmap.representation(using: .png, properties: [:])
     }
 
     func copyText(_ text: String, confirmation: String) {
@@ -530,7 +1043,7 @@ final class AppModel {
             try fm.copyItem(at: source, to: destination)
             show(Toast(style: .success, message: "Saved \(destination.lastPathComponent)"))
         } catch {
-            showError("Could not save \(destination.lastPathComponent): \(error.localizedDescription)")
+            showError("Couldn\u{2019}t save \(destination.lastPathComponent) there. Choose another folder and try again.")
         }
     }
 
@@ -564,7 +1077,7 @@ final class AppModel {
             try Data(css.utf8).write(to: folder.appendingPathComponent("fonts.css"))
             show(Toast(style: .success, message: "Exported fonts.css"))
         } catch {
-            showError("Could not export the fonts: \(error.localizedDescription)")
+            showError("Couldn\u{2019}t export the fonts there. Choose another folder and try again.")
         }
     }
 
@@ -577,7 +1090,7 @@ final class AppModel {
             try data.write(to: url, options: .atomic)
             show(Toast(style: .success, message: "Saved \(url.lastPathComponent)"))
         } catch {
-            showError("Could not save \(url.lastPathComponent): \(error.localizedDescription)")
+            showError("Couldn\u{2019}t save \(url.lastPathComponent) there. Choose another folder and try again.")
         }
     }
 
@@ -588,20 +1101,26 @@ final class AppModel {
         panel.nameFieldStringValue = "CreativeVault \(Date().formatted(.iso8601.year().month().day())).zip"
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         show(Toast(style: .info, message: "Exporting the library…"))
+        zip(root, to: destination, name: "the library")
+    }
+
+    /// Zips a folder with ditto off the main thread. Success is said only when ditto
+    /// finished without an error.
+    private func zip(_ folder: URL, to destination: URL, name: String) {
         Task.detached {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-            process.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", root.path, destination.path]
+            process.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", folder.path, destination.path]
             do {
                 try process.run()
                 process.waitUntilExit()
                 let ok = process.terminationStatus == 0
                 await MainActor.run { [weak self] in
                     if ok { self?.show(Toast(style: .success, message: "Exported \(destination.lastPathComponent)")) }
-                    else { self?.showError("Could not export the library.") }
+                    else { self?.showError("Couldn\u{2019}t export \(name). Check that there\u{2019}s free space where you saved it, then try again.") }
                 }
             } catch {
-                await MainActor.run { [weak self] in self?.showError("Could not export the library: \(error.localizedDescription)") }
+                await MainActor.run { [weak self] in self?.showError("Couldn\u{2019}t export \(name). Check that there\u{2019}s free space where you saved it, then try again.") }
             }
         }
     }
@@ -617,7 +1136,7 @@ final class AppModel {
             withCVAnimation { route = .library(.space(space.folder)) }
             return space
         } catch {
-            showError(error.localizedDescription)
+            showError(Self.message(for: error, otherwise: "Couldn\u{2019}t create that space. Try again."))
             return nil
         }
     }
@@ -627,25 +1146,94 @@ final class AppModel {
         guard let store, !trimmed.isEmpty else { return }
         var info = space.info
         info.name = trimmed
-        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(error.localizedDescription) }
+        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(Self.message(for: error, otherwise: "Couldn\u{2019}t update \(space.name). Try again.")) }
+    }
+
+    // MARK: Folders
+
+    /// New Folder (⇧⌘N): in the space or folder on screen, else it says where to go first.
+    func requestNewFolder(in space: Space? = nil) {
+        if let space = space ?? currentSpace {
+            withCVAnimation { dialog = .newFolder(space) }
+        } else {
+            show(Toast(style: .info, message: "Open a space first, then make a folder in it."))
+        }
+    }
+
+    /// The space on screen: the space page, or the space of the folder page.
+    var currentSpace: Space? {
+        switch route {
+        case .library(.space(let folder)), .library(.folder(space: let folder, name: _)): space(folder)
+        default: nil
+        }
+    }
+
+    func createFolder(named name: String, in space: Space) {
+        guard let store else { return }
+        do {
+            let folder = try store.createFolder(named: name, inSpace: space.folder)
+            expandedSpaces.insert(space.folder)
+            show(Toast(style: .success, message: "Made the folder \(SpaceFolder(name: folder, saveCount: 0).displayName) in \(space.name)"))
+            reload()
+        } catch {
+            showError(Self.message(for: error, otherwise: "Couldn\u{2019}t create that folder. Try again."))
+        }
+    }
+
+    func renameFolder(_ folder: SpaceFolder, in space: Space, to name: String) {
+        guard let store else { return }
+        do {
+            let renamed = try store.renameFolder(folder.name, inSpace: space.folder, to: name)
+            if route == .library(.folder(space: space.folder, name: folder.name)) {
+                route = .library(.folder(space: space.folder, name: renamed))
+            }
+            reload()
+        } catch {
+            showError(Self.message(for: error, otherwise: "Couldn\u{2019}t rename \(folder.displayName). Try again."))
+        }
+    }
+
+    func requestTrashFolder(_ folder: SpaceFolder, in space: Space) {
+        withCVAnimation { dialog = .trashFolder(space, folder) }
+    }
+
+    func trashFolder(_ folder: SpaceFolder, in space: Space) {
+        guard let store else { return }
+        do {
+            try store.trashFolder(folder.name, inSpace: space.folder)
+            if route == .library(.folder(space: space.folder, name: folder.name)) { route = .library(.space(space.folder)) }
+            show(Toast(style: .success, message: "Moved the folder \(folder.displayName) to the Trash"))
+            reload()
+        } catch {
+            showError("Couldn\u{2019}t move \(folder.displayName) to the Trash. Use Show in Finder to delete it there.")
+        }
+    }
+
+    func showInFinder(_ folder: SpaceFolder, in space: Space) {
+        NSWorkspace.shared.activateFileViewerSelecting([space.url.appendingPathComponent(folder.name, isDirectory: true)])
     }
 
     func setColour(_ colour: SpaceColour, for space: Space) {
         guard let store else { return }
         var info = space.info
         info.colour = colour
-        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(error.localizedDescription) }
+        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(Self.message(for: error, otherwise: "Couldn\u{2019}t update \(space.name). Try again.")) }
     }
 
     func togglePin(_ space: Space) {
         guard let store else { return }
         var info = space.info
         info.pinned.toggle()
-        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(error.localizedDescription) }
+        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(Self.message(for: error, otherwise: "Couldn\u{2019}t update \(space.name). Try again.")) }
     }
 
     func showInFinder(_ space: Space) {
         NSWorkspace.shared.activateFileViewerSelecting([space.url])
+    }
+
+    /// Move space to Trash asks first: it takes every save in the space with it.
+    func requestTrashSpace(_ space: Space) {
+        withCVAnimation { dialog = .trashSpace(space) }
     }
 
     func trashSpace(_ space: Space) {
@@ -656,7 +1244,7 @@ final class AppModel {
             show(Toast(style: .success, message: "Moved \(space.name) to the Trash"))
             reload()
         } catch {
-            showError(error.localizedDescription)
+            showError("Couldn\u{2019}t move \(space.name) to the Trash. Use Show in Finder to delete it there.")
         }
     }
 
@@ -664,16 +1252,8 @@ final class AppModel {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(space.name).zip"
         guard panel.runModal() == .OK, let destination = panel.url else { return }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        process.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", space.url.path, destination.path]
-        do {
-            try process.run()
-            process.waitUntilExit()
-            show(Toast(style: .success, message: "Exported \(destination.lastPathComponent)"))
-        } catch {
-            showError("Could not export \(space.name): \(error.localizedDescription)")
-        }
+        show(Toast(style: .info, message: "Exporting \(space.name)…"))
+        zip(space.url, to: destination, name: space.name)
     }
 
     /// The space new imports go to when the page is not a space: the first one.
@@ -683,7 +1263,7 @@ final class AppModel {
         if case .library(.folder(let folder, _)) = route, let space = space(folder) { return space }
         if let first = snapshot.spaces.first { return first }
         if askIfNone {
-            show(Toast(style: .info, message: "Make a space first, then add your files to it"))
+            show(Toast(style: .info, message: "Create a space first. Your saves will go into it."))
             dialog = .newSpace
         }
         return nil
@@ -708,11 +1288,11 @@ final class AppModel {
                 dialog = .trialEnded
                 break
             } catch {
-                showError("Could not save \(url.lastPathComponent): \(error.localizedDescription)")
+                showError("Couldn\u{2019}t import \(url.lastPathComponent). Check that it opens on your Mac, then try again.")
             }
         }
         if saved > 0 { show(Toast(style: .success, message: "Saved \(Formatting.plural(saved, "file")) to \(target.name)")) }
-        if skipped > 0 { show(Toast(style: .info, message: "Skipped \(Formatting.plural(skipped, "file")) that could not be read or are not images, fonts or videos")) }
+        if skipped > 0 { show(Toast(style: .info, message: "Skipped \(Formatting.plural(skipped, "file")). CreativeVault imports images, icons, fonts and videos.")) }
         reload()
     }
 
@@ -732,7 +1312,7 @@ final class AppModel {
         var text = string.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.contains("://") { text = "https://" + text }
         guard let url = URL(string: text), let host = url.host(), url.scheme == "https" || url.scheme == "http" else {
-            showError("That doesn't look like a link.")
+            showError("That doesn\u{2019}t look like a link. Copy the address from your browser and paste it here.")
             return false
         }
         guard !licenceBlocksSaving() else { return false }
@@ -750,31 +1330,81 @@ final class AppModel {
             dialog = .trialEnded
             return false
         } catch {
-            showError(error.localizedDescription)
+            showError(Self.message(for: error, otherwise: "Couldn\u{2019}t save that link. Try again."))
             return false
         }
     }
 
     // MARK: Capture
 
-    /// Opens Chrome, where ⌃ ⇧ C (or the key set in Chrome) starts capturing.
+    /// Opens the browser, where ⌃ ⇧ C (or the key set there) starts capturing. The app
+    /// cannot capture by itself, so it never says it does.
     func startCapture() {
         guard !licenceBlocksSaving() else { return }
-        openChrome()
-        show(Toast(style: .info, message: "In Chrome, press \(Kbd.chromePicker) on any page to start capturing, or the key you set in Chrome"))
+        guard openChrome() else { return }
+        show(Toast(style: .info, message: "In \(browserName), press \(pickerShortcut) on any page to start capturing."))
     }
 
-    func openChrome(url: URL? = nil) {
+    /// The Chromium browser to capture in: the default browser when it is one, else the first
+    /// installed (Chrome, Arc, Brave, Edge, Chromium).
+    let captureBrowser: ChromiumBrowser? = {
         let workspace = NSWorkspace.shared
-        guard let chrome = workspace.urlForApplication(withBundleIdentifier: "com.google.Chrome") else {
-            showError("Google Chrome is not installed. CreativeVault captures from Chrome.")
-            return
+        let defaultBrowser = URL(string: "https://example.org").flatMap { workspace.urlForApplication(toOpen: $0) }.flatMap { Bundle(url: $0)?.bundleIdentifier }
+        return ChromiumBrowser.pick(defaultBrowser: defaultBrowser) { workspace.urlForApplication(withBundleIdentifier: $0) != nil }
+    }()
+
+    /// "Chrome", "Arc", "Brave" or "Edge", for buttons and hints.
+    var browserName: String { captureBrowser?.name ?? "Chrome" }
+
+    /// Opens the capture browser, at `url` when given. Returns false, after saying why, when
+    /// there is none.
+    @discardableResult
+    func openChrome(url: URL? = nil) -> Bool {
+        let workspace = NSWorkspace.shared
+        guard let browser = captureBrowser, let app = workspace.urlForApplication(withBundleIdentifier: browser.bundleID) else {
+            showError("CreativeVault saves from Chrome, Arc, Brave or Edge. Install one of them to start capturing.")
+            return false
         }
         let configuration = NSWorkspace.OpenConfiguration()
         if let url {
-            workspace.open([url], withApplicationAt: chrome, configuration: configuration)
+            workspace.open([url], withApplicationAt: app, configuration: configuration)
         } else {
-            workspace.openApplication(at: chrome, configuration: configuration)
+            workspace.openApplication(at: app, configuration: configuration)
+        }
+        return true
+    }
+
+    // MARK: Links
+
+    /// Answers `creativevault://open`, `save/<id>` and `settings` (`AppLink`). A save that is
+    /// not in the library yet (still being written, or arriving from iCloud) opens as soon as
+    /// it is, or after a few seconds the app says so.
+    func handle(_ url: URL) {
+        guard let link = AppLink(url: url) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        isSearchOpen = false
+        switch link {
+        case .open:
+            withCVAnimation {
+                route = .library(.all)
+                openSaveID = nil
+            }
+        case .settings:
+            withCVAnimation { route = .settings(.general) }
+        case .save(let id):
+            if case .library = route {} else { route = .library(.all) }
+            if snapshot.item(id: id) != nil {
+                withCVAnimation { openSaveID = id }
+                return
+            }
+            pendingLinkID = id
+            reload()
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(6))
+                guard let self, self.pendingLinkID == id else { return }
+                self.pendingLinkID = nil
+                self.show(Toast(style: .info, message: "That save hasn\u{2019}t arrived yet. If it\u{2019}s syncing from iCloud, it will appear in All saves soon."))
+            }
         }
     }
 
@@ -791,7 +1421,7 @@ final class AppModel {
             dialog = .trialEnded
             return true
         case .unreadable:
-            showError("Couldn\u{2019}t read your licence, try again.") { [weak self] in self?.refreshLicence() }
+            showError("Couldn\u{2019}t check your licence. Your saves are safe. Click Try again.") { [weak self] in self?.refreshLicence() }
             return true
         case .trial, .licensed:
             return false
@@ -811,19 +1441,52 @@ final class AppModel {
 
     // MARK: Toasts
 
+    /// Info toasts stay 4 s, toasts with an action (Undo) 8 s, an error with an action until
+    /// it is closed or used, other errors 8 s. A hovered toast waits (`toastHovered`).
     func show(_ toast: Toast) {
-        withCVAnimation { toasts.append(toast) }
+        // The same message again (Copy for AI twice) restarts the toast on screen instead of
+        // stacking a copy of it.
+        var shown = toast
+        if let last = toasts.last, last.message == toast.message, last.style == toast.style, last.actionTitle == toast.actionTitle {
+            shown = last
+        } else {
+            withCVAnimation { toasts.append(toast) }
+        }
         // VoiceOver reads a toast as it appears, not only when the user moves to it (WCAG 4.1.3).
         AccessibilityNotification.Announcement(toast.message).post()
-        let id = toast.id
+        let hasAction = shown.actionTitle != nil
+        if shown.style == .error && hasAction { return }
+        let id = shown.id
+        toastTimers[id, default: 0] += 1
+        let timer = toastTimers[id]
+        let seconds: Double = hasAction || shown.style == .error ? 8 : 4
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(toast.style == .error ? 8 : 4))
-            self?.dismissToast(id)
+            try? await Task.sleep(for: .seconds(seconds))
+            while let self, self.hoveredToast == id { try? await Task.sleep(for: .seconds(1)) }
+            // A later show of the same toast started its own timer.
+            guard let self, self.toastTimers[id] == timer else { return }
+            self.toastTimers[id] = nil
+            self.dismissToast(id)
+        }
+    }
+
+    @ObservationIgnored private var toastTimers: [UUID: Int] = [:]
+
+    /// The toast under the pointer, which stays until the pointer leaves.
+    var hoveredToast: UUID?
+
+    /// A library error's own sentence when it helps (a name taken, an unusable name, a full
+    /// disk), else `otherwise`. Never the system's text: it names files and folders in
+    /// Apple's words.
+    nonisolated static func message(for error: Error, otherwise: String) -> String {
+        switch error as? LibraryError {
+        case .spaceExists, .folderExists, .invalidName, .diskFull, .spaceNotFound, .fileTooBig: error.localizedDescription
+        default: otherwise
         }
     }
 
     func showError(_ message: String, retry: (() -> Void)? = nil) {
-        show(Toast(style: .error, message: message, actionTitle: retry == nil ? nil : "Retry", action: retry))
+        show(Toast(style: .error, message: message, actionTitle: retry == nil ? nil : "Try again", action: retry))
     }
 
     func dismissToast(_ id: UUID) {
@@ -838,9 +1501,22 @@ final class AppModel {
         return FileManager.default.ubiquityIdentityToken == nil
     }
 
-    var storageFraction: Double {
-        guard let limit = settings.storageLimitBytes, limit > 0 else { return 0 }
-        return min(1, Double(diskUsage) / Double(limit))
+    /// The disk that holds the library is nearly full: under 5 GB or 5 percent free.
+    /// The library has no limit of its own, so this is the only storage warning.
+    var diskAlmostFull: Bool { librarySpace?.isNearlyFull ?? false }
+
+    /// "12 KB used, 412 GB free on Macintosh HD".
+    var storageSummary: String {
+        let used = "\(Formatting.bytes(diskUsage)) used"
+        guard let space = librarySpace else { return used }
+        return "\(used), \(Formatting.bytes(space.free)) free on \(space.volumeName)"
+    }
+
+    /// Opens System Settings › General › Storage.
+    func openStorageSettings() {
+        let workspace = NSWorkspace.shared
+        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.Storage"), workspace.open(url) { return }
+        workspace.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
     }
 }
 
@@ -853,6 +1529,20 @@ struct LaunchOptions {
     var resetSetup = false
     var windowSize: CGSize?
     var reduceMotion = false
+    /// For checking a page without clicking: `--page space/shapes` opens that page (a
+    /// `SaveSort.pageKey`), `--site linear.app` opens that Stack pile on it, and
+    /// `--select <id>,<id>` selects those saves.
+    var page: LibraryFilter?
+    var site: String?
+    var selection: [String] = []
+    /// `--open <id>` opens that save once the library has loaded.
+    var open: String?
+    /// `--settings storage` opens that settings page.
+    var settings: SettingsPage?
+    /// `--live <width>` opens a section's Live tab at that width (0: as captured), and
+    /// `--compare` turns Compare on.
+    var liveWidth: Int?
+    var compare = false
 
     static var current: LaunchOptions {
         var options = LaunchOptions()
@@ -862,6 +1552,17 @@ struct LaunchOptions {
         }
         options.resetSetup = args.contains("--reset-setup")
         options.reduceMotion = args.contains("--reduce-motion")
+        func value(_ flag: String) -> String? {
+            guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
+            return args[index + 1]
+        }
+        options.page = value("--page").flatMap(LibraryFilter.init(pageKey:))
+        options.site = value("--site")
+        options.selection = value("--select")?.split(separator: ",").map(String.init) ?? []
+        options.open = value("--open")
+        options.settings = value("--settings").flatMap(SettingsPage.init(rawValue:))
+        options.liveWidth = value("--live").flatMap(Int.init)
+        options.compare = args.contains("--compare")
         if let index = args.firstIndex(of: "--window-size"), index + 1 < args.count {
             let parts = args[index + 1].split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { options.windowSize = CGSize(width: max(1040, parts[0]), height: max(680, parts[1])) }

@@ -38,9 +38,17 @@ public struct SavedItem: Hashable, Sendable, Identifiable {
 
     /// The original image of an image save, exactly as the page served it.
     public var imageURL: URL? { fileURL(save.files?.image) }
-    /// What cards show: the original image when there is one, else the capture.
-    public var previewURL: URL? { imageURL ?? fileURL(save.files?.preview) ?? fileURL(save.files?.screenshot) }
+    /// The main picture, for cards, the detail and Copy for AI: the original image when there
+    /// is one, else the part alone (`preview.webp`). A placed save's `screenshot.png` is the
+    /// whole visible page, never the main picture; an older save's screenshot was the part.
+    public var previewURL: URL? {
+        imageURL ?? fileURL(save.files?.preview) ?? (placement == nil ? fileURL(save.files?.screenshot) : nil)
+    }
     public var screenshotURL: URL? { fileURL(save.files?.screenshot) ?? fileURL(save.files?.preview) }
+    /// The page as it looked when the part was saved, for "where it came from".
+    public var pageScreenshotURL: URL? { fileURL(save.files?.screenshot) }
+    /// Where the part sits on `pageScreenshotURL`, when the save says.
+    public var placement: Save.Box.Placement? { save.box?.placement }
     public var faviconURL: URL? { fileURL(save.source.favicon) }
     public var htmlURL: URL? { fileURL(save.files?.html) }
     public var cssURL: URL? { fileURL(save.files?.css) }
@@ -136,6 +144,13 @@ public struct LibrarySnapshot: Sendable {
 
     public func space(_ folder: String) -> Space? { spaces.first { $0.folder == folder } }
     public func item(id: String) -> SavedItem? { items.first { $0.id == id } }
+
+    /// The save whose folder `url` is (a card dragged out of the grid), resolving symlinks
+    /// and `..`. Nil for any other file or folder.
+    public func item(atFolder url: URL) -> SavedItem? {
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        return items.first { $0.folderURL.standardizedFileURL.resolvingSymlinksInPath().path == path }
+    }
 }
 
 /// Which saves a page shows.

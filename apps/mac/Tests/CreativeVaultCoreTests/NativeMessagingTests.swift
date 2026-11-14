@@ -96,6 +96,72 @@ struct NativeHostTests {
         #expect(try send(host, ["type": "ping"])["ok"] as? Bool == true)
     }
 
+    @Test("ping keeps the picker shortcut Chrome reports, and a ping without one keeps it")
+    func pingShortcut() throws {
+        let library = try TempLibrary()
+        let url = library.support.appendingPathComponent("extension.json")
+        _ = try send(library.host(), ["type": "ping", "shortcut": "⌥⇧S"])
+        #expect(ExtensionStatus.load(from: url)?.shortcut == "⌥⇧S")
+        _ = try send(library.host(), ["type": "ping"])
+        #expect(ExtensionStatus.load(from: url)?.shortcut == "⌥⇧S")
+        _ = try send(library.host(), ["type": "ping", "shortcut": String(repeating: "x", count: 80)])
+        #expect(ExtensionStatus.load(from: url)?.shortcut == "⌥⇧S")
+    }
+
+    @Test("createSpace makes a space like the app, with the next colour, never twice")
+    func createSpace() throws {
+        let library = try TempLibrary()
+        let before = library.store().load().spaces
+        let made = try send(library.host(), ["type": "createSpace", "name": "  Moodboard  "])
+        #expect(made["ok"] as? Bool == true)
+        #expect(made["created"] as? Bool == true)
+        let space = try #require(made["space"] as? [String: Any])
+        #expect(space["name"] as? String == "Moodboard")
+        #expect(space["count"] as? Int == 0)
+        #expect(space["colour"] as? String == SpaceColour.next(after: before.map(\.colour)).rawValue)
+        let folder = try #require(space["folder"] as? String)
+        #expect(library.store().spaceExists(folder))
+
+        let again = try send(library.host(), ["type": "createSpace", "name": "moodboard"])
+        #expect(again["created"] as? Bool == false)
+        #expect((again["space"] as? [String: Any])?["folder"] as? String == folder)
+        #expect(library.store().load().spaces.count == before.count + 1)
+    }
+
+    @Test("createSpace refuses an empty, long or control character name, and needs a library")
+    func createSpaceRefuses() throws {
+        let library = try TempLibrary()
+        for name: Any in ["   ", String(repeating: "a", count: 101), "Mood\u{0007}board", 42] {
+            #expect(errorCode(try send(library.host(), ["type": "createSpace", "name": name])) == "bad_request")
+        }
+        #expect(try send(library.host(), ["type": "createSpace", "name": String(repeating: "é", count: 100)])["created"] as? Bool == true)
+        let host = NativeHost(environment: HostEnvironment(libraryURL: { nil }, licence: library.licence, extensionStatusURL: library.support.appendingPathComponent("extension.json")))
+        #expect(errorCode(try send(host, ["type": "createSpace", "name": "Moodboard"])) == "library_missing")
+    }
+
+    @Test("open opens only the app's own links, exactly as the app writes them")
+    func openLinks() throws {
+        let library = try TempLibrary()
+        let opened = Recorder()
+        let host = NativeHost(environment: HostEnvironment(
+            libraryURL: { library.root },
+            licence: library.licence,
+            extensionStatusURL: library.support.appendingPathComponent("extension.json"),
+            openURL: { opened.add($0.absoluteString); return true }
+        ))
+        for link in ["creativevault://open", "creativevault://settings", "creativevault://save/01JD8ZK3Q2W4E5R6T7Y8V9M0PP"] {
+            #expect(try send(host, ["type": "open", "url": link])["ok"] as? Bool == true)
+        }
+        #expect(opened.values.count == 3)
+        for bad in ["https://example.com", "creativevault://save/not-a-ulid", "creativevault://open/extra", "CREATIVEVAULT://OPEN", "javascript:alert(1)"] {
+            #expect(errorCode(try send(host, ["type": "open", "url": bad])) == "bad_request")
+        }
+        #expect(errorCode(try send(host, ["type": "open"])) == "bad_request")
+        #expect(opened.values.count == 3)
+        // When the link can't be opened, bad_request lets the extension open it through Chrome.
+        #expect(errorCode(try send(library.host(), ["type": "open", "url": "creativevault://open"])) == "bad_request")
+    }
+
     @Test("the same save sent twice gives one folder and one counted save")
     func saveIsIdempotent() throws {
         let library = try TempLibrary()
@@ -187,7 +253,7 @@ struct NativeHostTests {
         let response = try send(library.host(), ["type": "save", "save": Sample.saveObject(Sample.save(title: "Paying user"))])
         #expect(errorCode(response) == "write_failed")
         let message = (response["error"] as? [String: Any])?["message"] as? String
-        #expect(message == "Couldn\u{2019}t read your licence, try again.")
+        #expect(message == "Couldn\u{2019}t check your licence just now. Click Try again.")
         #expect(library.store().load().items.count == 13)
     }
 
@@ -596,4 +662,12 @@ struct HostImageFontTests {
         #expect(code(try send(library.host(maxSaveBytes: 1024), ["image": Self.dataURL("image/png", Sample.png + Data(count: 2048))])) == "too_big")
         #expect(library.store().load().items.count == 13)
     }
+}
+
+/// Collects values from a Sendable closure in a test.
+final class Recorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [String] = []
+    func add(_ value: String) { lock.lock(); stored.append(value); lock.unlock() }
+    var values: [String] { lock.lock(); defer { lock.unlock() }; return stored }
 }

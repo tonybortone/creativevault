@@ -1,0 +1,224 @@
+import CoreGraphics
+import Foundation
+
+/// How a library page shows its saves.
+public enum ViewMode: String, Codable, CaseIterable, Hashable, Sendable {
+    case list, grid, stack
+}
+
+/// The three grid card sizes, stepped with ⌘+ and ⌘−, the View menu and a pinch. The card
+/// design is the same at every size; only the column width and the gaps change.
+public enum CardSize: String, Codable, CaseIterable, Hashable, Sendable {
+    case small, medium, large
+
+    public var title: String {
+        switch self {
+        case .small: "Small"
+        case .medium: "Medium"
+        case .large: "Large"
+        }
+    }
+
+    /// Narrowest a card gets before the grid drops a column.
+    public var minimum: CGFloat {
+        switch self {
+        case .small: 180
+        case .medium: 250
+        case .large: 360
+        }
+    }
+
+    /// Widest a card grows to while the grid fills the row.
+    public var maximum: CGFloat {
+        switch self {
+        case .small: 260
+        case .medium: 420
+        case .large: 560
+        }
+    }
+
+    /// Gap between columns.
+    public var spacing: CGFloat { self == .small ? 24 : 32 }
+
+    /// Gap between rows.
+    public var rowSpacing: CGFloat { self == .small ? 24 : 28 }
+
+    /// One step bigger, or nil at Large.
+    public var larger: CardSize? {
+        switch self {
+        case .small: .medium
+        case .medium: .large
+        case .large: nil
+        }
+    }
+
+    /// One step smaller, or nil at Small.
+    public var smaller: CardSize? {
+        switch self {
+        case .small: nil
+        case .medium: .small
+        case .large: .medium
+        }
+    }
+
+    /// Columns an adaptive grid of this size lays out across `width`.
+    public func columns(width: CGFloat) -> Int {
+        max(1, Int((width + spacing) / (minimum + spacing)))
+    }
+}
+
+/// What a sort orders by. Grid and List share one sort per page.
+public enum SortKey: String, Codable, CaseIterable, Hashable, Sendable {
+    case date, name, website, kind
+}
+
+/// The order of the saves on a page: a key and a direction. The Sort menu offers Newest,
+/// Oldest, Name, Website and Kind; a List header click on the active column flips it.
+public struct SaveSort: Codable, Hashable, Sendable {
+    public var key: SortKey
+    public var ascending: Bool
+
+    public init(key: SortKey, ascending: Bool) {
+        self.key = key
+        self.ascending = ascending
+    }
+
+    public static let newest = SaveSort(key: .date, ascending: false)
+    public static let oldest = SaveSort(key: .date, ascending: true)
+    public static let name = SaveSort(key: .name, ascending: true)
+    public static let website = SaveSort(key: .website, ascending: true)
+    public static let kind = SaveSort(key: .kind, ascending: true)
+
+    /// The Sort menu, in order.
+    public static let menu: [SaveSort] = [.newest, .oldest, .name, .website, .kind]
+
+    public var title: String {
+        switch key {
+        case .date: ascending ? "Oldest" : "Newest"
+        case .name: "Name"
+        case .website: "Website"
+        case .kind: "Kind"
+        }
+    }
+
+    /// Whether a Sort menu item shows as chosen. Name, Website and Kind stay chosen in
+    /// either direction.
+    public func matches(_ option: SaveSort) -> Bool {
+        key == .date ? self == option : key == option.key
+    }
+
+    /// A List header click: the active column flips direction; another column starts at its
+    /// natural direction (newest first for dates, A to Z for the rest).
+    public func clicked(_ column: SortKey) -> SaveSort {
+        if column == key { return SaveSort(key: key, ascending: !ascending) }
+        return column == .date ? .newest : SaveSort(key: column, ascending: true)
+    }
+
+    /// The saves in this order. Ties fall back to newest first, then the id, so the order
+    /// never jumps between reloads. Each save's key is worked out once, not per comparison.
+    public func apply(_ items: [SavedItem]) -> [SavedItem] {
+        switch key {
+        case .date:
+            if !ascending, zip(items, items.dropFirst()).allSatisfy({ !SaveSort.newerFirst($1, $0) }) { return items }
+            return items.sorted { ascending ? SaveSort.newerFirst($1, $0) : SaveSort.newerFirst($0, $1) }
+        case .name:
+            return ordered(items.map { ($0, $0.title) }) { $0.localizedStandardCompare($1) }
+        case .website:
+            // Files from this Mac come after every website, in both directions.
+            let keyed = items.map { ($0, SitePile.site(of: $0)) }
+            let sites = ordered(keyed.filter { $0.1 != nil }.map { ($0.0, $0.1!) }) { $0.localizedStandardCompare($1) }
+            return sites + keyed.filter { $0.1 == nil }.map(\.0).sorted(by: SaveSort.newerFirst)
+        case .kind:
+            return ordered(items.map { ($0, SaveSort.kindRank($0.kind)) }) { $0 == $1 ? .orderedSame : ($0 < $1 ? .orderedAscending : .orderedDescending) }
+        }
+    }
+
+    private func ordered<Key>(_ keyed: [(SavedItem, Key)], _ compare: (Key, Key) -> ComparisonResult) -> [SavedItem] {
+        keyed.sorted { a, b in
+            switch compare(a.1, b.1) {
+            case .orderedAscending: ascending
+            case .orderedDescending: !ascending
+            case .orderedSame: SaveSort.newerFirst(a.0, b.0)
+            }
+        }
+        .map(\.0)
+    }
+
+    static func newerFirst(_ a: SavedItem, _ b: SavedItem) -> Bool {
+        a.createdAt == b.createdAt ? a.id > b.id : a.createdAt > b.createdAt
+    }
+
+    /// Kinds in the order of the kinds chips, then links, posts, videos and unknown kinds.
+    static func kindRank(_ kind: SaveKind) -> Int {
+        let order: [SaveKind] = [.section, .page, .motion, .image, .icon, .font, .colours, .link, .post, .video]
+        return order.firstIndex(of: kind) ?? order.count
+    }
+
+    /// The key a page's sort is saved under in the config.
+    public static func pageKey(_ filter: LibraryFilter) -> String {
+        switch filter {
+        case .all: "all"
+        case .recent: "recent"
+        case .starred: "starred"
+        case .content: "content"
+        case .space(let folder): "space/\(folder)"
+        case .folder(let space, let name): "folder/\(space)/\(name)"
+        case .website(let domain): "website/\(domain)"
+        }
+    }
+}
+
+extension LibraryFilter {
+    /// The page a `SaveSort.pageKey` names, or nil for anything else.
+    public init?(pageKey key: String) {
+        let parts = key.split(separator: "/", maxSplits: 2).map(String.init)
+        switch (parts.first, parts.count) {
+        case ("all", 1): self = .all
+        case ("recent", 1): self = .recent
+        case ("starred", 1): self = .starred
+        case ("content", 1): self = .content
+        case ("space", 2): self = .space(parts[1])
+        case ("folder", 3): self = .folder(space: parts[1], name: parts[2])
+        case ("website", 2): self = .website(parts[1])
+        default: return nil
+        }
+    }
+}
+
+/// One Stack pile: the saves of one website on the current page, or the files imported from
+/// this Mac. Piles come most recently used site first.
+public struct SitePile: Identifiable, Hashable, Sendable {
+    /// The website, or nil for files from this Mac.
+    public var domain: String?
+    /// Newest first.
+    public var items: [SavedItem]
+
+    public var id: String { domain ?? LibraryStore.localDomain }
+    public var newest: Date { items.first?.createdAt ?? .distantPast }
+    public var faviconURL: URL? { items.lazy.compactMap(\.faviconURL).first }
+
+    /// The website a save came from, or nil for a file from this Mac.
+    public static func site(of item: SavedItem) -> String? {
+        let domain = item.domain
+        return domain.isEmpty || domain == LibraryStore.localDomain || SourceLink.isLocal(item.save) ? nil : domain
+    }
+
+    /// Groups saves by website, the site with the newest save first.
+    public static func group(_ items: [SavedItem]) -> [SitePile] {
+        var order: [String] = []
+        var groups: [String: [SavedItem]] = [:]
+        for item in items.sorted(by: SaveSort.newerFirst) {
+            let key = site(of: item) ?? LibraryStore.localDomain
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(item)
+        }
+        return order.map { key in
+            SitePile(domain: key == LibraryStore.localDomain ? nil : key, items: groups[key] ?? [])
+        }
+    }
+
+    /// The saves of one pile, by its `id`, for the Grid a pile opens to.
+    public static func filter(_ items: [SavedItem], pile id: String) -> [SavedItem] {
+        items.filter { (site(of: $0) ?? LibraryStore.localDomain) == id }
+    }
+}

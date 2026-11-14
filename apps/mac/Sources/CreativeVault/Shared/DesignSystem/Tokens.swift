@@ -121,6 +121,53 @@ enum Motion {
     static func arrival(_ reduceMotion: Bool) -> AnyTransition {
         reduceMotion ? .opacity : .scale(scale: 0.92).combined(with: .opacity)
     }
+
+    // Every motion below returns a plain fade, or no travel, under Reduce motion, so a call
+    // site cannot forget to check.
+
+    /// Dialogs, the palette and the drop zone appear in place, like macOS alerts and
+    /// Spotlight: a slight scale from `anchor` with a fade, and a quicker close.
+    static func present(_ anchor: UnitPoint, _ reduceMotion: Bool, from scale: CGFloat = 0.96) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return .asymmetric(
+            insertion: .scale(scale: scale, anchor: anchor).combined(with: .opacity),
+            removal: .scale(scale: 0.98, anchor: anchor).combined(with: .opacity).animation(fade)
+        )
+    }
+
+    /// Grid, List and Stack swap: a crossfade with a 0.985 scale, no morph.
+    static func swap(_ reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.985, anchor: .top))
+    }
+
+    /// Previous and next save in the detail: 24 pt in the direction of travel, with a fade.
+    static func slide(forward: Bool, _ reduceMotion: Bool) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return .asymmetric(
+            insertion: .offset(x: forward ? 24 : -24).combined(with: .opacity),
+            removal: .offset(x: forward ? -24 : 24).combined(with: .opacity)
+        )
+    }
+
+    /// A toast rises 16 pt into place from 96 percent; it leaves with a quick fade.
+    static func toast(_ reduceMotion: Bool) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return .asymmetric(
+            insertion: .offset(y: 16).combined(with: .scale(scale: 0.96, anchor: .bottom)).combined(with: .opacity),
+            removal: .scale(scale: 0.96, anchor: .bottom).combined(with: .opacity).animation(fade)
+        )
+    }
+
+    /// How far a hovered card lifts.
+    static func liftOffset(active: Bool, _ reduceMotion: Bool) -> CGFloat {
+        active && !reduceMotion ? -2 : 0
+    }
+
+    /// How much a hovered card grows. The whole card scales, never the picture inside it,
+    /// so the preview is not resampled.
+    static func liftScale(active: Bool, _ reduceMotion: Bool) -> CGFloat {
+        active && !reduceMotion ? 1.01 : 1
+    }
 }
 
 /// Animates with the app spring, or a short fade when Reduce motion is on.
@@ -162,8 +209,10 @@ extension EnvironmentValues {
 
 extension View {
     /// Links a save's card and its detail view for the open and close animation.
-    func heroGeometry(_ id: String) -> some View {
-        modifier(HeroGeometryModifier(id: id))
+    /// `isSource` false lets a view follow the one that is: the grid's card follows the
+    /// open detail, and becomes the source again on Back, so it animates home.
+    func heroGeometry(_ id: String, isSource: Bool = true) -> some View {
+        modifier(HeroGeometryModifier(id: id, isSource: isSource))
     }
 
     /// The sidebar's selected row background, which slides between rows.
@@ -176,9 +225,10 @@ private struct HeroGeometryModifier: ViewModifier {
     @Environment(\.heroNamespace) private var namespace
     @Environment(\.cvReduceMotion) private var reduceMotion
     let id: String
+    var isSource = true
     func body(content: Content) -> some View {
         if let namespace, !reduceMotion {
-            content.matchedGeometryEffect(id: "hero-\(id)", in: namespace)
+            content.matchedGeometryEffect(id: "hero-\(id)", in: namespace, isSource: isSource)
         } else {
             content
         }
@@ -187,8 +237,10 @@ private struct HeroGeometryModifier: ViewModifier {
 
 private struct SidebarSelectionModifier: ViewModifier {
     @Environment(\.sidebarNamespace) private var namespace
+    @Environment(\.cvReduceMotion) private var reduceMotion
+    /// Under Reduce motion the highlight crossfades between rows instead of sliding.
     func body(content: Content) -> some View {
-        if let namespace {
+        if let namespace, !reduceMotion {
             content.matchedGeometryEffect(id: "sidebar-selection", in: namespace)
         } else {
             content
@@ -218,8 +270,16 @@ private struct CVAnimationModifier<V: Equatable>: ViewModifier {
 private struct CVTransitionModifier: ViewModifier {
     @Environment(\.cvReduceMotion) private var reduceMotion
     let edge: Edge
+    /// Small elements appear in place from the side they belong to, never travelling their
+    /// own height across the panel.
     func body(content: Content) -> some View {
-        content.transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: edge)).combined(with: .scale(scale: 0.98)))
+        let anchor: UnitPoint = switch edge {
+        case .top: .top
+        case .bottom: .bottom
+        case .leading: .leading
+        case .trailing: .trailing
+        }
+        content.transition(Motion.present(anchor, reduceMotion))
     }
 }
 

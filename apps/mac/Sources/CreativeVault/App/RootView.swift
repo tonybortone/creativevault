@@ -1,5 +1,6 @@
 import AppKit
 import CreativeVaultCore
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -118,15 +119,21 @@ struct MainView: View {
         }
         .background(Theme.surfaceRaised)
         .ignoresSafeArea()
-        .overlay { OverlayHost() }
-        .animation(Motion.animation(reduceMotion), value: model.isSearchOpen)
-        .animation(Motion.animation(reduceMotion), value: model.dialog?.id)
+        // Only the overlay animates with the dialog and the palette, never the window
+        // behind them.
+        .overlay {
+            OverlayHost()
+                .animation(Motion.animation(reduceMotion), value: model.isSearchOpen)
+                .animation(Motion.animation(reduceMotion), value: model.dialog?.id)
+        }
     }
 }
 
 /// The white panel that holds every page.
 struct ContentPanel: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
+    @Environment(\.undoManager) private var undoManager
     @Namespace private var hero
     @ViewState private var dropTargeted = false
     @ViewState private var dropCount = 0
@@ -140,15 +147,28 @@ struct ContentPanel: View {
                 DropZoneView(count: dropCount, destination: dropDestinationName)
                     .padding(.top, 60)
                     .padding([.horizontal, .bottom], 16)
-                    .cvTransition(.bottom)
+                    .transition(Motion.present(.center, reduceMotion, from: 1.02))
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
         .shadow(color: Shadows.panelColor, radius: 1, y: 1)
-        .overlay(alignment: .bottom) { ToastStack() }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 8) {
+                if model.selection.count > 1, model.openItem == nil, model.libraryState == .ready {
+                    SelectionBar()
+                        .cvTransition(.bottom)
+                }
+                ToastStack()
+            }
+        }
+        .quickLookPreview(Bindable(model).quickLookURL, in: model.quickLookURLs)
+        .onAppear { model.undoManager = undoManager }
+        .onChange(of: undoManager) { _, manager in model.undoManager = manager }
         .onDrop(of: [.fileURL], delegate: FileDropDelegate(targeted: $dropTargeted, count: $dropCount) { urls in
-            model.importFiles(urls)
+            // A card dropped back on the window is not a file to import.
+            let files = urls.filter { model.savedItem(at: $0) == nil }
+            if !files.isEmpty { model.importFiles(files) }
         })
         .cvAnimation(value: dropTargeted)
     }
@@ -166,24 +186,41 @@ struct ContentPanel: View {
         case .notConfigured:
             FolderMissingView(lastSeen: nil)
         case .ready:
-            if let item = model.openItem {
-                // Grows from its card (heroGeometry); the rest fades in around it.
-                SaveDetailView(item: item)
-                    .id(item.id)
-                    .transition(.opacity)
-            } else {
-                switch model.route {
-                case .library(.content):
-                    ContentPage()
-                case .library(let filter):
-                    LibraryPage(filter: filter)
-                        .id(filter)
-                case .websites:
-                    WebsitesPage()
-                case .settings(let page):
-                    SettingsView(page: page)
+            // The page stays in the view tree while a save is open, hidden, so Back returns
+            // to the same scroll position and the card has a place to animate home to.
+            let detailOpen = model.openItem != nil
+            ZStack {
+                routePage
+                    // Changing page swaps at once, like the Finder; only the sidebar
+                    // highlight slides.
+                    .animation(nil, value: model.route)
+                    .opacity(detailOpen ? 0 : 1)
+                    .allowsHitTesting(!detailOpen)
+                    .disabled(detailOpen)
+                    .accessibilityHidden(detailOpen)
+                if let item = model.openItem {
+                    // The picture grows from its card (heroGeometry) fully opaque; the
+                    // detail fades its own toolbar and inspector in, and the whole detail
+                    // fades out quickly on close while the picture flies home.
+                    SaveDetailView(item: item)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(Motion.fade)))
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var routePage: some View {
+        switch model.route {
+        case .library(.content):
+            ContentPage()
+        case .library(let filter):
+            LibraryPage(filter: filter)
+                .id(filter)
+        case .websites:
+            WebsitesPage()
+        case .settings(let page):
+            SettingsView(page: page)
         }
     }
 }
@@ -195,13 +232,17 @@ struct FileDropDelegate: DropDelegate {
     let onDrop: ([URL]) -> Void
 
     func dropEntered(info: DropInfo) {
+        guard validateDrop(info: info) else { return }
         count = info.itemProviders(for: [.fileURL]).count
         targeted = true
     }
 
     func dropExited(info: DropInfo) { targeted = false }
 
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) }
+    /// Files from the Finder only: a save dragged inside the app is never imported again.
+    func validateDrop(info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [.fileURL]) && !info.hasItemsConforming(to: [.creativeVaultSave])
+    }
 
     func performDrop(info: DropInfo) -> Bool {
         targeted = false
@@ -228,6 +269,7 @@ extension NSItemProvider {
 /// Dialogs, the command palette and their dim layer.
 struct OverlayHost: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -245,11 +287,11 @@ struct OverlayHost: View {
                     Spacer()
                 }
                 .padding(.leading, 192)
-                .cvTransition(.top)
+                .transition(Motion.present(.top, reduceMotion))
             }
             if let dialog = model.dialog {
                 DialogView(dialog: dialog)
-                    .cvTransition(.bottom)
+                    .transition(Motion.present(.center, reduceMotion))
             }
         }
     }
@@ -265,25 +307,84 @@ struct OverlayHost: View {
 /// Toasts at the bottom of the panel: error with Retry, or a short confirmation.
 struct ToastStack: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 8) {
             ForEach(model.toasts.suffix(3)) { toast in
                 ToastView(toast: toast) { model.dismissToast(toast.id) }
-                    .cvTransition(.bottom)
+                    .onHover { inside in
+                        if inside { model.hoveredToast = toast.id } else if model.hoveredToast == toast.id { model.hoveredToast = nil }
+                    }
+                    .transition(Motion.toast(reduceMotion))
             }
         }
         .padding(.bottom, 24)
     }
 }
 
+/// Two or more saves selected: one capsule with what applies to them all.
+struct SelectionBar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let items = model.selectedItems
+        HStack(spacing: 16) {
+            Text("\(items.count) selected")
+                .textStyle(.label)
+                .foregroundStyle(Theme.textOnToast)
+            Menu("Move to") {
+                ForEach(model.snapshot.spaces) { space in
+                    if space.folders.isEmpty {
+                        Button(space.name) { model.move(items, to: space) }
+                    } else {
+                        Menu(space.name) {
+                            Button(space.name) { model.move(items, to: space) }
+                            Divider()
+                            ForEach(space.folders) { folder in
+                                Button(folder.displayName) { model.move(items, to: space, folder: folder.name) }
+                            }
+                        }
+                    }
+                }
+            }
+            .menuStyle(.button)
+            .buttonStyle(LinkButtonStyle(color: Theme.toastLink))
+            .menuIndicator(.hidden)
+            .fixedSize()
+            Button(items.allSatisfy(\.save.starred) ? "Unstar" : "Star") {
+                if let first = items.first { model.toggleStar(first) }
+            }
+            .buttonStyle(LinkButtonStyle(color: Theme.toastLink))
+            Button("Move to Trash") { model.trash(items) }
+                .buttonStyle(LinkButtonStyle(color: Theme.toastLink))
+            Button { model.clearSelection() } label: {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textOnToast.opacity(0.7))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Clear the selection")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Theme.surfaceToast, in: Capsule())
+        .shadow(color: Shadows.floatColor, radius: 10, y: 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(items.count) saves selected")
+    }
+}
+
 struct ToastView: View {
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let toast: Toast
     let onClose: () -> Void
+    /// The symbol gives one small bounce as the toast appears.
+    @ViewState private var appeared = false
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
+                .symbolEffect(.bounce, value: appeared)
+                .onAppear { if !reduceMotion { appeared = true } }
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)

@@ -23,9 +23,11 @@ struct SettingsView: View {
                         switch page {
                         case .general: GeneralSettings()
                         case .storage: StorageSettings()
-                        case .capture: CaptureSettingsPage()
-                        case .copyForAI: CopyForAISettingsPage()
-                        case .ai: AIConnectionsPage()
+                        case .capture:
+                            VStack(alignment: .leading, spacing: 0) {
+                                CaptureSettingsPage()
+                                CopyForAISettingsPage()
+                            }
                         case .licence: LicencePage()
                         }
                     }
@@ -100,33 +102,10 @@ private struct GeneralSettings: View {
                         set: { value in model.updateConfig { $0.theme = value } }
                     ), label: "Theme")
                 }
-                SettingsRow(title: "Colourful previews", subtitle: "Use soft colour while a capture loads") {
-                    CVToggle(label: "Colourful previews", isOn: Binding(
-                        get: { model.config.colourfulPreviews },
-                        set: { value in model.updateConfig { $0.colourfulPreviews = value } }
-                    ))
-                }
                 SettingsRow(title: "Open at login", subtitle: "Start CreativeVault when you log in to this Mac", showsDivider: false) {
                     CVToggle(label: "Open at login", isOn: Binding(
                         get: { model.opensAtLogin },
                         set: { model.setOpensAtLogin($0) }
-                    ))
-                }
-            }
-            SettingsGroup(title: "Library") {
-                SettingsRow(title: "Location", subtitle: model.libraryDisplayName) {
-                    Button("Change…") { changeLibrary(model) }
-                        .buttonStyle(PillButtonStyle(kind: .secondary))
-                }
-                StorageRow(showsDivider: false)
-            }
-            SettingsGroup(title: "Capture") {
-                SettingsRow(title: "Start capturing", subtitle: "Works on any page in Chrome, or press the key you set in Chrome") { Kbd(keys: Kbd.chromePicker) }
-                MotionFPSRow()
-                SettingsRow(title: "Ask where to save", subtitle: "Otherwise they go straight to All saves", showsDivider: false) {
-                    CVToggle(label: "Ask where to save", isOn: Binding(
-                        get: { model.settings.capture.destination == .ask },
-                        set: { value in model.updateSettings { $0.capture.destination = value ? .ask : .allSaves } }
                     ))
                 }
             }
@@ -147,35 +126,21 @@ private func changeLibrary(_ model: AppModel) {
         try LibraryStore(root: url).prepare()
         model.chooseLibrary(url)
     } catch {
-        model.showError(error.localizedDescription)
+        model.showError("Couldn\u{2019}t use that folder. Your library is unchanged. Pick a folder you can save to.")
     }
 }
 
+/// The library's size and the free space on its disk. The library has no limit of its own.
 private struct StorageRow: View {
     @Environment(AppModel.self) private var model
+    var title = "Storage"
     var showsDivider = true
 
     var body: some View {
-        let limit = model.settings.storageLimitBytes
-        SettingsRow(
-            title: "Storage",
-            subtitle: limit.map { "\(Formatting.bytes(model.diskUsage)) used of \(Formatting.bytes($0)) set aside" } ?? "\(Formatting.bytes(model.diskUsage)) used, no limit",
-            showsDivider: showsDivider
-        ) {
-            TickBar(value: model.storageFraction, tones: model.storageFraction > 0.85 ? .orange : .blue)
-        }
-    }
-}
-
-private struct MotionFPSRow: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        SettingsRow(title: "Record motion at", subtitle: "Higher is smoother, files are bigger") {
-            PillPicker(options: [(30, "30 fps"), (60, "60 fps")], selection: Binding(
-                get: { model.settings.capture.motionFPS },
-                set: { value in model.updateSettings { $0.capture.motionFPS = value } }
-            ), label: "Record motion at")
+        SettingsRow(title: title, subtitle: model.storageSummary, showsDivider: showsDivider) {
+            if let space = model.librarySpace {
+                DiskBar(space: space, libraryBytes: model.diskUsage)
+            }
         }
     }
 }
@@ -187,44 +152,35 @@ private struct StorageSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if model.storageFraction > 0.85, !model.isDismissed("storage-full") {
+            if let space = model.librarySpace, model.diskAlmostFull, !model.isDismissed("disk-almost-full") {
                 Banner(
-                    style: .warning,
-                    title: "Storage almost full",
-                    message: "Your library uses \(Formatting.bytes(model.diskUsage)) of the \(Formatting.bytes(model.settings.storageLimitBytes ?? 0)) you set aside. Raise the limit or clear old saves.",
-                    actionTitle: "Raise limit",
-                    action: { model.updateSettings { $0.storageLimitGB = nextLimit($0.storageLimitGB) } },
-                    onClose: { model.dismiss("storage-full") }
+                    style: .info,
+                    title: "\(space.isInternal ? "Your Mac" : space.volumeName) is almost out of space",
+                    message: "\(Formatting.bytes(space.free)) free. Saves stop when the disk is full.",
+                    actionTitle: "Open Storage settings",
+                    action: { model.openStorageSettings() },
+                    onClose: { model.dismiss("disk-almost-full") }
                 )
                 .padding(.bottom, 24)
             }
             SettingsGroup(title: "Library") {
                 SettingsRow(title: "Location", subtitle: model.libraryDisplayName) {
-                    Button("Show in Finder") {
-                        if let url = model.libraryURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                    HStack(spacing: 8) {
+                        Button("Show in Finder") {
+                            if let url = model.libraryURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                        }
+                        .buttonStyle(PillButtonStyle(kind: .secondary))
+                        Button("Change…") { changeLibrary(model) }
+                            .buttonStyle(PillButtonStyle(kind: .secondary))
                     }
-                    .buttonStyle(PillButtonStyle(kind: .secondary))
                 }
-                SettingsRow(
-                    title: "Sync with iCloud",
-                    subtitle: syncSubtitle,
-                    showsDivider: false
-                ) {
-                    CVToggle(label: "Sync with iCloud", isOn: .constant(isInICloud))
-                        .disabled(true)
-                        .help("Sync follows where the library lives. Move the folder into iCloud Drive to sync it.")
+                // Sync follows where the library lives, so it is a status, not a switch.
+                SettingsRow(title: "iCloud", subtitle: syncSubtitle, showsDivider: false) {
+                    EmptyView()
                 }
             }
             SettingsGroup(title: "Storage") {
-                SettingsRow(title: "Space used", subtitle: model.settings.storageLimitBytes.map { "\(Formatting.bytes(model.diskUsage)) of \(Formatting.bytes($0))" } ?? Formatting.bytes(model.diskUsage)) {
-                    TickBar(value: model.storageFraction, tones: model.storageFraction > 0.85 ? .orange : .green)
-                }
-                SettingsRow(title: "Limit", subtitle: "Old saves are never deleted for you", showsDivider: false) {
-                    PillPicker(options: [(1, "1 GB"), (2, "2 GB"), (5, "5 GB"), (0, "No limit")], selection: Binding(
-                        get: { model.settings.storageLimitGB },
-                        set: { value in model.updateSettings { $0.storageLimitGB = value } }
-                    ), label: "Storage limit")
-                }
+                StorageRow(title: "Space used", showsDivider: false)
             }
             SettingsGroup(title: "Backup") {
                 SettingsRow(title: "Export the whole library", subtitle: "One .zip with every save, its code and files") {
@@ -246,14 +202,6 @@ private struct StorageSettings: View {
         guard isInICloud else { return "Off · the library is not in iCloud Drive" }
         return model.iCloudSyncPaused ? "Paused · sign in to iCloud to sync" : "On · the library is in iCloud Drive"
     }
-
-    private func nextLimit(_ current: Int) -> Int {
-        switch current {
-        case 1: 2
-        case 2: 5
-        default: 0
-        }
-    }
 }
 
 // MARK: Capture
@@ -268,34 +216,19 @@ private struct CaptureSettingsPage: View {
                     if model.extensionConnected {
                         StatusBadge(title: "Connected")
                     } else {
-                        Button("Open Chrome") { model.openChrome() }
+                        // The way back to setup's Chrome step: the extension folder, then
+                        // the extensions page.
+                        Button("Set up \(model.browserName)") {
+                            if model.setUpChrome() {
+                                model.show(Toast(style: .info, message: "Paste the copied address in \(model.browserName), then drag the CreativeVault folder onto that page."))
+                            }
+                        }
                             .buttonStyle(PillButtonStyle(kind: .secondary))
                     }
                 }
             }
             SettingsGroup(title: "Capture") {
-                SettingsRow(title: "Start capturing", subtitle: "On any page in Chrome, or press the key you set in Chrome") { Kbd(keys: Kbd.chromePicker) }
-                SettingsRow(title: "Where new saves go", subtitle: "You can always move them later") {
-                    PillPicker(options: [(CaptureSettings.Destination.ask, "Ask every time"), (.allSaves, "All saves")], selection: Binding(
-                        get: { model.settings.capture.destination },
-                        set: { value in model.updateSettings { $0.capture.destination = value } }
-                    ), label: "Where new saves go")
-                }
-                SettingsRow(title: "Hide cookie banners first", subtitle: "Keeps pop ups out of your screenshots", showsDivider: false) {
-                    CVToggle(label: "Hide cookie banners first", isOn: Binding(
-                        get: { model.settings.capture.hideCookieBanners },
-                        set: { value in model.updateSettings { $0.capture.hideCookieBanners = value } }
-                    ))
-                }
-            }
-            SettingsGroup(title: "Motion and images") {
-                MotionFPSRow()
-                SettingsRow(title: "Image format", subtitle: "WebP files are about 30% smaller", showsDivider: false) {
-                    PillPicker(options: [(CaptureSettings.ImageFormat.png, "PNG"), (.webp, "WebP")], selection: Binding(
-                        get: { model.settings.capture.imageFormat },
-                        set: { value in model.updateSettings { $0.capture.imageFormat = value } }
-                    ), label: "Image format")
-                }
+                SettingsRow(title: "Start capturing", subtitle: "Press \(model.pickerShortcut) on any page in \(model.browserName). You can change it in \(model.browserName)\u{2019}s shortcut settings.", showsDivider: false) { Kbd(keys: model.pickerShortcut) }
             }
         }
         .onAppear { model.refreshExtensionStatus() }
@@ -303,7 +236,7 @@ private struct CaptureSettingsPage: View {
 
     private var extensionSubtitle: String {
         guard let status = model.extensionStatus, model.extensionConnected else {
-            return "Not connected yet. Add it to Chrome and pin it."
+            return "Not connected yet. Open \(model.browserName) once."
         }
         return "Connected · last seen \(Formatting.spokenAge(status.lastSeen))"
     }
@@ -317,7 +250,7 @@ private struct CopyForAISettingsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsGroup(title: "Include by default") {
-                toggleRow("Code", "HTML, CSS and React when we can read it", \.code)
+                toggleRow("Code", "The HTML and CSS of the saved part", \.code)
                 toggleRow("Screenshot", "Attached as an image. Image saves attach their original file", \.screenshot)
                 toggleRow("Fonts and colours", "Names, weights and hex values", \.fontsAndColours)
                 toggleRow("Motion recipe", "Duration, easing and delays", \.motion)
@@ -342,6 +275,10 @@ private struct CopyForAISettingsPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
                     .accessibilityLabel("Example of what gets copied")
+                Text("Connections to Claude, ChatGPT, Gemini and Cursor arrive in 1.1.")
+                    .textStyle(.caption).fontWeight(.regular)
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.top, 4)
             }
         }
     }
@@ -365,103 +302,5 @@ private struct CopyForAISettingsPage: View {
         }
         let save = Save(id: "format", kind: .section, title: "Title of the save", source: .init(url: "https://…", domain: "…"), space: "…", createdAt: Date(), colours: [.init(hex: "#RRGGBB")], fonts: [.init(family: "Font", weights: [400])])
         return CopyForAI.build(.init(save: save, html: "<section>…</section>", hasScreenshot: true), settings: model.settings.copyForAI)
-    }
-}
-
-// MARK: AI connections
-
-private struct AIConnectionsPage: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsGroup(title: "Connected apps") {
-                ForEach(Array(AIApp.allCases.enumerated()), id: \.element) { index, app in
-                    AIAppRow(app: app, showsDivider: index < AIApp.allCases.count - 1)
-                }
-            }
-            SettingsGroup(title: "Permissions") {
-                SettingsRow(title: "Let AI add saves", subtitle: "Off means your AI can only read", showsDivider: false) {
-                    CVToggle(label: "Let AI add saves", isOn: .constant(false)).disabled(true)
-                }
-            }
-            Banner(style: .info, title: "MCP connections arrive in version 1.1", message: "Until then, Copy for AI gives any AI a save with its code, fonts, colours and screenshot.")
-        }
-    }
-}
-
-struct AIAppRow: View {
-    @Environment(AppModel.self) private var model
-    let app: AIApp
-    var showsDivider = true
-
-    var body: some View {
-        SettingsRow(title: app.name, subtitle: app.domain, showsDivider: showsDivider) {
-            if app.supportsMCP {
-                Button("Connect") { model.dialog = .connectAI(app) }
-                    .buttonStyle(PillButtonStyle(kind: .secondary))
-                    .accessibilityLabel("Connect \(app.name)")
-            } else {
-                Text("Copy and paste").textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
-            }
-        }
-    }
-}
-
-/// 21 Connect your AI. The MCP server ships in 1.1, so this explains the plan and points to Copy for AI.
-struct ConnectAIDialog: View {
-    @Environment(AppModel.self) private var model
-    let highlighted: AIApp?
-    @FocusState private var focus: Bool
-
-    var body: some View {
-        DialogCard(width: 504) {
-            Text("Connect your AI").textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 8)
-            Text("Use your library with the AI you already have. Connected apps can search your saves on their own. Any other AI gets a save with Copy for AI.")
-                .textStyle(.labelRegular)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 16)
-            VStack(spacing: 0) {
-                ForEach(Array(AIApp.allCases.enumerated()), id: \.element) { index, app in
-                    HStack(spacing: 12) {
-                        Text(String(app.name.prefix(1)))
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Theme.textOnInverse)
-                            .frame(width: 32, height: 32)
-                            .background(Theme.surfaceInverse, in: RoundedRectangle(cornerRadius: 8))
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(app.name).textStyle(.label).foregroundStyle(Theme.textPrimary)
-                            Text(app.domain).textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
-                        }
-                        Spacer()
-                        Text(app.supportsMCP ? "In version 1.1" : "Copy and paste")
-                            .textStyle(.caption)
-                            .fontWeight(.regular)
-                            .foregroundStyle(app == highlighted ? Theme.accentBlueText : Theme.textTertiary)
-                    }
-                    .padding(.vertical, 12)
-                    if index < AIApp.allCases.count - 1 { Rectangle().fill(Theme.lineHairline).frame(height: 1) }
-                }
-            }
-            .padding(.horizontal, 16)
-            .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
-            .padding(.bottom, 16)
-            Text("The CreativeVault MCP server is read only by default and runs on this Mac. It is not built yet.")
-                .textStyle(.caption)
-                .fontWeight(.regular)
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 16)
-            HStack {
-                Spacer()
-                Button("Done") { withCVAnimation { model.dialog = nil } }
-                    .buttonStyle(PillButtonStyle(kind: .primary))
-                    .keyboardShortcut(.defaultAction)
-                    .focused($focus)
-            }
-        }
-        .onAppear { focus = true }
     }
 }

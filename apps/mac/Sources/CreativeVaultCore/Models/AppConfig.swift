@@ -84,29 +84,37 @@ public struct AppConfig: Codable, Hashable, Sendable {
     public var libraryPath: String?
     public var setupComplete: Bool
     public var theme: Theme
-    public var colourfulPreviews: Bool
     public var profileName: String?
     /// Banners and notices the user closed.
     public var dismissedNotices: [String]
+    /// The library's view and grid card size, remembered between launches.
+    public var viewMode: ViewMode
+    public var cardSize: CardSize
+    /// Each page's sort, by `SaveSort.pageKey`. Pages sorted newest first are left out.
+    public var sorts: [String: SaveSort]
 
     public init(
         libraryPath: String? = nil,
         setupComplete: Bool = false,
         theme: Theme = .auto,
-        colourfulPreviews: Bool = true,
         profileName: String? = nil,
-        dismissedNotices: [String] = []
+        dismissedNotices: [String] = [],
+        viewMode: ViewMode = .grid,
+        cardSize: CardSize = .medium,
+        sorts: [String: SaveSort] = [:]
     ) {
         self.libraryPath = libraryPath
         self.setupComplete = setupComplete
         self.theme = theme
-        self.colourfulPreviews = colourfulPreviews
         self.profileName = profileName
         self.dismissedNotices = dismissedNotices
+        self.viewMode = viewMode
+        self.cardSize = cardSize
+        self.sorts = sorts
     }
 
     enum CodingKeys: String, CodingKey {
-        case libraryPath, setupComplete, theme, colourfulPreviews, profileName, dismissedNotices
+        case libraryPath, setupComplete, theme, profileName, dismissedNotices, viewMode, cardSize, sorts
     }
 
     public init(from decoder: Decoder) throws {
@@ -114,9 +122,12 @@ public struct AppConfig: Codable, Hashable, Sendable {
         libraryPath = try c.decodeIfPresent(String.self, forKey: .libraryPath)
         setupComplete = try c.decodeIfPresent(Bool.self, forKey: .setupComplete) ?? false
         theme = (try? c.decodeIfPresent(Theme.self, forKey: .theme)) ?? .auto
-        colourfulPreviews = try c.decodeIfPresent(Bool.self, forKey: .colourfulPreviews) ?? true
         profileName = try c.decodeIfPresent(String.self, forKey: .profileName)
         dismissedNotices = try c.decodeIfPresent([String].self, forKey: .dismissedNotices) ?? []
+        // A value from a newer app falls back to the default instead of losing the config.
+        viewMode = (try? c.decodeIfPresent(ViewMode.self, forKey: .viewMode)) ?? .grid
+        cardSize = (try? c.decodeIfPresent(CardSize.self, forKey: .cardSize)) ?? .medium
+        sorts = (try? c.decodeIfPresent([String: SaveSort].self, forKey: .sorts)) ?? [:]
     }
 
     public var libraryURL: URL? { libraryPath.map { URL(fileURLWithPath: $0, isDirectory: true) } }
@@ -144,24 +155,29 @@ public struct AppConfigStore: Sendable {
 public struct ExtensionStatus: Codable, Hashable, Sendable {
     public var lastSeen: Date
     public var origin: String?
+    /// The picker shortcut set in Chrome, when the extension sent it with its ping.
+    public var shortcut: String?
 
-    public init(lastSeen: Date, origin: String? = nil) {
+    public init(lastSeen: Date, origin: String? = nil, shortcut: String? = nil) {
         self.lastSeen = lastSeen
         self.origin = origin
+        self.shortcut = shortcut
     }
 
-    enum CodingKeys: String, CodingKey { case lastSeen, origin }
+    enum CodingKeys: String, CodingKey { case lastSeen, origin, shortcut }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         lastSeen = ISODate.parse(try c.decode(String.self, forKey: .lastSeen)) ?? .distantPast
         origin = try c.decodeIfPresent(String.self, forKey: .origin)
+        shortcut = try? c.decodeIfPresent(String.self, forKey: .shortcut)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(ISODate.format(lastSeen), forKey: .lastSeen)
         try c.encodeIfPresent(origin, forKey: .origin)
+        try c.encodeIfPresent(shortcut, forKey: .shortcut)
     }
 
     public static func load(from url: URL = AppPaths.extensionStatus()) -> ExtensionStatus? {
