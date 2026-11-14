@@ -76,7 +76,7 @@ function Picker() {
           <AnimatePresence initial={false} mode="popLayout">
             <m.span
               key={tag.label}
-              className="type-caption flex items-center gap-1.5 whitespace-nowrap rounded-[7px] bg-blue py-1 pl-1.5 pr-2 font-semibold text-white shadow-[0_6px_16px_rgba(0,0,0,0.35)]"
+              className="type-caption flex items-center gap-1.5 whitespace-nowrap rounded-[7px] bg-blue py-1 pl-1.5 pr-2 font-semibold text-on-inverse shadow-[0_6px_16px_rgba(0,0,0,0.35)]"
               initial={{ opacity: 0, y: 6, filter: "blur(4px)" }}
               animate={{ opacity: 1, y: 0, filter: "blur(0px)", transition: { ...springs.smooth, opacity: { duration: duration.base, ease: ease.out } } }}
               exit={{ opacity: 0, y: -4, filter: "blur(4px)", transition: { duration: duration.fast, ease: ease.in } }}

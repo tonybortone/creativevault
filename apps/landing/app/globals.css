@@ -391,9 +391,14 @@
     intro-rise 0.51s var(--ease-spring) var(--d, 0s) both;
 }
 @media (prefers-reduced-motion: reduce) {
+  .menu-scrim,
   .menu-sheet,
   .menu-item {
     animation: intro-fade 0.12s linear both;
+  }
+  [data-state="closing"] .menu-scrim,
+  [data-state="closing"] .menu-sheet {
+    animation: fade-out 0.12s linear both;
   }
 }
 

@@ -252,12 +252,13 @@ export function YourAi() {
  */
 function CopyForAiPicture() {
   const arrive = useArrive();
+  const reduce = useReducedMotion();
   return (
     <div className="flex w-full max-w-[600px] flex-col items-center gap-4 md:gap-[18px]" aria-hidden="true">
       <m.span
         className="flex items-center gap-2 rounded-pill bg-inverse py-[9px] pl-3.5 pr-[18px] text-on-inverse shadow-[0_10px_24px_-8px_rgba(0,0,0,0.35)]"
         initial={{ scale: 1 }}
-        animate={{ scale: [1, 0.94, 1] }}
+        animate={reduce ? { scale: 1 } : { scale: [1, 0.94, 1] }}
         transition={{ duration: 0.36, times: [0, 0.3, 1], ease: ease.out, delay: 0.25 }}
       >
         <CodeXml size={16} strokeWidth={2} />
