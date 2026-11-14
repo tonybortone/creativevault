@@ -104,10 +104,13 @@ struct NativeHostTests {
         #expect(ExtensionStatus.load(from: url)?.shortcut == "⌥⇧S")
         _ = try send(library.host(), ["type": "ping"])
         #expect(ExtensionStatus.load(from: url)?.shortcut == "⌥⇧S")
-        _ = try send(library.host(), ["type": "ping", "shortcut": String(repeating: "x", count: 33)])
-        #expect(ExtensionStatus.load(from: url)?.shortcut == "⌥⇧S")
-        _ = try send(library.host(), ["type": "ping", "shortcut": "⌥\u{0007}S"])
-        #expect(ExtensionStatus.load(from: url)?.shortcut == "⌥⇧S")
+        // Over 32 characters, or with a control character: ignored, and never an error.
+        for ignored in [String(repeating: "x", count: 33), "⌥\u{0007}S", "⌃\n⇧C", "\u{007F}"] {
+            let reply = try send(library.host(), ["type": "ping", "shortcut": ignored])
+            #expect(reply["ok"] as? Bool == true)
+            #expect(reply["error"] == nil)
+            #expect(ExtensionStatus.load(from: url)?.shortcut == "⌥⇧S")
+        }
         #expect(try send(library.host(), ["type": "ping", "shortcut": String(repeating: "x", count: 32)])["ok"] as? Bool == true)
         #expect(ExtensionStatus.load(from: url)?.shortcut == String(repeating: "x", count: 32))
     }
