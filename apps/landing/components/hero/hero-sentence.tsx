@@ -17,8 +17,10 @@ function Word({ i, children }: { i: number; children: ReactNode }) {
  */
 function Chip({ i, tilt, picture, children }: { i: number; tilt: number; picture: ReactNode; children: ReactNode }) {
   return (
-    <span className="intro-chip inline-block align-middle" style={at(i)}>
-      <span className="group/chip inline-flex items-center gap-2 rounded-pill bg-elevated py-[3px] pl-[5px] pr-3 transition-colors duration-500 ease-spring hover:bg-line-strong md:gap-3 md:py-1 md:pl-2 md:pr-[22px]">
+    // Middle alignment sits the chip text a little low and makes the line taller than in Figma:
+    // lift it by 0.15em and let it overhang the line box by the same amount.
+    <span className="intro-chip relative -top-[0.15em] -my-[0.15em] inline-block align-middle" style={at(i)}>
+      <span className="group/chip inline-flex items-center gap-2 rounded-pill bg-elevated leading-[1.18] py-[3px] pl-[5px] pr-3 transition-colors duration-500 ease-spring hover:bg-line-strong md:gap-3 md:py-1 md:pl-2 md:pr-[22px]">
         <span
           aria-hidden="true"
           className="inline-flex shrink-0 rotate-[var(--tilt)] transition-transform duration-500 ease-spring group-hover/chip:rotate-0 motion-reduce:transition-none"
@@ -93,13 +95,16 @@ function AiStack() {
  */
 export function HeroSentence() {
   return (
-    <h1 id="hero-title" className="type-hero mx-auto max-w-[900px] text-balance text-center text-fg leading-[48px] [--overlap:-7px] md:leading-[76px] md:[--overlap:-12px] lg:leading-[86px]">
+    <h1 id="hero-title" className="type-hero mx-auto max-w-[900px] text-center text-fg leading-[48px] [--overlap:-7px] md:leading-[76px] md:[--overlap:-12px] lg:leading-[86px]">
       <Word i={0}>Save</Word>{" "}
-      <Chip i={1} tilt={6} picture={<ImageSticker src="/images/chip-sections.svg" />}>
-        sections
-      </Chip>
-      <span className="intro-word ml-1.5 md:ml-3.5" style={at(2)}>
-        ,
+      {/* The comma stays on the line of its chip, as in Figma. */}
+      <span className="whitespace-nowrap">
+        <Chip i={1} tilt={6} picture={<ImageSticker src="/images/chip-sections.svg" />}>
+          sections
+        </Chip>
+        <span className="intro-word ml-1.5 md:ml-3.5" style={at(2)}>
+          ,
+        </span>
       </span>{" "}
       <Chip i={3} tilt={-5} picture={<ImageSticker src="/images/chip-animations.svg" />}>
         animations

@@ -49,6 +49,15 @@ test("every image referenced from code exists in public", () => {
   assert.deepEqual(missing, []);
 });
 
+test("every favicon name has a file", () => {
+  const source = readFileSync(path.join(root, "components/ui/favicon.tsx"), "utf8");
+  const union = source.slice(source.indexOf("export type FaviconName"), source.indexOf(";", source.indexOf("export type FaviconName")));
+  const names = [...union.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
+  assert.ok(names.length >= 18, `found ${names.length} names`);
+  const missing = names.filter((n) => !existsSync(path.join(root, "public/images/fav", `${n}.webp`)));
+  assert.deepEqual(missing, []);
+});
+
 const page = path.join(root, "out/index.html");
 
 test("exported page: language, one h1, metadata and structured data", { skip: !existsSync(page) && "run npm run build first" }, () => {

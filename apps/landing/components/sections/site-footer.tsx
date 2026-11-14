@@ -15,12 +15,12 @@ export function SiteFooter() {
           <AppIcon size={20} />
           CreativeVault, made by DesignCheer
         </p>
-        <ul className="flex items-center gap-6">
+        <ul className="flex items-center gap-4 md:gap-6">
           {FOOTER_LINKS.map((l) => (
             <li key={l.label}>
               <a
                 href={l.href}
-                className="type-caption inline-flex min-h-11 items-center text-fg-2 transition-colors duration-200 hover:text-fg focus-visible:text-fg md:min-h-0"
+                className="type-caption inline-flex min-h-11 min-w-11 items-center justify-center text-fg-2 transition-colors duration-200 hover:text-fg focus-visible:text-fg md:min-h-0 md:min-w-0"
               >
                 {l.label}
               </a>

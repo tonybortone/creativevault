@@ -69,12 +69,12 @@ export function Questions() {
                   aria-labelledby={button}
                   inert={!isOpen}
                   className={cn(
-                    "grid transition-[grid-template-rows,opacity] duration-500 ease-spring motion-reduce:transition-none",
-                    isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+                    "grid transition-[grid-template-rows,opacity,margin] duration-500 ease-spring motion-reduce:transition-none",
+                    isOpen ? "-mt-3 grid-rows-[1fr] opacity-100 md:-mt-5" : "mt-0 grid-rows-[0fr] opacity-0",
                   )}
                 >
                   <div className="overflow-hidden">
-                    <p className="type-card-body pb-5 pr-8 text-fg-2 md:type-body md:-mt-4 md:pb-7">{item.a}</p>
+                    <p className="type-card-body pb-5 pr-8 text-fg-2 md:type-body md:pb-7">{item.a}</p>
                   </div>
                 </div>
               </li>

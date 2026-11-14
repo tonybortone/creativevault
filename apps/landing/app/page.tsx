@@ -46,7 +46,7 @@ export default function Home() {
     <MotionProvider>
       <a
         href="#main"
-        className="type-label fixed left-3 top-3 z-[60] -translate-y-20 rounded-pill bg-inverse px-4 py-2 text-on-inverse focus:translate-y-0"
+        className="type-label sr-only rounded-pill bg-inverse px-4 py-3 text-on-inverse focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:inline-flex focus:min-h-11 focus:items-center"
       >
         Skip to content
       </a>
