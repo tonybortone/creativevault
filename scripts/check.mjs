@@ -1,9 +1,11 @@
 // Runs every check in the repository. Parts with no code yet are skipped.
 // CI runs the same script, one part per workflow.
 //
-//   npm run check                    every part except the slow ones
+//   npm run check                    every part except mac-release, e2e and audit
 //   npm run check -- extension mac   only these parts
+//   npm run check -- mac-release     the Mac app distribution build and its guard
 //   npm run check -- e2e             the slow end to end tests
+//   npm run check -- audit           npm audit of the shipped dependencies
 //   npm run check -- --list          list the parts
 //
 // Uses only Node built ins, so it works before anything is installed.
@@ -27,7 +29,9 @@ const parts = [
   { name: 'mcp', dir: 'packages/mcp', about: 'MCP server', run: checkNode },
   { name: 'landing', dir: 'apps/landing', about: 'Landing page', run: checkNode },
   { name: 'mac', dir: 'apps/mac', about: 'Mac app (macOS only)', run: checkSwift },
-  { name: 'e2e', dir: 'apps/extension', about: 'Extension end to end tests in Chrome for Testing (slow, only when named)', run: checkE2E, slow: true },
+  { name: 'mac-release', dir: 'apps/mac', about: 'Mac app distribution build: release, universal, never an owner build (macOS only, only when named)', run: checkMacRelease, onlyNamed: 'slow' },
+  { name: 'e2e', dir: 'apps/extension', about: 'Extension end to end tests in Chrome for Testing (only when named)', run: checkE2E, onlyNamed: 'slow' },
+  { name: 'audit', about: 'npm audit of production dependencies, fails on high or critical (only when named)', run: checkAudit, onlyNamed: 'online, the result changes as advisories appear' },
 ];
 
 const passed = (note = '', warnings = []) => ({ status: 'passed', note, warnings });
@@ -161,6 +165,32 @@ function checkE2E(part) {
   return passed('ran build, test:e2e', warnings);
 }
 
+// Builds the app as it is distributed (apps/mac/scripts/make-app.sh release: universal, the host inside),
+// then runs the distribution guard on it again, so the guard runs even if make-app.sh stops calling it.
+// The guard fails on an owner build of the app or the host, or on a binary that is not universal.
+function checkMacRelease(part) {
+  const dir = join(root, part.dir);
+  if (!existsSync(join(dir, 'Package.swift'))) return skipped('no Package.swift yet');
+  if (process.platform !== 'darwin') return skipped('needs macOS');
+  const missing = ['scripts/make-app.sh', 'scripts/check-distribution.sh'].filter((s) => !existsSync(join(dir, s)));
+  if (missing.length) return failed(`${missing.map((s) => `${part.dir}/${s}`).join(' and ')} missing, the distribution guard cannot run`);
+  if (!sh('scripts/make-app.sh', ['release'], dir)) return failed('scripts/make-app.sh release failed');
+  if (!sh('scripts/check-distribution.sh', ['build/CreativeVault.app'], dir)) return failed('build/CreativeVault.app is not fit to distribute');
+  return passed('built build/CreativeVault.app: release, universal, not an owner build');
+}
+
+// Audits what ships, not dev tools: every folder with a package-lock.json, from the lockfile alone,
+// so nothing needs to be installed. Fails on a high or critical advisory.
+function checkAudit() {
+  const dirs = [...new Set(['', ...parts.filter((p) => p.dir).map((p) => p.dir)])]
+    .filter((d) => existsSync(join(root, d, 'package-lock.json')));
+  if (!dirs.length) return skipped('no package-lock.json yet');
+  const bad = dirs.filter((d) => !sh('npm', ['audit', '--omit=dev', '--audit-level=high'], join(root, d)));
+  const names = dirs.map((d) => d || 'root');
+  if (bad.length) return failed(`high or critical advisory, or the registry could not be reached, in ${bad.map((d) => d || 'root').join(', ')}. Run npm audit fix there`);
+  return passed(`no high or critical advisory in ${names.join(', ')}`);
+}
+
 function checkSwift(part) {
   const dir = join(root, part.dir);
   const manifest = join(dir, 'Package.swift');
@@ -182,8 +212,9 @@ function checkSwift(part) {
 const args = process.argv.slice(2);
 if (args.includes('--list') || args.includes('--help')) {
   console.log('Parts (npm run check -- <part> ...):\n');
-  for (const p of parts) console.log(`  ${p.name.padEnd(10)} ${p.about}${p.dir ? `   ${p.dir}` : ''}`);
-  console.log('\nWith no part named, every part runs except the slow ones (e2e).');
+  for (const p of parts) console.log(`  ${p.name.padEnd(12)} ${p.about}${p.dir ? `   ${p.dir}` : ''}`);
+  const named = parts.filter((p) => p.onlyNamed).map((p) => p.name);
+  console.log(`\nWith no part named, every part runs except ${named.slice(0, -1).join(', ')} and ${named.at(-1)}.`);
   process.exit(0);
 }
 const unknown = args.filter((a) => !parts.some((p) => p.name === a));
@@ -195,8 +226,8 @@ const selected = args.length ? parts.filter((p) => args.includes(p.name)) : part
 
 const results = [];
 for (const part of selected) {
-  if (part.slow && !args.includes(part.name)) {
-    results.push({ part, ...skipped(`slow, run npm run check -- ${part.name}`), seconds: '0.0' });
+  if (part.onlyNamed && !args.includes(part.name)) {
+    results.push({ part, ...skipped(`${part.onlyNamed}, run npm run check -- ${part.name}`), seconds: '0.0' });
     continue;
   }
   console.log(`\n▸ ${part.name}${part.dir ? ` (${part.dir})` : ''}`);
@@ -222,7 +253,7 @@ for (const part of selected) {
 console.log('\nSummary');
 for (const r of results) {
   const mark = { passed: '✓', skipped: '○', failed: '✗' }[r.status];
-  console.log(`  ${mark} ${r.part.name.padEnd(10)} ${r.status.padEnd(8)} ${r.note}${r.warnings.length ? ` (${r.warnings.join('; ')})` : ''}`);
+  console.log(`  ${mark} ${r.part.name.padEnd(12)} ${r.status.padEnd(8)} ${r.note}${r.warnings.length ? ` (${r.warnings.join('; ')})` : ''}`);
 }
 
 if (process.env.GITHUB_STEP_SUMMARY) {
