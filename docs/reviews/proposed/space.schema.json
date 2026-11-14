@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://creativevault.app/schema/space.schema.json",
+  "title": "CreativeVault space",
+  "description": "Proposed by docs/reviews/logic-review.md. The space.json file inside every space folder. The folder name is the address, the id is the identity, so two spaces made with the same name on two Macs can be told apart.",
+  "type": "object",
+  "required": ["schemaVersion", "id", "name", "createdAt"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "minimum": 1 },
+    "id": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[^\\u0000-\\u001F\\u007F/:]+$" },
+    "colour": {
+      "enum": ["red", "orange", "yellow", "green", "mint", "teal", "cyan", "blue", "indigo", "purple", "pink", "brown", "grey"],
+      "description": "An Apple system colour name, resolved by the app for light and dark mode."
+    },
+    "order": { "type": "number" },
+    "createdAt": { "type": "string", "format": "date-time", "pattern": "Z$" },
+    "updatedAt": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  }
+}
