@@ -4,6 +4,7 @@ import SwiftUI
 /// All saves, Recent, Starred, a space, a folder or a website.
 struct LibraryPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let filter: LibraryFilter
 
     private var allItems: [SavedItem] { model.items(for: filter) }
@@ -16,6 +17,9 @@ struct LibraryPage: View {
     /// The first save at the top of the scroll view, kept in place when the card size or
     /// the view changes.
     @ViewState private var topEntry: String?
+    /// New saves that arrived above while scrolled down: the "3 new saves" pill.
+    @ViewState private var newAbove = 0
+    @ViewState private var newAboveTask: Task<Void, Never>?
 
     private var space: Space? {
         switch filter {
@@ -38,6 +42,7 @@ struct LibraryPage: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 24) {
                             heading
+                                .id(Self.pageTop)
                             notices
                             if case .space = filter, let space, !space.folders.isEmpty {
                                 FoldersSection(space: space)
@@ -47,15 +52,21 @@ struct LibraryPage: View {
                                 NothingSavedYet()
                                     .padding(.top, 60)
                             } else {
-                                KindsFilterBar(items: allItems)
+                                KindsFilterBar(page: filter)
                                 if items.isEmpty && pending.isEmpty {
                                     NoMatchesView(filter: filter, hasAny: !allItems.isEmpty || !allPending.isEmpty)
                                 } else {
-                                    switch model.viewMode {
-                                    case .grid: SaveGrid(items: items, pending: pending, sort: model.sort(for: filter))
-                                    case .list: SaveList(items: items, pending: pending, filter: filter)
-                                    case .stack: SaveStacks(items: items)
+                                    // Grid, List and Stack crossfade with a slight scale; no
+                                    // morph between thumbnails.
+                                    Group {
+                                        switch model.viewMode {
+                                        case .grid: SaveGrid(items: items, pending: pending, sort: model.sort(for: filter))
+                                        case .list: SaveList(items: items, pending: pending, filter: filter)
+                                        case .stack: SaveStacks(items: items)
+                                        }
                                     }
+                                    .id(model.viewMode)
+                                    .transition(Motion.swap(reduceMotion))
                                 }
                             }
                         }
@@ -74,16 +85,58 @@ struct LibraryPage: View {
                     .scrollPosition(id: $topEntry, anchor: .top)
                     .onChange(of: model.cardSize) { keepTop(proxy) }
                     .onChange(of: model.viewMode) { keepTop(proxy) }
+                    // While a save is open, the hidden grid follows it, so Back grows into
+                    // the right card.
+                    .onChange(of: model.detailSteps) {
+                        if let id = model.openSaveID { proxy.scrollTo("save-\(id)", anchor: .center) }
+                    }
+                    .onChange(of: model.arrivalTick) { noteArrivals() }
+                    .onChange(of: topEntry) { _, top in
+                        if top == firstEntryID { withCVAnimation { newAbove = 0 } }
+                    }
+                    .overlay(alignment: .top) {
+                        if newAbove > 0 {
+                            Button {
+                                withCVAnimation {
+                                    newAbove = 0
+                                    proxy.scrollTo(Self.pageTop, anchor: .top)
+                                }
+                            } label: {
+                                Label(Formatting.plural(newAbove, "new save"), systemImage: "arrow.up")
+                            }
+                            .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
+                            .floatShadow()
+                            .padding(.top, 12)
+                            .transition(Motion.present(.top, reduceMotion))
+                        }
+                    }
                     .simultaneousGesture(pinch)
                 }
             }
         }
     }
 
+    private static let pageTop = "page-top"
+
+    private var firstEntryID: String? { items.first.map { "save-\($0.id)" } }
+
+    /// Saves arrived while scrolled down a newest first page: offer a way up for 6 s.
+    private func noteArrivals() {
+        guard model.sort(for: filter) == .newest, model.openSaveID == nil,
+              let top = topEntry, top != firstEntryID else { return }
+        withCVAnimation { newAbove += model.lastArrivalCount }
+        newAboveTask?.cancel()
+        newAboveTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            withCVAnimation { newAbove = 0 }
+        }
+    }
+
     /// After a size or view change, the save that was at the top stays at the top. At the top
     /// of the page nothing moves, so the heading stays in view.
     private func keepTop(_ proxy: ScrollViewProxy) {
-        guard let id = topEntry, id != items.first.map({ "save-\($0.id)" }) else { return }
+        guard let id = topEntry, id != firstEntryID else { return }
         Task { @MainActor in proxy.scrollTo(id, anchor: .top) }
     }
 
@@ -191,15 +244,16 @@ struct LibraryPage: View {
 /// Stack pile as one more chosen pill with a close mark.
 struct KindsFilterBar: View {
     @Environment(AppModel.self) private var model
-    let items: [SavedItem]
+    let page: LibraryFilter
 
     var body: some View {
+        let counts = model.kindCounts(for: page)
         HStack(spacing: 8) {
             ForEach(KindFilter.allCases) { filter in
                 Pill(title: filter.title, isSelected: model.kindFilter == filter) {
                     withCVAnimation { model.kindFilter = filter }
                 }
-                .accessibilityValue("\(items.filter { filter.matches($0.kind) }.count) saves")
+                .accessibilityValue(Formatting.saves(counts[filter] ?? 0))
             }
             if let site = model.siteFilter {
                 Pill(title: site, isSelected: true, trailingSymbol: "xmark") { model.closePile() }
@@ -273,8 +327,15 @@ struct FolderPocketCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 pocket
                     .aspectRatio(16.0 / 10.0, contentMode: .fit)
-                    .offset(y: hovering && !reduceMotion ? -2 : 0)
-                    .shadow(color: hovering && !reduceMotion ? Shadows.floatColor : .clear, radius: 10, y: 6)
+                    // The shadow is a plain folder shape that only fades, never a blur of
+                    // the sheets on every frame.
+                    .background {
+                        FolderBackShape(tab: 0.36, lip: 0.08, radius: Radius.panel)
+                            .fill(Theme.surfaceCard)
+                            .shadow(color: Shadows.floatColor, radius: 10, y: 6)
+                            .opacity(hovering && !reduceMotion ? 1 : 0)
+                    }
+                    .offset(y: Motion.liftOffset(active: hovering, reduceMotion))
                 HStack(spacing: 8) {
                     Text(folder.displayName).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
                     Spacer(minLength: 8)

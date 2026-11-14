@@ -130,6 +130,13 @@ final class AppModel {
         }
     }
     var openSaveID: String?
+    /// The save the open and close animation flies between: set on open, and once the slide
+    /// has settled after moving to the previous or next save.
+    private(set) var heroID: String?
+    /// The direction of the last move between saves in the detail, for its slide.
+    private(set) var detailForward = true
+    /// Counts moves between saves, so the hidden grid can follow the open save.
+    private(set) var detailSteps = 0
     /// A save a `creativevault://save/<id>` link asked for before it was in the library.
     @ObservationIgnored private var pendingLinkID: String?
 
@@ -145,6 +152,18 @@ final class AppModel {
         }
         return groups.mapValues { Array($0.sorted { $0.createdAt > $1.createdAt }.prefix(3)) }
     }
+
+    /// Every site saved from, worked out with the snapshot instead of on every render.
+    private(set) var websites: [Website] = []
+
+    /// Saves that just arrived, ringed for a moment in the grid.
+    private(set) var justArrived: Set<String> = []
+    /// Counts arrivals, and how many came in the last one, for the "3 new saves" pill.
+    private(set) var arrivalTick = 0
+    private(set) var lastArrivalCount = 0
+    /// Saves that arrived while CreativeVault was behind another app, ringed when it is back.
+    @ObservationIgnored private var arrivedWhileAway: Set<String> = []
+    @ObservationIgnored private var activeObserver: NSObjectProtocol?
 
     /// The space or folder being renamed in place in the sidebar.
     var sidebarRename: SidebarRename?
@@ -210,10 +229,14 @@ final class AppModel {
             if let page = launch.page { route = .library(page) }
             siteFilter = launch.site
             selection = Set(launch.selection)
+            if let id = launch.open { pendingLinkID = id; heroID = id }
         }
         refreshExtensionStatus()
         installChromeHelper()
         refreshBundledExtension()
+        activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.appBecameActive() }
+        }
     }
 
     // MARK: Chrome extension in the app
@@ -361,14 +384,25 @@ final class AppModel {
             let usage = store.diskUsage()
             let space = DiskSpace.of(store.root)
             let peeks = AppModel.folderPeeks(snapshot.items)
+            let websites = snapshot.websites
             await MainActor.run { [weak self] in
                 guard let self, generation == self.reloadGeneration else { return }
-                // Later changes animate: a new save springs in and the others make room.
-                if self.snapshot.items.isEmpty {
+                // Later changes animate: a new save springs in and the others make room. A big
+                // import, or a change while the app is behind another, swaps at once.
+                let before = Set(self.snapshot.items.map(\.id))
+                let after = Set(snapshot.items.map(\.id))
+                let inserted = after.subtracting(before)
+                let bulk = inserted.count + before.subtracting(after).count > 24
+                let active = NSApp?.isActive ?? true
+                if before.isEmpty || bulk || !active {
                     self.snapshot = snapshot
                 } else {
                     withCVAnimation { self.snapshot = snapshot }
                 }
+                if !before.isEmpty, !inserted.isEmpty, !bulk {
+                    if active { self.markArrived(inserted) } else { self.arrivedWhileAway.formUnion(inserted) }
+                }
+                self.websites = websites
                 self.searchIndex = index
                 self.folderPeeks = peeks
                 self.manifest = manifest
@@ -460,6 +494,21 @@ final class AppModel {
         return items
     }
 
+    /// How many of a page's saves each kinds chip would show, for VoiceOver. Cached per
+    /// snapshot and page.
+    func kindCounts(for filter: LibraryFilter) -> [KindFilter: Int] {
+        if let kindCountCache, kindCountCache.generation == snapshotGeneration, kindCountCache.filter == filter {
+            return kindCountCache.counts
+        }
+        let items = snapshot.items(in: filter)
+        var counts: [KindFilter: Int] = [:]
+        for kind in KindFilter.allCases { counts[kind] = items.reduce(0) { $0 + (kind.matches($1.kind) ? 1 : 0) } }
+        kindCountCache = (snapshotGeneration, filter, counts)
+        return counts
+    }
+
+    @ObservationIgnored private var kindCountCache: (generation: Int, filter: LibraryFilter, counts: [KindFilter: Int])?
+
     // MARK: Sort and size
 
     /// The library page on screen, if any.
@@ -508,11 +557,66 @@ final class AppModel {
         // The detail acts on this save alone.
         selection = [item.id]
         selectionAnchor = item.id
+        heroID = item.id
         withCVAnimation { openSaveID = item.id }
     }
 
     func closeDetail() {
         withCVAnimation { openSaveID = nil }
+    }
+
+    /// The order the detail steps through: the page's own saves, as the page shows them.
+    var detailSequence: [SavedItem] {
+        currentFilter.map(shownItems(for:)) ?? snapshot.items
+    }
+
+    /// The save before or after the open one on its page, if any.
+    func neighbour(forward: Bool) -> SavedItem? {
+        let sequence = detailSequence
+        guard let id = openSaveID, let index = sequence.firstIndex(where: { $0.id == id }) else { return nil }
+        let next = index + (forward ? 1 : -1)
+        return sequence.indices.contains(next) ? sequence[next] : nil
+    }
+
+    /// ← and → or the toolbar chevrons in the detail: the next save slides in 24 pt from the
+    /// side it comes from. The hidden grid follows, so Back grows into the right card.
+    func showNeighbour(forward: Bool) {
+        guard let next = neighbour(forward: forward) else { return }
+        detailForward = forward
+        selection = [next.id]
+        selectionAnchor = next.id
+        detailSteps += 1
+        withCVAnimation { openSaveID = next.id }
+        let id = next.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            if self?.openSaveID == id { self?.heroID = id }
+        }
+    }
+
+    /// Rings the new saves for a moment and announces them. The ring fades over 1.6 s.
+    private func markArrived(_ ids: Set<String>) {
+        justArrived.formUnion(ids)
+        lastArrivalCount = ids.count
+        arrivalTick += 1
+        let titles = ids.compactMap { snapshot.item(id: $0) }
+        if titles.count == 1, let save = titles.first {
+            AccessibilityNotification.Announcement("New save: \(save.title), from \(save.domain)").post()
+        } else {
+            AccessibilityNotification.Announcement("\(Formatting.plural(ids.count, "new save"))").post()
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            self?.justArrived.subtract(ids)
+        }
+    }
+
+    /// Back from another app: the saves that arrived meanwhile get their ring now.
+    func appBecameActive() {
+        guard !arrivedWhileAway.isEmpty else { return }
+        let ids = arrivedWhileAway.filter { snapshot.item(id: $0) != nil }
+        arrivedWhileAway = []
+        if !ids.isEmpty { markArrived(ids) }
     }
 
     /// Stars or unstars a save, or the whole selection it is part of: when any of them is
@@ -809,7 +913,13 @@ final class AppModel {
 
     /// Puts the Markdown (or JSON) on the clipboard, plus the original image of an image save
     /// (or else the screenshot) as a second item.
-    func copyForAI(_ item: SavedItem) {
+    /// The save whose Copy for AI button reads "Copied" for a moment.
+    private(set) var copiedID: String?
+
+    /// `inline`: from a Copy for AI button, which confirms in place ("Copied" with a check
+    /// for 1.5 s) instead of with a toast. From a menu or the keyboard the toast stays, since
+    /// no button is in view.
+    func copyForAI(_ item: SavedItem, inline: Bool = false) {
         let text = copyForAIText(item)
         // One clipboard item with both the text and the image, so a single paste in a
         // browser chat carries both (chats read only the first item).
@@ -821,7 +931,16 @@ final class AppModel {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.writeObjects([entry])
-        show(Toast(style: .success, message: "Copied \u{201C}\(item.title)\u{201D} for AI"))
+        let message = "Copied \u{201C}\(item.title)\u{201D} for AI"
+        guard inline else { show(Toast(style: .success, message: message)); return }
+        AccessibilityNotification.Announcement(message).post()
+        withAnimation(Motion.fade) { copiedID = item.id }
+        let id = item.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard let self, self.copiedID == id else { return }
+            withAnimation(Motion.fade) { self.copiedID = nil }
+        }
     }
 
     /// Copy Image: the picture alone, as PNG.
@@ -1290,19 +1409,33 @@ final class AppModel {
     /// Info toasts stay 4 s, toasts with an action (Undo) 8 s, an error with an action until
     /// it is closed or used, other errors 8 s. A hovered toast waits (`toastHovered`).
     func show(_ toast: Toast) {
-        withCVAnimation { toasts.append(toast) }
+        // The same message again (Copy for AI twice) restarts the toast on screen instead of
+        // stacking a copy of it.
+        var shown = toast
+        if let last = toasts.last, last.message == toast.message, last.style == toast.style, last.actionTitle == toast.actionTitle {
+            shown = last
+        } else {
+            withCVAnimation { toasts.append(toast) }
+        }
         // VoiceOver reads a toast as it appears, not only when the user moves to it (WCAG 4.1.3).
         AccessibilityNotification.Announcement(toast.message).post()
-        let hasAction = toast.actionTitle != nil
-        if toast.style == .error && hasAction { return }
-        let id = toast.id
-        let seconds: Double = hasAction || toast.style == .error ? 8 : 4
+        let hasAction = shown.actionTitle != nil
+        if shown.style == .error && hasAction { return }
+        let id = shown.id
+        toastTimers[id, default: 0] += 1
+        let timer = toastTimers[id]
+        let seconds: Double = hasAction || shown.style == .error ? 8 : 4
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             while let self, self.hoveredToast == id { try? await Task.sleep(for: .seconds(1)) }
-            self?.dismissToast(id)
+            // A later show of the same toast started its own timer.
+            guard let self, self.toastTimers[id] == timer else { return }
+            self.toastTimers[id] = nil
+            self.dismissToast(id)
         }
     }
+
+    @ObservationIgnored private var toastTimers: [UUID: Int] = [:]
 
     /// The toast under the pointer, which stays until the pointer leaves.
     var hoveredToast: UUID?
@@ -1357,6 +1490,8 @@ struct LaunchOptions {
     var page: LibraryFilter?
     var site: String?
     var selection: [String] = []
+    /// `--open <id>` opens that save once the library has loaded.
+    var open: String?
 
     static var current: LaunchOptions {
         var options = LaunchOptions()
@@ -1373,6 +1508,7 @@ struct LaunchOptions {
         options.page = value("--page").flatMap(LibraryFilter.init(pageKey:))
         options.site = value("--site")
         options.selection = value("--select")?.split(separator: ",").map(String.init) ?? []
+        options.open = value("--open")
         if let index = args.firstIndex(of: "--window-size"), index + 1 < args.count {
             let parts = args[index + 1].split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { options.windowSize = CGSize(width: max(1040, parts[0]), height: max(680, parts[1])) }

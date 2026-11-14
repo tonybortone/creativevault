@@ -94,6 +94,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
     var label: String
     var large = false
     @Namespace private var pill
+    @Environment(\.cvReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 4) {
@@ -121,10 +122,11 @@ struct SegmentedSwitch<Value: Hashable>: View {
                     .padding(.vertical, large ? 8 : 6)
                     .background {
                         if selected {
+                            // Slides between segments; crossfades under Reduce motion.
                             Capsule()
                                 .fill(Theme.surfaceSelected)
                                 .hairlineShadow()
-                                .matchedGeometryEffect(id: "pill", in: pill)
+                                .matchedGeometryEffect(id: reduceMotion ? "pill-\(segment.title)" : "pill", in: pill)
                         }
                     }
                     .contentShape(Capsule())

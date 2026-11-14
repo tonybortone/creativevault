@@ -126,7 +126,9 @@ private struct SaveInteraction: ViewModifier {
             .onExitCommand { model.clearSelection() }
             .onDeleteCommand { model.requestDelete(item) }
             .contextMenu { ItemMenuItems(item: item) }
-            .draggable(SaveDrag(items: model.targets(for: item)))
+            .draggable(SaveDrag(items: model.targets(for: item))) {
+                SaveDragPreview(item: item, count: model.targets(for: item).count)
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -169,14 +171,23 @@ struct SaveCard: View {
     var move: (MoveCommandDirection) -> Void = { _ in }
     @ViewState private var hovering = false
     @ViewState private var keyboardFocus = false
+    @ViewState private var ring = 0.0
+    /// Held down: the card sinks to 0.985, like the folder and website cards. A long press
+    /// that never completes, so it only reports the press; it gives up once the pointer
+    /// moves, which leaves dragging alone.
+    @GestureState private var pressed = false
 
     private var selected: Bool { model.selection.contains(item.id) }
     private var active: Bool { hovering || keyboardFocus }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            // The whole card lifts and grows a little, never the picture inside it, so the
+            // preview is not resampled and small text does not shimmer.
             card
                 .overlay(alignment: .topTrailing) { hoverActions }
+                .scaleEffect(Motion.liftScale(active: active, reduceMotion) * (pressed && !reduceMotion ? 0.985 : 1))
+                .offset(y: Motion.liftOffset(active: active, reduceMotion))
             HStack(spacing: 8) {
                 Text(item.title)
                     .textStyle(.label)
@@ -187,6 +198,7 @@ struct SaveCard: View {
                     Image(systemName: "star.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.accentYellowText)
+                        .transition(.opacity)
                 }
                 Text(Formatting.age(item.createdAt))
                     .font(CVFonts.mono(size: 12))
@@ -195,9 +207,13 @@ struct SaveCard: View {
             .padding(.horizontal, 4)
         }
         .modifier(SaveInteraction(item: item, items: items, focused: focused, move: move, label: item.spokenSummary))
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 60, maximumDistance: 4).updating($pressed) { value, state, _ in state = value }
+        )
         .onHover { hovering = $0 }
         .onChange(of: focused.wrappedValue == item.id) { _, now in keyboardFocus = now && isKeyboardFocusChange() }
         .animation(Motion.animation(reduceMotion), value: active)
+        .animation(Motion.animation(reduceMotion), value: pressed)
         .animation(Motion.animation(reduceMotion), value: selected)
     }
 
@@ -209,8 +225,8 @@ struct SaveCard: View {
                 model.toggleStar(item)
             }
             .focusable(false)
-            Button { model.copyForAI(item) } label: {
-                Label("Copy for AI", systemImage: "chevron.left.forwardslash.chevron.right")
+            Button { model.copyForAI(item, inline: true) } label: {
+                CopyForAILabel(copied: model.copiedID == item.id)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .padding(.horizontal, 12)
@@ -231,13 +247,14 @@ struct SaveCard: View {
         }
         .padding(12)
         .opacity(active ? 1 : 0)
+        // The actions rise 4 pt into place as they fade in.
+        .offset(y: active || reduceMotion ? 0 : 4)
         .allowsHitTesting(active)
         .accessibilityHidden(true)
     }
 
     private var card: some View {
         SaveArtboard(item: item, playing: active && !reduceMotion)
-            .scaleEffect(active && !reduceMotion ? 1.02 : 1)
             .overlay(alignment: .bottom) { CardBottomRow(item: item) }
         .aspectRatio(4.0 / 3.0, contentMode: .fit)
         .background(Theme.surfaceCard)
@@ -246,9 +263,83 @@ struct SaveCard: View {
             RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
                 .strokeBorder(selected ? Theme.lineFocus : (active ? Theme.lineStrong : Theme.lineHairline), lineWidth: selected ? 2 : 1)
         )
-        .shadow(color: active ? Shadows.floatColor : .clear, radius: 10, y: 6)
-        .offset(y: active && !reduceMotion ? -2 : 0)
+        // A save that just arrived: a calm ring in the focus colour that fades over 1.6 s.
+        // Not travel, so it also plays under Reduce motion.
+        .overlay(
+            RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+                .strokeBorder(Theme.lineFocus, lineWidth: 2)
+                .opacity(ring)
+                .allowsHitTesting(false)
+        )
+        // The shadow sits on its own plain shape and only fades: a shadow on the picture
+        // would be blurred again on every frame of the lift.
+        .background {
+            RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+                .fill(Theme.surfaceCard)
+                .shadow(color: Shadows.floatColor, radius: 10, y: 6)
+                .opacity(active ? 1 : 0)
+        }
         .heroGeometry(item.id, isSource: model.openSaveID != item.id)
+        .onChange(of: model.justArrived.contains(item.id), initial: true) { _, arrived in
+            guard arrived else { return }
+            ring = 1
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(60))
+                withAnimation(.easeOut(duration: 1.6)) { ring = 0 }
+            }
+        }
+    }
+}
+
+/// What follows the pointer while a save is dragged: a small tilted thumbnail and the title,
+/// not the whole card with its buttons. A selection shows how many go along.
+struct SaveDragPreview: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+    var count = 1
+
+    var body: some View {
+        VStack(spacing: 6) {
+            SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 18)
+                .frame(width: 140, height: 105)
+                .background(Theme.surfaceCard)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.lineHairline))
+                .overlay(alignment: .topTrailing) {
+                    if count > 1 {
+                        Text(verbatim: "\(count)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.textOnInverse)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Theme.surfaceInverse, in: Capsule())
+                            .offset(x: 6, y: -6)
+                    }
+                }
+                .floatShadow()
+                .rotationEffect(.degrees(Motion.reduceMotion ? 0 : 2))
+            Text(count > 1 ? Formatting.saves(count) : item.title)
+                .textStyle(.caption)
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .frame(maxWidth: 160)
+        }
+        .padding(8)
+    }
+}
+
+/// "Copy for AI", or "Copied" with a check for a moment after a click.
+struct CopyForAILabel: View {
+    let copied: Bool
+
+    var body: some View {
+        Label {
+            Text(copied ? "Copied" : "Copy for AI")
+                .contentTransition(.opacity)
+        } icon: {
+            Image(systemName: copied ? "checkmark" : "chevron.left.forwardslash.chevron.right")
+                .contentTransition(.symbolEffect(.replace))
+        }
     }
 }
 
@@ -256,6 +347,7 @@ struct SaveCard: View {
 
 struct SaveList: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let items: [SavedItem]
     var pending: [PendingSave] = []
     /// The page, whose sort the headers show and change.
@@ -276,8 +368,10 @@ struct SaveList: View {
             LazyVStack(spacing: 4) {
                 ForEach(LibraryEntry.merge(items, pending, sort: sort)) { entry in
                     switch entry {
-                    case .save(let item): SaveRow(item: item, items: items, focused: $focused) { move(from: item, $0) }
-                    case .pending(let save): DownloadingRow(save: save)
+                    case .save(let item):
+                        SaveRow(item: item, items: items, focused: $focused) { move(from: item, $0) }
+                            .transition(Motion.arrival(reduceMotion))
+                    case .pending(let save): DownloadingRow(save: save).transition(Motion.arrival(reduceMotion))
                     }
                 }
             }
@@ -342,6 +436,8 @@ struct SaveRow: View {
                     .background(Theme.surfaceCard)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineHairline))
+                    // Opening from the List grows from the thumbnail too.
+                    .heroGeometry(item.id, isSource: model.openSaveID != item.id)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
                     HStack(spacing: 8) {
@@ -376,6 +472,7 @@ struct SaveRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(selected ? Theme.surfaceSelected : (active ? Theme.surfaceRaised : .clear), in: RoundedRectangle(cornerRadius: Radius.control))
+        .animation(Motion.fade, value: active)
         .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(selected ? Theme.lineFocus : .clear, lineWidth: 2))
         .modifier(SaveInteraction(item: item, items: items, focused: focused, move: move, label: item.spokenSummary))
         .onHover { hovering = $0 }
@@ -433,6 +530,7 @@ private struct Pile: View {
                 VStack(spacing: 4) {
                     Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
                     Text(caption).textStyle(.caption).foregroundStyle(Theme.textTertiary)
+                        .contentTransition(.numericText(value: Double(pile.items.count)))
                 }
             }
             .frame(maxWidth: .infinity)
@@ -621,10 +719,12 @@ struct DownloadingRow: View {
 /// Status, not decoration; none with reduced motion.
 struct Shimmer: View {
     @Environment(\.cvReduceMotion) private var reduceMotion
+    /// Paused while the window is in the background, so a waiting card costs nothing then.
+    @Environment(\.controlActiveState) private var activeState
     @ViewState private var phase: CGFloat = 0
 
     var body: some View {
-        if !reduceMotion {
+        if !reduceMotion, activeState == .key {
             GeometryReader { proxy in
                 LinearGradient(colors: [.clear, Theme.surfacePage.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
                     .frame(width: proxy.size.width * 0.6)

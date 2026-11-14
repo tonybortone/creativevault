@@ -4,11 +4,26 @@ import SwiftUI
 /// 13 to 16: one save, its preview on the left and its inspector on the right.
 struct SaveDetailView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let item: SavedItem
+    /// The toolbar, the source strip and the inspector come in just after the picture, so
+    /// the eye follows the picture first.
+    @ViewState private var appeared = false
 
     var body: some View {
         VStack(spacing: 0) {
             PanelToolbar(title: item.title, onBack: { model.closeDetail() }) {
+                // Previous and next save on the page, like Mail.
+                HStack(spacing: 4) {
+                    IconButton(symbol: "chevron.up", label: "Previous save", size: 28, bordered: false, tint: Theme.textSecondary) {
+                        model.showNeighbour(forward: false)
+                    }
+                    .disabled(model.neighbour(forward: false) == nil)
+                    IconButton(symbol: "chevron.down", label: "Next save", size: 28, bordered: false, tint: Theme.textSecondary) {
+                        model.showNeighbour(forward: true)
+                    }
+                    .disabled(model.neighbour(forward: true) == nil)
+                }
                 if item.isLocal || item.webURL != nil {
                     IconButton(
                         symbol: item.isLocal ? "folder" : "arrow.up.right",
@@ -21,14 +36,15 @@ struct SaveDetailView: View {
                     label: item.save.starred ? "Unstar" : "Star",
                     tint: Theme.accentYellowSolid
                 ) { model.toggleStar(item) }
+                .symbolEffect(.bounce, value: reduceMotion ? false : item.save.starred)
                 .keyboardShortcut("d", modifiers: .command)
                 MoreMenuButton(item: item, floating: false, highlighted: false)
                     .overlay(Circle().strokeBorder(Theme.lineHairline).frame(width: 32, height: 32))
                     .frame(width: 32, height: 32)
             }
+            .modifier(Chrome(appeared: appeared))
             HStack(alignment: .top, spacing: 0) {
                 main
-                    .heroGeometry(item.id)
                     .padding(.leading, 28)
                     .padding(.trailing, 28)
                     .padding(.bottom, 24)
@@ -37,8 +53,13 @@ struct SaveDetailView: View {
                     .fill(Theme.lineHairline)
                     .frame(width: 1)
                     .padding(.bottom, 24)
+                    .modifier(Chrome(appeared: appeared))
+                // The inspector crossfades when moving between saves.
                 InspectorView(item: item)
+                    .id(item.id)
+                    .transition(.opacity)
                     .frame(width: 276)
+                    .modifier(Chrome(appeared: appeared))
             }
         }
         .onExitCommand { model.closeDetail() }
@@ -50,6 +71,41 @@ struct SaveDetailView: View {
                 .disabled(model.dialog != nil || model.isSearchOpen)
                 .opacity(0)
                 .accessibilityHidden(true)
+            // ← and → step through the page's saves. In a text field (the note, a rename)
+            // the arrow still moves the caret.
+            Button("Previous save") { step(forward: false) }
+                .keyboardShortcut(.leftArrow, modifiers: [])
+                .disabled(model.dialog != nil || model.isSearchOpen)
+                .opacity(0)
+                .accessibilityHidden(true)
+            Button("Next save") { step(forward: true) }
+                .keyboardShortcut(.rightArrow, modifiers: [])
+                .disabled(model.dialog != nil || model.isSearchOpen)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+        .onAppear {
+            withAnimation(reduceMotion ? Motion.fade : Motion.spring.delay(0.06)) { appeared = true }
+        }
+    }
+
+    private func step(forward: Bool) {
+        if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
+            if forward { text.moveRight(nil) } else { text.moveLeft(nil) }
+            return
+        }
+        model.showNeighbour(forward: forward)
+    }
+
+    /// The toolbar, inspector and source strip fade in and slide 12 pt from the trailing
+    /// edge just after the picture; under Reduce motion they only fade.
+    private struct Chrome: ViewModifier {
+        @Environment(\.cvReduceMotion) private var reduceMotion
+        let appeared: Bool
+        func body(content: Content) -> some View {
+            content
+                .opacity(appeared ? 1 : 0)
+                .offset(x: appeared || reduceMotion ? 0 : 12)
         }
     }
 
@@ -57,8 +113,18 @@ struct SaveDetailView: View {
     /// the page itself as the preview.
     private var main: some View {
         VStack(spacing: 16) {
+            // Only the picture flies between the card and the detail, as one layer. Moving
+            // to the previous or next save slides it 24 pt instead; the flight back to the
+            // grid follows once the slide has settled.
             stage
+                .geometryGroup()
+                .heroGeometry(model.heroID == item.id ? item.id : "detail-\(item.id)")
+                .id(item.id)
+                .transition(Motion.slide(forward: model.detailForward, reduceMotion))
             SourceStrip(item: item)
+                .id(item.id)
+                .transition(.opacity)
+                .modifier(Chrome(appeared: appeared))
         }
     }
 

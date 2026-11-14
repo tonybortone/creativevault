@@ -144,8 +144,8 @@ struct InspectorView: View {
                     Button { model.showFontFiles(item) } label: { Label("Show font files in Finder", systemImage: "folder") }
                         .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
                 }
-                Button { model.copyForAI(item) } label: {
-                    Label("Copy for AI", systemImage: "chevron.left.forwardslash.chevron.right")
+                Button { model.copyForAI(item, inline: true) } label: {
+                    CopyForAILabel(copied: model.copiedID == item.id)
                 }
                 .buttonStyle(PillButtonStyle(kind: .primary, size: .large, fullWidth: true))
                 .keyboardShortcut("c", modifiers: [.command, .shift])

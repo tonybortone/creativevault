@@ -24,7 +24,7 @@ struct SidebarView: View {
                     SidebarItem(title: "Recent", symbol: "clock", tint: Theme.accentBlueSolid, count: model.snapshot.count(.recent), route: .library(.recent))
                     SidebarItem(title: "Starred", symbol: "star", tint: Theme.accentYellowSolid, count: model.snapshot.count(.starred), route: .library(.starred))
                     SidebarItem(title: "Content", symbol: "bubble.left", tint: Theme.accentBlueSolid, count: model.snapshot.count(.content), route: .library(.content))
-                    SidebarItem(title: "Websites", symbol: "globe", tint: Theme.accentBlueSolid, count: model.snapshot.websites.count, route: .websites)
+                    SidebarItem(title: "Websites", symbol: "globe", tint: Theme.accentBlueSolid, count: model.websites.count, route: .websites)
                     SidebarLabel(title: "Spaces") {
                         IconButton(symbol: "plus", label: "New space", size: 22, bordered: false, tint: Theme.textSecondary) {
                             model.dialog = .newSpace
@@ -118,9 +118,10 @@ struct SidebarItem: View {
     var matchesAnySettings = false
     @ViewState private var hovering = false
 
+    /// The page you are on stays highlighted while a save is open over it.
     private var isSelected: Bool {
-        if matchesAnySettings, case .settings = model.route { return model.openSaveID == nil }
-        return model.route == route && model.openSaveID == nil
+        if matchesAnySettings, case .settings = model.route { return true }
+        return model.route == route
     }
 
     var body: some View {
@@ -144,20 +145,15 @@ struct SidebarItem: View {
                     Text(verbatim: String(count))
                         .textStyle(.micro)
                         .foregroundStyle(Theme.textTertiary)
+                        .contentTransition(.numericText(value: Double(count)))
                         .accessibilityLabel(Formatting.saves(count))
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSelected).hairlineShadow().sidebarSelectionGeometry()
-                } else if hovering {
-                    RoundedRectangle(cornerRadius: 10).fill(Theme.surfaceControl.opacity(0.6))
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 10))
-            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 10))
+            .background { SidebarRowBackground(isSelected: isSelected, hovering: hovering) }
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -175,13 +171,15 @@ private struct SpaceTreeRow: View {
 
     private var expanded: Bool { model.expandedSpaces.contains(space.folder) }
 
+    /// Only the space's own page; an open save never moves the highlight here.
     private var isSelected: Bool {
-        guard model.openSaveID == nil else {
-            return model.openItem?.spaceFolder == space.folder
-        }
         if case .library(.space(let folder)) = model.route { return folder == space.folder }
         return false
     }
+
+    /// Opened by hovering a dragged save over it, and closed again if the drag moves on.
+    @ViewState private var springLoaded = false
+    @ViewState private var springTask: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -244,30 +242,83 @@ private struct SpaceTreeRow: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 32)
-            .background {
-                if dropTargeted {
-                    RoundedRectangle(cornerRadius: 8).fill(Theme.accentBlueTint)
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accentBlueSolid))
-                } else if isSelected {
-                    RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSelected).hairlineShadow().sidebarSelectionGeometry()
-                } else if hovering {
-                    RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceControl.opacity(0.6))
-                }
-            }
+            .background { SidebarRowBackground(isSelected: isSelected, hovering: hovering, dropTones: dropTargeted ? space.colour.tones : nil) }
             .onHover { hovering = $0 }
             // A dragged save is checked first, so it moves instead of being imported.
             .onDrop(of: [.creativeVaultSave, .fileURL], isTargeted: $dropTargeted) { providers in
+                springLoaded = false
                 model.drop(providers, on: space)
                 return true
+            }
+            .sensoryFeedback(.alignment, trigger: dropTargeted) { _, now in now }
+            .onChange(of: dropTargeted) { _, now in springLoad(now) }
+            .onChange(of: model.dropTarget) { _, target in
+                if springLoaded, target == nil, !dropTargeted { closeSpringLoaded() }
             }
             .contextMenu { SpaceMenuItems(space: space) }
 
             if expanded {
-                ForEach(space.folders) { folder in
-                    FolderTreeRow(space: space, folder: folder)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                // Folders unfold just under the space row: a short drop, never a slide over the
+                // next space. No clip, so the selection can still slide in from other rows.
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(space.folders) { folder in
+                        FolderTreeRow(space: space, folder: folder) { springLoaded = false }
+                    }
                 }
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -8)))
             }
+        }
+    }
+
+    /// Like the Finder: a drag that rests 0.7 s on a closed space with folders opens it, so
+    /// its folders become targets.
+    private func springLoad(_ targeted: Bool) {
+        springTask?.cancel()
+        if targeted {
+            model.dropTarget = "space/\(space.folder)"
+            guard !expanded, !space.folders.isEmpty else { return }
+            springTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(700))
+                guard !Task.isCancelled, dropTargeted, !expanded else { return }
+                springLoaded = true
+                withCVAnimation { _ = model.expandedSpaces.insert(space.folder) }
+            }
+        } else {
+            if model.dropTarget == "space/\(space.folder)" { model.dropTarget = nil }
+        }
+    }
+
+    /// The drag left the space and its folders without dropping: close it again.
+    private func closeSpringLoaded() {
+        springTask?.cancel()
+        springTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, springLoaded, model.dropTarget == nil, !dropTargeted else { return }
+            springLoaded = false
+            withCVAnimation { _ = model.expandedSpaces.remove(space.folder) }
+        }
+    }
+}
+
+/// The background of a sidebar row: the selection that slides between rows, a hover that
+/// fades, or, under a drag, the space's own colour. Radius 8 in every state.
+private struct SidebarRowBackground: View {
+    let isSelected: Bool
+    let hovering: Bool
+    var dropTones: AccentTones? = nil
+
+    var body: some View {
+        ZStack {
+            if let dropTones {
+                RoundedRectangle(cornerRadius: 8).fill(dropTones.tint)
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(dropTones.solid))
+            } else if isSelected {
+                RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSelected).hairlineShadow().sidebarSelectionGeometry()
+            }
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Theme.surfaceControl.opacity(0.6))
+                .opacity(hovering && !isSelected && dropTones == nil ? 1 : 0)
+                .animation(Motion.fade, value: hovering)
         }
     }
 }
@@ -276,11 +327,15 @@ private struct FolderTreeRow: View {
     @Environment(AppModel.self) private var model
     let space: Space
     let folder: SpaceFolder
+    /// A drop here keeps a space opened by a resting drag open.
+    var onDrop: () -> Void = {}
     @ViewState private var hovering = false
 
     private var isSelected: Bool {
-        model.route == .library(.folder(space: space.folder, name: folder.name)) && model.openSaveID == nil
+        model.route == .library(.folder(space: space.folder, name: folder.name))
     }
+
+    private var targetKey: String { "folder/\(space.folder)/\(folder.name)" }
 
     @ViewState private var dropTargeted = false
 
@@ -313,16 +368,7 @@ private struct FolderTreeRow: View {
                     .padding(.leading, 32)
                     .padding(.trailing, 8)
                     .frame(height: 32)
-                    .background {
-                        if dropTargeted {
-                            RoundedRectangle(cornerRadius: 8).fill(Theme.accentBlueTint)
-                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accentBlueSolid))
-                        } else if isSelected {
-                            RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSelected).hairlineShadow().sidebarSelectionGeometry()
-                        } else if hovering {
-                            RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceControl.opacity(0.6))
-                        }
-                    }
+                    .background { SidebarRowBackground(isSelected: isSelected, hovering: hovering, dropTones: dropTargeted ? space.colour.tones : nil) }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -337,8 +383,13 @@ private struct FolderTreeRow: View {
         }
         .onHover { hovering = $0 }
         .onDrop(of: [.creativeVaultSave, .fileURL], isTargeted: $dropTargeted) { providers in
+            onDrop()
             model.drop(providers, on: space, folder: folder.name)
             return true
+        }
+        .sensoryFeedback(.alignment, trigger: dropTargeted) { _, now in now }
+        .onChange(of: dropTargeted) { _, now in
+            if now { model.dropTarget = targetKey } else if model.dropTarget == targetKey { model.dropTarget = nil }
         }
         .contextMenu { FolderMenuItems(space: space, folder: folder) }
     }
