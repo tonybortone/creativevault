@@ -5,7 +5,7 @@ import { KindTag, type Kind } from "@/components/ui/kind-tag";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
 import { cn } from "@/lib/cn";
-import { stagger } from "@/lib/motion";
+import { staggerDelay } from "@/lib/motion";
 import {
   ColoursPreview,
   FontsPreview,
@@ -37,7 +37,8 @@ function SaveCard({
   wide?: boolean;
 }) {
   return (
-    <article className="flex h-full flex-col rounded-[28px] border border-line bg-card p-2 transition-colors duration-500 ease-spring hover:border-line-strong">
+    // Hover brightens the edge with a ring layer that fades in, and replays the preview's demo (see save-previews).
+    <article className="relative flex h-full flex-col rounded-[28px] border border-line bg-card p-2 before:pointer-events-none before:absolute before:-inset-px before:rounded-[28px] before:border before:border-line-strong before:opacity-0 before:transition-opacity before:duration-[380ms] before:ease-snappy before:content-[''] hover:before:opacity-100">
       {preview}
       <div
         className={cn(
@@ -163,7 +164,7 @@ export function WhatYouCanSave() {
 
       <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 md:gap-5 lg:grid-cols-3">
         {CARDS.map((c, i) => (
-          <Reveal key={c.kind} delay={(i % 3) * stagger} className={cn("h-full", c.span)}>
+          <Reveal key={c.kind} delay={staggerDelay(i % 3)} className={cn("h-full", c.span)}>
             <SaveCard kind={c.kind} title={c.title} body={c.body} preview={c.preview} footer={c.footer} wide={c.wide} />
           </Reveal>
         ))}

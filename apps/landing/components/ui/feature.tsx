@@ -25,7 +25,7 @@ export function IconTile({ tint, children }: { tint: Tint; children: ReactNode }
 
 /**
  * Landing / Feature: icon tile, title and one line.
- * Card style lifts 4 px on hover with the elevated fill and a strong border; Plain has no box.
+ * Card style lifts 4 px on hover while the elevated fill, strong border and shadow fade in (opacity only); Plain has no box.
  */
 export function Feature({
   tint,
@@ -47,7 +47,13 @@ export function Feature({
       className={cn(
         "flex h-full flex-col items-start gap-5",
         variant === "card" &&
-          "rounded-[24px] border border-line bg-card p-6 transition-[background-color,border-color,transform,box-shadow] duration-500 ease-spring hover:-translate-y-1 hover:border-line-strong hover:bg-elevated hover:shadow-[0_16px_32px_-12px_rgba(0,0,0,0.45)] motion-reduce:hover:translate-y-0 md:p-7",
+          [
+          "relative isolate rounded-[24px] border border-line bg-card p-6 md:p-7",
+          // Lift 4 px on the smooth spring; the elevated fill, strong border and shadow are layers that fade in.
+          "transition-[translate] duration-[510ms] ease-spring hover:-translate-y-1 motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+          "before:absolute before:-inset-px before:-z-10 before:rounded-[24px] before:border before:border-line-strong before:bg-elevated before:opacity-0 before:transition-opacity before:duration-[380ms] before:ease-snappy before:content-[''] hover:before:opacity-100",
+          "after:absolute after:inset-0 after:-z-20 after:rounded-[24px] after:shadow-[0_16px_32px_-12px_rgba(0,0,0,0.45)] after:opacity-0 after:transition-opacity after:duration-[380ms] after:ease-snappy after:content-[''] hover:after:opacity-100",
+          ].join(" "),
         className,
       )}
     >

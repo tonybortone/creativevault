@@ -4,7 +4,7 @@ import { Reveal } from "@/components/motion/reveal";
 import { Feature, type Tint } from "@/components/ui/feature";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
-import { stagger } from "@/lib/motion";
+import { staggerDelay } from "@/lib/motion";
 
 const WHERE_IT_ENDS_UP: Array<{ tint: Tint; icon: ReactNode; title: string; body: string }> = [
   {
@@ -51,13 +51,13 @@ export function Problem() {
       <ul className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 md:gap-5 lg:grid-cols-4">
         {WHERE_IT_ENDS_UP.map((f, i) => (
           <li key={f.title}>
-            <Reveal delay={i * stagger} className="h-full">
+            <Reveal delay={staggerDelay(i)} className="h-full">
               <Feature {...f} />
             </Reveal>
           </li>
         ))}
       </ul>
-      <Reveal>
+      <Reveal variant="text" delay={0.1}>
         <p className="type-headline text-balance text-center text-fg">
           CreativeVault keeps the real thing, in one library on your Mac.
         </p>

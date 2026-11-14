@@ -6,14 +6,24 @@ import { LINKS } from "@/lib/site";
 type Variant = "primary" | "secondary";
 type Size = "lg" | "sm";
 
+/*
+ * Buttons. The press is quick (snappy spring) and lands back without a wobble. Hover and keyboard focus change
+ * only opacity: the primary dims to 86 percent, the secondary fades in a brighter layer behind its label.
+ * The icon gives a small hint of what happens: the download arrow dips, the puzzle piece turns into place.
+ */
 const base =
-  "inline-flex shrink-0 items-center justify-center rounded-pill whitespace-nowrap select-none " +
-  "transition-[background-color,opacity,transform] duration-500 ease-spring active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100";
+  "group/cta relative isolate inline-flex shrink-0 items-center justify-center overflow-hidden rounded-pill whitespace-nowrap select-none " +
+  "transition-[opacity,scale] duration-[380ms] ease-snappy active:scale-[0.96] active:duration-150 motion-reduce:transition-none motion-reduce:active:scale-100";
 
 const variants: Record<Variant, string> = {
   primary: "bg-inverse text-on-inverse hover:opacity-[0.86] focus-visible:opacity-[0.86]",
-  secondary: "bg-control text-fg hover:bg-line-strong focus-visible:bg-line-strong",
+  secondary:
+    "bg-control text-fg before:absolute before:inset-0 before:-z-10 before:bg-line-strong before:opacity-0 before:transition-opacity before:duration-[380ms] before:ease-snappy before:content-[''] hover:before:opacity-100 focus-visible:before:opacity-100",
 };
+
+/** The icon's hint on hover and keyboard focus. */
+const iconMotion =
+  "inline-flex transition-[translate,rotate] duration-[550ms] ease-pop motion-reduce:transition-none";
 
 const sizes: Record<Size, string> = {
   // Landing / CTA, 52 px tall.
@@ -56,7 +66,11 @@ export function DownloadCta({ size = "lg", className, onClick }: { size?: Size; 
       size={size}
       className={className}
       onClick={onClick}
-      icon={<Download size={16} strokeWidth={2} aria-hidden="true" />}
+      icon={
+        <span className={cn(iconMotion, "group-hover/cta:translate-y-0.5 group-focus-visible/cta:translate-y-0.5")}>
+          <Download size={16} strokeWidth={2} aria-hidden="true" />
+        </span>
+      }
     >
       Download for Mac
     </Cta>
@@ -71,7 +85,11 @@ export function ChromeCta({ size = "lg", className, onClick }: { size?: Size; cl
       size={size}
       className={className}
       onClick={onClick}
-      icon={<Puzzle size={16} strokeWidth={2} aria-hidden="true" />}
+      icon={
+        <span className={cn(iconMotion, "group-hover/cta:-rotate-12 group-focus-visible/cta:-rotate-12")}>
+          <Puzzle size={16} strokeWidth={2} aria-hidden="true" />
+        </span>
+      }
     >
       Add to Chrome
     </Cta>

@@ -2,7 +2,7 @@ import { Reveal } from "@/components/motion/reveal";
 import { Picture } from "@/components/ui/picture";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
-import { stagger } from "@/lib/motion";
+import { staggerDelay } from "@/lib/motion";
 
 const STEPS = [
   { title: "Point", body: "Open the helper on any page and hover a part of it. It lights up in blue." },
@@ -29,8 +29,8 @@ export function HowItWorks() {
         }
       />
 
-      {/* Lifts from 96 to 100 percent while it scrolls into view. */}
-      <Reveal className="w-full" y={32}>
+      {/* Rises from 96 percent while it tips back up from 8 degrees, on the gentle spring (media reveal). */}
+      <Reveal className="w-full" variant="media">
         <div className="hidden overflow-hidden rounded-[10.5px] shadow-[0_26px_61px_rgba(0,0,0,0.2),0_1.75px_5.25px_rgba(0,0,0,0.08)] ring-[0.875px] ring-hairline md:block">
           <Picture
             name="shot-extension"
@@ -54,7 +54,7 @@ export function HowItWorks() {
       <ol className="grid w-full grid-cols-1 gap-7 md:grid-cols-3 md:gap-10">
         {STEPS.map((s, i) => (
           <li key={s.title}>
-            <Reveal delay={i * stagger} className="flex flex-col items-start gap-3.5">
+            <Reveal variant="text" delay={staggerDelay(i)} className="flex flex-col items-start gap-3.5">
               <span
                 aria-hidden="true"
                 className="type-caption flex size-7 items-center justify-center rounded-full bg-inverse font-semibold text-on-inverse"

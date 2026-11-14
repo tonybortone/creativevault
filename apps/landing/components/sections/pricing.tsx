@@ -8,11 +8,14 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { ChromeCta, DownloadCta } from "@/components/ui/cta";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
-import { spring, stagger } from "@/lib/motion";
+import { duration, ease, reducedFade, springs } from "@/lib/motion";
 
 const INCLUDED = ["Free for your first 20 saves", "Use it on up to 3 Macs", "Every 1.x update included", "No subscription"];
 
-/** Pricing: 49 € once. The card rises on the spring, the checks tick in 60 ms apart. */
+/**
+ * Pricing: 49 € once. The card rises from 98 percent on the gentle spring (a big surface moves slower),
+ * then the checks pop in 50 ms apart on the pop spring, so each one lands with a small overshoot.
+ */
 export function Pricing() {
   const card = useRef<HTMLDivElement>(null);
   const inView = useInView(card, { once: true, amount: 0.3 });
@@ -24,9 +27,9 @@ export function Pricing() {
       <m.div
         ref={card}
         className="flex w-full max-w-[560px] flex-col gap-6 rounded-[24px] border border-line bg-card p-6 md:gap-8 md:rounded-[32px] md:p-12"
-        initial={{ opacity: 0, y: reduce ? 0 : 40 }}
-        animate={inView ? { opacity: 1, y: 0 } : undefined}
-        transition={reduce ? { duration: 0.15 } : { y: spring, opacity: { duration: 0.24 } }}
+        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 32, scale: 0.98 }}
+        animate={inView ? { opacity: 1, y: 0, scale: 1 } : undefined}
+        transition={reduce ? reducedFade : { default: springs.gentle, opacity: { duration: duration.slow, ease: ease.out } }}
         data-reveal=""
       >
         <div className="flex items-center gap-3.5">
@@ -49,9 +52,13 @@ export function Pricing() {
             <li key={item} className="flex items-center gap-3">
               <m.span
                 className="flex text-green"
-                initial={{ opacity: 0, scale: reduce ? 1 : 0.6 }}
-                animate={inView ? { opacity: 1, scale: 1 } : undefined}
-                transition={reduce ? { duration: 0.15 } : { ...spring, delay: 0.25 + i * stagger }}
+                initial={{ opacity: 0, scale: reduce ? 1 : 0.4, rotate: reduce ? 0 : -30 }}
+                animate={inView ? { opacity: 1, scale: 1, rotate: 0 } : undefined}
+                transition={
+                  reduce
+                    ? reducedFade
+                    : { default: { ...springs.pop, delay: 0.12 + i * 0.05 }, opacity: { duration: 0.16, delay: 0.12 + i * 0.05 } }
+                }
                 aria-hidden="true"
               >
                 <CircleCheck size={20} strokeWidth={2} />

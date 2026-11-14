@@ -365,9 +365,35 @@
     intro-fade 0.24s var(--ease-out-fade) both,
     sheet-in 0.5s var(--ease-spring) both;
 }
+/* Closing: the sheet lifts away and the scrim fades, quicker than they came in. */
+@keyframes sheet-out {
+  to {
+    opacity: 0;
+    translate: 0 -12px;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+[data-state="closing"] .menu-scrim {
+  animation: fade-out 0.2s var(--ease-in) both;
+}
+[data-state="closing"] .menu-sheet {
+  animation: sheet-out 0.22s var(--ease-in) both;
+}
+/* The links come in 40 ms apart, after the sheet. */
+.menu-item {
+  --rise: 8px;
+  animation:
+    intro-fade 0.32s var(--ease-out) var(--d, 0s) both,
+    intro-rise 0.51s var(--ease-spring) var(--d, 0s) both;
+}
 @media (prefers-reduced-motion: reduce) {
-  .menu-sheet {
-    animation: intro-fade 0.15s linear both;
+  .menu-sheet,
+  .menu-item {
+    animation: intro-fade 0.12s linear both;
   }
 }
 

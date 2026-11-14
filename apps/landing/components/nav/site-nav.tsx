@@ -1,19 +1,24 @@
 "use client";
 
 import { ChevronRight, Menu, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import { ChromeCta, DownloadCta } from "@/components/ui/cta";
 import { cn } from "@/lib/cn";
+import { prefersReducedMotion } from "@/lib/motion";
 import { NAV_LINKS } from "@/lib/site";
 
 /**
  * Sticky frosted nav. 76 px on desktop, 60 px on mobile.
  * Canvas at 82 percent with a 24 px blur; after the hero it turns to 72 percent with a 20 px blur.
  * Below 1100 px the links move into a menu sheet that opens from the top.
+ * Motion: the blur never animates (it is expensive and the change is invisible); only a canvas layer fades.
+ * Links grow an underline from the centre on hover and keyboard focus. The menu sheet drops in with its links
+ * 40 ms apart and lifts away on close instead of vanishing.
  */
 export function SiteNav() {
   const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -27,6 +32,11 @@ export function SiteNav() {
 
   const close = useCallback((returnFocus = true) => {
     setOpen(false);
+    // Keep the sheet on screen for its exit (220 ms), unless the visitor asks for reduced motion.
+    if (!prefersReducedMotion()) {
+      setClosing(true);
+      window.setTimeout(() => setClosing(false), 220);
+    }
     if (returnFocus) menuButton.current?.focus();
   }, []);
 
@@ -78,11 +88,16 @@ export function SiteNav() {
   return (
     <>
     <header
-      className={cn(
-        "sticky top-0 z-50 h-[var(--nav-height)] border-b border-line transition-[background-color,backdrop-filter] duration-500 ease-spring",
-        scrolled ? "bg-canvas/72 backdrop-blur-[20px]" : "bg-canvas/82 backdrop-blur-[24px]",
-      )}
+      className="sticky top-0 z-50 h-[var(--nav-height)] border-b border-line bg-canvas/72 backdrop-blur-[20px]"
     >
+      {/* Over the hero the bar is a little more solid (82 percent); the extra layer fades out after it. */}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute inset-0 -z-10 bg-canvas transition-opacity duration-[510ms] ease-spring",
+          scrolled ? "opacity-0" : "opacity-[0.36]",
+        )}
+      />
       <nav aria-label="Main" className="flex h-full items-center justify-between pl-5 pr-3 md:pl-10 md:pr-7">
         <a href="#top" className="flex min-h-11 items-center gap-2 rounded-[8px] md:gap-2.5" aria-label="CreativeVault, back to top">
           <span className="md:hidden">
@@ -101,7 +116,7 @@ export function SiteNav() {
             <li key={l.href}>
               <a
                 href={l.href}
-                className="type-label rounded-[6px] font-normal text-fg-2 transition-colors duration-200 hover:text-fg focus-visible:text-fg"
+                className="type-label relative rounded-[6px] font-normal text-fg-2 transition-colors duration-200 after:absolute after:inset-x-0 after:-bottom-1 after:h-px after:origin-center after:scale-x-0 after:bg-fg after:transition-transform after:duration-[380ms] after:ease-snappy after:content-[''] hover:text-fg hover:after:scale-x-100 focus-visible:text-fg focus-visible:after:scale-x-100 motion-reduce:after:transition-none"
               >
                 {l.label}
               </a>
@@ -121,7 +136,7 @@ export function SiteNav() {
             aria-controls="mobile-menu"
             aria-label="Open menu"
             onClick={() => setOpen(true)}
-            className="flex size-11 items-center justify-center rounded-full border border-line text-fg transition-colors duration-500 ease-spring hover:bg-elevated min-[1100px]:hidden"
+            className="flex size-11 items-center justify-center rounded-full border border-line text-fg transition-[background-color,scale] duration-[380ms] ease-snappy hover:bg-elevated focus-visible:bg-elevated active:scale-[0.92] min-[1100px]:hidden"
           >
             <Menu size={16} strokeWidth={2} aria-hidden="true" />
           </button>
@@ -134,7 +149,8 @@ export function SiteNav() {
         role="dialog"
         aria-modal="true"
         aria-label="Menu"
-        hidden={!open}
+        hidden={!open && !closing}
+        data-state={open ? "open" : "closing"}
         className="fixed inset-0 z-50 min-[1100px]:hidden"
       >
         <button
@@ -157,14 +173,14 @@ export function SiteNav() {
               type="button"
               aria-label="Close menu"
               onClick={() => close()}
-              className="flex size-11 items-center justify-center rounded-full bg-elevated text-fg transition-colors duration-500 ease-spring hover:bg-line-strong"
+              className="flex size-11 items-center justify-center rounded-full bg-elevated text-fg transition-[background-color,scale] duration-[380ms] ease-snappy hover:bg-line-strong focus-visible:bg-line-strong active:scale-[0.92]"
             >
               <X size={16} strokeWidth={2} aria-hidden="true" />
             </button>
           </div>
           <ul className="flex flex-col pr-2 pt-3">
-            {NAV_LINKS.map((l) => (
-              <li key={l.href}>
+            {NAV_LINKS.map((l, i) => (
+              <li key={l.href} className="menu-item" style={{ "--d": `${0.06 + i * 0.04}s` } as CSSProperties}>
                 <a
                   href={l.href}
                   onClick={() => close(false)}

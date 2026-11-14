@@ -9,7 +9,7 @@ import { Feature, type Tint } from "@/components/ui/feature";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
 import { cn } from "@/lib/cn";
-import { spring, stagger } from "@/lib/motion";
+import { duration, ease, reducedFade, springs, staggerDelay } from "@/lib/motion";
 
 const POINTS: Array<{ tint: Tint; icon: ReactNode; title: string; body: string }> = [
   { tint: "blue", icon: <HardDrive size={20} strokeWidth={2} />, title: "A folder on your Mac", body: "Every save is a file in a folder you choose." },
@@ -51,7 +51,7 @@ export function PrivateByDesign() {
         <ul className="grid grid-cols-1 gap-7 sm:grid-cols-2 sm:gap-x-8 sm:gap-y-9 lg:col-start-1 lg:row-start-2">
           {POINTS.map((p, i) => (
             <li key={p.title}>
-              <Reveal delay={i * stagger}>
+              <Reveal variant="text" delay={staggerDelay(i)}>
                 <Feature variant="plain" {...p} />
               </Reveal>
             </li>
@@ -96,9 +96,16 @@ function FolderWindow() {
               <m.li
                 key={s.name}
                 className="flex items-center gap-2.5 border-t border-line px-4 py-[11px] first:border-t-0 sm:px-5 sm:first:border-t"
-                initial={{ opacity: 0, x: reduce ? 0 : -16 }}
+                initial={{ opacity: 0, x: reduce ? 0 : -12 }}
                 animate={inView ? { opacity: 1, x: 0 } : undefined}
-                transition={reduce ? { duration: 0.15 } : { ...spring, delay: 0.2 + i * 0.04 }}
+                transition={
+                  reduce
+                    ? reducedFade
+                    : {
+                        default: { ...springs.smooth, delay: 0.2 + i * 0.04 },
+                        opacity: { duration: duration.base, ease: ease.out, delay: 0.2 + i * 0.04 },
+                      }
+                }
               >
                 <Folder size={16} strokeWidth={2} className={cn("shrink-0", s.colour)} />
                 <span className="type-label flex-1 font-normal text-fg">{s.name}</span>

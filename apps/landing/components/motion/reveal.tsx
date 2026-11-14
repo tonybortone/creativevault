@@ -66,3 +66,71 @@ export function Reveal({
     </m.div>
   );
 }
+
+/**
+ * A group that reveals its RevealItem children in order, once, when `amount` of it is in view:
+ * 70 ms apart, each with the preset of its role. Used by section headers (eyebrow, then title, then lead).
+ */
+export function RevealGroup({
+  children,
+  className,
+  amount = 0.3,
+  delay = 0,
+}: {
+  children: ReactNode;
+  className?: string;
+  amount?: number;
+  delay?: number;
+}) {
+  return (
+    <m.div
+      data-reveal=""
+      className={className}
+      initial="hidden"
+      whileInView="shown"
+      viewport={{ once: true, amount }}
+      variants={{ hidden: {}, shown: { transition: { staggerChildren: 0.07, delayChildren: delay } } }}
+    >
+      {children}
+    </m.div>
+  );
+}
+
+export function RevealItem({
+  children,
+  className,
+  variant = "text",
+}: {
+  children: ReactNode;
+  className?: string;
+  variant?: RevealRole;
+}) {
+  const reduce = useReducedMotion();
+  const preset = reveals[variant];
+  const blurred = preset.blur > 0;
+  return (
+    <m.div
+      className={className}
+      variants={{
+        hidden: reduce
+          ? { opacity: 0 }
+          : { opacity: 0, y: preset.y, scale: preset.scale, ...(blurred ? { filter: `blur(${preset.blur}px)` } : {}) },
+        shown: {
+          opacity: 1,
+          y: 0,
+          scale: 1,
+          ...(blurred && !reduce ? { filter: "blur(0px)" } : {}),
+          transition: reduce
+            ? { opacity: reducedFade }
+            : {
+                default: preset.spring,
+                opacity: { duration: duration.base, ease: ease.out },
+                filter: { duration: duration.slow, ease: ease.out },
+              },
+        },
+      }}
+    >
+      {children}
+    </m.div>
+  );
+}
