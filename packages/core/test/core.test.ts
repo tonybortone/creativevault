@@ -3,6 +3,12 @@
 
 import {
   aggregateFonts,
+  appLink,
+  createSpaceRequest,
+  isAppLink,
+  parseCreateSpaceReply,
+  parseOpenReply,
+  validSpaceName,
   buildPalette,
   cleanTitle,
   sourceDomain,
@@ -342,6 +348,28 @@ describe('messages', () => {
     const request = saveRequest(save, { html: '', css: 'a{}', preview: undefined });
     expect(request).toEqual({ type: 'save', save, files: { css: 'a{}' } });
     expect(requestBytes(request)).toBe(new TextEncoder().encode(JSON.stringify(request)).length);
+  });
+
+  it('builds only the three CreativeVault links, and checks space names like the app', () => {
+    expect(appLink('library')).toBe('creativevault://open');
+    expect(appLink('settings')).toBe('creativevault://settings');
+    expect(appLink({ save: '01jd8zq4x8abcdefghjkmnpqrs' })).toBe('creativevault://save/01JD8ZQ4X8ABCDEFGHJKMNPQRS');
+    expect(appLink({ save: '../../etc' })).toBeNull();
+    expect(isAppLink('creativevault://save/01JD8ZQ4X8ABCDEFGHJKMNPQRS')).toBe(true);
+    expect(isAppLink('creativevault://save/01JD8ZQ4X8ABCDEFGHJKMNPQRS/x')).toBe(false);
+    expect(isAppLink('https://creativevault.app')).toBe(false);
+    expect(validSpaceName(' Moodboard ')).toBe(true);
+    expect(validSpaceName('  ')).toBe(false);
+    expect(validSpaceName('😀'.repeat(100))).toBe(true);
+    expect(validSpaceName('x'.repeat(101))).toBe(false);
+    expect(validSpaceName('a\nb')).toBe(false);
+    expect(createSpaceRequest('  Moodboard ')).toEqual({ type: 'createSpace', name: 'Moodboard' });
+    const space = { name: 'Moodboard', folder: 'moodboard', colour: 'pink', count: 0 };
+    expect(parseCreateSpaceReply({ ok: true, created: false, space })).toEqual({ ok: true, created: false, space });
+    expect(parseCreateSpaceReply({ ok: true, space: { ...space, colour: 'mauve' } })).toEqual({ ok: true, created: true, space: { ...space, colour: 'neutral' } });
+    expect(parseCreateSpaceReply({ ok: true })).toMatchObject({ ok: false, error: { code: 'bad_reply' } });
+    expect(parseOpenReply({ ok: true })).toEqual({ ok: true });
+    expect(parseOpenReply({ ok: false, error: { code: 'bad_request', message: 'Unknown message type open.' } })).toMatchObject({ ok: false, error: { code: 'bad_request' } });
   });
 
   it('has words for every error code', () => {

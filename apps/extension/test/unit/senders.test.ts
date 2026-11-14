@@ -15,6 +15,11 @@ describe('message senders', () => {
     // The test build opens the popup as a tab page.
     expect(senderAllowed('popup:state', { ...popup, tab: { id: 3 } }, ID, POPUP)).toBe(false);
     expect(senderAllowed('popup:state', { ...popup, tab: { id: 3 } }, ID, POPUP, true)).toBe(true);
+    // Opening the app from the popup, and from the toast on the page.
+    expect(senderAllowed('popup:open', popup, ID, POPUP)).toBe(true);
+    expect(senderAllowed('popup:open', content, ID, POPUP)).toBe(false);
+    expect(senderAllowed('app:open', content, ID, POPUP)).toBe(true);
+    expect(senderAllowed('host:createSpace', content, ID, POPUP)).toBe(true);
   });
 
   it('takes capture and save only from our content script in a top frame', () => {

@@ -39,6 +39,26 @@ describe('NativeHost', () => {
     expect(errorFromChrome('Error when communicating with the native messaging host.').error.code).toBe('too_big');
   });
 
+  it('makes spaces and opens app links through the host, checking both first', async () => {
+    const sent: object[] = [];
+    const reply = (value: unknown): Send => async (_host, message) => {
+      sent.push(message);
+      return (message as { type: string }).type === 'ping' ? { ok: true, version: '1' } : value;
+    };
+    const space = { name: 'Moodboard', folder: 'moodboard', colour: 'pink', count: 0 };
+    expect(await new NativeHost(reply({ ok: true, created: true, space })).createSpace(' Moodboard ')).toEqual({ ok: true, created: true, space });
+    expect(sent).toContainEqual({ type: 'createSpace', name: 'Moodboard' });
+    // Refused before anything is sent.
+    expect(await new NativeHost(reply({ ok: true })).createSpace('   ')).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    expect(await new NativeHost(reply({ ok: true })).open('https://example.com')).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    expect(await new NativeHost(reply({ ok: true })).open('creativevault://save/01JD8ZQ4X8ABCDEFGHJKMNPQRS')).toEqual({ ok: true });
+    // The shortcut rides along with the ping, when there is one.
+    sent.length = 0;
+    await new NativeHost(reply({})).ping('⌃⇧C');
+    await new NativeHost(reply({})).ping(null);
+    expect(sent).toEqual([{ type: 'ping', shortcut: '⌃⇧C' }, { type: 'ping' }]);
+  });
+
   it('tells another copy of the extension apart from a manifest that lost our id', async () => {
     const forbidden = 'Access to the specified native messaging host is forbidden.';
     const fail: Send = async () => {

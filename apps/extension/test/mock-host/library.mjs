@@ -186,6 +186,46 @@ export class MockLibrary {
     return folder;
   }
 
+  /** The colour a new space gets, as the app picks it (SpaceColour.next). */
+  nextColour() {
+    const order = ['blue', 'pink', 'green', 'orange', 'purple', 'teal', 'yellow', 'indigo', 'red'];
+    const used = this.listSpaces().map((s) => s.colour);
+    return order.find((c) => !used.includes(c)) ?? order[used.length % order.length];
+  }
+
+  /** Like LibraryStore.createSpace: trimmed name, never twice ignoring case. */
+  createSpaceRequest(request) {
+    const name = typeof request.name === 'string' ? request.name.trim() : '';
+    if (!name || [...name].length > 100 || /[\u0000-\u001f\u007f]/.test(name)) {
+      return error('bad_request', 'A space name is 1 to 100 characters, with no control characters.');
+    }
+    if (!this.exists()) return error('library_missing', 'No library yet. Open CreativeVault to choose where it lives.');
+    this.ensure();
+    const same = this.listSpaces().find((s) => s.name.toLowerCase() === name.toLowerCase());
+    if (same) return { ok: true, created: false, space: same };
+    const colour = this.nextColour();
+    const folder = this.createSpace(name, colour);
+    return { ok: true, created: true, space: { name, folder, colour, count: 0 } };
+  }
+
+  /** Records a link the app was asked to open; the tests read opened.jsonl. */
+  openRequest(request) {
+    const url = request.url;
+    const ok = url === 'creativevault://open' || url === 'creativevault://settings' || /^creativevault:\/\/save\/[0-9A-HJKMNP-TV-Z]{26}$/.test(String(url));
+    if (!ok) return error('bad_request', 'Not a CreativeVault link.');
+    mkdirSync(this.mockDir, { recursive: true });
+    appendFileSync(join(this.mockDir, 'opened.jsonl'), `${JSON.stringify({ at: this.now().toISOString(), url })}\n`);
+    return { ok: true };
+  }
+
+  /** Like the app's extension.json: when the extension last said hello, and its shortcut. */
+  recordPing(request) {
+    if (!existsSync(this.mockDir) && !this.exists()) return;
+    mkdirSync(this.mockDir, { recursive: true });
+    const status = { lastSeen: this.now().toISOString(), ...(typeof request.shortcut === 'string' ? { shortcut: request.shortcut.slice(0, 40) } : {}) };
+    writeFileSync(join(this.mockDir, 'extension.json'), `${JSON.stringify(status)}\n`);
+  }
+
   /** A failure the tests switch on by writing an error code to .mock/fail. */
   forcedError() {
     const file = join(this.mockDir, 'fail');
@@ -253,6 +293,7 @@ export class MockLibrary {
     switch (request.type) {
       case 'ping': {
         if (forced === 'disconnected') return null;
+        this.recordPing(request);
         // Answers even before a library is chosen.
         return this.licensed ? { ok: true, version: '1' } : { ok: true, version: '1', freeSavesLeft: this.freeSavesLeft() };
       }
@@ -260,6 +301,12 @@ export class MockLibrary {
         if (forced === 'disconnected') return null;
         if (!this.exists()) return error('library_missing', 'No library yet. Open CreativeVault to choose where it lives.');
         return { ok: true, spaces: this.listSpaces() };
+      case 'createSpace':
+        if (forced === 'disconnected') return null;
+        return this.createSpaceRequest(request);
+      case 'open':
+        if (forced === 'disconnected') return null;
+        return this.openRequest(request);
       case 'save':
         if (forced && forced !== 'disconnected') return error(forced, `Forced by the mock host: ${forced}.`);
         if (forced === 'disconnected') return null;

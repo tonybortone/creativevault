@@ -12,7 +12,7 @@ export interface SenderInfo {
   tab?: { id?: number; url?: string };
 }
 
-const POPUP_ONLY = new Set(['popup:state', 'popup:run']);
+const POPUP_ONLY = new Set(['popup:state', 'popup:run', 'popup:open']);
 
 export function senderAllowed(type: string, sender: SenderInfo, extensionId: string, popupUrl: string, testHooks = false): boolean {
   if (sender.id !== extensionId) return false;

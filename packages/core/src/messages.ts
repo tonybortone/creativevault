@@ -2,12 +2,30 @@
 // docs/messaging.md is the source; this file follows it exactly.
 // Host name: com.designcheer.creativevault
 //
-//   {"type":"ping"}        -> {"ok":true,"version":"1","freeSavesLeft":7}
+//   {"type":"ping","shortcut":"⌃⇧C"}
+//                          -> {"ok":true,"version":"1","freeSavesLeft":7}
 //                             freeSavesLeft is an optional integer, left out once
 //                             licensed. ping succeeds even before a library is chosen.
+//                             shortcut is optional: the picker shortcut set in Chrome,
+//                             for the app to show. The extension pings on install,
+//                             update and Chrome start, so setup sees it at once.
 //   {"type":"listSpaces"}  -> {"ok":true,"spaces":[{"name","folder","colour","count"}]}
 //                             colour is one of the nine accent names; any other
 //                             value shows as neutral. No spaces is an empty list.
+//   {"type":"createSpace","name":"Moodboard"}
+//                          -> {"ok":true,"created":true,"space":{"name","folder","colour","count"}}
+//                             The name is trimmed. A space with the same name, ignoring
+//                             case, is not made twice: the reply is that space with
+//                             created false. An empty name, over 100 characters or
+//                             control characters is bad_request. No library is
+//                             library_missing. The colour is the next one the app picks.
+//   {"type":"open","url":"creativevault://save/01JD..."}
+//                          -> {"ok":true}
+//                             The app opens one of its own links: creativevault://open,
+//                             creativevault://settings or creativevault://save/<ULID>.
+//                             Anything else is bad_request. An app that does not know
+//                             open replies bad_request; the extension then opens the
+//                             link through Chrome.
 //   {"type":"save","save":<save.json>,"files":{"screenshot","preview","html","css","favicon","image","fonts"}}
 //                             image: the original image (20 MB), fonts: [{name, data}] (10 of 5 MB),
 //                             50 MB in all (MB = 1 000 000 bytes); fitFiles keeps a save within them.
@@ -146,8 +164,10 @@ export function fitFiles(input: SaveFilesPayload): { files: SaveFilesPayload; dr
 }
 
 export type HostRequest =
-  | { type: 'ping' }
+  | { type: 'ping'; shortcut?: string }
   | { type: 'listSpaces' }
+  | { type: 'createSpace'; name: string }
+  | { type: 'open'; url: string }
   | { type: 'save'; save: Save; files: SaveFilesPayload };
 
 export interface HostError {
@@ -158,10 +178,38 @@ export interface HostError {
 export type PingReply = { ok: true; version: string; freeSavesLeft?: number };
 export type ListSpacesReply = { ok: true; spaces: Space[] };
 export type SaveReply = { ok: true; id: string; path: string };
+export type CreateSpaceReply = { ok: true; created: boolean; space: Space };
+export type OpenReply = { ok: true };
 export type ErrorReply = { ok: false; error: HostError };
 
-export const pingRequest = (): HostRequest => ({ type: 'ping' });
+export const pingRequest = (shortcut?: string | null): HostRequest => (shortcut ? { type: 'ping', shortcut } : { type: 'ping' });
 export const listSpacesRequest = (): HostRequest => ({ type: 'listSpaces' });
+export const createSpaceRequest = (name: string): HostRequest => ({ type: 'createSpace', name: name.trim() });
+export const openRequest = (url: string): HostRequest => ({ type: 'open', url });
+
+/** A space name the app takes: trimmed, 1 to 100 characters, no control characters. */
+export function validSpaceName(name: string): boolean {
+  const n = name.trim();
+  return n.length > 0 && [...n].length <= 100 && !/[\u0000-\u001f\u007f]/.test(n);
+}
+
+/** Where a CreativeVault link goes. */
+export type AppTarget = 'library' | 'settings' | { save: string };
+
+/**
+ * The creativevault:// link for a target: open (the library), settings, or
+ * save/<ULID>. Null for a save id that is not a ULID, so nothing else is ever opened.
+ */
+export function appLink(target: AppTarget): string | null {
+  if (target === 'library') return 'creativevault://open';
+  if (target === 'settings') return 'creativevault://settings';
+  return /^[0-9A-HJKMNP-TV-Z]{26}$/i.test(target.save) ? `creativevault://save/${target.save.toUpperCase()}` : null;
+}
+
+/** True for the three links the app answers, as the host checks them. */
+export function isAppLink(url: string): boolean {
+  return url === 'creativevault://open' || url === 'creativevault://settings' || /^creativevault:\/\/save\/[0-9A-HJKMNP-TV-Z]{26}$/.test(url);
+}
 export const saveRequest = (save: Save, files: SaveFilesPayload): HostRequest => {
   const clean: SaveFilesPayload = {};
   const fitted = fitFiles(files).files;
@@ -203,6 +251,30 @@ export function parsePingReply(reply: unknown): PingReply | ErrorReply {
   return out;
 }
 
+function parseSpace(s: unknown): Space | null {
+  if (!isObject(s) || typeof s.name !== 'string' || typeof s.folder !== 'string') return null;
+  return {
+    name: s.name,
+    folder: s.folder,
+    colour: spaceColour(s.colour),
+    count: typeof s.count === 'number' && Number.isFinite(s.count) ? s.count : 0,
+  };
+}
+
+export function parseCreateSpaceReply(reply: unknown): CreateSpaceReply | ErrorReply {
+  if (!isObject(reply)) return badReply('createSpace');
+  if (reply.ok === false) return parseError(reply);
+  const space = reply.ok === true ? parseSpace(reply.space) : null;
+  if (!space) return badReply('createSpace');
+  return { ok: true, created: reply.created !== false, space };
+}
+
+export function parseOpenReply(reply: unknown): OpenReply | ErrorReply {
+  if (!isObject(reply)) return badReply('open');
+  if (reply.ok === false) return parseError(reply);
+  return reply.ok === true ? { ok: true } : badReply('open');
+}
+
 /** One of the nine accent names, or neutral for anything else. */
 export function spaceColour(value: unknown): SpaceColour | 'neutral' {
   return typeof value === 'string' && (SPACE_COLOURS as readonly string[]).includes(value) ? (value as SpaceColour) : 'neutral';
@@ -227,16 +299,7 @@ export function parseListSpacesReply(reply: unknown): ListSpacesReply | ErrorRep
   if (!isObject(reply)) return badReply('listSpaces');
   if (reply.ok === false) return parseError(reply);
   if (reply.ok !== true || !Array.isArray(reply.spaces)) return badReply('listSpaces');
-  const spaces: Space[] = [];
-  for (const s of reply.spaces) {
-    if (!isObject(s) || typeof s.name !== 'string' || typeof s.folder !== 'string') continue;
-    spaces.push({
-      name: s.name,
-      folder: s.folder,
-      colour: spaceColour(s.colour),
-      count: typeof s.count === 'number' && Number.isFinite(s.count) ? s.count : 0,
-    });
-  }
+  const spaces = reply.spaces.map(parseSpace).filter((s): s is Space => s !== null);
   return { ok: true, spaces };
 }
 

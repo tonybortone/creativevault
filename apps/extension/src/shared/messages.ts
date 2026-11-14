@@ -1,6 +1,6 @@
 // Messages between the popup, the content script and the background worker.
 
-import type { ErrorReply, ListSpacesReply, PingReply, Save, SaveFilesPayload, SaveReply } from '@creativevault/core';
+import type { AppTarget, CreateSpaceReply, ErrorReply, ListSpacesReply, PingReply, Save, SaveFilesPayload, SaveReply } from '@creativevault/core';
 
 export type PickMode = 'section' | 'motion' | 'image' | 'icon';
 
@@ -27,6 +27,10 @@ export type ToBackground =
   | ({ type: 'popup:run'; tabId: number } & PopupAction)
   | { type: 'host:ping' }
   | { type: 'host:spaces' }
+  | { type: 'host:createSpace'; name: string }
+  /** Opens a CreativeVault link: through the app when it can, else through Chrome. */
+  | { type: 'app:open'; target: AppTarget }
+  | { type: 'popup:open'; tabId: number; target: AppTarget }
   | { type: 'host:save'; save: Save; files: SaveFilesPayload }
   /** view: also send the whole visible tab as the screenshot (screenshot.png). */
   | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number; radii?: Corners; view?: boolean }
@@ -105,5 +109,9 @@ export interface PopupState {
 }
 
 export type HostSpacesReply = ListSpacesReply | ErrorReply;
+export type HostCreateSpaceReply = CreateSpaceReply | ErrorReply;
+/** via: the app opened it, or Chrome handed the link to macOS. */
+export type AppOpenReply = { ok: true; via: 'app' | 'chrome' } | { ok: false };
+export type { AppTarget };
 export type HostSaveReply = SaveReply | ErrorReply;
 export type HostPingReply = PingReply | ErrorReply;

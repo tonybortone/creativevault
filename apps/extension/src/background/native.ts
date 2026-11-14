@@ -5,6 +5,14 @@
 import {
   EXTENSION_ID,
   MAX_REQUEST_BYTES,
+  createSpaceRequest,
+  isAppLink,
+  openRequest,
+  parseCreateSpaceReply,
+  parseOpenReply,
+  validSpaceName,
+  type CreateSpaceReply,
+  type OpenReply,
   NATIVE_HOST,
   listSpacesRequest,
   parseListSpacesReply,
@@ -23,7 +31,7 @@ import {
   type SaveReply,
 } from '@creativevault/core';
 
-const TIMEOUT_MS = { ping: 4000, listSpaces: 6000, save: 60000 } as const;
+const TIMEOUT_MS = { ping: 4000, listSpaces: 6000, save: 60000, createSpace: 6000, open: 4000 } as const;
 
 export type Send = (host: string, message: object) => Promise<unknown>;
 
@@ -92,8 +100,9 @@ export class NativeHost {
   /** Result of the last good ping: 'ok', or the update error when versions differ. */
   private version: 'ok' | ErrorReply | null = null;
 
-  async ping(): Promise<PingReply | ErrorReply> {
-    const reply = parsePingReply(await this.request(pingRequest(), TIMEOUT_MS.ping));
+  /** shortcut: the picker shortcut set in Chrome, for the app to show in setup and Settings. */
+  async ping(shortcut?: string | null): Promise<PingReply | ErrorReply> {
+    const reply = parsePingReply(await this.request(pingRequest(shortcut), TIMEOUT_MS.ping));
     if (reply.ok) this.version = versionMismatch(reply.version) ?? 'ok';
     return reply;
   }
@@ -108,6 +117,20 @@ export class NativeHost {
     const mismatch = await this.versionError();
     if (mismatch) return mismatch;
     return parseListSpacesReply(await this.request(listSpacesRequest(), TIMEOUT_MS.listSpaces));
+  }
+
+  /** Makes a space, or gives back the one with that name. */
+  async createSpace(name: string): Promise<CreateSpaceReply | ErrorReply> {
+    if (!validSpaceName(name)) return { ok: false, error: { code: 'bad_request', message: 'A space name is 1 to 100 characters.' } };
+    const mismatch = await this.versionError();
+    if (mismatch) return mismatch;
+    return parseCreateSpaceReply(await this.request(createSpaceRequest(name), TIMEOUT_MS.createSpace));
+  }
+
+  /** Asks the app to open one of its own links. */
+  async open(url: string): Promise<OpenReply | ErrorReply> {
+    if (!isAppLink(url)) return { ok: false, error: { code: 'bad_request', message: 'Not a CreativeVault link.' } };
+    return parseOpenReply(await this.request(openRequest(url), TIMEOUT_MS.open));
   }
 
   async save(save: Save, files: SaveFilesPayload): Promise<SaveReply | ErrorReply> {
