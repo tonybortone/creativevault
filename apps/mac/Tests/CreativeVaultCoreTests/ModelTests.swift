@@ -202,3 +202,13 @@ struct SpaceColourTests {
         #expect(SpaceColour(rawValue: "Teal") == .teal)
     }
 }
+
+@Suite("Library names")
+struct LibraryNameTests {
+    @Test("a long library path shows only its last two folders, iCloud Drive › CreativeVault stays whole")
+    func shortNames() {
+        #expect(AppPaths.shortDisplayName(for: AppPaths.defaultLibrary) == "iCloud Drive › CreativeVault")
+        #expect(AppPaths.shortDisplayName(for: URL(fileURLWithPath: "/private/tmp/scratchpad/onb-light/library")) == "… › onb-light › library")
+        #expect(AppPaths.shortDisplayName(for: URL(fileURLWithPath: "/Volumes/Work")) == "Volumes › Work")
+    }
+}

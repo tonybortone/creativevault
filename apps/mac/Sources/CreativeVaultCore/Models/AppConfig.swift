@@ -38,6 +38,14 @@ public enum AppPaths {
         return path.split(separator: "/").map(String.init).joined(separator: " › ")
     }
 
+    /// At most the last two folders, after a leading "…": `… › onb-light › library`.
+    /// Short names such as `iCloud Drive › CreativeVault` stay whole.
+    public static func shortDisplayName(for url: URL) -> String {
+        let parts = displayName(for: url).components(separatedBy: " › ")
+        guard parts.count > 2 else { return parts.joined(separator: " › ") }
+        return (["…"] + parts.suffix(2)).joined(separator: " › ")
+    }
+
     public static func isInICloudDrive(_ url: URL) -> Bool {
         url.standardizedFileURL.path.contains("/Library/Mobile Documents/")
     }
