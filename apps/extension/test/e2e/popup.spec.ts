@@ -1,6 +1,7 @@
 // The toolbar popup: ready, app missing, Can't capture, and the first run.
 
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { test, expect, readLibrary, realHost } from './fixtures';
 
 test.describe('popup', () => {
@@ -46,6 +47,15 @@ test.describe('popup', () => {
   });
 });
 
+test('says hello to the app as soon as it is installed, before any click', async ({ context, library }) => {
+  test.skip(realHost, 'The fixtures check the Swift host wrote extension.json after every test.');
+  expect(context.pages().length).toBeGreaterThan(0);
+  // No popup opened and nothing picked: the install alone pinged the app.
+  const status = join(library, '.mock', 'extension.json');
+  await expect.poll(() => existsSync(status)).toBe(true);
+  expect(JSON.parse(readFileSync(status, 'utf8')).lastSeen).toMatch(/^\d{4}-/);
+});
+
 test.describe('popup without the app', () => {
   test.use({ withHost: false });
 
@@ -59,12 +69,12 @@ test.describe('popup without the app', () => {
     await expect(popup.getByTestId('pick')).toBeEnabled();
   });
 
-  test('explains the missing app when you try to save', async ({ page, server, startPicker }) => {
+  test('explains the missing app as picking starts, before anything is picked', async ({ page, server, startPicker }) => {
     await page.goto(`${server.origin}/landing.html`);
     await startPicker(page);
-    await page.locator('#hero h1').hover({ force: true });
-    await page.keyboard.press('Enter');
     await expect(page.getByTestId('cv-notice')).toContainText('Open the CreativeVault app once');
+    // Picking stopped: no outline, and the page takes clicks again.
+    await expect(page.getByTestId('cv-bar')).toHaveCount(0);
   });
 });
 
@@ -94,9 +104,8 @@ test.describe('before setup chose a library', () => {
     await expect(popup.getByTestId('status')).toHaveText('Setup not finished');
     await expect(popup.getByTestId('host-warning')).toContainText('Finish setup in the CreativeVault app');
     await popup.close();
+    // The notice comes as picking starts, before anything is picked.
     await startPicker(page);
-    await page.locator('#hero h1').hover({ force: true });
-    await page.keyboard.press('Enter');
     const notice = page.getByTestId('cv-notice');
     await expect(notice).toContainText('Finish setup in the CreativeVault app');
     await expect(notice).not.toContainText('space is gone');
@@ -108,7 +117,7 @@ test.describe('first use with an empty library', () => {
   // Like the real app before its setup flow: no spaces, no saves.
   test.use({ spaces: '' });
 
-  test('shows only what the app reports: 20 free saves and no spaces', async ({ page, server, openPopup, startPicker, library }) => {
+  test('shows only what the app reports, and makes the first space from Save to', async ({ page, server, openPopup, startPicker, library }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
@@ -119,20 +128,16 @@ test.describe('first use with an empty library', () => {
     await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
     const picker = page.getByTestId('cv-space-picker');
-    await expect(picker).toContainText('No spaces yet. Create one in the app.');
-    await expect(picker.getByRole('option')).toHaveCount(0);
-    await page.keyboard.press('Escape');
-
-    // Found on this page cannot save anywhere either, and says so.
-    await page.keyboard.press('Escape');
-    const again = await openPopup(page);
-    const closed = again.waitForEvent('close');
-    await again.locator('[data-action="colours"]').click();
-    await closed;
-    await page.bringToFront();
-    await expect(page.getByTestId('cv-found').locator('.cv-space-button')).toHaveText('No spaces');
-    await expect(page.getByTestId('cv-found-save')).toBeDisabled();
+    // No spaces yet: one row asks for a name, and the name becomes the space.
+    await expect(picker.getByRole('option')).toHaveText(['New space…']);
     expect(readLibrary(library)).toEqual([]);
+    await page.keyboard.type('Moodboard');
+    await expect(picker.getByRole('option')).toHaveText(['New space “Moodboard”']);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('cv-progress')).toHaveAttribute('data-state', 'saved');
+    const [item] = readLibrary(library);
+    expect(item!.dir).toContain(join('spaces', 'moodboard'));
+    expect(JSON.parse(readFileSync(join(library, 'spaces', 'moodboard', 'space.json'), 'utf8'))).toMatchObject({ name: 'Moodboard' });
   });
 
   test.describe('with one free save left', () => {

@@ -320,7 +320,8 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
       await popup.getByTestId('pick').click();
       await closed;
       await target.bringToFront();
-      await expect(target.getByTestId('cv-bar')).toBeVisible();
+      // Picking starts, or a notice says why it can't (no app, no free saves left).
+      await expect(target.getByTestId('cv-bar').or(target.getByTestId('cv-notice'))).toBeVisible();
     });
   },
 });

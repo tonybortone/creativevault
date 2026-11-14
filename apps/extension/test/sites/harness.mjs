@@ -126,12 +126,20 @@ export async function startChrome({ out, host, port = 9341, space, size = [1440,
     await page.bringToFront();
   };
 
-  /** Chooses the space in Save to by typing its name. */
+  /** Chooses the space in Save to by typing its name. With one space there is no Save to: the pick saves at once. */
   const saveTo = async (page) => {
-    const picker = page.getByTestId('cv-space-picker');
-    await picker.getByRole('option').first().waitFor({ timeout: 15000 });
-    await page.keyboard.type(space.name.slice(0, 4));
-    await page.keyboard.press('Enter');
+    const option = page.getByTestId('cv-space-picker').getByRole('option').first();
+    const card = page.getByTestId('cv-progress');
+    for (let i = 0; i < 60; i++) {
+      if (await card.isVisible().catch(() => false)) return;
+      if (await option.isVisible().catch(() => false)) {
+        await page.keyboard.type(space.name.slice(0, 4));
+        await page.keyboard.press('Enter');
+        return;
+      }
+      await sleep(250);
+    }
+    throw new Error('Neither Save to nor the save card appeared');
   };
 
   /** Waits up to 90 s for the save card to say saved or not saved, or for a notice. */

@@ -20,6 +20,7 @@ import layout from './icons/layout.svg?raw';
 import link from './icons/link.svg?raw';
 import mousePointer from './icons/mouse-pointer.svg?raw';
 import play from './icons/play.svg?raw';
+import plus from './icons/plus.svg?raw';
 import previewAnimation from './icons/preview-animation.svg?raw';
 import previewSection from './icons/preview-section.svg?raw';
 import search from './icons/search.svg?raw';
@@ -43,6 +44,7 @@ const LINE_ICONS = {
   link,
   'mouse-pointer': mousePointer,
   play,
+  plus,
   search,
   settings,
   type,

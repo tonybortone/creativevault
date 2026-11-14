@@ -1,8 +1,8 @@
 // The flows on the page: pick a part, choose a space, save; the Found on
 // this page panel; whole page and link saves; the How it works dialog.
 
-import { describeHostError, sourceDomain, type HostError, type Space } from '@creativevault/core';
-import { TAB_LEFT, type HostSpacesReply, type PickMode, type PopupAction, type ShotReply, type ToBackground } from '../shared/messages';
+import { copyForAI, describeHostError, sourceDomain, type HostError, type Space } from '@creativevault/core';
+import { TAB_LEFT, type AppOpenReply, type HostCreateSpaceReply, type HostPingReply, type HostSpacesReply, type PickMode, type PopupAction, type ShotReply, type ToBackground } from '../shared/messages';
 import { collectColours, collectFonts } from './extract/collect';
 import { cleanCopy } from './extract/html';
 import { watchScriptedMotion } from './extract/motion';
@@ -20,10 +20,29 @@ import { Highlight } from './ui/highlight';
 import { howItWorks } from './ui/howItWorks';
 import { Overlay } from './ui/overlay';
 import { ProgressCard, noticeCard, type Part, type SavedThumb } from './ui/progress';
+import { freeSavesNote, liftAndLand, receiptParts, receiptSwatches } from './ui/receipt';
 import { SpacePicker } from './ui/spacePicker';
 import { plural } from '../ui/dom';
 
 type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog';
+
+/** What the app said when picking started: the spaces, the last space used and the free saves left. */
+/** After a save: where the picture lifts from, and whether picking carries on. */
+interface DeliverOptions {
+  onSaved?: () => void;
+  /** The part saved: its preview lifts from here into the toast. */
+  from?: Element;
+  /** Go back to picking in this mode, to save the next thing in one click. */
+  resume?: PickMode;
+  /** Replaces the receipt's extra line, for example when no motion was found. */
+  note?: string;
+}
+
+interface Prefetched {
+  result: { ok: true; spaces: Space[] } | { ok: false; error: HostError };
+  preferred: string | null;
+  freeSavesLeft?: number;
+}
 
 const MODE_LABEL: Record<PickMode, string> = { section: 'Section', motion: 'Motion', image: 'Image', icon: 'Icon' };
 const BLOCKING_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick'] as const;
@@ -118,8 +137,11 @@ export class Controller {
   private current: Element | null = null;
   private downStack: Element[] = [];
   private picker: SpacePicker | null = null;
+  /** Spaces asked for as a flow starts, so Save to never shows a loading row. */
+  private prefetch: Promise<Prefetched> | null = null;
   private panel: FoundPanel | null = null;
   private card: HTMLElement | null = null;
+  private progress: ProgressCard | null = null;
   private readonly listeners: [string, EventListener][] = [];
   /** Where focus was on the page before a dialog took it, given back on close. */
   private returnFocus: HTMLElement | null = null;
@@ -143,17 +165,20 @@ export class Controller {
 
   stop() {
     this.removeListeners();
-    this.highlight?.hide();
+    // Everything on screen fades out together (160 ms) instead of vanishing.
+    this.highlight?.detach();
     this.highlight = null;
     this.bar = null;
     this.picker = null;
     this.panel = null;
     this.card = null;
+    this.progress?.cancel();
+    this.progress = null;
     this.current = null;
     this.downStack = [];
+    this.prefetch = null;
     this.overlay.hideShield();
-    this.overlay.clear();
-    this.overlay.unmount();
+    this.overlay.fadeAway(() => this.state === 'idle');
     this.state = 'idle';
     const back = this.returnFocus;
     this.returnFocus = null;
@@ -181,6 +206,13 @@ export class Controller {
     this.reset();
     this.state = 'picking';
     this.mode = mode;
+    // Ask for the spaces now: Save to opens at once, and a problem shows before anyone picks.
+    const prefetch = this.prefetchSpaces();
+    void prefetch.then((p) => {
+      if (this.state !== 'picking' || this.prefetch !== prefetch) return;
+      const blocked = !p.result.ok ? p.result.error : p.freeSavesLeft === 0 ? { code: 'trial_ended', message: '' } : null;
+      if (blocked) this.blockPicking(blocked, () => this.startPicking(mode));
+    });
     // Stays up through Save to and the save, so the screenshot never shows hover.
     this.overlay.showShield();
     this.highlight = new Highlight(this.overlay.passive);
@@ -195,15 +227,51 @@ export class Controller {
     this.bar.setMode(mode);
     this.overlay.layer.append(this.bar.el);
 
-    this.listen('mousemove', (e) => this.onMove(e as MouseEvent));
-    this.listen('keydown', (e) => this.onKey(e as KeyboardEvent));
-    for (const type of BLOCKING_EVENTS) this.listen(type, (e) => this.onPointer(e as MouseEvent));
+    this.attachPickListeners();
 
     const start = targetInStack(this.overlay.pageElementsAt(window.innerWidth / 2, window.innerHeight / 3), mode);
     if (start) this.setCurrent(start);
     this.overlay.announce(
       `Picking a ${MODE_LABEL[mode].toLowerCase()}. Move the mouse or use the arrow keys. Enter saves, Escape stops, Tab goes to the capture bar.`,
     );
+  }
+
+  private attachPickListeners() {
+    this.listen('mousemove', (e) => this.onMove(e as MouseEvent));
+    this.listen('keydown', (e) => this.onKey(e as KeyboardEvent));
+    for (const type of BLOCKING_EVENTS) this.listen(type, (e) => this.onPointer(e as MouseEvent));
+  }
+
+  /**
+   * After a part is saved, picking carries on in the same mode: the bar comes
+   * back and the next click saves the next thing. Esc or Done ends it.
+   */
+  private resumePicking(mode: PickMode) {
+    this.state = 'picking';
+    this.mode = mode;
+    this.overlay.showShield();
+    if (this.bar) {
+      this.bar.setMode(mode);
+      this.bar.el.removeAttribute('data-away');
+      if (!this.bar.el.isConnected) this.overlay.layer.append(this.bar.el);
+    }
+    this.attachPickListeners();
+    this.highlight?.flash('Saved. Click to save another, Esc when done', 2000);
+  }
+
+  /** After a save that ends the flow: the page works again at once; the toast stays a while. */
+  private settle() {
+    this.removeListeners();
+    this.overlay.hideShield();
+    this.highlight?.hide();
+    this.bar?.el.remove();
+    this.state = 'idle';
+    this.escapeStops();
+  }
+
+  private async openSave(id: string): Promise<boolean> {
+    const reply = await send<AppOpenReply>({ type: 'app:open', target: { save: id } }).catch(() => undefined);
+    return Boolean(reply?.ok);
   }
 
   private chooseBarItem(item: BarItem) {
@@ -252,7 +320,7 @@ export class Controller {
       const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode) ?? this.current;
       if (el) {
         if (el !== this.current) this.setCurrent(el);
-        this.select();
+        void this.select(e.shiftKey);
       }
     }
   }
@@ -281,7 +349,7 @@ export class Controller {
         this.stop();
         return true;
       case 'Enter':
-        if (cur) this.select();
+        if (cur) void this.select(e.shiftKey);
         return true;
       case 'ArrowUp': {
         const parent = cur?.parentElement;
@@ -344,31 +412,106 @@ export class Controller {
     return { ok: false, error: reply?.error ?? { code: 'disconnected', message: 'No reply' } };
   }
 
-  private select() {
+  private prefetchSpaces(): Promise<Prefetched> {
+    const prefetch = (async (): Promise<Prefetched> => {
+      const [ping, result, preferred] = await Promise.all([
+        send<HostPingReply>({ type: 'host:ping' }).catch(() => null),
+        this.loadSpaces(),
+        lastSpace(),
+      ]);
+      return { result, preferred, freeSavesLeft: ping?.ok ? ping.freeSavesLeft : undefined };
+    })();
+    this.prefetch = prefetch;
+    return prefetch;
+  }
+
+  private spacesNow(): Promise<Prefetched> {
+    return this.prefetch ?? this.prefetchSpaces();
+  }
+
+  /** Picking cannot lead to a save (no app, setup not done, no free saves left): say so before anyone picks. */
+  private blockPicking(error: HostError, retry: () => void) {
+    this.removeListeners();
+    this.highlight?.hide();
+    this.bar?.el.remove();
+    this.overlay.hideShield();
+    this.state = 'idle';
+    this.showNotice(error, retry);
+  }
+
+  /**
+   * With one space the pick saves there at once; with more, or with Shift
+   * held, Save to opens.
+   */
+  private async select(shift = false) {
     const el = this.current;
     if (!el) return;
     this.state = 'choosing';
     this.highlight?.setState(null);
     const mode = this.mode;
-    this.showPicker(el.getBoundingClientRect(), (space) => this.savePart(el, mode, space), () => this.backToPicking());
+    const p = await this.spacesNow();
+    if (this.state !== 'choosing' || this.current !== el) return;
+    const only = p.result.ok && p.result.spaces.length === 1 && !shift ? p.result.spaces[0]! : null;
+    if (only) {
+      void send({ type: 'storage:lastSpace', folder: only.folder });
+      return this.savePart(el, mode, only);
+    }
+    void this.showPicker((space) => this.savePart(el, mode, space), () => this.backToPicking());
   }
 
   private backToPicking() {
     this.picker?.el.remove();
     this.picker = null;
+    this.bar?.el.removeAttribute('data-away');
     this.state = 'picking';
     if (this.current) this.setCurrent(this.current);
   }
 
-  private showPicker(near: DOMRect | null, onPick: (space: Space) => void, onCancel: () => void) {
+  /** Makes a space in the app. Null when it could not, with the reason on screen. */
+  private async createSpace(name: string): Promise<Space | null> {
+    const reply = await send<HostCreateSpaceReply>({ type: 'host:createSpace', name }).catch(() => undefined);
+    if (reply?.ok) {
+      void send({ type: 'storage:lastSpace', folder: reply.space.folder });
+      // The next Save to lists it.
+      this.prefetch = null;
+      return reply.space;
+    }
     this.picker?.el.remove();
-    const picker = new SpacePicker((space) => {
-      void send({ type: 'storage:lastSpace', folder: space.folder });
-      picker.el.remove();
-      this.picker = null;
-      onPick(space);
-    }, onCancel);
+    this.picker = null;
+    this.showNotice(reply && !reply.ok ? reply.error : { code: 'disconnected', message: 'No reply' });
+    return null;
+  }
+
+  private async showPicker(onPick: (space: Space) => void, onCancel: () => void) {
+    this.picker?.el.remove();
+    this.picker = null;
+    const p = await this.spacesNow();
+    if (!p.result.ok) {
+      this.prefetch = null;
+      this.showNotice(p.result.error, () => void this.showPicker(onPick, onCancel));
+      return;
+    }
+    const picker = new SpacePicker(
+      (space) => {
+        void send({ type: 'storage:lastSpace', folder: space.folder });
+        picker.el.remove();
+        this.picker = null;
+        onPick(space);
+      },
+      onCancel,
+      (name) =>
+        void this.createSpace(name).then((space) => {
+          if (!space || this.picker !== picker) return;
+          picker.el.remove();
+          this.picker = null;
+          onPick(space);
+        }),
+    );
+    picker.setSpaces(p.result.spaces, p.preferred);
+    picker.placeAtBar();
     this.picker = picker;
+    // Save to opens where the bar is; the bar steps back while it is open.
+    this.bar?.el.setAttribute('data-away', '');
     this.overlay.layer.append(picker.el);
     // Some pages take focus back (a dialog with a focus trap, a video player).
     // While the picker is open, keys pressed outside our UI still go to it.
@@ -380,35 +523,24 @@ export class Controller {
         key.stopImmediatePropagation();
       }
     });
-    const place = () => {
-      if (near) picker.placeNear(near);
-      else Object.assign(picker.el.style, { left: `${Math.max(8, (window.innerWidth - 300) / 2)}px`, top: `${Math.round(window.innerHeight * 0.2)}px` });
-    };
-    place();
     picker.focus();
-    void (async () => {
-      const [result, preferred] = await Promise.all([this.loadSpaces(), lastSpace()]);
-      if (this.picker !== picker) return;
-      if (!result.ok) {
-        picker.el.remove();
-        this.picker = null;
-        this.showNotice(result.error, () => this.showPicker(near, onPick, onCancel));
-        return;
-      }
-      picker.setSpaces(result.spaces, preferred);
-      place();
-    })();
   }
 
   private chooseSpaceThen(then: (space: Space) => void, what: string) {
     this.reset();
     this.state = 'choosing';
-    this.overlay.announce(`Choose a space for ${what.toLowerCase()}.`);
-    this.showPicker(null, then, () => this.stop());
+    void this.spacesNow().then((p) => {
+      if (this.state !== 'choosing') return;
+      // One space: straight there, as for a pick.
+      if (p.result.ok && p.result.spaces.length === 1) return then(p.result.spaces[0]!);
+      this.overlay.announce(`Choose a space for ${what.toLowerCase()}.`);
+      void this.showPicker(then, () => this.stop());
+    });
   }
 
   private showNotice(error: HostError, retry?: () => void) {
     this.card?.remove();
+    this.progress?.cancel();
     const words = describeHostError(error);
     this.escapeStops();
     const card = noticeCard(words.title, words.detail, () => this.stop(), retry && error.code !== 'trial_ended' ? { label: 'Try again', run: () => {
@@ -422,11 +554,19 @@ export class Controller {
 
   // Saving ------------------------------------------------------------------
 
+  /** The progress card shows only if the save takes longer than half a second. */
   private startCard(parts: Part[]): ProgressCard {
-    this.card?.remove();
-    const card = new ProgressCard(parts, () => this.stop());
+    // A card on screen is replaced in place; one not shown yet just goes.
+    const shown = Boolean(this.card?.isConnected);
+    if (this.card && shown) this.overlay.fadeOut(this.card);
+    else this.progress?.cancel();
+    const card: ProgressCard = new ProgressCard(parts, () => {
+      // Closing an error ends the flow; closing a receipt only closes the toast.
+      if (card.el.getAttribute('data-state') !== 'saved') this.stop();
+    });
     this.card = card.el;
-    this.overlay.layer.append(card.el);
+    this.progress = card;
+    card.mountAfter(this.overlay.layer, shown ? 0 : 500);
     return card;
   }
 
@@ -450,8 +590,8 @@ export class Controller {
     });
   }
 
-  /** Sends saves one after another and shows the result. */
-  private async deliver(card: ProgressCard, builds: Built[], spaceName: string, onSaved?: () => void) {
+  /** Sends saves one after another and shows the receipt. */
+  private async deliver(card: ProgressCard, builds: Built[], spaceName: string, opts: DeliverOptions = {}) {
     // The site icon goes with every save; the app writes favicon.png and fills source.favicon.
     const favicon = await pageFavicon();
     if (favicon) {
@@ -466,13 +606,13 @@ export class Controller {
       const reply = await sendSave(built);
       if (!reply?.ok) {
         const error = reply?.error ?? { code: 'disconnected', message: 'No reply' };
-        if (error.code === 'no_space') return this.chooseNewSpace(card, builds.slice(done), onSaved);
+        if (error.code === 'no_space') return this.chooseNewSpace(card, builds.slice(done), opts);
         this.escapeStops();
         const words = describeHostError(error);
         card.error(words.title, words.detail, error.code === 'trial_ended' ? undefined : () => {
           card.el.remove();
           const retryCard = this.startCard([]);
-          void this.deliver(retryCard, builds.slice(done), spaceName, onSaved);
+          void this.deliver(retryCard, builds.slice(done), spaceName, opts);
         });
         this.overlay.announce(`Not saved. ${words.title}.`);
         return;
@@ -480,35 +620,52 @@ export class Controller {
       done++;
       card.setProgress(70 + (25 * done) / builds.length);
     }
-    const bytes = builds.reduce((sum, b) => sum + b.bytes + JSON.stringify(b.save).length, 0);
-    const parts = card.el.querySelectorAll('.cv-part').length || builds.length;
-    card.saved({ space: spaceName, parts, bytes, thumb: savedThumb(builds) });
+    // The free saves count goes down with each save.
+    const p = this.prefetch ? await this.prefetch : null;
+    if (p && p.freeSavesLeft !== undefined) p.freeSavesLeft = Math.max(0, p.freeSavesLeft - builds.length);
+    const left = p?.freeSavesLeft;
+    const thumb = card.saved({
+      space: spaceName,
+      parts: receiptParts(builds),
+      note: opts.note ?? freeSavesNote(left),
+      swatches: receiptSwatches(builds),
+      thumb: savedThumb(builds),
+      open: () => this.openSave(builds[0]!.save.id),
+      copy: () => copyText(builds.map((b) => copyForAI(b.save, { html: b.files.html, css: b.files.css, screenshot: false })).join('\n'), this.overlay.layer),
+    });
     this.overlay.announce(`Saved to ${spaceName}.`);
-    onSaved?.();
-    this.state = 'idle';
-    // Long enough to read the toast and see the thumbnail, then it fades.
-    await card.leave(2400);
-    // A new flow may have started while the card was leaving; leave it alone.
-    if (this.card === card.el) this.stop();
+    opts.onSaved?.();
+    // The picture lifts off the page and lands in the toast.
+    const preview = builds.find((b) => b.files.preview)?.files.preview;
+    if (thumb && preview && opts.from?.isConnected) liftAndLand(this.overlay.passive, preview, opts.from.getBoundingClientRect(), thumb);
+    if (opts.resume && left !== 0) this.resumePicking(opts.resume);
+    else this.settle();
+    await card.linger();
+    // A new flow may have started meanwhile; leave it alone.
+    if (this.card === card.el) {
+      this.card = null;
+      if (this.state === 'idle') this.stop();
+    }
   }
 
   /**
    * The space went away while saving: show the picker again with fresh spaces
    * and send the same saves, with the same ids, to the space chosen.
    */
-  private chooseNewSpace(card: ProgressCard, builds: Built[], onSaved?: () => void) {
+  private chooseNewSpace(card: ProgressCard, builds: Built[], opts: DeliverOptions) {
     card.el.remove();
     this.card = null;
     this.state = 'choosing';
     this.overlay.announce('That space is gone. Pick another space.');
-    this.showPicker(
-      null,
+    // Fresh spaces: the one that was there is gone.
+    this.prefetch = null;
+    void this.showPicker(
       (space) => {
         this.state = 'saving';
         for (const built of builds) built.save.space = space.folder;
         const retryCard = this.startCard([]);
         retryCard.setSubtitle(`to ${space.name}`);
-        void this.deliver(retryCard, builds, space.name, onSaved);
+        void this.deliver(retryCard, builds, space.name, opts);
       },
       () => this.stop(),
     );
@@ -518,8 +675,18 @@ export class Controller {
     this.state = 'saving';
     this.removeListeners();
     this.bar?.el.remove();
+    // Until a slow save shows its card, the outline says what is going on.
+    this.highlight?.setState(null, 'Saving…');
     const isMedia = mode === 'image' || mode === 'icon';
-    const title = titleFor(el, mode);
+    // Image mode keeps icons too: an SVG, or a small picture, is saved as an icon.
+    const kind = isMedia ? mediaKind(el) : null;
+    const title = titleFor(el, kind ?? mode);
+    const saved = (opts: { note?: string } = {}): DeliverOptions => ({
+      onSaved: () => this.highlight?.setState('saved', `Saved to ${space.name}`),
+      from: el,
+      resume: mode,
+      ...opts,
+    });
     const card = this.startCard([{ id: 'part', kind: isMedia ? 'image' : 'section', label: title }]);
     let current = card;
     card.setSubtitle(`to ${space.name}`);
@@ -550,8 +717,8 @@ export class Controller {
         }
         shot ??= await screenshotElement(el, this.shotOptions(card));
         // An image save also keeps the original file, as the page serves it.
-        const image = mode === 'image' ? await originalImageFile(el) : null;
-        built = buildImageSave({ kind: mode, space: space.folder, title, shot: okShot(shot), html, image, box: { width: r.width, height: r.height } });
+        const image = kind === 'image' ? await originalImageFile(el) : null;
+        built = buildImageSave({ kind: kind!, space: space.folder, title, shot: okShot(shot), html, image, box: { width: r.width, height: r.height } });
       } else {
         const scripted = mode === 'motion' ? watchScriptedMotion(el) : Promise.resolve(0);
         const capture = await captureSection(el, { kind: mode });
@@ -572,19 +739,24 @@ export class Controller {
         withParts.setProgress(30);
         withParts.partDone('fonts');
         withParts.partDone('colours');
-        withParts.partDone('motion');
+        // Motion mode on a part that does not move: saved, but as a section, and the card says so.
+        withParts.partDone('motion', undefined, mode === 'motion' && !motion ? 'info' : 'done');
         const shot = await screenshotElement(el, this.shotOptions(withParts));
         withParts.partDone('part');
-        const kind = mode === 'motion' && motion ? 'motion' : 'section';
-        built = buildPartSave({ kind, space: space.folder, capture, shot: okShot(shot), motion: kind === 'motion' ? motion : undefined });
-        await this.deliver(withParts, [built], space.name, () => this.highlight?.setState('saved', `Saved to ${space.name}`));
+        const saveKind = mode === 'motion' && motion ? 'motion' : 'section';
+        built = buildPartSave({ kind: saveKind, space: space.folder, capture, shot: okShot(shot), motion: saveKind === 'motion' ? motion : undefined });
+        await this.deliver(withParts, [built], space.name, saved(mode === 'motion' && !motion ? { note: 'Saved as a section: no motion found' } : {}));
         return;
       }
       card.partDone('part');
-      await this.deliver(card, [built], space.name, () => this.highlight?.setState('saved', `Saved to ${space.name}`));
+      await this.deliver(card, [built], space.name, saved());
     } catch (e) {
       this.escapeStops();
-      current.error('Could not read this part', e instanceof Error ? e.message : 'Try a smaller part of the page.');
+      // The details are for the console; the card says what to do.
+      console.warn('CreativeVault:', e);
+      if (e instanceof TabLeftError) {
+        current.error('Save stopped', 'You switched tabs while it was saving. Stay on this tab and try again.', () => void this.savePart(el, mode, space));
+      } else current.error('Couldn’t capture this part', 'Try a smaller part, or reload the page and try again.');
     }
   }
 
@@ -604,7 +776,9 @@ export class Controller {
       await this.deliver(card, [built], space.name);
     } catch (e) {
       this.escapeStops();
-      card.error('Could not read this page', e instanceof Error ? e.message : 'Try again in a moment.');
+      console.warn('CreativeVault:', e);
+      if (e instanceof TabLeftError) card.error('Save stopped', 'You switched tabs while it was saving. Stay on this tab and try again.', () => void this.savePage(space));
+      else card.error('Couldn’t capture this page', 'Reload the page and try again, or save one section of it.');
     }
   }
 
@@ -625,7 +799,9 @@ export class Controller {
       await this.deliver(card, [buildLinkSave(space.folder, okShot(shot), kind, title)], space.name);
     } catch (e) {
       this.escapeStops();
-      card.error('Could not save this page', e instanceof Error ? e.message : 'Try again in a moment.');
+      console.warn('CreativeVault:', e);
+      if (e instanceof TabLeftError) card.error('Save stopped', 'You switched tabs while it was saving. Stay on this tab and try again.', () => void this.saveLink(space));
+      else card.error('Couldn’t save this link', 'Reload the page and try again.');
     }
   }
 
@@ -646,19 +822,19 @@ export class Controller {
       { domain, favicon, fonts, colours, focus },
       (selection) => void this.saveFound(selection, domain),
       () => this.stop(),
+      (name) => this.createSpace(name),
     );
     this.panel = panel;
     this.overlay.layer.append(panel.el);
     this.overlay.announce(`Found ${plural(fonts.length, 'font')} and ${plural(colours.length, 'colour')} on ${domain}.`);
-    void (async () => {
-      const [result, preferred] = await Promise.all([this.loadSpaces(), lastSpace()]);
+    void this.prefetchSpaces().then(({ result, preferred }) => {
       if (this.panel !== panel) return;
       if (result.ok) panel.setSpaces(result.spaces, preferred);
       else {
         panel.setSpacesError('App not connected');
         this.showNotice(result.error, () => this.openFound(focus));
       }
-    })();
+    });
   }
 
   private async saveFound(selection: { fonts: ReturnType<typeof collectFonts>; colours: ReturnType<typeof collectColours>; space: Space }, domain: string) {
@@ -718,15 +894,51 @@ function savedThumb(builds: Built[]): SavedThumb {
   return favicon ? { kind: 'favicon', src: favicon } : null;
 }
 
+/** The user went to another tab during a capture. */
+class TabLeftError extends Error {}
+
 /** A screenshot to save, null when there is none; stops the save when the tab left the front. */
 function okShot(shot: ShotReply): ShotReply | null {
-  if (!shot.ok && shot.error === TAB_LEFT) throw new Error('You switched tabs while it was saving. Stay on this page and try again.');
+  if (!shot.ok && shot.error === TAB_LEFT) throw new TabLeftError('The tab left the front during the capture.');
   return shot.ok ? shot : null;
 }
 
+/** Image mode saves an SVG, or a picture up to 160 px, as an icon. Exported for tests. */
+export function mediaKind(el: Element): 'image' | 'icon' {
+  if (el instanceof SVGSVGElement) return 'icon';
+  const r = el.getBoundingClientRect();
+  return el.tagName === 'IMG' && r.width <= 160 && r.height <= 160 && r.width > 0 ? 'icon' : 'image';
+}
+
+/** Copies text: the async clipboard first, then a selected textarea in our own UI. */
+async function copyText(text: string, layer: HTMLElement): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // The page may not allow the async clipboard; fall back below.
+  }
+  const active = document.activeElement as HTMLElement | null;
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('aria-hidden', 'true');
+  Object.assign(area.style, { position: 'fixed', left: '-9999px', opacity: '0' });
+  layer.append(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  area.remove();
+  active?.focus?.({ preventScroll: true });
+  return ok;
+}
+
 function motionLabel(motion: { duration?: number; easing?: string; trigger?: string } | undefined): string {
-  if (!motion) return 'No CSS motion found';
-  if (motion.trigger === 'script' && motion.duration === undefined) return 'Motion runs in JavaScript';
+  if (!motion) return 'No animation found here';
+  if (motion.trigger === 'script' && motion.duration === undefined) return 'Animated by a script, timing can’t be read';
   const trigger = motion.trigger === 'hover' ? 'Hover animation' : motion.trigger === 'loop' ? 'Looping animation' : 'Animation';
   return `${trigger} · ${motion.duration} ms`;
 }

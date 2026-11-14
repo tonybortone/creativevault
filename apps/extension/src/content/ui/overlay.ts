@@ -1,7 +1,7 @@
 // One shadow root on the page holds everything CreativeVault draws, so page
 // CSS cannot touch it and it cannot touch the page.
 
-import { h, nextFrame } from '../../ui/dom';
+import { h, nextFrame, prefersReducedMotion } from '../../ui/dom';
 import { OVERLAY_CSS } from './styles';
 
 export class Overlay {
@@ -124,4 +124,32 @@ export class Overlay {
     this.passive.replaceChildren();
     this.layer.replaceChildren();
   }
+
+  /**
+   * Fades out what is on screen now (160 ms) and removes it. What a new flow
+   * adds meanwhile stays. When nothing is left and `idle()` says so, the
+   * overlay leaves the page.
+   */
+  fadeAway(idle: () => boolean) {
+    const nodes = [...this.passive.children, ...this.layer.children] as HTMLElement[];
+    for (const n of nodes) leaving(n, '');
+    window.setTimeout(() => {
+      for (const n of nodes) if (n.hasAttribute('data-closing')) n.remove();
+      if (!this.passive.children.length && !this.layer.children.length && idle()) this.unmount();
+    }, prefersReducedMotion() ? 120 : 160);
+  }
+
+  /** One element out: it fades and shrinks a little (160 ms), then goes. */
+  fadeOut(el: HTMLElement) {
+    leaving(el, 'shrink');
+    window.setTimeout(() => el.remove(), prefersReducedMotion() ? 120 : 160);
+  }
+}
+
+/** Marks UI on its way out: no longer part of the page's UI for queries or screen readers. */
+function leaving(el: HTMLElement, how: string) {
+  el.setAttribute('data-closing', how);
+  el.removeAttribute('data-testid');
+  el.setAttribute('aria-hidden', 'true');
+  el.removeAttribute('role');
 }

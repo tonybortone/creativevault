@@ -1,7 +1,7 @@
 // The capture flows on a real page, end to end: pick, Save to, native
 // messaging to the mock host, and what lands in the library folder.
 
-import { chmodSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
@@ -55,8 +55,12 @@ test.describe('capture', () => {
     await expect(card).toContainText('Saved to Inspiration');
     // The toast shows the real preview of what was saved.
     await expect(card.locator('.cv-saved-thumb img')).toHaveAttribute('src', /^data:image\/webp;base64,/);
-    // The overlay goes away after the save.
-    await expect(page.locator('[data-creativevault]')).toHaveCount(0, { timeout: 5000 });
+    // The receipt says what was kept, in the app's words, with Copy for AI and Open.
+    await expect(card.locator('.cv-sub')).toContainText('Code');
+    await expect(card.getByTestId('cv-copy-ai')).toBeVisible();
+    // Picking carries on for the next save: the bar is back, and the hint says how to stop.
+    await expect(page.getByTestId('cv-bar')).toBeVisible();
+    await expect(page.getByTestId('cv-label')).toContainText('Saved to Inspiration');
 
     const [item, ...rest] = readLibrary(library);
     expect(rest).toEqual([]);
@@ -198,6 +202,9 @@ test.describe('capture', () => {
     // A real label, and a clear button with a 24 px target, measured once the picker has risen in.
     await expect(picker.getByLabel('Save to space')).toBeFocused();
     await picker.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+    // Nothing to clear yet, so no clear button; it comes with the first letter.
+    await expect(picker.getByRole('button', { name: 'Clear search' })).toBeHidden();
+    await page.keyboard.type('I');
     const clear = await picker.getByRole('button', { name: 'Clear search' }).boundingBox();
     expect(clear!.width).toBeGreaterThanOrEqual(24);
     expect(clear!.height).toBeGreaterThanOrEqual(24);
@@ -571,7 +578,9 @@ test.describe('capture', () => {
       await page.bringToFront();
       await saveTo(page, 'Landing pages');
       await waitSaved(page);
-      await expect(page.locator('[data-creativevault]')).toHaveCount(0, { timeout: 5000 });
+      // The page works again as soon as it says Saved to: no shield left over it.
+      const top = await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.hasAttribute('data-creativevault') ?? false);
+      expect(top).toBe(false);
     }
     const [link, whole] = readLibrary(library);
     expectValid(link!.save);
@@ -656,15 +665,45 @@ test.describe('capture', () => {
   test.describe('with the free saves used', () => {
     test.use({ savesMade: 20 });
 
-    test('offers no Try again when the free saves are used', async ({ page, startPicker, library }) => {
+    test('says the free saves are used as picking starts, with no Try again', async ({ page, startPicker, library }) => {
+      await startPicker(page);
+      const notice = page.getByTestId('cv-notice');
+      await expect(notice).toContainText('free saves');
+      await expect(notice.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+      expect(readLibrary(library)).toEqual([]);
+    });
+  });
+
+  test('Open on the receipt asks the app to show the save', async ({ page, startPicker, library }) => {
+    test.skip(realHost, 'The mock host records what it was asked to open.');
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    const card = await waitSaved(page);
+    await card.getByTestId('cv-open').click();
+    const [item] = readLibrary(library);
+    await expect
+      .poll(() => (existsSync(join(library, '.mock', 'opened.jsonl')) ? readFileSync(join(library, '.mock', 'opened.jsonl'), 'utf8') : ''))
+      .toContain(`creativevault://save/${item!.save.id}`);
+  });
+
+  test.describe('with one space', () => {
+    test.use({ spaces: 'Inspiration:blue' });
+
+    test('a pick saves at once; Shift opens Save to, already filled', async ({ page, startPicker, library }) => {
       await startPicker(page);
       await page.locator('#hero h1').hover({ force: true });
       await page.keyboard.press('Enter');
-      await saveTo(page, 'Inspiration');
-      const card = page.getByTestId('cv-progress');
-      await expect(card).toContainText('Your free saves are used');
-      await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-      expect(readLibrary(library)).toEqual([]);
+      await waitSaved(page);
+      await expect(page.getByTestId('cv-space-picker')).toHaveCount(0);
+      expect(readLibrary(library)).toHaveLength(1);
+      // Shift asks where: the spaces are there at once, never a loading row.
+      await page.locator('#features').hover({ force: true });
+      await page.keyboard.press('Shift+Enter');
+      const picker = page.getByTestId('cv-space-picker');
+      await expect(picker.getByRole('option')).toHaveText([/Inspiration/]);
+      await expect(picker).not.toContainText('Loading');
     });
   });
 
