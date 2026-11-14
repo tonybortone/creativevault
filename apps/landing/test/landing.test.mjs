@@ -30,7 +30,7 @@ test("no em or en dashes anywhere in the copy or comments", () => {
 
 test("UI code uses tokens, not raw hex colours, outside the documented exceptions", () => {
   // Exceptions: brand art (app icon gradient) and sample content (the palettes shown in pictures).
-  const allowed = ["app-icon.tsx", "hero-sentence.tsx", "your-ai.tsx", "globals.css", "layout.tsx", "icon.svg"];
+  const allowed = ["app-icon.tsx", "hero-sentence.tsx", "your-ai.tsx", "save-previews.tsx", "globals.css", "layout.tsx", "icon.svg"];
   const offenders = SOURCES.filter((f) => /\.tsx$/.test(f) && !allowed.includes(path.basename(f))).filter((f) =>
     /#[0-9a-fA-F]{6}\b/.test(readFileSync(f, "utf8")),
   );
