@@ -2,7 +2,7 @@
 // so it gets its own tests: framing, the library it writes, and the process.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSave, saveFolderName as coreFolderName, slugify as coreSlugify } from '@creativevault/core';
@@ -34,7 +34,7 @@ describe('framing', () => {
 
 describe('mock library', () => {
   it('names folders exactly like packages/core', () => {
-    for (const title of ['Linear hero', 'Café & Co', '', 'x'.repeat(90), 'Ünïcödé — test']) {
+    for (const title of ['Linear hero', 'Café & Co', '', 'x'.repeat(90), 'Ünïcödé — test', 'Brand, DesignCheer']) {
       const id = '01JD8ZQ4X8ABCDEFGHJKMNPQRS';
       const createdAt = new Date(2026, 10, 13);
       expect(saveFolderName({ title, id, createdAt })).toBe(coreFolderName({ title, id, createdAt }));
@@ -79,13 +79,62 @@ describe('mock library', () => {
     const save = (space = 'inspiration') => createSave({ kind: 'link', title: 'L', url: 'https://example.com', space });
     expect(call(lib, { type: 'save', save: save('nope'), files: {} })).toMatchObject({ ok: false, error: { code: 'no_space' } });
     expect(call(lib, { type: 'save', save: save('../escape'), files: {} })).toMatchObject({ ok: false, error: { code: 'no_space' } });
-    expect(call(lib, { type: 'save', save: save(), files: { html: 'x'.repeat(4 * 1024 * 1024 + 1) } })).toMatchObject({ ok: false, error: { code: 'too_big' } });
+    // 50 MB in all, as the Swift host; a 4 MB stylesheet is fine.
+    const big = 'x'.repeat(26 * 1024 * 1024);
+    expect(call(lib, { type: 'save', save: save(), files: { html: big, css: big } })).toMatchObject({ ok: false, error: { code: 'too_big' } });
     expect(call(lib, { type: 'save', save: save(), files: {} })).toMatchObject({ ok: true });
     expect(call(lib, { type: 'save', save: save(), files: {} })).toMatchObject({ ok: false, error: { code: 'trial_ended' } });
     mkdirSync(lib.mockDir, { recursive: true });
     writeFileSync(join(lib.mockDir, 'fail'), 'write_failed\n');
     expect(call(lib, { type: 'save', save: save(), files: {} })).toMatchObject({ ok: false, error: { code: 'write_failed' } });
     expect(call(lib, { type: 'nope' })).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    expect(call(lib, {})).toMatchObject({ ok: false, error: { code: 'bad_request', message: 'The message has no type.' } });
+  });
+
+  it('follows the Swift host: schema errors, half emoji, folder names', () => {
+    const lib = new MockLibrary(temp(), { spaces: [{ name: 'Inspiration' }] });
+    const base = createSave({ kind: 'link', title: 'Linear hero', url: 'https://linear.app', space: 'inspiration', now: new Date(2026, 10, 13, 9) });
+    expect(call(lib, { type: 'save', save: { ...base, source: { ...base.source, domain: '' } }, files: {} })).toMatchObject({ error: { code: 'bad_request' } });
+    expect(call(lib, { type: 'save', save: { ...base, title: 'x'.repeat(201) }, files: {} })).toMatchObject({ error: { code: 'bad_request' } });
+    expect(call(lib, { type: 'save', save: { ...base, title: `${'😀'.repeat(3)}\ud83d` }, files: {} })).toMatchObject({
+      error: { code: 'bad_request', message: 'The message is not a JSON object.' },
+    });
+    const reply = call(lib, { type: 'save', save: base, files: {} });
+    expect(reply.path).toBe(`spaces/inspiration/2026-11-13-linear-hero-${base.id.toUpperCase()}`);
+  });
+
+  it('counts saves ever made, and a retry with the same id counts nothing', () => {
+    const lib = new MockLibrary(temp(), { freeSaves: 2, spaces: parseSpaces('One,Two') });
+    const first = createSave({ kind: 'link', title: 'A', url: 'https://a.com', space: 'one' });
+    const reply = call(lib, { type: 'save', save: first, files: {} });
+    expect(call(lib, { type: 'save', save: first, files: {} })).toEqual(reply);
+    expect(call(lib, { type: 'ping' }).freeSavesLeft).toBe(1);
+    // Deleting the save gives nothing back.
+    rmSync(join(lib.root, reply.path), { recursive: true });
+    expect(call(lib, { type: 'ping' }).freeSavesLeft).toBe(1);
+    // The same id in another space is a new save (docs/messaging.md, open point).
+    expect(call(lib, { type: 'save', save: { ...first, space: 'two' }, files: {} })).toMatchObject({ ok: true, path: expect.stringContaining('spaces/two/') });
+    expect(call(lib, { type: 'ping' }).freeSavesLeft).toBe(0);
+    // The retry check comes before the trial check.
+    expect(call(lib, { type: 'save', save: { ...first, space: 'two' }, files: {} })).toMatchObject({ ok: true });
+    expect(call(lib, { type: 'save', save: createSave({ kind: 'link', title: 'B', url: 'https://b.com', space: 'one' }), files: {} })).toMatchObject({
+      error: { code: 'trial_ended' },
+    });
+  });
+
+  it('answers library_missing until the library folder exists, and pings anyway', () => {
+    const root = join(temp(), 'not-chosen-yet');
+    const lib = new MockLibrary(root);
+    const save = createSave({ kind: 'link', title: 'A', url: 'https://a.com', space: 'one' });
+    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 20 });
+    expect(call(lib, { type: 'listSpaces' })).toMatchObject({ ok: false, error: { code: 'library_missing' } });
+    expect(call(lib, { type: 'save', save, files: {} })).toMatchObject({ ok: false, error: { code: 'library_missing' } });
+    lib.log({ note: 'never creates the library' });
+    expect(existsSync(root)).toBe(false);
+  });
+
+  it('leaves out freeSavesLeft once licensed', () => {
+    expect(call(new MockLibrary(temp(), { licensed: true }), { type: 'ping' })).toEqual({ ok: true, version: '1' });
   });
 });
 

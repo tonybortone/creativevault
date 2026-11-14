@@ -1,26 +1,34 @@
 // Folder rules from docs/spec.md section 1.
 //
-//   spaces/<space folder>/<yyyy-mm-dd>-<slug>-<short id>/save.json
+//   spaces/<space folder>/<yyyy-mm-dd>-<slug>-<ID>/save.json
 //
-// Save folder names start with the date and a slug, then a short unique id,
-// so they sort well in Finder.
+// Save folder names start with the date and a slug, then the whole id in
+// upper case, so they sort well in Finder. The same rules as the Mac app
+// (apps/mac/Sources/CreativeVaultCore/Services/FolderNames.swift).
 
 const MAX_SLUG = 48;
-const SHORT_ID = 10;
+const MAX_ID = 32;
 
-/** Lower case, ASCII letters and digits joined by single hyphens. */
+/**
+ * Lower case ASCII letters and digits joined by single hyphens. Accents are
+ * dropped ("Café Über" is "cafe-uber"), anything else is a separator, and a
+ * long slug is cut at the limit with no hyphen left at the end.
+ */
 export function slugify(text: string, max: number = MAX_SLUG): string {
-  const slug = text
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  if (slug.length <= max) return slug;
-  const cut = slug.slice(0, max);
-  const lastHyphen = cut.lastIndexOf('-');
-  return (lastHyphen > max / 2 ? cut.slice(0, lastHyphen) : cut).replace(/-+$/, '');
+  const folded = text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  let slug = '';
+  let separated = true;
+  for (const ch of folded) {
+    if (/^[a-z0-9]$/.test(ch)) {
+      slug += ch;
+      separated = false;
+    } else if (!separated) {
+      slug += '-';
+      separated = true;
+    }
+  }
+  slug = slug.replace(/-+$/, '');
+  return slug.length > max ? slug.slice(0, max).replace(/-+$/, '') : slug;
 }
 
 /** yyyy-mm-dd in the local time zone of the date given. */
@@ -33,7 +41,7 @@ export function localDate(date: Date): string {
 
 export function saveFolderName(input: { title: string; id: string; createdAt: Date }): string {
   const slug = slugify(input.title) || 'save';
-  return `${localDate(input.createdAt)}-${slug}-${input.id.slice(-SHORT_ID).toLowerCase()}`;
+  return `${localDate(input.createdAt)}-${slug}-${slugify(input.id, MAX_ID).toUpperCase()}`;
 }
 
 /** Space folder name from a space name, for example "Web pages" to "web-pages". */

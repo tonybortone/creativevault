@@ -65,25 +65,28 @@ describe('ulid', () => {
 });
 
 describe('folders', () => {
-  it('slugifies titles', () => {
-    expect(slugify('Linear hero: Plan & build')).toBe('linear-hero-plan-and-build');
+  // The same names as FolderNames.swift in the Mac app.
+  it('slugifies titles like the Mac app', () => {
+    expect(slugify('Linear hero: Plan & build')).toBe('linear-hero-plan-build');
+    expect(slugify('Brand, DesignCheer')).toBe('brand-designcheer');
+    expect(slugify('Café Über')).toBe('cafe-uber');
     expect(slugify('Café Crème Brûlée')).toBe('cafe-creme-brulee');
     expect(slugify('   ---   ')).toBe('');
   });
 
-  it('cuts long slugs on a word', () => {
+  it('cuts long slugs at the limit with no hyphen at the end', () => {
     const slug = slugify('one two three four five six seven eight nine ten eleven twelve');
-    expect(slug.length).toBeLessThanOrEqual(48);
-    expect(slug.endsWith('-')).toBe(false);
+    expect(slug).toBe('one-two-three-four-five-six-seven-eight-nine-ten');
+    expect(slugify('abcdefghij '.repeat(6))).toBe('abcdefghij-abcdefghij-abcdefghij-abcdefghij-abcd');
   });
 
-  it('names save folders by date, slug and short id', () => {
+  it('names save folders by date, slug and the whole id in upper case', () => {
     const name = saveFolderName({ title: 'Linear hero', id: '01JD8ZQ4X8ABCDEFGHJKMNPQRS', createdAt: new Date(2026, 10, 13, 9) });
-    expect(name).toBe('2026-11-13-linear-hero-ghjkmnpqrs');
+    expect(name).toBe('2026-11-13-linear-hero-01JD8ZQ4X8ABCDEFGHJKMNPQRS');
   });
 
   it('falls back when the title has no letters', () => {
-    expect(saveFolderName({ title: '✨', id: '01JD8ZQ4X8ABCDEFGHJKMNPQRS', createdAt: new Date(2026, 0, 2) })).toBe('2026-01-02-save-ghjkmnpqrs');
+    expect(saveFolderName({ title: '✨', id: '01JD8ZQ4X8ABCDEFGHJKMNPQRS', createdAt: new Date(2026, 0, 2) })).toBe('2026-01-02-save-01JD8ZQ4X8ABCDEFGHJKMNPQRS');
     expect(spaceFolderName('Brand moodboard')).toBe('brand-moodboard');
     expect(spaceFolderName('!!!')).toBe('space');
   });

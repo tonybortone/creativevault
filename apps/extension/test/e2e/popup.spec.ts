@@ -1,5 +1,6 @@
 // The toolbar popup: ready, app missing, Can't capture, and the first run.
 
+import { existsSync, rmSync } from 'node:fs';
 import { test, expect, readLibrary } from './fixtures';
 
 test.describe('popup', () => {
@@ -70,6 +71,24 @@ test.describe('first run', () => {
     await page.getByTestId('cv-try').click();
     await expect(page.getByTestId('cv-bar')).toBeVisible();
     expect(await worker.evaluate(() => chrome.storage.local.get('firstRunDone'))).toEqual({ firstRunDone: true });
+  });
+});
+
+test.describe('before setup chose a library', () => {
+  test('says to finish setup in the app, not that a space is gone', async ({ page, server, startPicker, library, openPopup }) => {
+    rmSync(library, { recursive: true, force: true });
+    await page.goto(`${server.origin}/landing.html`);
+    const popup = await openPopup(page);
+    // ping answers even before a library is chosen.
+    await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
+    await popup.close();
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Enter');
+    const notice = page.getByTestId('cv-notice');
+    await expect(notice).toContainText('Finish setup in the CreativeVault app');
+    await expect(notice).not.toContainText('space is gone');
+    expect(existsSync(library)).toBe(false);
   });
 });
 
