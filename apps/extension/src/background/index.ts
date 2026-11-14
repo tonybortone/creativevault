@@ -8,7 +8,7 @@ import { PICKER_COMMAND, pickerShortcut } from '../shared/shortcut';
 import { getSettings, setSettings } from '../shared/storage';
 import { NativeHost } from './native';
 import { checkSave, senderAllowed } from './senders';
-import { beginStitch, cancelStitch, endStitch, fetchFavicon, fetchImage, fetchOriginal, singleShot, stitchPart } from './screenshot';
+import { beginStitch, cancelStitch, endStitch, fetchFavicon, fetchImage, fetchOriginal, singleShot, stitchPart, viewShot } from './screenshot';
 
 const host = new NativeHost();
 
@@ -96,10 +96,13 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
     }
     case 'shot:single':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
-      return singleShot(tab.id, tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii);
+      return singleShot(tab.id, tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii, message.view);
+    case 'shot:view':
+      if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
+      return viewShot(tab.id, tab.windowId);
     case 'shot:begin':
       if (!tab?.id) return Promise.resolve({ ok: false });
-      beginStitch(tab.id, message.width, message.height, message.dpr, { radii: message.radii, previewHeight: message.previewHeight });
+      beginStitch(tab.id, message.width, message.height, message.dpr, { radii: message.radii, previewHeight: message.previewHeight, whole: message.whole });
       return Promise.resolve({ ok: true });
     case 'shot:part':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });

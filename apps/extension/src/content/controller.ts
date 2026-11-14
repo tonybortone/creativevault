@@ -13,7 +13,7 @@ import { pageFavicon } from './favicon';
 import { collectFontFiles } from './fontFiles';
 import { originalImageFile, originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
 import { linkKind } from '../shared/pagePicture';
-import { screenshotElement, screenshotViewport } from './screenshot';
+import { screenshotElement, screenshotView, screenshotViewport } from './screenshot';
 import { CaptureBar, type BarItem } from './ui/captureBar';
 import { FoundPanel } from './ui/foundPanel';
 import { Highlight } from './ui/highlight';
@@ -541,6 +541,12 @@ export class Controller {
           }
         } else {
           shot = await originalImageShot(el);
+        }
+        if (shot?.ok) {
+          // The preview came from the file: screenshot.png is the page around it, with its box.
+          const view = await screenshotView(el, this.shotOptions(card));
+          if (view.ok) shot = { ...shot, ...(view.screenshot ? { screenshot: view.screenshot } : {}), bytes: shot.bytes + view.bytes, box: view.box };
+          else okShot(view);
         }
         shot ??= await screenshotElement(el, this.shotOptions(card));
         // An image save also keeps the original file, as the page serves it.

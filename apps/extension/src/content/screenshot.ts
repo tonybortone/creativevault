@@ -1,8 +1,13 @@
 // Content side of screenshots: scrolls the part into view, hides our UI,
 // asks the background to capture, and stitches tall parts screen by screen.
+//
+// A part gives two images and a box. preview.webp is the element alone,
+// without the fixed headers or banners that cover it. screenshot.png is the
+// visible tab as it was at that moment, headers and all, and the box says
+// where the element is on it (SaveBox), so the app can outline it there.
 
-import { centredClip, cornerRadii, expandRect, noInsets, shadowExtents, symmetric, type Insets } from '../shared/crop';
-import { TAB_LEFT, type Corners, type Rect, type ShotReply, type ToBackground } from '../shared/messages';
+import { centredClip, cornerRadii, expandRect, noInsets, overlaps, shadowExtents, symmetric, type Insets } from '../shared/crop';
+import { TAB_LEFT, type Corners, type PlacedBox, type Rect, type ShotReply, type ToBackground, type ViewReply } from '../shared/messages';
 import { nextFrame, wait } from '../ui/dom';
 
 const MAX_HEIGHT = 12000; // CSS pixels; taller parts are cut at this height.
@@ -35,6 +40,31 @@ function floatingElements(part: Element, wholePage: boolean): HTMLElement[] {
     if (pos === 'fixed' || pos === 'sticky') out.push(el);
   }
   return out;
+}
+
+/** Where the element is in the window now, which is where it is on a capture taken now (SaveBox). */
+export function placeOnView(el: Element): PlacedBox {
+  const r = el.getBoundingClientRect();
+  return {
+    x: r.left,
+    y: r.top,
+    width: r.width,
+    height: r.height,
+    scrollX: window.scrollX,
+    scrollY: window.scrollY,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  };
+}
+
+/** Fixed or sticky elements that are painted over this area of the window. */
+function covering(floating: HTMLElement[], area: Rect): HTMLElement[] {
+  return floating.filter((f) => {
+    const cs = getComputedStyle(f);
+    if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) return false;
+    const r = f.getBoundingClientRect();
+    return overlaps({ x: r.left, y: r.top, width: r.width, height: r.height }, area);
+  });
 }
 
 export interface ShotOptions {
@@ -95,17 +125,17 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
   };
   document.addEventListener('visibilitychange', onVisibility);
 
+  /** The visible tab as it is now, with the box of the element on it. */
+  const view = async (): Promise<{ screenshot?: string; bytes: number; box: PlacedBox } | typeof TAB_LEFT> => {
+    const box = placeOnView(el);
+    const reply = await send<ViewReply>({ type: 'shot:view' });
+    if (!reply.ok && reply.error === TAB_LEFT) return TAB_LEFT;
+    return reply.ok ? { screenshot: reply.screenshot, bytes: reply.bytes, box } : { bytes: 0, box };
+  };
+
   await options.hide();
   try {
-    // A fixed or sticky site header would sit over the top of the part.
-    // The whole page keeps it once, in its first screen, like a visitor sees it.
-    if (!wholePage) {
-      hideFloating();
-      // Let the page paint without them before the first capture.
-      await nextFrame();
-      await nextFrame();
-    }
-    if (height <= vh) {
+    if (!wholePage && height <= vh) {
       const r0 = boxOf();
       // Off to a side: bring it in, centred, when the page scrolls that way.
       const b0 = borderBox();
@@ -115,17 +145,51 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
         scrollToY(Math.max(0, docTop - Math.max(0, (vh - height) / 2)), left);
         await settle();
       }
-      const clip = centredClip(borderBox(), pad, { width: vw, height: vh });
       options.onProgress?.(1);
-      return await send<ShotReply>({ type: 'shot:single', clip, dpr: window.devicePixelRatio, viewportWidth: vw, radii });
+      const clip = () => centredClip(borderBox(), pad, { width: vw, height: vh });
+      const box = placeOnView(el);
+      // Nothing fixed over the part: one capture is both the screenshot and the preview.
+      if (!covering(floatingElements(el, false), boxOf()).length) {
+        const shot = await send<ShotReply>({ type: 'shot:single', clip: clip(), dpr: window.devicePixelRatio, viewportWidth: vw, radii, view: true });
+        return shot.ok ? { ...shot, box } : shot;
+      }
+      // A fixed or sticky header over the part: the screenshot shows the page
+      // as it is, then the preview is taken without it.
+      const page = await view();
+      if (page === TAB_LEFT || left) return { ok: false, error: TAB_LEFT };
+      hideFloating();
+      // Let the page paint without them before the capture.
+      await nextFrame();
+      await nextFrame();
+      const shot = await send<ShotReply>({ type: 'shot:single', clip: clip(), dpr: window.devicePixelRatio, viewportWidth: vw, radii });
+      return shot.ok ? { ...shot, screenshot: page.screenshot, bytes: shot.bytes + page.bytes, box: page.box } : shot;
+    }
+
+    // A part taller than the window: the screenshot shows its top, as the
+    // stitch starts there, unless some of it is in view already.
+    let page: Awaited<ReturnType<typeof view>> | null = null;
+    if (!wholePage) {
+      const r0 = boxOf();
+      if (r0.y >= vh || r0.y + r0.height <= 0) {
+        scrollToY(docTop);
+        await settle();
+      }
+      page = await view();
+      if (page === TAB_LEFT) return { ok: false, error: TAB_LEFT };
+      // A fixed or sticky site header would sit over the part in every slice.
+      hideFloating();
+      await nextFrame();
+      await nextFrame();
     }
 
     // Across, the same centred cut as a part that fits; down, the stitch covers it all.
     const across = centredClip(borderBox(), pad, { width: vw, height: vh });
-    const left = across.x;
+    // Not called left: that name is the "went to another tab" flag the loop checks.
+    const clipX = across.x;
     const width = across.width;
-    // A whole page previews its first screen, like a visitor first sees it.
-    await send({ type: 'shot:begin', width, height, dpr: window.devicePixelRatio, radii, previewHeight: wholePage ? vh : undefined });
+    // A whole page previews its first screen, like a visitor first sees it,
+    // and keeps the stitched page as its screenshot.
+    await send({ type: 'shot:begin', width, height, dpr: window.devicePixelRatio, radii, previewHeight: wholePage ? vh : undefined, whole: wholePage });
     stitching = true;
     let y = 0;
     let first = true;
@@ -140,7 +204,7 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       if (sliceHeight <= 0) break;
       const part = await send<{ ok: boolean; error?: string }>({
         type: 'shot:part',
-        clip: { x: left, y: viewTop, width, height: sliceHeight },
+        clip: { x: clipX, y: viewTop, width, height: sliceHeight },
         destY: y,
         viewportWidth: vw,
       });
@@ -149,11 +213,14 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       options.onProgress?.(y / height);
       if (first) {
         first = false;
+        // The whole page keeps its header once, in its first screen, like a visitor sees it.
         if (wholePage) hideFloating();
       }
     }
     stitching = false;
-    return await send<ShotReply>({ type: 'shot:end' });
+    const shot = await send<ShotReply>({ type: 'shot:end' });
+    if (!shot.ok || !page) return shot;
+    return { ...shot, ...(page.screenshot ? { screenshot: page.screenshot, bytes: shot.bytes + page.bytes } : {}), box: page.box };
   } finally {
     document.removeEventListener('visibilitychange', onVisibility);
     // A failed slice still ends the stitch, so the worker drops its large canvas.
@@ -162,6 +229,31 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       if (h.value) h.el.style.setProperty('visibility', h.value, h.priority);
       else h.el.style.removeProperty('visibility');
     }
+    window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
+    options.show();
+  }
+}
+
+/**
+ * The visible tab with the element in it, for screenshot.png and the box,
+ * when the preview comes from a file (an image's original, an icon's SVG).
+ */
+export async function screenshotView(el: Element, options: ShotOptions): Promise<{ ok: true; screenshot?: string; bytes: number; box: PlacedBox } | { ok: false; error: string }> {
+  const startX = window.scrollX;
+  const startY = window.scrollY;
+  await options.hide();
+  try {
+    const r = el.getBoundingClientRect();
+    // Picked a moment ago, so normally in view; if the page moved it away, bring it back.
+    if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) {
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' as ScrollBehavior });
+      await settle();
+    }
+    const box = placeOnView(el);
+    const reply = await send<ViewReply>({ type: 'shot:view' });
+    if (!reply.ok) return reply.error === TAB_LEFT ? reply : { ok: true, bytes: 0, box };
+    return { ok: true, screenshot: reply.screenshot, bytes: reply.bytes, box };
+  } finally {
     window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
     options.show();
   }

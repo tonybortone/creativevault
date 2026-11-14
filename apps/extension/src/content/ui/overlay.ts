@@ -98,15 +98,26 @@ export class Overlay {
     return document.elementsFromPoint(x, y).filter((el) => el !== this.host);
   }
 
-  /** Hides everything for a screenshot and waits until the page repainted. */
+  /**
+   * Hides our UI for a screenshot and waits until the page repainted. The
+   * shield stays: it is transparent, and while it covers the page the
+   * element under the pointer never shows its hover state in the capture.
+   */
   async hideForShot(): Promise<void> {
-    this.host.style.setProperty('visibility', 'hidden', 'important');
+    // Opacity as well: a child that sets visibility: visible would still show.
+    for (const layer of [this.passive, this.layer]) {
+      layer.style.setProperty('visibility', 'hidden', 'important');
+      layer.style.setProperty('opacity', '0', 'important');
+    }
     await nextFrame();
     await nextFrame();
   }
 
   showAfterShot() {
-    this.host.style.setProperty('visibility', 'visible', 'important');
+    for (const layer of [this.passive, this.layer]) {
+      layer.style.removeProperty('visibility');
+      layer.style.removeProperty('opacity');
+    }
   }
 
   clear() {

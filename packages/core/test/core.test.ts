@@ -200,6 +200,17 @@ describe('save', () => {
     expect(validateSave(save)).toEqual([]);
   });
 
+  it('keeps where a part was on screenshot.png, in whole CSS pixels', () => {
+    const placed = { x: -12.4, y: 140.6, width: 640.2, height: 420.5, scrollX: 0, scrollY: 1840.3, viewportWidth: 1440, viewportHeight: 900 };
+    const save = createSave({ kind: 'section', title: 'x', url: 'https://x.com', space: 'a', now, box: placed });
+    expect(save.box).toEqual({ width: 640, height: 421, x: -12, y: 141, scrollX: 0, scrollY: 1840, viewportWidth: 1440, viewportHeight: 900 });
+    expect(validateSave(save)).toEqual([]);
+    // Half a placement is no placement: the app could not outline it.
+    const partial = createSave({ kind: 'section', title: 'x', url: 'https://x.com', space: 'a', now, box: { width: 10, height: 10, x: 5, y: 5 } });
+    expect(partial.box).toEqual({ width: 10, height: 10 });
+    expect(validateSave({ ...save, box: { ...save.box, x: '12' } })).toEqual([{ path: 'box.x', message: 'must be a number' }]);
+  });
+
   it('cleans long titles to the schema limit', () => {
     const long = 'word '.repeat(80);
     const t = cleanTitle(long);

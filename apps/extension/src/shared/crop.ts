@@ -67,6 +67,11 @@ export function shadowExtents(boxShadow: string | null | undefined): Insets {
   return out;
 }
 
+/** True when two rectangles share at least one pixel of area. */
+export function overlaps(a: Rect, b: Rect): boolean {
+  return a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0 && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
 /** The border box grown by the shadow reach. */
 export function expandRect(rect: Rect, by: Insets): Rect {
   return { x: rect.x - by.left, y: rect.y - by.top, width: rect.width + by.left + by.right, height: rect.height + by.top + by.bottom };

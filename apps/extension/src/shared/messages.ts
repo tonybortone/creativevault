@@ -28,8 +28,12 @@ export type ToBackground =
   | { type: 'host:ping' }
   | { type: 'host:spaces' }
   | { type: 'host:save'; save: Save; files: SaveFilesPayload }
-  | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number; radii?: Corners }
-  | { type: 'shot:begin'; width: number; height: number; dpr: number; radii?: Corners; previewHeight?: number }
+  /** view: also send the whole visible tab as the screenshot (screenshot.png). */
+  | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number; radii?: Corners; view?: boolean }
+  /** The visible tab alone, for screenshot.png. */
+  | { type: 'shot:view' }
+  /** whole: the whole page, which keeps the stitched image as its screenshot. */
+  | { type: 'shot:begin'; width: number; height: number; dpr: number; radii?: Corners; previewHeight?: number; whole?: boolean }
   | { type: 'image:fetch'; url: string }
   | { type: 'image:original'; url: string }
   | { type: 'favicon:fetch'; urls: string[] }
@@ -47,14 +51,35 @@ export type ToContent =
 
 export interface ShotResult {
   ok: true;
-  /** data:image/png;base64 */
-  screenshot: string;
-  /** data:image/webp;base64, the same image at most 2400 px on the long side */
+  /**
+   * data:image/png;base64 for screenshot.png: the visible tab when the part
+   * was captured (the whole page for a page save). Absent when the capture
+   * has no page around it, such as a picture read from its file.
+   */
+  screenshot?: string;
+  /** data:image/webp;base64, the element alone, at most 2400 px on the long side */
   preview: string;
   bytes: number;
   width: number;
   height: number;
+  /** Where the element is on the screenshot, added by the content script (SaveBox). */
+  box?: PlacedBox;
 }
+
+/** The SaveBox of a part: its border box on screenshot.png, the scroll and the area shown, in CSS pixels. */
+export interface PlacedBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scrollX: number;
+  scrollY: number;
+  viewportWidth: number;
+  viewportHeight: number;
+}
+
+/** The visible tab, as a PNG data URL. */
+export type ViewReply = { ok: true; screenshot: string; bytes: number } | { ok: false; error: string };
 
 export type ShotReply = ShotResult | { ok: false; error: string };
 

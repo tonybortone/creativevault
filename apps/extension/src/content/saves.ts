@@ -50,7 +50,7 @@ export function buildPartSave(input: {
 }): Built {
   const files: SaveFilesPayload = { html: input.capture.html, css: input.capture.css };
   if (input.shot?.ok) {
-    files.screenshot = input.shot.screenshot;
+    if (input.shot.screenshot) files.screenshot = input.shot.screenshot;
     files.preview = input.shot.preview;
   }
   const save = createSave({
@@ -59,7 +59,8 @@ export function buildPartSave(input: {
     ...pageInfo(),
     space: input.space,
     files: fileList(files),
-    box: input.capture.box,
+    // Where it is on screenshot.png when there is one, else its size.
+    box: (input.shot?.ok && input.shot.box) || input.capture.box,
     fonts: toFonts(input.capture.fonts),
     colours: toColours(input.capture.colours.slice(0, 8)),
     motion: input.motion,
@@ -80,11 +81,12 @@ export function buildImageSave(input: {
   const files: SaveFilesPayload = {};
   if (input.kind === 'image' && input.image) files.image = input.image;
   if (input.shot?.ok) {
-    files.screenshot = input.shot.screenshot;
+    if (input.shot.screenshot) files.screenshot = input.shot.screenshot;
     files.preview = input.shot.preview;
   }
   if (input.html) files.html = input.html;
-  const save = createSave({ kind: input.kind, title: input.title, ...pageInfo(), space: input.space, files: fileList(files), box: input.box });
+  const box = (input.shot?.ok && input.shot.box) || input.box;
+  const save = createSave({ kind: input.kind, title: input.title, ...pageInfo(), space: input.space, files: fileList(files), box });
   return { save, files, bytes: sizeOf(files) };
 }
 
@@ -115,7 +117,8 @@ export function buildColoursSave(space: string, colours: PaletteEntry[], domain:
 export function buildPageSave(input: { space: string; html: string; css: string; shot: ShotReply | null; fonts: FontEntry[]; colours: PaletteEntry[] }): Built {
   const files: SaveFilesPayload = { html: input.html, css: input.css };
   if (input.shot?.ok) {
-    files.screenshot = input.shot.screenshot;
+    // The whole page, stitched; its box is the page's size.
+    if (input.shot.screenshot) files.screenshot = input.shot.screenshot;
     files.preview = input.shot.preview;
   }
   const save = createSave({

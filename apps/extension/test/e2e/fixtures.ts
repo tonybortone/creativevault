@@ -111,6 +111,26 @@ export function pngSize(path: string): { width: number; height: number } {
   return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
 }
 
+/**
+ * screenshot.png is the visible page when the part was saved, and save.box
+ * places the part on it (SaveBox): its page position is x + scrollX and
+ * y + scrollY, and the image is the window at the capture's scale.
+ */
+export async function expectPlaced(page: Page, item: SavedItem, selector: string) {
+  const part = await page.locator(selector).evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio };
+  });
+  const box = item.save.box;
+  expect(box).toMatchObject({ width: Math.round(part.width), height: Math.round(part.height), viewportWidth: part.vw, viewportHeight: part.vh });
+  expect(Math.abs(box.x + box.scrollX - part.x), `${selector} across the page`).toBeLessThanOrEqual(1);
+  expect(Math.abs(box.y + box.scrollY - part.y), `${selector} down the page`).toBeLessThanOrEqual(1);
+  const png = pngSize(join(item.dir, 'screenshot.png'));
+  expect(Math.abs(png.width - part.vw * part.dpr)).toBeLessThanOrEqual(2);
+  expect(Math.abs(png.height - part.vh * part.dpr)).toBeLessThanOrEqual(2);
+  return { box, png, dpr: part.dpr };
+}
+
 /** Spaces the test library starts with. Test data only, never in the build. */
 export const TEST_SPACES = 'Inspiration:blue,Brand moodboard:pink,Landing pages:green';
 

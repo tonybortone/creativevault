@@ -51,7 +51,7 @@ if (!window.__creativevault) {
                 ? {
                     width: shot.width,
                     height: shot.height,
-                    pngBytes: base64Bytes(shot.screenshot),
+                    pngBytes: shot.screenshot ? base64Bytes(shot.screenshot) : 0,
                     webpBytes: base64Bytes(shot.preview),
                     screenshot: message.withImages ? shot.screenshot : undefined,
                   }
