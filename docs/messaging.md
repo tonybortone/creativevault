@@ -53,7 +53,9 @@ Checks that the app is installed and which contract version it speaks. The exten
 { "ok": true, "version": "1", "freeSavesLeft": 7 }
 ```
 
-`freeSavesLeft` is optional: the number of free saves left while there is no licence. Leave it out once a licence is active. The extension shows it in the popup when it is there.
+`freeSavesLeft` is optional: an integer, the number of free saves left while there is no licence. The app leaves it out once a licence is active. The extension shows it in the popup when it is there.
+
+`ping` always succeeds when the app is installed, even before a library is chosen.
 
 ### listSpaces
 
@@ -62,6 +64,8 @@ Lists the spaces for the Save to picker.
 ```json
 { "type": "listSpaces" }
 ```
+
+A library with no spaces replies `ok` with an empty `spaces` list. No library replies `library_missing`.
 
 ```json
 {
@@ -76,7 +80,7 @@ Lists the spaces for the Save to picker.
 | --- | --- | --- |
 | `name` | string | Display name, from `space.json` |
 | `folder` | string | Folder name under `spaces/`. This is the value to put in `save.space` |
-| `colour` | string | Space colour: one of `blue`, `green`, `orange`, `pink`, `purple`, `red`, `teal`, `yellow`, `indigo` (the accent names in `packages/tokens`). The extension shows any other value as `blue` |
+| `colour` | string | Space colour: only one of the nine accent names in `packages/tokens`: `blue`, `green`, `orange`, `pink`, `purple`, `red`, `teal`, `yellow`, `indigo`. An unknown value shows as neutral |
 | `count` | integer | Number of saves in the space |
 
 ### save
@@ -112,6 +116,8 @@ Rules
 
 - `save` must be valid against [`schema/save.schema.json`](../schema/save.schema.json). The extension creates the `id` (a ULID) and `createdAt`.
 - `save.space` is a `folder` from `listSpaces`.
+- `source.domain` is never empty. A page opened from a file (`file:` URL) uses `This Mac`, the same text as imports.
+- `save.id` is an idempotency key. When a save with the same `id` already exists in the same space, the app replies `ok` with the existing `path`, writes nothing and counts nothing. This check comes before the trial check, so retrying a save whose reply was lost never ends in `trial_ended`.
 - Every entry in `files` is optional. Send only what the kind has: a link save sends none, a section sends the first four.
 - The app writes the files to their standard names and fills `save.files` itself:
 
@@ -137,11 +143,12 @@ Any request can fail with:
 
 | Code | When | What the extension shows |
 | --- | --- | --- |
-| `no_space` | `save.space` is not a space in the library, or the library has no spaces yet | The Save to picker again, with fresh spaces |
+| `library_missing` | No library folder is chosen yet, or the chosen folder is missing. Returned by `listSpaces` and `save` | Open the Mac app to choose the library folder |
+| `no_space` | `save.space` is not a space in the library | The Save to picker again, with fresh spaces |
 | `too_big` | The decoded files are over 50 MB | Save without the screenshot, or a smaller part |
-| `write_failed` | The folder could not be written (disk full, no permission, library folder missing) | Try again, open the Mac app |
+| `write_failed` | The save could not be written (disk full, no permission) | Try again, open the Mac app |
 | `trial_ended` | The 20 free saves are used and there is no licence. Nothing is written | Open the Mac app to buy a licence |
-| `bad_request` | The app cannot read the request: not JSON, no or unknown `type`, or a `save` that does not match the schema | Something went wrong, try again. This is a bug on one side |
+| `bad_request` | A request the app cannot read (not JSON, no or unknown `type`) or a `save` that breaks the schema | Something went wrong, try again. This is a bug on one side |
 
 `message` is plain English for logs. The extension shows its own text for each code.
 
@@ -174,4 +181,4 @@ These come from Chrome, not from the app, as `chrome.runtime.lastError`:
 
 Not part of the contract yet. Decide here before building them.
 
-- `grey` as a space colour: the Mac app offers it, but there is no grey accent token and the extension does not list it.
+- A save whose `id` already exists in a different space. The idempotency rule above covers the same space only.

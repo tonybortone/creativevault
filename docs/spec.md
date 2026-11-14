@@ -38,7 +38,7 @@ See `schema/save.schema.json`. Main fields:
 | `id` | Unique id (ULID) |
 | `kind` | `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, and in 1.1 `motion`, `post`, `video` |
 | `title` | Short name, editable |
-| `source` | `url`, `domain`, `title` of the page, `favicon` file |
+| `source` | `url`, `domain` (never empty, `This Mac` for files and imports), `title` of the page, `favicon` file |
 | `space` | Space folder name |
 | `createdAt` | ISO date |
 | `starred` | true or false |
