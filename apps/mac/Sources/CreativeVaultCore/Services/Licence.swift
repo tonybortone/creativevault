@@ -60,17 +60,31 @@ public struct LicenceState: Codable, Hashable, Sendable {
 }
 
 /// Which build this is. The owner build is compiled with `-D CREATIVEVAULT_OWNER`
-/// (`scripts/install-owner.sh`) for the owner's own Mac: licensed, no save limit. Only a
-/// compile flag can make it, never a file, and `scripts/make-app.sh` refuses to package it.
+/// (`scripts/install-owner.sh`) for the owner's own Mac: licensed, no save limit, but only on
+/// that Mac (`OwnerBinding`). Only a compile flag can make it, never a file, and
+/// `scripts/make-app.sh` refuses to package it.
 public enum BuildInfo {
+    /// True for a binary compiled as the owner build, on any Mac.
     #if CREATIVEVAULT_OWNER
-    public static let isOwnerBuild = true
+    public static let isOwnerBinary = true
     #else
-    public static let isOwnerBuild = false
+    public static let isOwnerBinary = false
     #endif
 
+    /// True when the owner licence applies: an owner binary running on the Mac it was built for.
+    public static let isOwnerBuild: Bool = {
+        #if CREATIVEVAULT_OWNER
+        return OwnerBinding.matches(OwnerMachine.fingerprint, uuid: OwnerBinding.platformUUID())
+        #else
+        return false
+        #endif
+    }()
+
     /// Printed by `creativevault-host --version` and checked by `make-app.sh`.
-    public static var edition: String { isOwnerBuild ? "owner build" : "standard build" }
+    public static var edition: String {
+        guard isOwnerBinary else { return "standard build" }
+        return isOwnerBuild ? "owner build, this Mac" : "owner build, another Mac (standard licence)"
+    }
 }
 
 public enum Licence {
@@ -234,19 +248,15 @@ public struct LicenceStore: Sendable {
         self.legacyURL = legacyURL
     }
 
-    /// The real store: the Keychain. Debug builds started with `CREATIVEVAULT_SUPPORT_DIR` use a
-    /// file in that folder instead, and release builds with it use a separate Keychain entry.
+    /// The real store: the Keychain. Only debug builds started with `CREATIVEVAULT_SUPPORT_DIR`
+    /// use a file in that folder instead; release builds ignore the variable (`DevEnvironment`).
     public static func live() -> LicenceStore {
         let support = AppPaths.supportDirectory
         let lock = support.appendingPathComponent("licence.lock")
-        let override = ProcessInfo.processInfo.environment["CREATIVEVAULT_SUPPORT_DIR"].map { !$0.isEmpty } ?? false
-        #if DEBUG
-        if override {
+        if DevEnvironment.value("CREATIVEVAULT_SUPPORT_DIR") != nil {
             return LicenceStore(vault: FileLicenceVault(url: support.appendingPathComponent("licence-test.json")), lockURL: lock)
         }
-        #endif
-        let account = override ? "licence-\(stableHash(support.standardizedFileURL.path))" : "licence"
-        return LicenceStore(vault: KeychainLicenceVault(account: account), lockURL: lock, legacyURL: AppPaths.licence(in: support))
+        return LicenceStore(vault: KeychainLicenceVault(account: "licence"), lockURL: lock, legacyURL: AppPaths.licence(in: support))
     }
 
     /// The record for display. A record that cannot be read or decoded counts as a used trial,
@@ -337,13 +347,6 @@ public struct LicenceStore: Sendable {
         guard let data = try? Data(contentsOf: url),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return (object["savesMade"] as? Int).map { max(0, $0) }
-    }
-
-    /// FNV 1a, so a folder always maps to the same Keychain entry.
-    private static func stableHash(_ text: String) -> String {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in text.utf8 { hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3 }
-        return String(hash, radix: 16)
     }
 
     private func withLock<T>(_ body: () throws -> T) throws -> T {

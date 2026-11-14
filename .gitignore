@@ -15,3 +15,6 @@ DerivedData/
 *.log
 .vscode/
 .idea/
+
+# Owner build fingerprint, written by apps/mac/scripts/install-owner.sh
+apps/mac/Sources/CreativeVaultCore/Generated/

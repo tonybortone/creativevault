@@ -41,7 +41,7 @@ public struct HostEnvironment: Sendable {
     public static func live(origin: String?) -> HostEnvironment {
         HostEnvironment(
             libraryURL: {
-                if let override = ProcessInfo.processInfo.environment["CREATIVEVAULT_LIBRARY"], !override.isEmpty {
+                if let override = DevEnvironment.value("CREATIVEVAULT_LIBRARY") {
                     return URL(fileURLWithPath: override, isDirectory: true)
                 }
                 return AppConfigStore().load().libraryURL

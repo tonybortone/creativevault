@@ -103,7 +103,7 @@ public enum HostInstaller {
     /// The home folder whose browser folders get the manifest. `CREATIVEVAULT_HOME` points it
     /// elsewhere, so test runs of the app never change the real Chrome setup.
     public static var home: URL {
-        if let override = ProcessInfo.processInfo.environment["CREATIVEVAULT_HOME"], !override.isEmpty {
+        if let override = DevEnvironment.value("CREATIVEVAULT_HOME") {
             return URL(fileURLWithPath: override, isDirectory: true)
         }
         return URL(fileURLWithPath: NSHomeDirectory())

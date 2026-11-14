@@ -1,6 +1,7 @@
 #!/bin/sh
 # Installs the owner build of CreativeVault on this Mac: licensed, no save limit, for as
-# long as you keep it. Only for the owner's own Mac, never for distribution.
+# long as you keep it. It works only on this Mac (bound to its hardware UUID); copied to
+# another Mac it behaves like the standard build. Never for distribution.
 #
 #   scripts/install-owner.sh
 #
@@ -13,6 +14,27 @@ cd "$(dirname "$0")/.."
 SCRATCH=".build/owner"
 FLAGS="-c release --scratch-path $SCRATCH -Xswiftc -DCREATIVEVAULT_OWNER"
 
+# Bind the build to this Mac: compile in a fingerprint of its hardware UUID (never the UUID
+# itself). On any other Mac the owner licence does not apply. The file is git ignored and
+# removed again after the build.
+UUID="$(ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformUUID/ { print $4 }' | tr '[:lower:]' '[:upper:]')"
+if [ -z "$UUID" ]; then
+    echo "error: could not read this Mac's hardware UUID" >&2
+    exit 1
+fi
+FINGERPRINT="$(printf '%s' "creativevault-owner:$UUID" | shasum -a 256 | awk '{ print $1 }')"
+GENERATED="Sources/CreativeVaultCore/Generated"
+mkdir -p "$GENERATED"
+trap 'rm -rf "$GENERATED"' EXIT
+cat > "$GENERATED/OwnerMachine.swift" <<SWIFT
+// Written by scripts/install-owner.sh for this Mac only. Not in git.
+#if CREATIVEVAULT_OWNER
+enum OwnerMachine {
+    static let fingerprint = "$FINGERPRINT"
+}
+#endif
+SWIFT
+
 swift build $FLAGS --product CreativeVault
 swift build $FLAGS --product creativevault-host
 BIN="$(swift build $FLAGS --show-bin-path)"
@@ -21,8 +43,8 @@ APP="build/owner/CreativeVault.app"
 mkdir -p build/owner
 scripts/package-app.sh "$BIN" "$APP"
 case "$("$APP/Contents/MacOS/creativevault-host" --version)" in
-    *"owner build"*) ;;
-    *) echo "error: $APP is not an owner build" >&2; exit 1 ;;
+    *"owner build, this Mac"*) ;;
+    *) echo "error: $APP is not an owner build bound to this Mac" >&2; exit 1 ;;
 esac
 codesign --force --deep --sign - "$APP"
 

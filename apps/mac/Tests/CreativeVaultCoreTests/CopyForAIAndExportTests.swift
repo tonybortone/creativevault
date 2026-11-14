@@ -282,3 +282,24 @@ struct BuildTests {
         #expect(licence.status == .trialEnded)
     }
 }
+
+/// Security audit finding 3: the owner licence only applies on the owner's Mac.
+@Suite("Owner binding")
+struct OwnerBindingTests {
+    @Test("the fingerprint matches what install-owner.sh computes with shasum")
+    func fingerprint() {
+        let expected = "2929e3c5a4f999f71e39c48b3788f83d6523e0fcea36f9223ee8d4a98d1e12f9"
+        #expect(OwnerBinding.fingerprint(of: "ABC-123") == expected)
+        #expect(OwnerBinding.fingerprint(of: "abc-123") == expected)
+    }
+
+    @Test("only the same Mac matches, and an empty fingerprint never does")
+    func matching() throws {
+        let uuid = try #require(OwnerBinding.platformUUID())
+        let mine = OwnerBinding.fingerprint(of: uuid)
+        #expect(OwnerBinding.matches(mine, uuid: uuid))
+        #expect(!OwnerBinding.matches(mine, uuid: "00000000-0000-0000-0000-000000000000"))
+        #expect(!OwnerBinding.matches("", uuid: uuid))
+        #expect(!OwnerBinding.matches(mine, uuid: nil))
+    }
+}
