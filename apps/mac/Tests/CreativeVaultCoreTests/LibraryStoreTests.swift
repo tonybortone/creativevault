@@ -459,14 +459,15 @@ struct LibraryHygieneTests {
         let tmp = store.stagingFallbackURL
         #expect(((try? fm.contentsOfDirectory(atPath: tmp.path)) ?? []).isEmpty)
 
-        let old = tmp.appendingPathComponent("left-by-a-crash", isDirectory: true)
-        let fresh = tmp.appendingPathComponent("in-progress", isDirectory: true)
-        try fm.createDirectory(at: old, withIntermediateDirectories: true)
-        try fm.createDirectory(at: fresh, withIntermediateDirectories: true)
-        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-2 * 24 * 3600)], ofItemAtPath: old.path)
+        let old = tmp.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let fresh = tmp.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let notOurs = tmp.appendingPathComponent("notes", isDirectory: true)
+        for folder in [old, fresh, notOurs] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        for folder in [old, notOurs] { try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-2 * 24 * 3600)], ofItemAtPath: folder.path) }
         try store.prepare()
         #expect(!fm.fileExists(atPath: old.path))
         #expect(fm.fileExists(atPath: fresh.path))
+        #expect(fm.fileExists(atPath: notOurs.path))
     }
 
     @Test("imports keep only the file name, copy the file, and refuse files over the limit")
@@ -507,5 +508,73 @@ struct PendingSaveTests {
         #expect(plain.title == "My moodboard")
         #expect(plain.createdAt == Sample.date)
         #expect(ULID.date(of: "not an id") == nil)
+    }
+}
+
+
+/// Security audit finding 1: a library with symbolic links must never reach outside itself.
+@Suite("Symbolic links in a library")
+struct LibrarySymlinkTests {
+    let fm = FileManager.default
+
+    /// A folder outside the library with old files that must survive.
+    func outsideFolder(_ library: TempLibrary) throws -> URL {
+        let outside = library.base.appendingPathComponent("Documents", isDirectory: true)
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        let uuidFolder = outside.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: uuidFolder, withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: outside.appendingPathComponent("thesis.txt"))
+        for url in [uuidFolder, outside.appendingPathComponent("thesis.txt")] {
+            try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-30 * 24 * 3600)], ofItemAtPath: url.path)
+        }
+        return outside
+    }
+
+    @Test("a linked .creativevault/tmp is never cleaned, nothing outside is deleted")
+    func linkedTmp() throws {
+        let library = try TempLibrary()
+        let outside = try outsideFolder(library)
+        let store = library.store()
+        try store.prepare()
+        try? fm.removeItem(at: store.stagingFallbackURL)
+        try fm.createSymbolicLink(at: store.stagingFallbackURL, withDestinationURL: outside)
+        try store.prepare()
+        let host = library.host()
+        _ = host.handle(try Sample.request(["type": "listSpaces"]))
+        #expect(try fm.contentsOfDirectory(atPath: outside.path).count == 2)
+
+        // The same when the whole .creativevault folder is a link.
+        try fm.removeItem(at: store.cacheURL)
+        try fm.createSymbolicLink(at: store.cacheURL, withDestinationURL: outside)
+        try fm.createDirectory(at: outside.appendingPathComponent("tmp"), withIntermediateDirectories: true)
+        try store.prepare()
+        #expect(try fm.contentsOfDirectory(atPath: outside.path).count == 3)
+    }
+
+    @Test("a linked space is not a space: saves are refused and nothing is written outside")
+    func linkedSpace() throws {
+        let library = try TempLibrary()
+        let outside = try outsideFolder(library)
+        try fm.createSymbolicLink(at: library.root.appendingPathComponent("spaces/elsewhere"), withDestinationURL: outside)
+        let store = library.store()
+        #expect(!store.spaceExists("elsewhere"))
+        #expect(store.load().space("elsewhere") == nil)
+        #expect(throws: LibraryError.spaceNotFound("elsewhere")) { try store.write(Sample.save(space: "elsewhere")) }
+        let reply = try Sample.jsonObject(library.host().handle(Sample.request(["type": "save", "save": Sample.saveObject(Sample.save(space: "elsewhere"))])))
+        #expect((reply["error"] as? [String: Any])?["code"] as? String == "no_space")
+        #expect(try fm.contentsOfDirectory(atPath: outside.path).count == 2)
+        #expect(library.licence.load().savesMade == 0)
+    }
+
+    @Test("a linked spaces folder is not read or written")
+    func linkedSpacesFolder() throws {
+        let library = try TempLibrary()
+        let outside = library.base.appendingPathComponent("Elsewhere", isDirectory: true)
+        try fm.moveItem(at: library.root.appendingPathComponent("spaces"), to: outside)
+        try fm.createSymbolicLink(at: library.root.appendingPathComponent("spaces"), withDestinationURL: outside)
+        let store = library.store()
+        #expect(store.load().spaces.isEmpty)
+        #expect(!store.spaceExists("inspiration"))
+        #expect(throws: LibraryError.spaceNotFound("inspiration")) { try store.write(Sample.save(title: "Sent away")) }
     }
 }

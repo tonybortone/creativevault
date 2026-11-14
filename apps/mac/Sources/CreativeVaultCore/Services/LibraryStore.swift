@@ -152,7 +152,9 @@ public final class LibraryStore: @unchecked Sendable {
         var problems: [LibraryProblem] = []
         var pending: [PendingSave] = []
 
-        for (index, spaceURL) in directories(in: spacesURL).enumerated() {
+        // A `spaces` folder that is a link, or leads out of the library, is not read.
+        let spaceFolders = isRealFolder(spacesURL, inside: root) ? directories(in: spacesURL) : []
+        for (index, spaceURL) in spaceFolders.enumerated() {
             let folder = spaceURL.lastPathComponent
             let info = readSpaceInfo(at: spaceURL) ?? SpaceInfo(
                 name: SpaceFolder(name: folder, saveCount: 0).displayName,
@@ -198,10 +200,20 @@ public final class LibraryStore: @unchecked Sendable {
         return LibrarySnapshot(spaces: spaces, items: items, problems: problems, pending: pending)
     }
 
+    /// True only for a real space folder: not a symbolic link, and inside `spaces/` once every
+    /// link on the way is resolved. A shared or synced library can never send saves elsewhere.
     public func spaceExists(_ folder: String) -> Bool {
-        guard FolderNames.isSafeComponent(folder) else { return false }
-        var isDir: ObjCBool = false
-        return fm.fileExists(atPath: spacesURL.appendingPathComponent(folder).path, isDirectory: &isDir) && isDir.boolValue
+        guard FolderNames.isSafeComponent(folder), isRealFolder(spacesURL, inside: root) else { return false }
+        return isRealFolder(spacesURL.appendingPathComponent(folder, isDirectory: true), inside: spacesURL)
+    }
+
+    /// A folder that is not a symbolic link and, resolved, sits inside `base` (also resolved).
+    func isRealFolder(_ url: URL, inside base: URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
+              values.isSymbolicLink != true, values.isDirectory == true else { return false }
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let basePath = base.resolvingSymlinksInPath().standardizedFileURL.path
+        return path.hasPrefix(basePath.hasSuffix("/") ? basePath : basePath + "/")
     }
 
     /// The save with this id in a space, at its top level or one folder down.
@@ -340,9 +352,14 @@ public final class LibraryStore: @unchecked Sendable {
             try writeSaveJSON(save, in: staging.folder)
 
             var parent = spacesURL.appendingPathComponent(save.space, isDirectory: true)
+            guard spaceExists(save.space) else { throw LibraryError.spaceNotFound(save.space) }
             if let subfolder {
+                let space = parent
                 parent = parent.appendingPathComponent(subfolder, isDirectory: true)
-                try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+                if !fm.fileExists(atPath: parent.path) {
+                    try fm.createDirectory(at: parent, withIntermediateDirectories: false)
+                }
+                guard isRealFolder(parent, inside: space) else { throw LibraryError.invalidName(subfolder) }
             }
             let destination = uniqueURL(in: parent, name: FolderNames.saveFolder(title: save.displayTitle, id: save.id, date: save.createdAt))
             try fm.moveItem(at: staging.folder, to: destination)
@@ -516,15 +533,29 @@ public final class LibraryStore: @unchecked Sendable {
         if let container = try? fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: root, create: true) {
             return Staging(folder: container.appendingPathComponent(UUID().uuidString, isDirectory: true), container: container)
         }
-        return Staging(folder: stagingFallbackURL.appendingPathComponent(UUID().uuidString, isDirectory: true), container: nil)
+        // The fallback only when `.creativevault/tmp` is a real folder of this library.
+        try? fm.createDirectory(at: stagingFallbackURL, withIntermediateDirectories: true)
+        if isRealFolder(cacheURL, inside: root), isRealFolder(stagingFallbackURL, inside: cacheURL) {
+            return Staging(folder: stagingFallbackURL.appendingPathComponent(UUID().uuidString, isDirectory: true), container: nil)
+        }
+        let container = fm.temporaryDirectory.appendingPathComponent("CreativeVault-\(UUID().uuidString)", isDirectory: true)
+        try? fm.createDirectory(at: container, withIntermediateDirectories: true)
+        return Staging(folder: container.appendingPathComponent(UUID().uuidString, isDirectory: true), container: container)
     }
 
     var stagingFallbackURL: URL { cacheURL.appendingPathComponent("tmp", isDirectory: true) }
 
-    /// Removes staging folders a crash or a killed host left in the library, once they are a day old.
+    /// Removes staging folders a crash or a killed host left in the library, once they are a day
+    /// old. Only when `.creativevault` and `tmp` are real folders of this library (never links),
+    /// and only real folders named by a UUID, which is all `makeStaging` ever creates.
     private func removeStaleStaging(now: Date = Date()) {
-        for url in (try? fm.contentsOfDirectory(at: stagingFallbackURL, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
-            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        guard isRealFolder(cacheURL, inside: root), isRealFolder(stagingFallbackURL, inside: cacheURL) else { return }
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isSymbolicLinkKey, .isDirectoryKey]
+        for url in (try? fm.contentsOfDirectory(at: stagingFallbackURL, includingPropertiesForKeys: Array(keys))) ?? [] {
+            guard UUID(uuidString: url.lastPathComponent) != nil,
+                  let values = try? url.resourceValues(forKeys: keys),
+                  values.isSymbolicLink != true, values.isDirectory == true else { continue }
+            let modified = values.contentModificationDate ?? .distantPast
             if now.timeIntervalSince(modified) > 24 * 3600 { try? fm.removeItem(at: url) }
         }
     }
