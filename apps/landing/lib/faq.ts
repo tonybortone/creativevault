@@ -1,6 +1,7 @@
 /**
  * Questions. Only the first answer is written in Figma; the other six are drafted from docs/scope.md
  * and docs/spec.md and need a final read before launch (see the app README).
+ * Answers describe version 1.0 only. Features planned for 1.1 (MCP, motion) are named as coming in 1.1.
  */
 export const FAQ: Array<{ q: string; a: string }> = [
   {
@@ -13,7 +14,7 @@ export const FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: "Which AI apps does it work with?",
-    a: "Any of them with Copy for AI: paste a save into any chat, code included. Claude, ChatGPT, Gemini and Cursor can also connect to your library once and open your saves by themselves.",
+    a: "Paste any save into any AI chat with Copy for AI, code included. Connecting AI apps to your library directly comes in version 1.1.",
   },
   {
     q: "What happens after 20 free saves?",
@@ -29,6 +30,6 @@ export const FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: "Can it save every website?",
-    a: "Most of them. Sections, fonts, colours, images and links save from any page you can open in Chrome. Animations made with CSS come with their exact timing; some animations driven by scripts save as a recording only.",
+    a: "Most of them. Sections, fonts, colours, images and links save from any page you can open in Chrome. Animations, with their timing, come in version 1.1.",
   },
 ];
