@@ -142,7 +142,7 @@ struct CommandPalette: View {
                 Spacer()
                 Text(Formatting.saves(site.saveCount)).textStyle(.caption).foregroundStyle(selected ? Theme.textSecondary : Theme.textTertiary)
             case .save(let hit):
-                SavePreview(item: hit.item, colourful: model.config.colourfulPreviews, iconSize: 12)
+                SavePreview(item: hit.item, iconSize: 12)
                     .frame(width: 40, height: 26)
                     .clipShape(RoundedRectangle(cornerRadius: 5))
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.lineHairline))

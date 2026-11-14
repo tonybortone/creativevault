@@ -51,10 +51,21 @@ struct NothingSavedYet: View {
                     .buttonStyle(PillButtonStyle(kind: .secondary))
             }
             .padding(.top, 4)
-            HStack(spacing: 8) {
-                Text("Tip: press")
-                Kbd(keys: Kbd.chromePicker, large: false)
-                Text("on any page to start capturing")
+            // The tip only works once Chrome can reach the app.
+            Group {
+                if model.extensionConnected {
+                    HStack(spacing: 8) {
+                        Text("Tip: press")
+                        Kbd(keys: model.pickerShortcut, large: false)
+                        Text("on any page to start capturing")
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        Text("\(model.browserName) isn\u{2019}t connected yet.")
+                        Button("Set up \(model.browserName)") { withCVAnimation { model.route = .settings(.capture) } }
+                            .buttonStyle(LinkButtonStyle())
+                    }
+                }
             }
             .textStyle(.caption)
             .fontWeight(.regular)

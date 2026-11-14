@@ -23,9 +23,11 @@ struct SettingsView: View {
                         switch page {
                         case .general: GeneralSettings()
                         case .storage: StorageSettings()
-                        case .capture: CaptureSettingsPage()
-                        case .copyForAI: CopyForAISettingsPage()
-                        case .ai: AIConnectionsPage()
+                        case .capture:
+                            VStack(alignment: .leading, spacing: 0) {
+                                CaptureSettingsPage()
+                                CopyForAISettingsPage()
+                            }
                         case .licence: LicencePage()
                         }
                     }
@@ -100,28 +102,12 @@ private struct GeneralSettings: View {
                         set: { value in model.updateConfig { $0.theme = value } }
                     ), label: "Theme")
                 }
-                SettingsRow(title: "Colourful previews", subtitle: "Use soft colour while a capture loads") {
-                    CVToggle(label: "Colourful previews", isOn: Binding(
-                        get: { model.config.colourfulPreviews },
-                        set: { value in model.updateConfig { $0.colourfulPreviews = value } }
-                    ))
-                }
                 SettingsRow(title: "Open at login", subtitle: "Start CreativeVault when you log in to this Mac", showsDivider: false) {
                     CVToggle(label: "Open at login", isOn: Binding(
                         get: { model.opensAtLogin },
                         set: { model.setOpensAtLogin($0) }
                     ))
                 }
-            }
-            SettingsGroup(title: "Library") {
-                SettingsRow(title: "Location", subtitle: model.libraryDisplayName) {
-                    Button("Change…") { changeLibrary(model) }
-                        .buttonStyle(PillButtonStyle(kind: .secondary))
-                }
-                StorageRow(showsDivider: false)
-            }
-            SettingsGroup(title: "Capture") {
-                SettingsRow(title: "Start capturing", subtitle: "On any page in \(model.browserName), or press the key you set there", showsDivider: false) { Kbd(keys: Kbd.chromePicker) }
             }
         }
     }
@@ -179,19 +165,18 @@ private struct StorageSettings: View {
             }
             SettingsGroup(title: "Library") {
                 SettingsRow(title: "Location", subtitle: model.libraryDisplayName) {
-                    Button("Show in Finder") {
-                        if let url = model.libraryURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                    HStack(spacing: 8) {
+                        Button("Show in Finder") {
+                            if let url = model.libraryURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                        }
+                        .buttonStyle(PillButtonStyle(kind: .secondary))
+                        Button("Change…") { changeLibrary(model) }
+                            .buttonStyle(PillButtonStyle(kind: .secondary))
                     }
-                    .buttonStyle(PillButtonStyle(kind: .secondary))
                 }
-                SettingsRow(
-                    title: "Sync with iCloud",
-                    subtitle: syncSubtitle,
-                    showsDivider: false
-                ) {
-                    CVToggle(label: "Sync with iCloud", isOn: .constant(isInICloud))
-                        .disabled(true)
-                        .help("Sync follows where the library lives. Move the folder into iCloud Drive to sync it.")
+                // Sync follows where the library lives, so it is a status, not a switch.
+                SettingsRow(title: "iCloud", subtitle: syncSubtitle, showsDivider: false) {
+                    EmptyView()
                 }
             }
             SettingsGroup(title: "Storage") {
@@ -237,7 +222,7 @@ private struct CaptureSettingsPage: View {
                 }
             }
             SettingsGroup(title: "Capture") {
-                SettingsRow(title: "Start capturing", subtitle: "On any page in \(model.browserName), or press the key you set there", showsDivider: false) { Kbd(keys: Kbd.chromePicker) }
+                SettingsRow(title: "Start capturing", subtitle: "Press \(model.pickerShortcut) on any page in \(model.browserName). You can change it in \(model.browserName)\u{2019}s shortcut settings.", showsDivider: false) { Kbd(keys: model.pickerShortcut) }
             }
         }
         .onAppear { model.refreshExtensionStatus() }
@@ -284,6 +269,10 @@ private struct CopyForAISettingsPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
                     .accessibilityLabel("Example of what gets copied")
+                Text("Connections to Claude, ChatGPT, Gemini and Cursor arrive in 1.1.")
+                    .textStyle(.caption).fontWeight(.regular)
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.top, 4)
             }
         }
     }
@@ -307,19 +296,5 @@ private struct CopyForAISettingsPage: View {
         }
         let save = Save(id: "format", kind: .section, title: "Title of the save", source: .init(url: "https://…", domain: "…"), space: "…", createdAt: Date(), colours: [.init(hex: "#RRGGBB")], fonts: [.init(family: "Font", weights: [400])])
         return CopyForAI.build(.init(save: save, html: "<section>…</section>", hasScreenshot: true), settings: model.settings.copyForAI)
-    }
-}
-
-// MARK: AI connections
-
-/// Nothing to set yet: one quiet line about 1.1, and no buttons that do nothing.
-private struct AIConnectionsPage: View {
-    var body: some View {
-        Text("Connections to Claude, ChatGPT, Gemini and Cursor are coming in 1.1. Until then, Copy for AI gives any AI a save with its code, fonts, colours and screenshot.")
-            .textStyle(.callout).fontWeight(.regular)
-            .foregroundStyle(Theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: 520, alignment: .leading)
-            .padding(.top, 4)
     }
 }

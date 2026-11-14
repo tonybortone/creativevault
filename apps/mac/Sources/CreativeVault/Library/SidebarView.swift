@@ -60,9 +60,27 @@ private struct SidebarLabel<Trailing: View>: View {
             Spacer()
             trailing
         }
-        .padding(.horizontal, 8)
+        // The same left edge as the row icons.
+        .padding(.horizontal, 12)
         .padding(.top, 20)
         .padding(.bottom, 8)
+    }
+}
+
+/// A sidebar count: one style for every row, hidden at zero and until the library is read.
+private struct SidebarCount: View {
+    @Environment(AppModel.self) private var model
+    let count: Int
+
+    var body: some View {
+        if count > 0, model.hasLoadedOnce {
+            Text(verbatim: String(count))
+                .textStyle(.micro)
+                .monospacedDigit()
+                .foregroundStyle(Theme.textTertiary)
+                .contentTransition(.numericText(value: Double(count)))
+                .accessibilityLabel(Formatting.saves(count))
+        }
     }
 }
 
@@ -141,16 +159,10 @@ struct SidebarItem: View {
                     .font(.system(size: 14, weight: isSelected ? .medium : .regular))
                     .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
                 Spacer()
-                if let count {
-                    Text(verbatim: String(count))
-                        .textStyle(.micro)
-                        .foregroundStyle(Theme.textTertiary)
-                        .contentTransition(.numericText(value: Double(count)))
-                        .accessibilityLabel(Formatting.saves(count))
-                }
+                if let count { SidebarCount(count: count) }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .frame(height: 32)
             .background { SidebarRowBackground(isSelected: isSelected, hovering: hovering) }
             .contentShape(RoundedRectangle(cornerRadius: 8))
             .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 8))
@@ -184,23 +196,6 @@ private struct SpaceTreeRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Button {
-                    withCVAnimation {
-                        if expanded { model.expandedSpaces.remove(space.folder) } else { model.expandedSpaces.insert(space.folder) }
-                    }
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.textTertiary)
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
-                        .frame(width: 16, height: 16)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(space.folders.isEmpty)
-                .opacity(space.folders.isEmpty ? 0.5 : 1)
-                .accessibilityLabel(expanded ? "Close \(space.name)" : "Open \(space.name)")
-
                 if model.sidebarRename == .space(space.folder) {
                     HStack(spacing: 8) {
                         FolderGlyph(colour: space.colour, isOpen: expanded)
@@ -214,17 +209,16 @@ private struct SpaceTreeRow: View {
                         }
                     } label: {
                         HStack(spacing: 8) {
+                            // At the same x as the library rows' icons.
                             FolderGlyph(colour: space.colour, isOpen: expanded, isTargeted: dropTargeted)
+                                .frame(width: 16)
                             Text(space.name)
                                 .textStyle(.labelRegular)
                                 .foregroundStyle(Theme.textPrimary)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                             Spacer(minLength: 4)
-                            Text(verbatim: String(space.saveCount))
-                                .font(CVFonts.mono(size: 13))
-                                .foregroundStyle(Theme.textTertiary)
-                                .contentTransition(.numericText(value: Double(space.saveCount)))
+                            SidebarCount(count: space.saveCount)
                         }
                         .contentShape(Rectangle())
                     }
@@ -238,9 +232,29 @@ private struct SpaceTreeRow: View {
                     }
                     .accessibilityLabel("\(space.name), \(space.colour.displayName.lowercased()) space, \(Formatting.saves(space.saveCount))")
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .accessibilityActions {
+                        if !space.folders.isEmpty {
+                            Button(expanded ? "Hide folders" : "Show folders") { toggleExpanded() }
+                        }
+                    }
+                }
+                // Only a space with folders opens, and its chevron shows on hover or while open.
+                if !space.folders.isEmpty {
+                    Button { toggleExpanded() } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.textTertiary)
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
+                            .frame(width: 16, height: 16)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(hovering || expanded ? 1 : 0)
+                    .animation(Motion.fade, value: hovering)
+                    .accessibilityHidden(true)
                 }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 12)
             .frame(height: 32)
             .background { SidebarRowBackground(isSelected: isSelected, hovering: hovering, dropTones: dropTargeted ? space.colour.tones : nil) }
             .onHover { hovering = $0 }
@@ -267,6 +281,12 @@ private struct SpaceTreeRow: View {
                 }
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -8)))
             }
+        }
+    }
+
+    private func toggleExpanded() {
+        withCVAnimation {
+            if expanded { model.expandedSpaces.remove(space.folder) } else { model.expandedSpaces.insert(space.folder) }
         }
     }
 
@@ -346,7 +366,7 @@ private struct FolderTreeRow: View {
                     FolderGlyph(colour: space.colour)
                     InlineRenameField(initial: folder.displayName) { model.renameFolder(folder, in: space, to: $0) }
                 }
-                .padding(.leading, 32)
+                .padding(.leading, 36)
                 .padding(.trailing, 8)
                 .frame(height: 32)
             } else {
@@ -358,15 +378,15 @@ private struct FolderTreeRow: View {
                 } label: {
                     HStack(spacing: 8) {
                         FolderGlyph(colour: space.colour, isTargeted: dropTargeted)
+                            .frame(width: 16)
                         Text(folder.displayName).textStyle(.labelRegular).foregroundStyle(Theme.textPrimary).lineLimit(1)
                         Spacer()
-                        Text(verbatim: String(folder.saveCount))
-                            .font(CVFonts.mono(size: 13))
-                            .foregroundStyle(Theme.textTertiary)
-                            .contentTransition(.numericText(value: Double(folder.saveCount)))
+                        SidebarCount(count: folder.saveCount)
                     }
-                    .padding(.leading, 32)
-                    .padding(.trailing, 8)
+                    // Indented one step under its space's name; the count lines up with the
+                    // space's, left of its chevron.
+                    .padding(.leading, 36)
+                    .padding(.trailing, 36)
                     .frame(height: 32)
                     .background { SidebarRowBackground(isSelected: isSelected, hovering: hovering, dropTones: dropTargeted ? space.colour.tones : nil) }
                     .contentShape(Rectangle())

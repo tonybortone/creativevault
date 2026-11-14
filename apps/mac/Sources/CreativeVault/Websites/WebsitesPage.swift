@@ -5,6 +5,7 @@ import SwiftUI
 struct WebsitesPage: View {
     @Environment(AppModel.self) private var model
     @ViewState private var query = ""
+    @ViewState private var headingVisible = true
     @FocusState private var searchFocused: Bool
 
     private var sites: [Website] {
@@ -16,7 +17,7 @@ struct WebsitesPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelToolbar(title: "Websites") { CaptureButton() }
+            PanelToolbar(title: "Websites", titleVisible: !headingVisible) { CaptureButton() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     PageHeading(title: "Websites", subtitle: "Every site you saved from. Open one to see everything you took from it.")
@@ -52,6 +53,7 @@ struct WebsitesPage: View {
                 .padding(.top, 8)
                 .padding(.bottom, 32)
             }
+            .tracksPageHeading($headingVisible)
         }
     }
 }
@@ -78,7 +80,7 @@ private struct WebsiteCard: View {
                     .padding(.bottom, 12)
                 HStack(spacing: 8) {
                     ForEach(site.recent) { item in
-                        SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 11)
+                        SavePreview(item: item, iconSize: 11)
                             .frame(width: 54, height: 34)
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.lineHairline))

@@ -12,7 +12,7 @@ struct SaveDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelToolbar(title: item.title, onBack: { model.closeDetail() }) {
+            PanelToolbar(title: model.pageTitle, onBack: { model.closeDetail() }, titleIsBack: true) {
                 // Previous and next save on the page, like Mail.
                 HStack(spacing: 4) {
                     IconButton(symbol: "chevron.up", label: "Previous save", size: 28, bordered: false, tint: Theme.textSecondary) {
@@ -31,10 +31,11 @@ struct SaveDetailView: View {
                     ) { model.openSource(item) }
                     .keyboardShortcut("o", modifiers: [.command, .shift])
                 }
+                // Yellow only when starred, so an unstarred save never looks starred.
                 IconButton(
                     symbol: item.save.starred ? "star.fill" : "star",
                     label: item.save.starred ? "Unstar" : "Star",
-                    tint: Theme.accentYellowSolid
+                    tint: item.save.starred ? Theme.accentYellowSolid : Theme.textPrimary
                 ) { model.toggleStar(item) }
                 .symbolEffect(.bounce, value: reduceMotion ? false : item.save.starred)
                 .keyboardShortcut("d", modifiers: .command)
@@ -156,10 +157,11 @@ struct PreviewCard: View {
 
     var body: some View {
         PreviewStage(
-            url: item.imageURL ?? item.screenshotURL,
-            label: item.imageURL != nil ? "Image of \(item.title)" : "Screenshot of \(item.title)"
+            url: item.previewURL,
+            label: item.imageURL != nil ? "Image of \(item.title)" : "Picture of \(item.title)",
+            growsSmall: item.kind == .icon || item.kind == .image
         ) {
-            KindPlaceholder(kind: item.kind, colourful: model.config.colourfulPreviews, iconSize: 44)
+            KindPlaceholder(kind: item.kind, iconSize: 44)
         }
         .background(Theme.surfaceCard)
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
@@ -443,39 +445,37 @@ private struct Swatch: View {
         return Color(.sRGB, red: r, green: g, blue: b)
     }
 
-    private var label: Color { HexColour.luminance(colour.hex) > 0.4 ? Theme.markBlack : Theme.markWhite }
-
     var body: some View {
         Button {
             model.copyText(colour.hex.uppercased(), confirmation: "\(colour.hex.uppercased()) copied")
         } label: {
-            RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-                .fill(fill)
-                .aspectRatio(1, contentMode: .fit)
-                .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
-                .overlay {
-                    if hovering || focused {
-                        Label("Copy", systemImage: "doc.on.doc")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.textPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Theme.surfacePage, in: Capsule())
-                            .floatShadow()
-                    }
-                }
-                .overlay(alignment: .bottomLeading) {
-                    if hovering || focused {
-                        VStack(alignment: .leading, spacing: 0) {
-                            if let name = colour.name { Text(name).font(.system(size: 12, weight: .medium)) }
-                            Text(colour.hex.uppercased()).font(CVFonts.mono(size: 12))
+            VStack(alignment: .leading, spacing: 8) {
+                RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+                    .fill(fill)
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
+                    .overlay {
+                        if hovering || focused {
+                            Label("Copy", systemImage: "doc.on.doc")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Theme.textPrimary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Theme.surfacePage, in: Capsule())
+                                .floatShadow()
                         }
-                        .foregroundStyle(label)
-                        .padding(12)
                     }
+                // The name and hex always show, so a palette can be read at a glance.
+                VStack(alignment: .leading, spacing: 2) {
+                    if let name = colour.name {
+                        Text(name).textStyle(.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                    }
+                    Text(colour.hex.uppercased()).font(CVFonts.mono(size: 12)).foregroundStyle(Theme.textPrimary)
                 }
-                .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
-                .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
+                .padding(.horizontal, 2)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
+            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
         }
         .buttonStyle(.plain)
         .focused($focused)

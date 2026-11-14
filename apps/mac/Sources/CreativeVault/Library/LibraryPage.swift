@@ -17,9 +17,21 @@ struct LibraryPage: View {
     /// The first save at the top of the scroll view, kept in place when the card size or
     /// the view changes.
     @ViewState private var topEntry: String?
+    /// The big heading is in view, so the toolbar does not repeat the page's name.
+    @ViewState private var headingVisible = true
     /// New saves that arrived above while scrolled down: the "3 new saves" pill.
     @ViewState private var newAbove = 0
     @ViewState private var newAboveTask: Task<Void, Never>?
+
+    /// Nothing saved anywhere yet, and nothing on its way from iCloud.
+    private var libraryEmpty: Bool {
+        model.hasLoadedOnce && model.snapshot.items.isEmpty && model.snapshot.pending.isEmpty
+    }
+
+    private var isEmptySpace: Bool {
+        if case .space = filter, let space, allItems.isEmpty, allPending.isEmpty, space.folders.isEmpty { return true }
+        return false
+    }
 
     private var space: Space? {
         switch filter {
@@ -30,12 +42,15 @@ struct LibraryPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelToolbar(title: title, onBack: backAction) {
-                if model.viewMode != .stack { SortMenu(filter: filter) }
-                ViewModeSwitch()
-                CaptureButton()
+            PanelToolbar(title: title, onBack: backAction, titleVisible: !headingVisible || isEmptySpace) {
+                // An empty library keeps one way to start: the empty state's own button.
+                if !libraryEmpty {
+                    if model.viewMode != .stack { SortMenu(filter: filter) }
+                    ViewModeSwitch()
+                    CaptureButton()
+                }
             }
-            if case .space = filter, let space, allItems.isEmpty, allPending.isEmpty, space.folders.isEmpty {
+            if model.hasLoadedOnce, isEmptySpace, let space {
                 EmptySpaceView(space: space)
             } else {
                 ScrollViewReader { proxy in
@@ -48,7 +63,10 @@ struct LibraryPage: View {
                                 FoldersSection(space: space)
                                 SectionLabel(title: "Saves")
                             }
-                            if filter == .all && model.snapshot.items.isEmpty && allPending.isEmpty {
+                            if !model.hasLoadedOnce {
+                                // The folder is still being read: no empty state, no zeros.
+                                EmptyView()
+                            } else if filter == .all && model.snapshot.items.isEmpty && allPending.isEmpty {
                                 NothingSavedYet()
                                     .padding(.top, 60)
                             } else {
@@ -82,6 +100,7 @@ struct LibraryPage: View {
                         )
                     }
                     .scrollIndicators(.automatic)
+                    .tracksPageHeading($headingVisible)
                     .scrollPosition(id: $topEntry, anchor: .top)
                     .onChange(of: model.cardSize) { keepTop(proxy) }
                     .onChange(of: model.viewMode) { keepTop(proxy) }
@@ -175,11 +194,13 @@ struct LibraryPage: View {
         let count = allItems.count
         switch filter {
         case .all:
-            return "\(Formatting.saves(count)) in \(Formatting.plural(model.snapshot.spaces.count, "space"))"
+            let spaces = model.snapshot.spaces.count
+            return spaces > 1 ? "\(Formatting.saves(count)) in \(Formatting.plural(spaces, "space"))" : Formatting.saves(count)
         case .recent:
             return "\(Formatting.saves(count)) from the last 7 days"
         case .starred:
-            return count == 0 ? "Star a save to keep it here" : "\(Formatting.saves(count)) you starred"
+            // The empty state says how to star; no subtitle repeats it.
+            return count == 0 ? "" : "\(Formatting.saves(count)) you starred"
         case .content:
             return Formatting.saves(count)
         case .space:
@@ -249,8 +270,9 @@ struct KindsFilterBar: View {
     var body: some View {
         let counts = model.kindCounts(for: page)
         HStack(spacing: 8) {
-            ForEach(KindFilter.allCases) { filter in
-                Pill(title: filter.title, isSelected: model.kindFilter == filter) {
+            // Only the kinds this page has, each with its count, so no chip leads nowhere.
+            ForEach(KindFilter.shown(counts: counts, chosen: model.kindFilter)) { filter in
+                Pill(title: filter.title, isSelected: model.kindFilter == filter, count: counts[filter] ?? 0) {
                     withCVAnimation { model.kindFilter = filter }
                 }
                 .accessibilityValue(Formatting.saves(counts[filter] ?? 0))
@@ -375,7 +397,7 @@ struct FolderPocketCard: View {
                     .fill(targeted ? tones.soft : tones.tint)
                     .overlay(FolderBackShape(tab: 0.36, lip: 0.08, radius: Radius.panel).stroke(hovering && reduceMotion ? Theme.lineStrong : Theme.lineHairline))
                 ForEach(Array(peek.prefix(3).enumerated()).reversed(), id: \.element.id) { index, item in
-                    SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 18)
+                    SavePreview(item: item, iconSize: 18)
                         .frame(width: sheet.width, height: sheet.height)
                         .background(Theme.surfacePage)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

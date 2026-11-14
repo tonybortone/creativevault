@@ -4,10 +4,8 @@ import SwiftUI
 /// 06 Content / Written and 07 Content / Video: posts and videos saved as ideas, by platform.
 struct ContentPage: View {
     @Environment(AppModel.self) private var model
-    @ViewState private var tab: Tab = .written
     @ViewState private var platform: Platform?
-
-    enum Tab: Hashable { case written, video }
+    @ViewState private var headingVisible = true
 
     private var contentItems: [SavedItem] { model.items(for: .content) }
 
@@ -15,52 +13,30 @@ struct ContentPage: View {
         item.kind == .video || Platform(domain: item.domain)?.isVideo == true
     }
 
-    private var written: [SavedItem] { contentItems.filter { !isVideo($0) } }
-    private var videos: [SavedItem] { contentItems.filter { isVideo($0) } }
-    private var tabItems: [SavedItem] { tab == .written ? written : videos }
-
     private var shown: [SavedItem] {
-        guard let platform else { return tabItems }
-        return tabItems.filter { Platform(domain: $0.domain) == platform }
+        guard let platform else { return contentItems }
+        return contentItems.filter { Platform(domain: $0.domain) == platform }
     }
 
-    private var platforms: [Platform] { tab == .written ? Platform.written : Platform.video }
+    /// The platforms these saves came from, most saves first.
+    private var platformCounts: [(Platform, Int)] {
+        var counts: [Platform: Int] = [:]
+        for item in contentItems { if let platform = Platform(domain: item.domain) { counts[platform, default: 0] += 1 } }
+        return counts.sorted { $0.value == $1.value ? $0.key.name < $1.key.name : $0.value > $1.value }.map { ($0.key, $0.value) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelToolbar(title: "Content") {
+            PanelToolbar(title: "Content", titleVisible: !headingVisible) {
                 Button { model.dialog = .addPost } label: { Label("Add a post", systemImage: "link") }
                     .buttonStyle(PillButtonStyle(kind: .primary))
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    PageHeading(title: "Content", subtitle: "Posts, articles and videos you saved as ideas, by platform")
-                    SegmentedSwitch(
-                        segments: [
-                            .init(value: Tab.written, title: "Written", symbol: "bubble.left", count: written.count),
-                            .init(value: Tab.video, title: "Video", symbol: "video", count: videos.count),
-                        ],
-                        selection: $tab,
-                        label: "Content type",
-                        large: true
-                    )
-                    VStack(alignment: .leading, spacing: 12) {
-                        SectionLabel(title: "Platforms")
-                        HStack(spacing: 12) {
-                            PlatformCard(title: "All", subtitle: "\(tabItems.count) saved", symbol: "square.grid.2x2", domain: nil, selected: platform == nil) {
-                                withCVAnimation { platform = nil }
-                            }
-                            ForEach(platforms) { item in
-                                let count = tabItems.filter { Platform(domain: $0.domain) == item }.count
-                                PlatformCard(title: item.name, subtitle: "\(item.domain) · \(count)", symbol: nil, domain: item.domain, selected: platform == item) {
-                                    withCVAnimation { platform = item }
-                                }
-                            }
-                        }
-                    }
-                    if shown.isEmpty {
+                    PageHeading(title: "Content", subtitle: "Posts and videos you saved as ideas")
+                    if contentItems.isEmpty {
                         VStack(spacing: 12) {
-                            Text(tab == .written ? "No posts yet" : "No videos yet")
+                            Text("No posts or videos yet")
                                 .textStyle(.headline).foregroundStyle(Theme.textPrimary)
                             Text("Paste a link from X, Substack, LinkedIn, Threads, Instagram, YouTube or TikTok.")
                                 .textStyle(.callout).fontWeight(.regular).foregroundStyle(Theme.textSecondary)
@@ -70,13 +46,37 @@ struct ContentPage: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 60)
-                    } else if tab == .written {
-                        VStack(spacing: 4) {
-                            ForEach(shown) { PostRow(item: $0) }
-                        }
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 16, alignment: .top)], spacing: 24) {
-                            ForEach(shown) { VideoTile(item: $0) }
+                        // One row of filters: All, then each platform with saves, by count.
+                        WrapRow(spacing: 8) {
+                            Pill(title: "All", isSelected: platform == nil, count: contentItems.count) {
+                                withCVAnimation { platform = nil }
+                            }
+                            ForEach(platformCounts, id: \.0) { item, count in
+                                Pill(title: item.name, isSelected: platform == item, count: count) {
+                                    withCVAnimation { platform = item }
+                                }
+                            }
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel("Platforms")
+                        let posts = shown.filter { !isVideo($0) }
+                        let videos = shown.filter { isVideo($0) }
+                        if !posts.isEmpty {
+                            VStack(alignment: .leading, spacing: 12) {
+                                if !videos.isEmpty { SectionLabel(title: "Posts") }
+                                VStack(spacing: 4) {
+                                    ForEach(posts) { PostRow(item: $0) }
+                                }
+                            }
+                        }
+                        if !videos.isEmpty {
+                            VStack(alignment: .leading, spacing: 12) {
+                                if !posts.isEmpty { SectionLabel(title: "Videos") }
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 16, alignment: .top)], spacing: 24) {
+                                    ForEach(videos) { VideoTile(item: $0) }
+                                }
+                            }
                         }
                     }
                 }
@@ -84,56 +84,51 @@ struct ContentPage: View {
                 .padding(.top, 8)
                 .padding(.bottom, 32)
             }
+            .tracksPageHeading($headingVisible)
         }
-        .onChange(of: tab) { platform = nil }
     }
 }
 
-private struct PlatformCard: View {
-    let title: String
-    let subtitle: String
-    let symbol: String?
-    let domain: String?
-    let selected: Bool
-    let action: () -> Void
-    @ViewState private var hovering = false
+/// Lays its children out left to right and wraps onto the next line when the row is full.
+struct WrapRow: Layout {
+    var spacing: CGFloat = 8
 
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Group {
-                    if let symbol {
-                        Image(systemName: symbol)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.textSecondary)
-                            .frame(width: 28, height: 28)
-                            .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: 7))
-                    } else if let domain, let brand = SourceBrand(domain: domain) {
-                        if brand.glyph != nil {
-                            BrandTile(brand: brand, size: 28)
-                        } else {
-                            BrandMark(brand: brand, size: 28)
-                        }
-                    }
-                }
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary)
-                    Text(subtitle).textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, rows.count - 1))
+        let width = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
-            .background(selected ? Theme.surfacePage : (hovering ? Theme.surfaceControl : Theme.surfaceCard), in: RoundedRectangle(cornerRadius: Radius.control))
-            .overlay { if selected { RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Theme.lineStrong) } }
-            .contentShape(RoundedRectangle(cornerRadius: Radius.control))
-            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.control))
+            y += row.height + spacing
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private struct Row { var indices: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = [Row()]
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let extra = rows[rows.count - 1].indices.isEmpty ? size.width : size.width + spacing
+            if rows[rows.count - 1].width + extra > width, !rows[rows.count - 1].indices.isEmpty {
+                rows.append(Row())
+            }
+            let row = rows.count - 1
+            rows[row].width += rows[row].indices.isEmpty ? size.width : size.width + spacing
+            rows[row].height = max(rows[row].height, size.height)
+            rows[row].indices.append(index)
+        }
+        return rows
     }
 }
 
@@ -153,7 +148,7 @@ private struct PostRow: View {
         HStack(spacing: 16) {
             Button { model.open(item) } label: {
                 HStack(spacing: 16) {
-                    SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 16)
+                    SavePreview(item: item, iconSize: 16)
                         .frame(width: 50, height: 50)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.lineHairline))
@@ -189,7 +184,7 @@ private struct VideoTile: View {
         Button { model.open(item) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack {
-                    SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 22)
+                    SavePreview(item: item, iconSize: 22)
                     if item.previewURL != nil {
                         Image(systemName: "play.fill")
                             .font(.system(size: 14))

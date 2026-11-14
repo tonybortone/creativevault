@@ -233,12 +233,23 @@ struct SetupView: View {
             VStack(alignment: .leading, spacing: 24) {
                 if let item = arrived {
                     // Lands with a small settle: the app spring overshoots a touch from 90 percent.
-                    FirstSaveCard(item: item)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
+                    VStack(alignment: .leading, spacing: 16) {
+                        FirstSaveCard(item: item)
+                        // What to do next, and that the app need not stay open.
+                        HStack(spacing: 6) {
+                            Text("Keep going: press")
+                            Kbd(keys: model.pickerShortcut, large: false)
+                            Text("on any page. Saves arrive here even when CreativeVault is closed.")
+                        }
+                        .textStyle(.caption).fontWeight(.regular)
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityElement(children: .combine)
+                    }
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
                 } else {
                     HStack(spacing: 12) {
                         Text("Open a site you love and press")
-                        Kbd(keys: Kbd.chromePicker, large: true)
+                        Kbd(keys: model.pickerShortcut, large: true)
                     }
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
@@ -471,13 +482,13 @@ private struct NumberedLine<Content: View>: View {
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: 26, height: 26)
                 .overlay(Circle().strokeBorder(Theme.textPrimary, lineWidth: 1.5))
-                .accessibilityHidden(true)
+                .accessibilityLabel("Step \(number),")
             content
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Theme.textPrimary)
         }
+        // VoiceOver reads "Step 1, Turn on Developer mode": the number and the instruction.
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Step \(number)")
     }
 }
 

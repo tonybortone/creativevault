@@ -59,8 +59,23 @@ struct LiveView: View {
             let html = model.store?.readText(item.htmlURL, limit: 4 * 1024 * 1024) ?? ""
             let css = model.store?.readText(item.cssURL, limit: 4 * 1024 * 1024)
             document = LiveDocument.build(html: html, css: css)
-            if let url = item.screenshotURL { screenshot = await ImageCache.shared.load(url) }
+            screenshot = await Self.partPicture(item)
         }
+    }
+
+    /// The part as it looked, to compare with the render: cut from the page screenshot at
+    /// its box when the save is placed (that screenshot is the whole visible page), else the
+    /// older save's screenshot, which was the part itself.
+    private static func partPicture(_ item: SavedItem) async -> NSImage? {
+        if let placement = item.placement, let url = item.pageScreenshotURL,
+           let page = await ImageCache.shared.load(url),
+           let cg = page.cgImage(forProposedRect: nil, context: nil, hints: nil),
+           let rect = placement.visibleOutline(imageSize: CGSize(width: cg.width, height: cg.height)),
+           let part = cg.cropping(to: rect.integral) {
+            return NSImage(cgImage: part, size: NSSize(width: part.width, height: part.height))
+        }
+        guard let url = item.screenshotURL else { return nil }
+        return await ImageCache.shared.load(url)
     }
 
     // MARK: Width

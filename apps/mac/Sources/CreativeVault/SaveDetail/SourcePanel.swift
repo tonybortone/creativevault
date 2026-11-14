@@ -21,56 +21,152 @@ extension SavedItem {
     }
 }
 
-/// "Open website" for a save from the web, "Reveal in Finder" for a file from this Mac.
-/// Nothing for a save with neither.
-struct OpenWebsiteButton: View {
-    @Environment(AppModel.self) private var model
-    let item: SavedItem
-    var kind: PillButtonStyle.Kind = .primary
-    var size: PillButtonStyle.Size = .regular
-
-    var body: some View {
-        if item.isLocal {
-            Button { model.showInFinder(item) } label: { Label("Reveal in Finder", systemImage: "folder") }
-                .buttonStyle(PillButtonStyle(kind: kind, size: size))
-                .help("Show the file in the Finder (⇧⌘O)")
-                .accessibilityLabel("Reveal \(item.title) in Finder")
-        } else if item.webURL != nil {
-            Button { model.openSource(item) } label: { Label("Open website", systemImage: "arrow.up.right") }
-                .buttonStyle(PillButtonStyle(kind: kind, size: size))
-                .help("Open \(item.domain) in your browser, at the saved part when it can be found (⇧⌘O)")
-                .accessibilityLabel("Open \(item.domain) in your browser")
-        }
-    }
-}
-
-/// The site, page title and save date with Open website, under every preview.
+/// Where it came from, under every preview: one quiet line with the site and the page title
+/// (Open website is the toolbar's ↗, ⇧⌘O, and the date is in the inspector). A section,
+/// image or icon also shows the page as it looked when it was saved, with the part outlined;
+/// a click shows it larger.
 struct SourceStrip: View {
     let item: SavedItem
+    @ViewState private var page: NSImage?
+    @ViewState private var showingPage = false
+
+    /// Pages, links, posts and videos already show the page as their main preview.
+    private var showsPage: Bool {
+        switch item.kind {
+        case .link, .post, .video, .page: false
+        default: item.pageScreenshotURL != nil
+        }
+    }
 
     var body: some View {
         HStack(spacing: 12) {
-            Favicon(url: item.faviconURL, domain: item.domain, size: 28)
-            VStack(alignment: .leading, spacing: 2) {
+            if showsPage, let page {
+                Button { showingPage = true } label: {
+                    PlacedScreenshot(image: page, placement: item.placement, lineWidth: 1.5)
+                        .frame(maxWidth: 96, maxHeight: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.lineHairline))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Show where it was on the page")
+                .accessibilityLabel("Show where it was on the page")
+                .popover(isPresented: $showingPage, arrowEdge: .top) {
+                    PagePopover(item: item, image: page)
+                }
+            } else {
+                Favicon(url: item.faviconURL, domain: item.domain, size: 20)
+            }
+            HStack(spacing: 8) {
+                if showsPage, page != nil {
+                    Favicon(url: item.faviconURL, domain: item.domain, size: 16)
+                }
                 Text(item.pageTitle)
                     .textStyle(.label)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Text(item.sourceLine)
-                    .textStyle(.caption).fontWeight(.regular)
-                    .foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                    .layoutPriority(1)
+                if item.pageTitle != item.domain {
+                    Text(item.domain)
+                        .textStyle(.caption).fontWeight(.regular)
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                }
             }
-            Spacer(minLength: 12)
-            OpenWebsiteButton(item: item)
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Where it came from: \(item.pageTitle), \(item.domain)")
+        .task(id: item.pageScreenshotURL) {
+            page = nil
+            guard showsPage, let url = item.pageScreenshotURL else { return }
+            page = ImageCache.shared.cached(url)
+            if page == nil { page = await ImageCache.shared.load(url) }
+        }
+    }
+}
+
+/// The page as it looked when the part was saved, larger, with the part outlined.
+private struct PagePopover: View {
+    let item: SavedItem
+    let image: NSImage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PlacedScreenshot(image: image, placement: item.placement)
+                .frame(maxWidth: 720, maxHeight: 520)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineHairline))
+            HStack(spacing: 8) {
+                Favicon(url: item.faviconURL, domain: item.domain, size: 16)
+                Text(item.domain).textStyle(.caption).foregroundStyle(Theme.textSecondary)
+                Text(verbatim: "·").textStyle(.caption).foregroundStyle(Theme.textTertiary)
+                Text(item.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    .textStyle(.caption).foregroundStyle(Theme.textTertiary)
+            }
+        }
+        .padding(16)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("The page on \(item.domain) as it was when saved, with the part outlined")
+    }
+}
+
+/// `screenshot.png` with the saved part outlined: a 2 pt rounded outline in the focus colour
+/// at the part's box times the screenshot's scale, the page around it softly dimmed, both
+/// clipped to the image when the part reached past its edges. Without placing fields (an
+/// older save) it is the screenshot alone.
+struct PlacedScreenshot: View {
+    let image: NSImage
+    let placement: Save.Box.Placement?
+    var lineWidth: CGFloat = 2
+
+    private var pixelSize: CGSize {
+        if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            return CGSize(width: cg.width, height: cg.height)
+        }
+        return image.size
+    }
+
+    var body: some View {
+        let pixels = pixelSize
+        Image(nsImage: image)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(pixels, contentMode: .fit)
+            .overlay {
+                GeometryReader { proxy in
+                    if let placement, pixels.width > 0, let outline = placement.visibleOutline(imageSize: pixels) {
+                        let scale = proxy.size.width / pixels.width
+                        let rect = CGRect(x: outline.minX * scale, y: outline.minY * scale, width: outline.width * scale, height: outline.height * scale)
+                        ZStack(alignment: .topLeading) {
+                            OutsideOf(hole: rect, radius: 4)
+                                .fill(Shadows.dim, style: FillStyle(eoFill: true))
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .strokeBorder(Theme.lineFocus, lineWidth: lineWidth)
+                                .frame(width: rect.width, height: rect.height)
+                                .offset(x: rect.minX, y: rect.minY)
+                        }
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+    }
+}
+
+/// The whole area with a rounded hole, for dimming everything but the part.
+private struct OutsideOf: Shape {
+    let hole: CGRect
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        path.addRoundedRect(in: hole, cornerSize: CGSize(width: radius, height: radius), style: .continuous)
+        return path
     }
 }
 

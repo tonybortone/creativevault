@@ -17,10 +17,25 @@ public enum PreviewFit {
         CGSize(width: pixels.width / 2, height: pixels.height / 2)
     }
 
-    /// The size to draw at inside `available`, growing a small item towards `readableLongSide`.
-    public static func size(natural: CGSize, available: CGSize, readableLongSide: CGFloat) -> CGSize {
+    /// Below this long side (in points) a save is small: an icon, a tiny image. The detail
+    /// grows it to `smallShare` of its stage's short side, with Actual size to see it 1:1.
+    public static let smallLongSide: CGFloat = 64
+    public static let smallShare: CGFloat = 0.35
+
+    public static func isSmall(_ natural: CGSize) -> Bool {
+        natural.width > 0 && natural.height > 0 && max(natural.width, natural.height) < smallLongSide
+    }
+
+    /// The long side a small save grows to in a stage of this size.
+    public static func smallReadableLongSide(available: CGSize) -> CGFloat {
+        min(available.width, available.height) * smallShare
+    }
+
+    /// The size to draw at inside `available`, growing a small item towards `readableLongSide`
+    /// by at most `upscale` times its natural size.
+    public static func size(natural: CGSize, available: CGSize, readableLongSide: CGFloat, upscale: CGFloat = maxUpscale) -> CGSize {
         guard natural.width > 0, natural.height > 0, available.width > 0, available.height > 0 else { return .zero }
-        let grow = min(maxUpscale, max(1, readableLongSide / max(natural.width, natural.height)))
+        let grow = min(upscale, max(1, readableLongSide / max(natural.width, natural.height)))
         let fit = min(available.width / natural.width, available.height / natural.height)
         let scale = min(grow, fit)
         return CGSize(width: (natural.width * scale).rounded(), height: (natural.height * scale).rounded())

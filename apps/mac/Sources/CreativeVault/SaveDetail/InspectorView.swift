@@ -8,6 +8,7 @@ struct InspectorView: View {
     let item: SavedItem
     @ViewState private var title = ""
     @ViewState private var note = ""
+    @ViewState private var titleHovering = false
     @FocusState private var focus: Field?
 
     enum Field { case title, note }
@@ -16,6 +17,7 @@ struct InspectorView: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    // The title can be renamed in place: a soft card behind it on hover says so.
                     TextField("Title", text: $title, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(.system(size: 20, weight: .semibold))
@@ -23,6 +25,17 @@ struct InspectorView: View {
                         .foregroundStyle(Theme.textPrimary)
                         .focused($focus, equals: .title)
                         .onSubmit { model.rename(item, to: title) }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                                .fill(Theme.surfaceCard)
+                                .opacity(titleHovering || focus == .title ? 1 : 0)
+                        )
+                        .padding(.horizontal, -6)
+                        .onHover { titleHovering = $0 }
+                        .animation(Motion.fade, value: titleHovering)
+                        .help("Rename")
                         .accessibilityLabel("Title")
 
                     InspectorField(label: "Source") {

@@ -5,30 +5,74 @@ import SwiftUI
 struct PanelToolbar<Trailing: View>: View {
     let title: String
     var onBack: (() -> Void)? = nil
+    /// The detail's toolbar: the title names the page Back returns to ("‹ All saves") and
+    /// is part of the Back button.
+    var titleIsBack = false
+    /// Shown only once the page's own big heading has scrolled under the toolbar, so a page
+    /// never says its name twice.
+    var titleVisible = true
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
         HStack(spacing: 12) {
-            if let onBack {
-                IconButton(symbol: "chevron.left", label: "Back", size: 28, bordered: false, tint: Theme.textSecondary, action: onBack)
-                    .keyboardShortcut("[", modifiers: .command)
+            if let onBack, titleIsBack {
+                BackButton(title: title, action: onBack)
+            } else {
+                if let onBack {
+                    IconButton(symbol: "chevron.left", label: "Back", size: 28, bordered: false, tint: Theme.textSecondary, action: onBack)
+                        .keyboardShortcut("[", modifiers: .command)
+                }
+                Text(title)
+                    .textStyle(.callout)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .opacity(titleVisible ? 1 : 0)
+                    .accessibilityHidden(!titleVisible)
+                    .accessibilityAddTraits(.isHeader)
             }
-            Text(title)
-                .textStyle(.callout)
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 12)
             HStack(spacing: 12) { trailing }
         }
-        .padding(.horizontal, 20)
+        // The same left edge as the page's heading, chips and cards.
+        .padding(.horizontal, 32)
         .frame(height: 60)
     }
 }
 
 extension PanelToolbar where Trailing == EmptyView {
-    init(title: String, onBack: (() -> Void)? = nil) {
-        self.init(title: title, onBack: onBack) { EmptyView() }
+    init(title: String, onBack: (() -> Void)? = nil, titleVisible: Bool = true) {
+        self.init(title: title, onBack: onBack, titleVisible: titleVisible) { EmptyView() }
+    }
+}
+
+/// "‹ All saves": back to the page a save was opened from.
+private struct BackButton: View {
+    let title: String
+    let action: () -> Void
+    @ViewState private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 13, weight: .semibold))
+                Text(title)
+                    .textStyle(.callout)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(hovering ? Theme.textPrimary : Theme.textSecondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Theme.surfaceControl.opacity(hovering ? 1 : 0), in: Capsule())
+            .padding(.horizontal, -10)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("[", modifiers: .command)
+        .onHover { hovering = $0 }
+        .animation(Motion.fade, value: hovering)
+        .help("Back to \(title) (⌘[)")
+        .accessibilityLabel("Back to \(title)")
     }
 }
 
@@ -53,13 +97,50 @@ struct PageHeading<Accessory: View>: View {
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
-                Text(subtitle)
-                    .textStyle(.callout)
-                    .foregroundStyle(Theme.textTertiary)
+                    // Where the title ends in the page's scroll view (`tracksPageHeading`).
+                    .background(GeometryReader { proxy in
+                        Color.clear.preference(key: PageHeadingBottomKey.self, value: proxy.frame(in: .named(PageHeadingBottomKey.space)).maxY)
+                    })
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .textStyle(.callout)
+                        .foregroundStyle(Theme.textTertiary)
+                }
             }
             Spacer()
             accessory
         }
+    }
+}
+
+/// Where the page's big title ends in its scroll view, so the toolbar can name the page only
+/// once the title has scrolled under it.
+struct PageHeadingBottomKey: PreferenceKey {
+    static let space = "page-scroll"
+    static let defaultValue: CGFloat = .infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = min(value, nextValue()) }
+}
+
+extension View {
+    /// On a page's ScrollView: `visible` stays true while its `PageHeading` title is in view.
+    func tracksPageHeading(_ visible: Binding<Bool>) -> some View {
+        modifier(TracksPageHeading(visible: visible))
+    }
+}
+
+private struct TracksPageHeading: ViewModifier {
+    @Environment(\.cvReduceMotion) private var reduceMotion
+    @Binding var visible: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .coordinateSpace(name: PageHeadingBottomKey.space)
+            .onPreferenceChange(PageHeadingBottomKey.self) { bottom in
+                let inView = bottom > 4
+                MainActor.assumeIsolated {
+                    if inView != visible { withAnimation(Motion.animation(reduceMotion)) { visible = inView } }
+                }
+            }
     }
 }
 
@@ -78,16 +159,14 @@ struct CaptureButton: View {
         Button {
             model.startCapture()
         } label: {
+            // The shortcut works inside Chrome, not here, so it lives in the tooltip only.
             HStack(spacing: 8) {
                 Image(systemName: "arrow.up.right.square")
                 Text("Open \(model.browserName)")
-                Text(Kbd.chromePicker.replacingOccurrences(of: " ", with: ""))
-                    .font(CVFonts.mono(size: 12, weight: .medium))
-                    .opacity(0.6)
             }
         }
         .buttonStyle(PillButtonStyle(kind: .primary))
-        .help("Open \(model.browserName), then press \(Kbd.chromePicker) on any page to capture")
+        .help("Open \(model.browserName), then press \(model.pickerShortcut) on any page to capture")
         .accessibilityLabel("Open \(model.browserName)")
         .accessibilityHint("Then press Control Shift C on any page to capture")
     }

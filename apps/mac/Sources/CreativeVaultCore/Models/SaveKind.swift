@@ -61,7 +61,7 @@ public enum SaveKind: Codable, CaseIterable, Sendable, Hashable {
 
 /// The kinds filter above the library grid and list.
 public enum KindFilter: String, CaseIterable, Identifiable, Sendable, Hashable {
-    case all, sections, animations, images, icons, fonts, colours
+    case all, sections, pages, animations, images, icons, fonts, colours, links
 
     public var id: String { rawValue }
 
@@ -69,23 +69,33 @@ public enum KindFilter: String, CaseIterable, Identifiable, Sendable, Hashable {
         switch self {
         case .all: "All"
         case .sections: "Sections"
+        case .pages: "Pages"
         case .animations: "Animations"
         case .images: "Images"
         case .icons: "Icons"
         case .fonts: "Fonts"
         case .colours: "Colours"
+        case .links: "Links"
         }
     }
 
     public func matches(_ kind: SaveKind) -> Bool {
         switch self {
         case .all: true
-        case .sections: kind == .section || kind == .page
+        case .sections: kind == .section
+        case .pages: kind == .page
         case .animations: kind == .motion
         case .images: kind == .image
         case .icons: kind == .icon
         case .fonts: kind == .font
         case .colours: kind == .colours
+        case .links: kind == .link
         }
+    }
+
+    /// The chips a page shows: All, then only the kinds it has saves of. A chosen chip stays
+    /// while it is chosen, even with nothing left in it.
+    public static func shown(counts: [KindFilter: Int], chosen: KindFilter) -> [KindFilter] {
+        allCases.filter { $0 == .all || $0 == chosen || (counts[$0] ?? 0) > 0 }
     }
 }

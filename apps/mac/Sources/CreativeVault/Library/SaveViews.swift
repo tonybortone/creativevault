@@ -300,7 +300,7 @@ struct SaveDragPreview: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 18)
+            SavePreview(item: item, iconSize: 18)
                 .frame(width: 140, height: 105)
                 .background(Theme.surfaceCard)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -431,7 +431,7 @@ struct SaveRow: View {
     var body: some View {
         HStack(spacing: 16) {
             HStack(spacing: 16) {
-                SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 14)
+                SavePreview(item: item, iconSize: 14)
                     .frame(width: 64, height: 40)
                     .background(Theme.surfaceCard)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -515,7 +515,7 @@ private struct Pile: View {
             VStack(spacing: 16) {
                 ZStack {
                     ForEach(Array(pile.items.prefix(4).enumerated().reversed()), id: \.element.id) { index, item in
-                        SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 22)
+                        SavePreview(item: item, iconSize: 22)
                             .frame(width: 180, height: 113)
                             .background(Theme.surfaceCard)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

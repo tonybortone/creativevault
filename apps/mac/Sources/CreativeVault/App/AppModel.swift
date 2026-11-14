@@ -12,28 +12,24 @@ enum Route: Hashable {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case general, storage, capture, copyForAI, ai, licence
+    case general, storage, capture, licence
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: "General"
-        case .storage: "Library and storage"
-        case .capture: "Capture"
-        case .copyForAI: "Copy for AI"
-        case .ai: "AI connections"
-        case .licence: "Licence and profile"
+        case .storage: "Library"
+        case .capture: "Capture and Copy for AI"
+        case .licence: "Licence"
         }
     }
 
     var symbol: String {
         switch self {
         case .general: "gearshape"
-        case .storage: "cloud"
+        case .storage: "folder"
         case .capture: "scope"
-        case .copyForAI: "chevron.left.forwardslash.chevron.right"
-        case .ai: "powerplug"
         case .licence: "checkmark.circle"
         }
     }
@@ -108,6 +104,9 @@ final class AppModel {
     private(set) var snapshot = LibrarySnapshot.empty {
         didSet { snapshotGeneration += 1 }
     }
+    /// The library folder has been read at least once since it was opened. Until then the
+    /// pages show no empty state and the sidebar no zero counts.
+    private(set) var hasLoadedOnce = false
     private(set) var searchIndex = SearchIndex(snapshot: .empty)
     private(set) var libraryState: LibraryState = .notConfigured
     private(set) var diskUsage: Int64 = 0
@@ -124,8 +123,9 @@ final class AppModel {
             if oldValue != route {
                 openSaveID = nil
                 clearSelection()
-                // A pile's website belongs to the page it was opened on.
+                // A pile's website and a kinds chip belong to the page they were chosen on.
                 siteFilter = nil
+                kindFilter = .all
             }
         }
     }
@@ -227,6 +227,7 @@ final class AppModel {
         if config.setupComplete, let url = config.libraryURL {
             openLibrary(at: url)
             if let page = launch.page { route = .library(page) }
+            if let settings = launch.settings { route = .settings(settings) }
             siteFilter = launch.site
             selection = Set(launch.selection)
             if let id = launch.open { pendingLinkID = id; heroID = id }
@@ -337,6 +338,7 @@ final class AppModel {
 
     func openLibrary(at url: URL) {
         watcher?.stop()
+        hasLoadedOnce = false
         let store = LibraryStore(root: url)
         guard store.exists else {
             self.store = nil
@@ -403,6 +405,7 @@ final class AppModel {
                     if active { self.markArrived(inserted) } else { self.arrivedWhileAway.formUnion(inserted) }
                 }
                 self.websites = websites
+                self.hasLoadedOnce = true
                 self.searchIndex = index
                 self.folderPeeks = peeks
                 self.manifest = manifest
@@ -510,6 +513,27 @@ final class AppModel {
     @ObservationIgnored private var kindCountCache: (generation: Int, filter: LibraryFilter, counts: [KindFilter: Int])?
 
     // MARK: Sort and size
+
+    /// The picker shortcut the extension reported in its last ping, or the default one.
+    var pickerShortcut: String {
+        let reported = extensionStatus?.shortcut?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return reported.isEmpty ? Kbd.chromePicker : reported
+    }
+
+    /// The name of the page on screen, for the detail's Back button.
+    var pageTitle: String {
+        switch route {
+        case .library(.all): "All saves"
+        case .library(.recent): "Recent"
+        case .library(.starred): "Starred"
+        case .library(.content): "Content"
+        case .library(.space(let folder)): space(folder)?.name ?? "Space"
+        case .library(.folder(_, let name)): SpaceFolder(name: name, saveCount: 0).displayName
+        case .library(.website(let domain)): domain
+        case .websites: "Websites"
+        case .settings: "Settings"
+        }
+    }
 
     /// The library page on screen, if any.
     var currentFilter: LibraryFilter? {
@@ -907,7 +931,7 @@ final class AppModel {
         let settings = settings ?? self.settings.copyForAI
         let html = settings.code ? store?.readText(item.htmlURL) : nil
         let css = settings.code ? store?.readText(item.cssURL) : nil
-        let input = CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.screenshotURL != nil, hasImage: item.imageURL != nil)
+        let input = CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.previewURL != nil, hasImage: item.imageURL != nil)
         return CopyForAI.build(input, settings: settings)
     }
 
@@ -916,24 +940,24 @@ final class AppModel {
     /// The save whose Copy for AI button reads "Copied" for a moment.
     private(set) var copiedID: String?
 
-    /// `inline`: from a Copy for AI button, which confirms in place ("Copied" with a check
-    /// for 1.5 s) instead of with a toast. From a menu or the keyboard the toast stays, since
-    /// no button is in view.
+    /// `inline`: from a Copy for AI button, which also confirms in place ("Copied" with a
+    /// check for 1.5 s). The short toast always shows, since Copy for AI often runs from a
+    /// menu or the keyboard.
     func copyForAI(_ item: SavedItem, inline: Bool = false) {
         let text = copyForAIText(item)
         // One clipboard item with both the text and the image, so a single paste in a
         // browser chat carries both (chats read only the first item).
         let entry = NSPasteboardItem()
         entry.setString(text, forType: .string)
-        if settings.copyForAI.screenshot, let url = item.imageURL ?? item.screenshotURL, let png = Self.pastePNG(url) {
+        // The part alone (or the original image), never the whole page.
+        if settings.copyForAI.screenshot, let url = item.previewURL, let png = Self.pastePNG(url) {
             entry.setData(png, forType: .png)
         }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.writeObjects([entry])
-        let message = "Copied \u{201C}\(item.title)\u{201D} for AI"
-        guard inline else { show(Toast(style: .success, message: message)); return }
-        AccessibilityNotification.Announcement(message).post()
+        show(Toast(style: .success, message: "Copied \u{201C}\(item.title)\u{201D} for AI"))
+        guard inline else { return }
         withAnimation(Motion.fade) { copiedID = item.id }
         let id = item.id
         Task { @MainActor [weak self] in
@@ -1307,7 +1331,7 @@ final class AppModel {
     func startCapture() {
         guard !licenceBlocksSaving() else { return }
         guard openChrome() else { return }
-        show(Toast(style: .info, message: "In \(browserName), press \(Kbd.chromePicker) on any page to start capturing, or the key you set there"))
+        show(Toast(style: .info, message: "In \(browserName), press \(pickerShortcut) on any page to start capturing, or the key you set there"))
     }
 
     /// The Chromium browser to capture in: the default browser when it is one, else the first
@@ -1492,6 +1516,8 @@ struct LaunchOptions {
     var selection: [String] = []
     /// `--open <id>` opens that save once the library has loaded.
     var open: String?
+    /// `--settings storage` opens that settings page.
+    var settings: SettingsPage?
 
     static var current: LaunchOptions {
         var options = LaunchOptions()
@@ -1509,6 +1535,7 @@ struct LaunchOptions {
         options.site = value("--site")
         options.selection = value("--select")?.split(separator: ",").map(String.init) ?? []
         options.open = value("--open")
+        options.settings = value("--settings").flatMap(SettingsPage.init(rawValue:))
         if let index = args.firstIndex(of: "--window-size"), index + 1 < args.count {
             let parts = args[index + 1].split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { options.windowSize = CGSize(width: max(1040, parts[0]), height: max(680, parts[1])) }

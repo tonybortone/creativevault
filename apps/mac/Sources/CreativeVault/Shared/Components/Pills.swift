@@ -2,9 +2,9 @@ import CreativeVaultCore
 import SwiftUI
 
 /// The kind of a save: tinted fill, solid icon, darker label.
+/// The kind of a save. Not clickable, so it has no hover state.
 struct KindTag: View {
     let kind: SaveKind
-    @ViewState private var hovering = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -19,8 +19,6 @@ struct KindTag: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(kind.tones.tint, in: RoundedRectangle(cornerRadius: 10))
-        .overlay { if hovering { RoundedRectangle(cornerRadius: 10).strokeBorder(kind.tones.soft) } }
-        .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Type: \(kind.displayName)")
     }
@@ -33,6 +31,8 @@ struct Pill: View {
     var size: PillSize = .regular
     /// A symbol after the title, such as the close mark of a filter pill.
     var trailingSymbol: String? = nil
+    /// A count after the title, quieter than it ("Fonts 3").
+    var count: Int? = nil
     let action: () -> Void
     @ViewState private var hovering = false
 
@@ -42,6 +42,9 @@ struct Pill: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Text(title)
+                if let count {
+                    Text(verbatim: String(count)).monospacedDigit().opacity(0.6)
+                }
                 if let trailingSymbol {
                     Image(systemName: trailingSymbol).font(.system(size: 9, weight: .bold))
                 }
