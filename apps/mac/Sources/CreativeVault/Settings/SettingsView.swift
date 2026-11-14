@@ -151,18 +151,17 @@ private func changeLibrary(_ model: AppModel) {
     }
 }
 
+/// The library's size and the free space on its disk. The library has no limit of its own.
 private struct StorageRow: View {
     @Environment(AppModel.self) private var model
+    var title = "Storage"
     var showsDivider = true
 
     var body: some View {
-        let limit = model.settings.storageLimitBytes
-        SettingsRow(
-            title: "Storage",
-            subtitle: limit.map { "\(Formatting.bytes(model.diskUsage)) used of \(Formatting.bytes($0)) set aside" } ?? "\(Formatting.bytes(model.diskUsage)) used, no limit",
-            showsDivider: showsDivider
-        ) {
-            TickBar(value: model.storageFraction, tones: model.storageFraction > 0.85 ? .orange : .blue)
+        SettingsRow(title: title, subtitle: model.storageSummary, showsDivider: showsDivider) {
+            if let space = model.librarySpace {
+                DiskBar(space: space, libraryBytes: model.diskUsage)
+            }
         }
     }
 }
@@ -187,14 +186,14 @@ private struct StorageSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if model.storageFraction > 0.85, !model.isDismissed("storage-full") {
+            if let space = model.librarySpace, model.diskAlmostFull, !model.isDismissed("disk-almost-full") {
                 Banner(
-                    style: .warning,
-                    title: "Storage almost full",
-                    message: "Your library uses \(Formatting.bytes(model.diskUsage)) of the \(Formatting.bytes(model.settings.storageLimitBytes ?? 0)) you set aside. Raise the limit or clear old saves.",
-                    actionTitle: "Raise limit",
-                    action: { model.updateSettings { $0.storageLimitGB = nextLimit($0.storageLimitGB) } },
-                    onClose: { model.dismiss("storage-full") }
+                    style: .info,
+                    title: "\(space.isInternal ? "Your Mac" : space.volumeName) is almost out of space",
+                    message: "\(Formatting.bytes(space.free)) free. Saves stop when the disk is full.",
+                    actionTitle: "Open Storage settings",
+                    action: { model.openStorageSettings() },
+                    onClose: { model.dismiss("disk-almost-full") }
                 )
                 .padding(.bottom, 24)
             }
@@ -216,15 +215,7 @@ private struct StorageSettings: View {
                 }
             }
             SettingsGroup(title: "Storage") {
-                SettingsRow(title: "Space used", subtitle: model.settings.storageLimitBytes.map { "\(Formatting.bytes(model.diskUsage)) of \(Formatting.bytes($0))" } ?? Formatting.bytes(model.diskUsage)) {
-                    TickBar(value: model.storageFraction, tones: model.storageFraction > 0.85 ? .orange : .green)
-                }
-                SettingsRow(title: "Limit", subtitle: "Old saves are never deleted for you", showsDivider: false) {
-                    PillPicker(options: [(1, "1 GB"), (2, "2 GB"), (5, "5 GB"), (0, "No limit")], selection: Binding(
-                        get: { model.settings.storageLimitGB },
-                        set: { value in model.updateSettings { $0.storageLimitGB = value } }
-                    ), label: "Storage limit")
-                }
+                StorageRow(title: "Space used", showsDivider: false)
             }
             SettingsGroup(title: "Backup") {
                 SettingsRow(title: "Export the whole library", subtitle: "One .zip with every save, its code and files") {
@@ -245,14 +236,6 @@ private struct StorageSettings: View {
     private var syncSubtitle: String {
         guard isInICloud else { return "Off · the library is not in iCloud Drive" }
         return model.iCloudSyncPaused ? "Paused · sign in to iCloud to sync" : "On · the library is in iCloud Drive"
-    }
-
-    private func nextLimit(_ current: Int) -> Int {
-        switch current {
-        case 1: 2
-        case 2: 5
-        default: 0
-        }
     }
 }
 

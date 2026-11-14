@@ -55,7 +55,7 @@ struct LibraryStoreTests {
         #expect(fm.fileExists(atPath: library.root.appendingPathComponent("spaces").path))
         #expect(fm.fileExists(atPath: library.root.appendingPathComponent(".creativevault").path))
         #expect(store.loadManifest().version == 1)
-        #expect(store.loadManifest().settings.storageLimitGB == 2)
+        #expect(store.loadManifest().settings == LibrarySettings())
     }
 
     @Test("writes a save exactly as the spec lays it out")

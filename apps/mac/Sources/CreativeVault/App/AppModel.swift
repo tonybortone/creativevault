@@ -133,6 +133,8 @@ final class AppModel {
     private(set) var searchIndex = SearchIndex(snapshot: .empty)
     private(set) var libraryState: LibraryState = .notConfigured
     private(set) var diskUsage: Int64 = 0
+    /// Free and total space on the disk that holds the library, read with `diskUsage`.
+    private(set) var librarySpace: DiskSpace?
     private(set) var extensionStatus: ExtensionStatus?
     private var watcher: FolderWatcher?
     private var reloadGeneration = 0
@@ -280,6 +282,7 @@ final class AppModel {
             codeCache.keepOnly(snapshot.items)
             let manifest = store.loadManifest()
             let usage = store.diskUsage()
+            let space = DiskSpace.of(store.root)
             await MainActor.run { [weak self] in
                 guard let self, generation == self.reloadGeneration else { return }
                 // Later changes animate: a new save springs in and the others make room.
@@ -291,6 +294,7 @@ final class AppModel {
                 self.searchIndex = index
                 self.manifest = manifest
                 self.diskUsage = usage
+                self.librarySpace = space
                 self.libraryState = .ready
                 self.licence = self.licenceStore.load()
                 self.refreshExtensionStatus()
@@ -838,9 +842,22 @@ final class AppModel {
         return FileManager.default.ubiquityIdentityToken == nil
     }
 
-    var storageFraction: Double {
-        guard let limit = settings.storageLimitBytes, limit > 0 else { return 0 }
-        return min(1, Double(diskUsage) / Double(limit))
+    /// The disk that holds the library is nearly full: under 5 GB or 5 percent free.
+    /// The library has no limit of its own, so this is the only storage warning.
+    var diskAlmostFull: Bool { librarySpace?.isNearlyFull ?? false }
+
+    /// "12 KB used, 412 GB free on Macintosh HD".
+    var storageSummary: String {
+        let used = "\(Formatting.bytes(diskUsage)) used"
+        guard let space = librarySpace else { return used }
+        return "\(used), \(Formatting.bytes(space.free)) free on \(space.volumeName)"
+    }
+
+    /// Opens System Settings › General › Storage.
+    func openStorageSettings() {
+        let workspace = NSWorkspace.shared
+        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.Storage"), workspace.open(url) { return }
+        workspace.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
     }
 }
 

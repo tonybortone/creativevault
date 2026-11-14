@@ -7,6 +7,8 @@ public enum LibraryError: Error, Equatable, LocalizedError {
     case invalidName(String)
     case writeFailed(String)
     case fileTooBig(String)
+    /// The disk that holds the library has no room for the save.
+    case diskFull(needed: Int64, free: Int64)
 
     public var errorDescription: String? {
         switch self {
@@ -16,6 +18,8 @@ public enum LibraryError: Error, Equatable, LocalizedError {
         case .invalidName(let name): "\(name) can't be used as a name."
         case .writeFailed(let reason): "Could not write the save: \(reason)"
         case .fileTooBig(let name): "\(name) is larger than \(LibraryStore.maxImportBytes / 1_000_000) MB, the most that can be imported."
+        case .diskFull(let needed, let free):
+            "The disk that holds your library is almost full: \(DiskSpace.text(free)) is free, and this save needs \(DiskSpace.text(needed)) plus \(DiskSpace.text(DiskSpace.saveMargin)) to spare. Free up some space, then save again."
         }
     }
 }
@@ -379,6 +383,8 @@ public final class LibraryStore: @unchecked Sendable {
             return SavedItem(save: save, folderURL: destination, spaceFolder: save.space, subfolder: subfolder)
         } catch let error as LibraryError {
             throw error
+        } catch let error where DiskSpace.isOutOfSpace(error) {
+            throw LibraryError.diskFull(needed: Int64(files.byteCount), free: DiskSpace.of(root)?.free ?? 0)
         } catch {
             throw LibraryError.writeFailed(error.localizedDescription)
         }

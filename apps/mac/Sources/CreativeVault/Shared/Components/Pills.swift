@@ -167,22 +167,33 @@ struct StatusBadge: View {
     }
 }
 
-/// Storage meter from the Interaction kit: ticks fill from the left.
-struct TickBar: View {
-    let value: Double
-    var tones: AccentTones = .blue
+/// Disk meter from the Interaction kit: ticks fill from the left with how full the disk
+/// that holds the library is. The library's own share leads in the accent colour when it is
+/// big enough to fill a tick; the rest of the used space is neutral, free space is a soft line.
+struct DiskBar: View {
+    let space: DiskSpace
+    let libraryBytes: Int64
     var ticks = 40
+
+    private var usedTicks: Int { Int((space.usedFraction * Double(ticks)).rounded()) }
+    private var libraryTicks: Int { min(usedTicks, Int((space.fraction(of: libraryBytes) * Double(ticks)).rounded())) }
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(0..<ticks, id: \.self) { index in
                 RoundedRectangle(cornerRadius: 1)
-                    .fill(Double(index) / Double(ticks) < value ? tones.solid : Theme.lineHairline)
+                    .fill(colour(at: index))
                     .frame(width: 2.5, height: 18)
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("Storage used")
-        .accessibilityValue("\(Int((value * 100).rounded())) percent")
+        .accessibilityLabel("Space on \(space.volumeName)")
+        .accessibilityValue("\(Int((space.usedFraction * 100).rounded())) percent full, \(Formatting.bytes(space.free)) free, the library uses \(Formatting.bytes(libraryBytes))")
+    }
+
+    private func colour(at index: Int) -> Color {
+        if index < libraryTicks { return AccentTones.blue.solid }
+        if index < usedTicks { return space.isNearlyFull ? AccentTones.orange.solid : Theme.textTertiary }
+        return Theme.lineStrong
     }
 }

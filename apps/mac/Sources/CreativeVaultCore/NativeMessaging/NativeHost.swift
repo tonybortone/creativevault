@@ -20,6 +20,8 @@ public struct HostEnvironment: Sendable {
     public var origin: String?
     public var now: @Sendable () -> Date
     public var trasher: LibraryStore.Trasher
+    /// Free bytes on the disk that holds a folder, nil when it cannot be read.
+    public var freeSpace: @Sendable (URL) -> Int64?
 
     public init(
         libraryURL: @escaping @Sendable () -> URL?,
@@ -27,7 +29,8 @@ public struct HostEnvironment: Sendable {
         extensionStatusURL: URL,
         origin: String? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
-        trasher: @escaping LibraryStore.Trasher = LibraryStore.systemTrash
+        trasher: @escaping LibraryStore.Trasher = LibraryStore.systemTrash,
+        freeSpace: @escaping @Sendable (URL) -> Int64? = { DiskSpace.of($0)?.free }
     ) {
         self.libraryURL = libraryURL
         self.licence = licence
@@ -35,6 +38,7 @@ public struct HostEnvironment: Sendable {
         self.origin = origin
         self.now = now
         self.trasher = trasher
+        self.freeSpace = freeSpace
     }
 
     /// The real environment: `CREATIVEVAULT_LIBRARY` if set, else the library chosen in the app.
@@ -151,10 +155,15 @@ public struct NativeHost: Sendable {
             // `id` is an idempotency key: a retry of a save that was already written gets the
             // existing path, with nothing written or counted. Checked under the licence lock,
             // before the trial, so a retry never ends in trial_ended.
+            // The room check sits inside the write, after the retry check, so a retry of a save
+            // that is already there still gets `ok` on a full disk. Nothing is counted when it fails.
             let item = try environment.licence.performSave(
                 existing: { store.existingSave(id: save.id, inSpace: save.space) },
                 undo: { _ = try? store.trash($0) },
-                { try store.write(save, files: payload) }
+                {
+                    try ensureRoom(for: Int64(payload.byteCount), in: store.root)
+                    return try store.write(save, files: payload)
+                }
             )
             return Self.json(["ok": true, "id": item.save.id, "path": item.libraryPath])
         } catch LicenceError.trialEnded {
@@ -164,6 +173,15 @@ public struct NativeHost: Sendable {
             return Self.error(.writeFailed, error.localizedDescription)
         } catch {
             return Self.error(.writeFailed, error.localizedDescription)
+        }
+    }
+
+    /// A save needs its own size plus `DiskSpace.saveMargin` free on the library's disk. The
+    /// library itself has no limit. When the free space cannot be read, the write goes ahead.
+    private func ensureRoom(for bytes: Int64, in folder: URL) throws {
+        guard let free = environment.freeSpace(folder) else { return }
+        guard free >= bytes + DiskSpace.saveMargin else {
+            throw LibraryError.diskFull(needed: bytes, free: max(0, free))
         }
     }
 

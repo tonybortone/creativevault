@@ -33,30 +33,24 @@ public struct LibraryManifest: Codable, Hashable, Sendable {
     }
 }
 
-/// Settings that travel with the library (Settings › Capture, Copy for AI, storage).
+/// Settings that travel with the library (Settings › Capture, Copy for AI).
+/// The library has no storage limit: older library.json files may still hold
+/// `storageLimitGB`, which is ignored when read and never written.
 public struct LibrarySettings: Codable, Hashable, Sendable {
     public var copyForAI: CopyForAISettings
     public var capture: CaptureSettings
-    /// Storage set aside for the library, in GB. 0 means no limit.
-    public var storageLimitGB: Int
 
-    public init(copyForAI: CopyForAISettings = .init(), capture: CaptureSettings = .init(), storageLimitGB: Int = 2) {
+    public init(copyForAI: CopyForAISettings = .init(), capture: CaptureSettings = .init()) {
         self.copyForAI = copyForAI
         self.capture = capture
-        self.storageLimitGB = storageLimitGB
     }
 
-    enum CodingKeys: String, CodingKey { case copyForAI, capture, storageLimitGB }
+    enum CodingKeys: String, CodingKey { case copyForAI, capture }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         copyForAI = try c.decodeIfPresent(CopyForAISettings.self, forKey: .copyForAI) ?? .init()
         capture = try c.decodeIfPresent(CaptureSettings.self, forKey: .capture) ?? .init()
-        storageLimitGB = try c.decodeIfPresent(Int.self, forKey: .storageLimitGB) ?? 2
-    }
-
-    public var storageLimitBytes: Int64? {
-        storageLimitGB > 0 ? Int64(storageLimitGB) * 1_000_000_000 : nil
     }
 }
 

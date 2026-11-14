@@ -14,8 +14,7 @@
       "motion": true,
       "screenshot": true,
       "sourceLink": true
-    },
-    "storageLimitGB": 2
+    }
   },
   "version": 1
 }
