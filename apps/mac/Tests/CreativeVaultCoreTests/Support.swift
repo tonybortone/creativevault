@@ -55,7 +55,17 @@ final class TempLibrary {
 
     func store() -> LibraryStore { LibraryStore(root: root, trasher: trasher) }
 
-    var licence: LicenceStore { LicenceStore(url: support.appendingPathComponent("licence.json")) }
+    /// A file vault in the test's own folder, never the Keychain.
+    func licence(verifier: any LicenceVerifier = NoPaymentProviderVerifier()) -> LicenceStore {
+        LicenceStore(
+            vault: FileLicenceVault(url: support.appendingPathComponent("licence-test.json")),
+            verifier: verifier,
+            lockURL: support.appendingPathComponent("licence.lock"),
+            legacyURL: support.appendingPathComponent("licence.json")
+        )
+    }
+
+    var licence: LicenceStore { licence() }
 
     func host(maxSaveBytes: Int = NativeHost.maxSaveBytes, now: Date = Date(timeIntervalSince1970: 1_794_600_000)) -> NativeHost {
         let root = self.root

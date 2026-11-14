@@ -117,7 +117,7 @@ struct NativeHostTests {
         for _ in 0..<19 { try library.licence.recordSave() }
         let request: [String: Any] = ["type": "save", "save": try Sample.saveObject(Sample.save(title: "Last one"))]
         #expect(try send(library.host(), request)["ok"] as? Bool == true)
-        #expect(library.licence.load().status == .trialEnded)
+        #expect(library.licence.status == .trialEnded)
         let retry = try send(library.host(), request)
         #expect(retry["ok"] as? Bool == true, "\(retry)")
         #expect(library.licence.load().savesMade == 20)

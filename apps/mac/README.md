@@ -30,7 +30,9 @@ The sample library in `Tests/CreativeVaultCoreTests/Fixtures` is only for the te
 
 Options for development: `--library <path>` preselects a folder in step 1 of setup (handy to keep test runs out of iCloud Drive), `--reset-setup` shows the setup flow again.
 
-Per Mac files live in `~/Library/Application Support/CreativeVault` (`config.json`, `licence.json`, `extension.json`). Set `CREATIVEVAULT_SUPPORT_DIR=<folder>` to use another folder, for example while testing.
+Per Mac files live in `~/Library/Application Support/CreativeVault` (`config.json`, `extension.json`, `licence.lock`). Set `CREATIVEVAULT_SUPPORT_DIR=<folder>` to use another folder, for example while testing.
+
+The licence record (the save counter and the activation) lives in the login Keychain, item `com.designcheer.creativevault.licence`, not synchronised, readable by the app and its host. A count left in an old `licence.json` is carried over once. Only an activation that a `LicenceVerifier` accepts unlocks the app; the payment provider is not chosen yet, so today nothing unlocks. Debug builds started with `CREATIVEVAULT_SUPPORT_DIR` keep the record in `licence-test.json` in that folder instead, so tests never touch the real count; release builds with it use a separate Keychain entry. `CREATIVEVAULT_KEYCHAIN_TESTS=1 swift test` also runs the test against the real Keychain.
 
 To get a double clickable `build/CreativeVault.app` (unsigned, until Xcode takes over signing):
 

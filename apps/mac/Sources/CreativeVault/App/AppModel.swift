@@ -155,7 +155,7 @@ final class AppModel {
     /// Folder chosen on the command line with `--library <path>`, offered in setup.
     let suggestedLibrary: URL?
 
-    init(configStore: AppConfigStore = AppConfigStore(), licenceStore: LicenceStore = LicenceStore(), launch: LaunchOptions = .current) {
+    init(configStore: AppConfigStore = AppConfigStore(), licenceStore: LicenceStore = .live(), launch: LaunchOptions = .current) {
         self.configStore = configStore
         self.licenceStore = licenceStore
         var config = configStore.load()
@@ -327,7 +327,7 @@ final class AppModel {
 
     func items(for filter: LibraryFilter) -> [SavedItem] { snapshot.items(in: filter) }
 
-    var licenceStatus: LicenceStatus { licence.status }
+    var licenceStatus: LicenceStatus { licenceStore.status(of: licence) }
 
     // MARK: Actions on saves
 
@@ -636,7 +636,7 @@ final class AppModel {
         var saved = 0
         var skipped = 0
         for url in urls {
-            guard licence.status.canSave else {
+            guard licenceStatus.canSave else {
                 dialog = .trialEnded
                 break
             }
@@ -677,7 +677,7 @@ final class AppModel {
             showError("That doesn't look like a link.")
             return false
         }
-        guard licence.status.canSave else { dialog = .trialEnded; return false }
+        guard licenceStatus.canSave else { dialog = .trialEnded; return false }
         let domain = Platform.normalisedDomain(host)
         let kind: SaveKind = Platform(domain: domain)?.isVideo == true ? .video : .post
         let save = Save(id: ULID.make(), kind: kind, title: url.absoluteString, source: .init(url: url.absoluteString, domain: domain), space: target.folder, createdAt: Date())
@@ -701,7 +701,7 @@ final class AppModel {
 
     /// Opens Chrome, where ⌥ C starts capturing.
     func startCapture() {
-        guard licence.status.canSave else { dialog = .trialEnded; return }
+        guard licenceStatus.canSave else { dialog = .trialEnded; return }
         openChrome()
         show(Toast(style: .info, message: "In Chrome, press ⌥ C on any page to start capturing"))
     }
@@ -726,8 +726,8 @@ final class AppModel {
 
     func activateLicence(key: String) async -> String? {
         do {
-            try await UnavailableLicenceActivator().activate(key: key)
-            try licenceStore.storeActivatedKey(key)
+            let record = try await UnavailableLicenceActivator().activate(key: key)
+            try licenceStore.storeActivation(record)
             refreshLicence()
             return nil
         } catch {

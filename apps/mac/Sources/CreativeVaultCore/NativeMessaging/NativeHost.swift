@@ -46,7 +46,7 @@ public struct HostEnvironment: Sendable {
                 }
                 return AppConfigStore().load().libraryURL
             },
-            licence: LicenceStore(),
+            licence: LicenceStore.live(),
             extensionStatusURL: AppPaths.extensionStatus(),
             origin: origin
         )

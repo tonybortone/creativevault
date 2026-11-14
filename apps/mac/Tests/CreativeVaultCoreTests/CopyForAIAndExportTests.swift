@@ -189,14 +189,55 @@ struct LicenceTests {
         #expect(licence.load().savesMade == 20)
     }
 
-    @Test("an activated key unlocks saving")
+    /// Accepts records whose proof says "signed", like a provider signature would.
+    struct TestVerifier: LicenceVerifier {
+        func isValid(_ record: ActivationRecord) -> Bool { record.proof == Data("signed".utf8) }
+    }
+
+    @Test("only an activation the verifier accepts unlocks saving")
     func licensed() throws {
-        let licence = try TempLibrary(copyFixture: false).licence
+        let library = try TempLibrary(copyFixture: false)
+        let licence = library.licence(verifier: TestVerifier())
         for _ in 0..<20 { try licence.recordSave() }
-        try licence.storeActivatedKey("CV-TEST-KEY-0001", at: Sample.date)
+        #expect(throws: LicenceError.invalidKey) {
+            try licence.storeActivation(ActivationRecord(key: "CV-TEST-KEY-0001", proof: Data("forged".utf8), activatedAt: Sample.date))
+        }
+        #expect(licence.status == .trialEnded)
+        try licence.storeActivation(ActivationRecord(key: "CV-TEST-KEY-0001", proof: Data("signed".utf8), activatedAt: Sample.date))
         #expect(licence.status == .licensed)
+        #expect(licence.status.freeSavesLeft == nil)
         try licence.recordSave()
-        #expect(licence.load().activatedAt == Sample.date)
+        #expect(licence.load().activation?.activatedAt == Sample.date)
+
+        // The same record means nothing without the verifier: today no provider verifies anything.
+        #expect(library.licence.status == .trialEnded)
+    }
+
+    @Test("a licence key or a zero count in a plain file neither unlocks nor resets the trial")
+    func plainFileCannotUnlock() throws {
+        let library = try TempLibrary(copyFixture: false)
+        for _ in 0..<20 { try library.licence.recordSave() }
+        try Data(#"{"savesMade":0,"licenceKey":"x"}"#.utf8).write(to: library.support.appendingPathComponent("licence.json"))
+        #expect(library.licence.status == .trialEnded)
+        #expect(throws: LicenceError.trialEnded) { try library.licence.recordSave() }
+    }
+
+    @Test("the old licence.json count carries over, and deleting the file does not reset it")
+    func legacyCountCarriesOver() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let legacy = library.support.appendingPathComponent("licence.json")
+        try Data(#"{"savesMade":12}"#.utf8).write(to: legacy)
+        #expect(library.licence.status == .trial(used: 12, left: 8))
+        try library.licence.recordSave()
+        #expect(!FileManager.default.fileExists(atPath: legacy.path))
+        #expect(library.licence.load().savesMade == 13)
+    }
+
+    @Test("a damaged licence record counts as a used trial, never a fresh one")
+    func damagedRecord() throws {
+        let library = try TempLibrary(copyFixture: false)
+        try Data("not json".utf8).write(to: library.support.appendingPathComponent("licence-test.json"))
+        #expect(library.licence.status == .trialEnded)
     }
 
     @Test("activation is not available until payments open")
@@ -205,10 +246,26 @@ struct LicenceTests {
         await #expect(throws: LicenceError.activationUnavailable) { try await UnavailableLicenceActivator().activate(key: "CV-0000-0000-0000") }
     }
 
-    @Test("a damaged licence file starts a fresh count instead of crashing")
-    func damagedFile() throws {
-        let library = try TempLibrary(copyFixture: false)
-        try Data("not json".utf8).write(to: library.support.appendingPathComponent("licence.json"))
-        #expect(library.licence.status == .trial(used: 0, left: 20))
+    @Test("ping leaves freeSavesLeft out once licensed")
+    func pingWhenLicensed() throws {
+        let library = try TempLibrary()
+        let licence = library.licence(verifier: TestVerifier())
+        try licence.storeActivation(ActivationRecord(key: "CV-TEST-KEY-0001", proof: Data("signed".utf8), activatedAt: Sample.date))
+        let host = NativeHost(environment: HostEnvironment(libraryURL: { library.root }, licence: licence, extensionStatusURL: library.support.appendingPathComponent("extension.json")))
+        let reply = try Sample.jsonObject(host.handle(Sample.request(["type": "ping"])))
+        #expect(reply["ok"] as? Bool == true)
+        #expect(reply["freeSavesLeft"] == nil)
+    }
+
+    /// Writes to the real login Keychain under a test account, then removes it.
+    /// Run with CREATIVEVAULT_KEYCHAIN_TESTS=1; skipped elsewhere (CI has no unlocked Keychain).
+    @Test("the Keychain vault stores and reads the record", .enabled(if: ProcessInfo.processInfo.environment["CREATIVEVAULT_KEYCHAIN_TESTS"] == "1"))
+    func keychainVault() throws {
+        let vault = KeychainLicenceVault(account: "test-\(UUID().uuidString)", trustedPaths: [])
+        defer { vault.delete() }
+        #expect(try vault.read() == nil)
+        try vault.write(Data("one".utf8))
+        try vault.write(Data("two".utf8))
+        #expect(try vault.read() == Data("two".utf8))
     }
 }
