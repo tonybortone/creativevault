@@ -253,7 +253,7 @@ public final class LibraryStore: @unchecked Sendable {
         if let subfolder, !FolderNames.isSafeComponent(subfolder) { throw LibraryError.invalidName(subfolder) }
 
         var save = save
-        let staging = cacheURL.appendingPathComponent("tmp", isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let staging = newStagingFolder()
         do {
             try fm.createDirectory(at: staging, withIntermediateDirectories: true)
             var written = Save.Files()
@@ -343,18 +343,28 @@ public final class LibraryStore: @unchecked Sendable {
         return SavedItem(save: save, folderURL: destination, spaceFolder: folder, subfolder: nil)
     }
 
-    /// Copies a save with a new id and " copy" added to its title.
+    /// Copies a save with a new id and " copy" added to its title. The copy is staged with its
+    /// new save.json and moved into place last, so a failure never leaves a second folder
+    /// with the original id.
     @discardableResult
     public func duplicate(_ item: SavedItem, now: Date = Date()) throws -> SavedItem {
         var save = item.save
         save.id = ULID.make(date: now)
         save.title = String((save.displayTitle + " copy").prefix(200))
         save.createdAt = now
-        let parent = item.folderURL.deletingLastPathComponent()
-        let destination = uniqueURL(in: parent, name: FolderNames.saveFolder(title: save.title, id: save.id, date: now))
-        try fm.copyItem(at: item.folderURL, to: destination)
-        try writeSaveJSON(save, in: destination)
-        return SavedItem(save: save, folderURL: destination, spaceFolder: item.spaceFolder, subfolder: item.subfolder)
+        let staging = newStagingFolder()
+        do {
+            try fm.createDirectory(at: staging.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: item.folderURL, to: staging)
+            try writeSaveJSON(save, in: staging)
+            let parent = item.folderURL.deletingLastPathComponent()
+            let destination = uniqueURL(in: parent, name: FolderNames.saveFolder(title: save.title, id: save.id, date: now))
+            try fm.moveItem(at: staging, to: destination)
+            return SavedItem(save: save, folderURL: destination, spaceFolder: item.spaceFolder, subfolder: item.subfolder)
+        } catch {
+            try? fm.removeItem(at: staging)
+            throw LibraryError.writeFailed(error.localizedDescription)
+        }
     }
 
     /// Moves a save folder to the macOS Trash. Returns where it went.
@@ -438,6 +448,12 @@ public final class LibraryStore: @unchecked Sendable {
     }
 
     // MARK: Helpers
+
+    /// A fresh folder path (not yet created) where a save is put together before it is moved
+    /// into place in one step.
+    private func newStagingFolder() -> URL {
+        cacheURL.appendingPathComponent("tmp", isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
+    }
 
     private func writeSaveJSON(_ save: Save, in folder: URL) throws {
         try JSONFiles.write(save, to: folder.appendingPathComponent("save.json"))

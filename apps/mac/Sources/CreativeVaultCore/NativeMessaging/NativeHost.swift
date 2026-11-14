@@ -146,6 +146,7 @@ public struct NativeHost: Sendable {
             // before the trial, so a retry never ends in trial_ended.
             let item = try environment.licence.performSave(
                 existing: { store.existingSave(id: save.id, inSpace: save.space) },
+                undo: { _ = try? store.trash($0) },
                 { try store.write(save, files: payload) }
             )
             return Self.json(["ok": true, "id": item.save.id, "path": item.libraryPath])

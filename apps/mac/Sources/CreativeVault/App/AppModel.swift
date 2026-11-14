@@ -409,14 +409,25 @@ final class AppModel {
         }
     }
 
+    /// A copy is a new save: it needs a free save and counts like one.
     func duplicate(_ item: SavedItem) {
         guard let store else { return }
+        guard licenceStatus.canSave else { dialog = .trialEnded; return }
         do {
-            try store.duplicate(item)
+            try CountedWrites(store: store, licence: licenceStore).duplicate(item)
+            licence = licenceStore.load()
             reload()
+        } catch LicenceError.trialEnded {
+            licence = licenceStore.load()
+            dialog = .trialEnded
         } catch {
             showError("Could not duplicate \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
         }
+    }
+
+    /// The ways the app adds saves, each checked and counted.
+    private func countedWrites(_ store: LibraryStore) -> CountedWrites {
+        CountedWrites(store: store, licence: licenceStore)
     }
 
     func showInFinder(_ item: SavedItem) {
@@ -642,8 +653,8 @@ final class AppModel {
             }
             guard LibraryStore.ImportKind.of(url) != nil else { skipped += 1; continue }
             do {
-                let result = try licenceStore.performSave { try store.importFiles([url], into: target.folder) }
-                saved += result.saved.count
+                // Counted only when the file was read and written.
+                if try countedWrites(store).importFile(url, into: target.folder) != nil { saved += 1 } else { skipped += 1 }
                 licence = licenceStore.load()
             } catch LicenceError.trialEnded {
                 licence = licenceStore.load()
@@ -654,7 +665,7 @@ final class AppModel {
             }
         }
         if saved > 0 { show(Toast(style: .success, message: "Saved \(Formatting.plural(saved, "file")) to \(target.name)")) }
-        if skipped > 0 { show(Toast(style: .info, message: "Skipped \(Formatting.plural(skipped, "file")) that are not images, fonts or videos")) }
+        if skipped > 0 { show(Toast(style: .info, message: "Skipped \(Formatting.plural(skipped, "file")) that could not be read or are not images, fonts or videos")) }
         reload()
     }
 
@@ -682,7 +693,7 @@ final class AppModel {
         let kind: SaveKind = Platform(domain: domain)?.isVideo == true ? .video : .post
         let save = Save(id: ULID.make(), kind: kind, title: url.absoluteString, source: .init(url: url.absoluteString, domain: domain), space: target.folder, createdAt: Date())
         do {
-            try licenceStore.performSave { try store.write(save) }
+            try countedWrites(store).write(save)
             licence = licenceStore.load()
             show(Toast(style: .success, message: "Saved to \(target.name)"))
             reload()
