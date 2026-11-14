@@ -64,5 +64,5 @@ Set `NEXT_PUBLIC_SITE_URL` at build time once the domain is known. It feeds the 
 * **Muted loops.** Figma shows short loops with a Pause control on the Motion card and on the How it works shot. They are still images until real recordings exist.
 * **Links.** `lib/site.ts`: Download for Mac and Add to Chrome point to the pricing section; Privacy and Terms point to anchors that do not exist yet. The contact address `hello@designcheer.com` and the default domain `creativevault.app` are guesses and need to be confirmed.
 * **Questions.** Only the first answer is from Figma. The other six are drafted from `docs/scope.md` and `docs/spec.md` and need a final read.
-* **Shortcut.** How it works shows ⌥ C as in Figma. The logic review proposes ⌃⇧C, because Option C types a cedilla on many keyboard layouts. Update both together.
+* **Shortcut.** How it works shows ⌃ ⇧ C (Control Shift C), the extension shortcut since its commit 73dd080: Option C typed a cedilla on many keyboard layouts. Figma still shows ⌥ C.
 * **Hosting.** Serve `out/` with compression and long cache headers for `/_next/static` and `/images`. The page is not deployed.

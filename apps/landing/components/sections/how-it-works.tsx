@@ -73,7 +73,10 @@ export function HowItWorks() {
 
       <p className="type-label hidden items-center gap-2 font-normal text-fg-2 md:flex">
         Or press
-        <kbd className="type-caption rounded-[5px] border border-hairline bg-raised px-[5px] py-px font-sans text-fg">⌥ C</kbd>
+        <kbd className="type-caption rounded-[5px] border border-hairline bg-raised px-[5px] py-px font-sans text-fg">
+          <span aria-hidden="true">⌃ ⇧ C</span>
+          <span className="sr-only">Control Shift C</span>
+        </kbd>
         on any page to start.
       </p>
     </Section>
