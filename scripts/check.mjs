@@ -115,20 +115,21 @@ function checkNode(part) {
     if (existsSync(join(dir, file))) return failed(`uses ${tool} (${file}), this repository uses npm`);
   }
 
+  // A source only package (like packages/core today) has no scripts. The parts that import it check it.
+  const isPlaceholder = (script) => /no test specified/.test(script);
+  const available = NODE_SCRIPTS.filter((s) => pkg.scripts?.[s] && !isPlaceholder(pkg.scripts[s]));
+  if (!available.length) return skipped('no lint, typecheck, build or test script, checked by the parts that import it');
+  const warnings = [];
+  for (const s of ['build', 'test']) if (!available.includes(s)) warnings.push(`no ${s} script`);
+
   const rootPkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const installDir = (rootPkg.workspaces ?? []).includes(part.dir) ? root : dir;
-  const warnings = [];
   if (!installed.has(installDir) && !existsSync(join(installDir, 'node_modules'))) {
     const hasLock = existsSync(join(installDir, 'package-lock.json'));
     if (!hasLock) warnings.push(`no package-lock.json in ${relative(root, installDir) || 'the root'}, commit the one npm creates`);
     if (!sh('npm', [hasLock ? 'ci' : 'install', '--no-audit', '--no-fund'], installDir)) return failed('npm install failed', warnings);
   }
   installed.add(installDir);
-
-  const isPlaceholder = (script) => /no test specified/.test(script);
-  const available = NODE_SCRIPTS.filter((s) => pkg.scripts?.[s] && !isPlaceholder(pkg.scripts[s]));
-  for (const s of ['build', 'test']) if (!available.includes(s)) warnings.push(`no ${s} script`);
-  if (!available.length) return failed('package.json has none of the scripts lint, typecheck, build, test', warnings);
 
   for (const script of available) {
     if (!sh('npm', ['run', script], dir)) return failed(`npm run ${script} failed`, warnings);
@@ -144,12 +145,12 @@ function checkSwift(part) {
   if (!sh('swift', ['--version'], dir)) return failed('swift not found, install Xcode or the Command Line Tools');
   if (!sh('swift', ['build'], dir)) return failed('swift build failed');
   if (!readFileSync(manifest, 'utf8').includes('.testTarget(')) return passed('ran swift build', ['no test target in Package.swift']);
-  // swift test needs XCTest or Swift Testing, which ship with Xcode but not with the Command Line Tools alone.
-  const developerDir = spawnSync('xcode-select', ['-p'], { encoding: 'utf8' }).stdout ?? '';
-  if (developerDir.includes('CommandLineTools')) {
-    return passed('ran swift build', ['swift test skipped: it needs Xcode, CI runs it']);
+  if (!sh('swift', ['test'], dir)) {
+    // With only the Command Line Tools, Swift Testing finds its macro plugin only if Package.swift adds its path.
+    const developerDir = spawnSync('xcode-select', ['-p'], { encoding: 'utf8' }).stdout ?? '';
+    const hint = developerDir.includes('CommandLineTools') ? ['only the Command Line Tools are active, see apps/mac/Package.swift for the Swift Testing plugin path'] : [];
+    return failed('swift test failed', hint);
   }
-  if (!sh('swift', ['test'], dir)) return failed('swift test failed');
   return passed('ran swift build, swift test');
 }
 
