@@ -162,6 +162,10 @@ describe('mock library', () => {
     expect(again({ fonts: [font('A.woff2'), font('a.woff2')] })).toMatchObject({ error: { code: 'bad_request' } });
     expect(again({ fonts: Array.from({ length: 11 }, (_, i) => font(`F${i}.woff2`)) })).toMatchObject({ error: { code: 'too_big' } });
     expect(again({ image: 'data:text/html,hi' })).toMatchObject({ error: { code: 'bad_request' } });
+    expect(again({ fonts: [font('A:b.woff2')] })).toMatchObject({ error: { code: 'bad_request' } });
+    // Bytes must match the type, as the Swift host checks.
+    expect(again({ fonts: [{ name: 'A.woff2', data: `data:font/woff2;base64,${Buffer.from('<html>').toString('base64')}` }] })).toMatchObject({ error: { code: 'bad_request' } });
+    expect(again({ image: `data:image/png;base64,${Buffer.from('GIF89a').toString('base64')}` })).toMatchObject({ error: { code: 'bad_request' } });
   });
 
   it('leaves out freeSavesLeft once licensed', () => {

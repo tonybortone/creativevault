@@ -125,3 +125,41 @@ export function uniqueName(name: string, taken: Set<string>): string {
   taken.add(candidate.toLowerCase());
   return candidate;
 }
+
+/**
+ * True when a unicode-range covers basic Latin letters (it holds U+0041, "A"),
+ * or when there is no range at all. Sites split a font into subsets; the
+ * Latin one is the file that draws the page's text.
+ */
+export function coversLatin(range: string | null | undefined): boolean {
+  if (!range?.trim()) return true;
+  for (const token of range.split(',')) {
+    const t = token.trim().toUpperCase().replace(/^U\+/, '');
+    if (!t) continue;
+    if (t.includes('?')) {
+      const lo = parseInt(t.replace(/\?/g, '0'), 16);
+      const hi = parseInt(t.replace(/\?/g, 'F'), 16);
+      if (lo <= 0x41 && 0x41 <= hi) return true;
+      continue;
+    }
+    const [a, b = a] = t.split('-');
+    if (parseInt(a!, 16) <= 0x41 && 0x41 <= parseInt(b!, 16)) return true;
+  }
+  return false;
+}
+
+/**
+ * The order to take faces in, with at most `max` files: first each family,
+ * weight and style once, its Latin subset, in the order given; then the
+ * other subsets. So ten files cover as many faces as they can.
+ */
+export function orderFaces<T extends { family: string; weight: string; style: string; range?: string | null }>(faces: T[], max: number): T[] {
+  const key = (f: T) => `${f.family.toLowerCase()}|${f.weight}|${f.style}`;
+  const main = new Map<string, T>();
+  for (const f of faces) if (coversLatin(f.range) && !main.has(key(f))) main.set(key(f), f);
+  // A face with only non Latin subsets still gets one file.
+  for (const f of faces) if (!main.has(key(f))) main.set(key(f), f);
+  const first = [...main.values()];
+  const rest = faces.filter((f) => !first.includes(f));
+  return [...first, ...rest].slice(0, max);
+}

@@ -66,9 +66,14 @@ export const FILE_LIMITS = { total: 50_000_000, image: 20_000_000, font: 5_000_0
 
 const FONT_TYPES: Record<string, string> = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
 
-/** A font file name the app accepts: plain, unique in the save, at most 100 characters, a font extension. */
+/**
+ * A font file name the app accepts: at most 100 characters, no / \ : or
+ * control character, not starting with a dot, a font extension. Unique in
+ * the save ignoring case (fitFiles checks that).
+ */
 export function validFontName(name: string): boolean {
-  return name.length > 0 && name.length <= 100 && !/[\\/]/.test(name) && !name.startsWith('.') && /\.(woff2|woff|ttf|otf)$/i.test(name);
+  // eslint-disable-next-line no-control-regex
+  return name.length > 0 && name.length <= 100 && !/[\\/:\u0000-\u001f\u007f]/.test(name) && !name.startsWith('.') && /\.(woff2|woff|ttf|otf)$/i.test(name);
 }
 
 /** The data URL type a font name needs. */

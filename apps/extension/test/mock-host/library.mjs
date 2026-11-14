@@ -48,7 +48,25 @@ const FONT_TYPE = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf
 
 /** A font name the contract allows: plain, at most 100 characters, a font extension. */
 export function validFontName(name) {
-  return typeof name === 'string' && name.length > 0 && name.length <= 100 && !/[\\/]/.test(name) && !name.startsWith('.') && /\.(woff2|woff|ttf|otf)$/i.test(name);
+  // eslint-disable-next-line no-control-regex
+  return typeof name === 'string' && name.length > 0 && name.length <= 100 && !/[\\/:\u0000-\u001f\u007f]/.test(name) && !name.startsWith('.') && /\.(woff2|woff|ttf|otf)$/i.test(name);
+}
+
+/** The bytes must be what the type says, as the Swift host checks. */
+function fontBytesMatch(bytes) {
+  const tag = bytes.subarray(0, 4).toString('latin1');
+  return tag === 'wOF2' || tag === 'wOFF' || tag === 'true' || tag === 'OTTO' || bytes.subarray(0, 4).equals(Buffer.from([0, 1, 0, 0]));
+}
+
+function imageBytesMatch(type, b) {
+  const head = b.subarray(0, 12);
+  if (type === 'image/png') return head[0] === 0x89 && head.subarray(1, 4).toString() === 'PNG';
+  if (type === 'image/jpeg') return head[0] === 0xff && head[1] === 0xd8;
+  if (type === 'image/gif') return head.subarray(0, 3).toString() === 'GIF';
+  if (type === 'image/webp') return head.subarray(0, 4).toString() === 'RIFF' && head.subarray(8, 12).toString() === 'WEBP';
+  if (type === 'image/avif') return /ftyp(avif|avis)/.test(b.subarray(0, 64).toString('latin1'));
+  if (type === 'image/svg+xml') return /^\s*(<\?xml|<!--|<!doctype|<svg)/i.test(b.subarray(0, 512).toString('utf8'));
+  return head[0] === 0 && head[1] === 0 && head[2] === 1 && head[3] === 0;
 }
 const TITLE_MAX = 200;
 
@@ -277,6 +295,7 @@ export class MockLibrary {
     if (files.image !== undefined && !IMAGE_EXT[imageType]) return error('bad_request', 'The image is not a data URL of a web image type.');
     const image = files.image ? decodeDataUrl(files.image, 'image/') : null;
     if (image && image.length > MAX_IMAGE_BYTES) return error('too_big', 'The image is over 20 MB.');
+    if (image && !imageBytesMatch(imageType, image)) return error('bad_request', 'The image bytes do not match their type.');
     // Font files: plain names, a matching type, 10 of 5 MB at most.
     const fonts = [];
     if (files.fonts !== undefined) {
@@ -290,6 +309,7 @@ export class MockLibrary {
         if (typeof f.data !== 'string' || !f.data.startsWith(`data:${type};`)) return error('bad_request', `The font ${f.name} is not a ${type} data URL.`);
         const bytes = decodeDataUrl(f.data, 'font/');
         if (!bytes || bytes.length > MAX_FONT_BYTES) return error('too_big', `The font ${f.name} is over 5 MB.`);
+        if (!fontBytesMatch(bytes)) return error('bad_request', `The font ${f.name} is not a font file.`);
         fonts.push({ name: f.name, bytes });
       }
     }

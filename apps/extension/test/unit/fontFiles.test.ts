@@ -1,7 +1,7 @@
 // Which font files a font save carries, and their names.
 
 import { fontType, validFontName } from '@creativevault/core';
-import { fontFileName, pickFontSource, sniffFontExt, uniqueName } from '../../src/shared/fontFiles';
+import { coversLatin, fontFileName, orderFaces, pickFontSource, sniffFontExt, uniqueName } from '../../src/shared/fontFiles';
 
 const base = 'https://example.com/css/site.css';
 
@@ -45,5 +45,32 @@ describe('font file names', () => {
     expect(sniffFontExt(bytes('OTTO....'))).toBe('otf');
     expect(sniffFontExt(new Uint8Array([0, 1, 0, 0, 0]))).toBe('ttf');
     expect(sniffFontExt(bytes('<html>'))).toBeNull();
+  });
+});
+
+describe('font subsets', () => {
+  it('knows the Latin subset from unicode-range', () => {
+    expect(coversLatin('U+0000-00FF, U+0131, U+0152-0153')).toBe(true);
+    expect(coversLatin('U+0460-052F, U+1C80-1C88')).toBe(false);
+    expect(coversLatin('U+00??')).toBe(true);
+    expect(coversLatin('U+0041')).toBe(true);
+    expect(coversLatin('')).toBe(true);
+  });
+
+  it('takes each face once before any extra subset, so the files cover the most faces', () => {
+    const face = (family: string, weight: string, range: string) => ({ family, weight, style: 'normal', range });
+    const cyrillic = 'U+0400-045F';
+    const latin = 'U+0000-00FF';
+    const faces = [
+      face('Mono', '500', cyrillic),
+      face('Mono', '500', latin),
+      face('Mono', '500', 'U+0100-024F'),
+      face('Inter', '400', cyrillic),
+      face('Inter', '400', latin),
+      face('Walsheim', '500', ''),
+      face('Greek Only', '400', 'U+0370-03FF'),
+    ];
+    const order = orderFaces(faces, 4).map((f) => `${f.family} ${f.range}`);
+    expect(order).toEqual(['Mono U+0000-00FF', 'Inter U+0000-00FF', 'Walsheim ', 'Greek Only U+0370-03FF']);
   });
 });

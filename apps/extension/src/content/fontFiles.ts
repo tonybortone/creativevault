@@ -3,7 +3,7 @@
 // the page may load them (same origin or CORS), at most 10 of 5 MB.
 
 import { FILE_LIMITS, fontType, type FontFile } from '@creativevault/core';
-import { fontFileName, pickFontSource, sniffFontExt, uniqueName, type FontExt } from '../shared/fontFiles';
+import { fontFileName, orderFaces, pickFontSource, sniffFontExt, uniqueName, type FontExt } from '../shared/fontFiles';
 import { safeFetch } from '../shared/safeFetch';
 import { loadSheets } from './extract/css';
 
@@ -13,6 +13,7 @@ interface Face {
   style: string;
   url: string;
   ext: FontExt;
+  range: string;
 }
 
 const unquote = (s: string) => s.trim().replace(/^['"]|['"]$/g, '');
@@ -30,7 +31,13 @@ async function facesFor(families: string[]): Promise<Face[]> {
         const source = pickFontSource(rule.style.getPropertyValue('src'), base);
         if (!source || seen.has(source.url)) continue;
         seen.add(source.url);
-        faces.push({ family, weight: rule.style.getPropertyValue('font-weight'), style: rule.style.getPropertyValue('font-style'), ...source });
+        faces.push({
+          family,
+          weight: rule.style.getPropertyValue('font-weight'),
+          style: rule.style.getPropertyValue('font-style'),
+          range: rule.style.getPropertyValue('unicode-range'),
+          ...source,
+        });
       } else if (rule instanceof CSSImportRule) {
         try {
           if (rule.styleSheet) visit(rule.styleSheet.cssRules, rule.styleSheet.href ?? base);
@@ -63,12 +70,15 @@ export async function collectFontFiles(families: string[]): Promise<FontFile[]> 
   if (!families.length) return [];
   const out: FontFile[] = [];
   const taken = new Set<string>();
-  for (const face of await facesFor(families)) {
+  // Each face's Latin file first, then other subsets, so ten files cover the most faces.
+  for (const face of orderFaces(await facesFor(families), FILE_LIMITS.fonts * 2)) {
     if (out.length >= FILE_LIMITS.fonts) break;
     // mode cors: only what the page itself is allowed to load.
     const file = await safeFetch(face.url, { pageUrl: location.href, max: FILE_LIMITS.font, allowData: true, mode: 'cors' });
     if (!file || file.bytes.length === 0) continue;
-    const ext = sniffFontExt(file.bytes) ?? face.ext;
+    // Only real font files: the app refuses bytes that are not what the name says.
+    const ext = sniffFontExt(file.bytes);
+    if (!ext) continue;
     const name = uniqueName(fontFileName(face.family, face.weight, face.style, ext), taken);
     out.push({ name, data: `data:${fontType(name)};base64,${toBase64(file.bytes)}` });
   }

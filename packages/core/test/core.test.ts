@@ -308,7 +308,7 @@ describe('messages', () => {
     const b64 = (bytes: number) => 'A'.repeat(Math.ceil(bytes / 3) * 4);
     const font = (name: string, bytes = 1000, type = 'font/woff2') => ({ name, data: `data:${type};base64,${b64(bytes)}` });
     expect(validFontName('Inter-SemiBold.woff2')).toBe(true);
-    for (const bad of ['../x.woff2', 'a/b.woff', '.hidden.ttf', 'font.exe', `${'x'.repeat(100)}.otf`, '']) expect(validFontName(bad), bad).toBe(false);
+    for (const bad of ['../x.woff2', 'a/b.woff', 'a\\b.woff', 'C:a.woff2', 'tab\there.ttf', '.hidden.ttf', 'font.exe', `${'x'.repeat(100)}.otf`, '']) expect(validFontName(bad), bad).toBe(false);
     expect(decodedBytes(`data:image/png;base64,${b64(3000)}`)).toBe(3000);
     const { files, dropped } = fitFiles({
       image: `data:image/png;base64,${b64(1000)}`,

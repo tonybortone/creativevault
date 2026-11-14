@@ -59,6 +59,8 @@ const SITES = [
 // SITES_ONLY=youtube,vimeo runs just those.
 const ONLY = (process.env.SITES_ONLY ?? '').split(',').filter(Boolean);
 const RUN = ONLY.length ? SITES.filter((s) => ONLY.includes(s.name)) : SITES;
+// SITES_KINDS=image,fonts runs just those steps.
+const KINDS = (process.env.SITES_KINDS ?? '').split(',').filter(Boolean);
 
 const library = join(OUT, 'library');
 const support = join(OUT, 'support');
@@ -356,7 +358,7 @@ try {
     }
     const title = await page.title();
     const savedCount = () => readdirSync(spaceDir).filter((f) => existsSync(join(spaceDir, f, 'save.json'))).length;
-    for (const kind of site.tasks) {
+    for (const kind of site.tasks.filter((k) => !KINDS.length || KINDS.includes(k))) {
       const started = Date.now();
       const before = savedCount();
       let result;
@@ -387,6 +389,8 @@ try {
         }
       } catch (e) {
         result = { ok: false, text: e.message.split('\n')[0] };
+        result.failShot = join(OUT, `fail-${site.name}-${kind}.png`);
+        await page.screenshot({ path: result.failShot }).catch(() => undefined);
         await page.keyboard.press('Escape').catch(() => undefined);
         await sleep(500);
       }
@@ -409,7 +413,21 @@ try {
     if (!existsSync(join(dir, 'save.json'))) continue;
     const save = JSON.parse(readFileSync(join(dir, 'save.json'), 'utf8'));
     const valid = validate(save);
-    const entry = { folder, kind: save.kind, title: save.title, domain: save.source.domain, valid, errors: valid ? [] : validate.errors, files: readdirSync(dir) };
+    const fontFiles = existsSync(join(dir, 'fonts')) ? readdirSync(join(dir, 'fonts')) : [];
+    const imageFile = readdirSync(dir).find((f) => f.startsWith('image.')) ?? null;
+    const entry = {
+      folder,
+      kind: save.kind,
+      title: save.title,
+      domain: save.source.domain,
+      valid,
+      errors: valid ? [] : validate.errors,
+      files: readdirSync(dir),
+      // The original image and the font files, with their sizes.
+      image: imageFile ? { file: imageFile, bytes: readFileSync(join(dir, imageFile)).length, listed: save.files?.image === imageFile } : null,
+      fonts: fontFiles.map((f) => ({ file: f, bytes: readFileSync(join(dir, 'fonts', f)).length })),
+      fontsListed: (save.files?.fonts ?? []).length === fontFiles.length,
+    };
     const previewPath = join(dir, 'preview.webp');
     if (existsSync(previewPath)) {
       const data = readFileSync(previewPath).toString('base64');
@@ -482,6 +500,10 @@ try {
     const p = s.preview ? `${s.preview.width} × ${s.preview.height}${s.preview.blank ? ' BLANK' : ''}${s.preview.shape ? ` shape ${s.preview.shape}` : ''}` : 'no preview';
     const f = s.favicon ? `favicon ${s.favicon.width} × ${s.favicon.height}, ${s.favicon.painted}% painted` : 'NO FAVICON';
     console.log(`${s.valid ? 'valid  ' : 'INVALID'} ${s.kind.padEnd(8)} ${s.domain.padEnd(18)} ${p.padEnd(30)} ${f.padEnd(34)} ${s.title.slice(0, 40)}`);
+  }
+  for (const s of saves.filter((x) => x.image || x.fonts.length)) {
+    if (s.image) console.log(`  image  ${s.domain.padEnd(18)} ${s.image.file} ${Math.round(s.image.bytes / 1000)} KB${s.image.listed ? '' : ' NOT LISTED in save.json'}`);
+    if (s.fonts.length) console.log(`  fonts  ${s.domain.padEnd(18)} ${s.fonts.map((f) => `${f.file} ${Math.round(f.bytes / 1000)} KB`).join(', ')}${s.fontsListed ? '' : ' NOT LISTED in save.json'}`);
   }
 } finally {
   await browser?.close().catch(() => undefined);

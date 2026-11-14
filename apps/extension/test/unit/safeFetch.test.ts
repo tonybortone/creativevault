@@ -2,7 +2,7 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { fetchTarget, imageSize, isPrivateHost, MAX_PIXELS, readCapped, tooManyPixels } from '../../src/shared/safeFetch';
+import { fetchTarget, imageSize, isPrivateHost, MAX_PIXELS, readCapped, sniffImageType, tooManyPixels } from '../../src/shared/safeFetch';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(fileURLToPath(new URL(`../fixtures/images/${name}`, import.meta.url))));
 
@@ -54,6 +54,21 @@ describe('image headers', () => {
     huge.set([0x00, 0x00, 0x4e, 0x20, 0x00, 0x00, 0x4e, 0x20], 16); // 20000 by 20000
     expect(tooManyPixels(huge)).toBe(true);
     expect(tooManyPixels(fixture('poster-1600.png'))).toBe(false);
+  });
+});
+
+describe('image types from bytes', () => {
+  const text = (s: string) => new TextEncoder().encode(s);
+  it('reads the type the app checks, and nothing from an error page', () => {
+    expect(sniffImageType(fixture('poster-1600.png'))).toBe('image/png');
+    expect(sniffImageType(fixture('mountain.svg'))).toBe('image/svg+xml');
+    expect(sniffImageType(text('<?xml version="1.0"?><svg/>'))).toBe('image/svg+xml');
+    expect(sniffImageType(text('<!-- logo --><svg/>'))).toBe('image/svg+xml');
+    const avif = new Uint8Array(32);
+    avif.set(text('ftypmif1\0\0\0\0mif1avif'), 4);
+    expect(sniffImageType(avif)).toBe('image/avif');
+    expect(sniffImageType(text('<!doctype html><html>Not found</html>'))).toBeNull();
+    expect(sniffImageType(text('<html>error</html>'))).toBeNull();
   });
 });
 
