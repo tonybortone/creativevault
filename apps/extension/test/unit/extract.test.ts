@@ -13,9 +13,20 @@ import {
   splitSelectors,
 } from '../../src/content/extract/cssText';
 import { absoluteCssUrls, absoluteSrcset, absoluteUrl, ancestorsOf, buildDocument, cleanCopy } from '../../src/content/extract/html';
-import { titleFor } from '../../src/content/extract/section';
+import { readableFileName, titleFor } from '../../src/content/extract/section';
 import { clipToViewport } from '../../src/content/screenshot';
 import { formatBytes, h, matchParts, plural } from '../../src/ui/dom';
+
+describe('titles from file names', () => {
+  it('keeps words and drops sizes, hashes and file words', () => {
+    expect(readableFileName('hero-image@2x.png')).toBe('Hero');
+    expect(readableFileName('mountain.svg')).toBe('Mountain');
+    expect(readableFileName('Brand_Moodboard-final-v2.jpg')).toBe('Brand moodboard');
+    expect(readableFileName('1960x1044sr.jpg')).toBeNull();
+    expect(readableFileName('Eu34w3qmcwIMwxWCvCWBKaHtrw.jpg')).toBeNull();
+    expect(readableFileName('39f943bbe77895b7f29151bea88c0ddd.png')).toBeNull();
+  });
+});
 
 describe('CSS text', () => {
   it('splits selector lists at top level commas only', () => {
@@ -148,7 +159,7 @@ describe('titles', () => {
     expect(t('a')).toBe('Hero: Plan and build products');
     expect(t('b')).toBe('Navigation section');
     expect(t('c')).toBe('Pricing table');
-    expect(t('d', 'image')).toBe('mountain lake view');
+    expect(t('d', 'image')).toBe('Mountain lake view');
     expect(t('e', 'image')).toBe('Team photo');
     expect(t('f')).toBe('Pricing section');
   });
