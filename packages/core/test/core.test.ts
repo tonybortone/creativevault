@@ -1,0 +1,286 @@
+// Unit tests for the shared core. They run from apps/extension (npm test)
+// with Vitest globals, so this package needs no node_modules of its own.
+
+import {
+  aggregateFonts,
+  buildPalette,
+  cleanTitle,
+  colourDistance,
+  copyForAI,
+  createSave,
+  decodeTime,
+  describeUsage,
+  domainOf,
+  isUlid,
+  isValidSave,
+  luminance,
+  nameColour,
+  parseColour,
+  parseListSpacesReply,
+  parsePingReply,
+  parseSaveReply,
+  parseWeight,
+  primaryFamily,
+  requestBytes,
+  saveFolderName,
+  saveRequest,
+  slugify,
+  spaceFolderName,
+  splitFontFamily,
+  toHex,
+  ulid,
+  validateSave,
+  describeHostError,
+  HOST_ERROR_CODES,
+} from '../src/index';
+
+describe('ulid', () => {
+  it('makes 26 character ids that sort by time', () => {
+    const a = ulid(1_700_000_000_000);
+    const b = ulid(1_700_000_000_001);
+    expect(a).toHaveLength(26);
+    expect(isUlid(a)).toBe(true);
+    expect(a < b).toBe(true);
+    expect(decodeTime(a)).toBe(1_700_000_000_000);
+  });
+
+  it('uses the random source it is given', () => {
+    const zeros = (n: number) => new Uint8Array(n);
+    expect(ulid(0, zeros)).toBe('0'.repeat(26));
+  });
+
+  it('rejects times out of range', () => {
+    expect(() => ulid(-1)).toThrow(RangeError);
+    expect(() => ulid(2 ** 48)).toThrow(RangeError);
+  });
+
+  it('never repeats in a burst', () => {
+    const ids = new Set(Array.from({ length: 2000 }, () => ulid(5)));
+    expect(ids.size).toBe(2000);
+  });
+});
+
+describe('folders', () => {
+  it('slugifies titles', () => {
+    expect(slugify('Linear hero: Plan & build')).toBe('linear-hero-plan-and-build');
+    expect(slugify('Café Crème Brûlée')).toBe('cafe-creme-brulee');
+    expect(slugify('   ---   ')).toBe('');
+  });
+
+  it('cuts long slugs on a word', () => {
+    const slug = slugify('one two three four five six seven eight nine ten eleven twelve');
+    expect(slug.length).toBeLessThanOrEqual(48);
+    expect(slug.endsWith('-')).toBe(false);
+  });
+
+  it('names save folders by date, slug and short id', () => {
+    const name = saveFolderName({ title: 'Linear hero', id: '01JD8ZQ4X8ABCDEFGHJKMNPQRS', createdAt: new Date(2026, 10, 13, 9) });
+    expect(name).toBe('2026-11-13-linear-hero-ghjkmnpqrs');
+  });
+
+  it('falls back when the title has no letters', () => {
+    expect(saveFolderName({ title: '✨', id: '01JD8ZQ4X8ABCDEFGHJKMNPQRS', createdAt: new Date(2026, 0, 2) })).toBe('2026-01-02-save-ghjkmnpqrs');
+    expect(spaceFolderName('Brand moodboard')).toBe('brand-moodboard');
+    expect(spaceFolderName('!!!')).toBe('space');
+  });
+});
+
+describe('colour', () => {
+  it('parses the forms getComputedStyle returns', () => {
+    expect(toHex(parseColour('rgb(10, 20, 30)')!)).toBe('#0A141E');
+    expect(parseColour('rgba(0, 0, 0, 0.5)')!.a).toBe(0.5);
+    expect(toHex(parseColour('rgb(255 128 0 / 50%)')!)).toBe('#FF8000');
+    expect(toHex(parseColour('#abc')!)).toBe('#AABBCC');
+    expect(toHex(parseColour('color(srgb 1 0 0)')!)).toBe('#FF0000');
+    expect(toHex(parseColour('hsl(240 100% 50%)')!)).toBe('#0000FF');
+    expect(parseColour('transparent')!.a).toBe(0);
+    expect(parseColour('currentcolor')).toBeUndefined();
+    expect(parseColour('nonsense')).toBeUndefined();
+  });
+
+  it('converts oklch and lab close to the sRGB value', () => {
+    // oklch(62.8% 0.2577 29.23) is pure red in the CSS spec examples.
+    const red = parseColour('oklch(62.8% 0.2577 29.23)')!;
+    expect(colourDistance(red, { r: 255, g: 0, b: 0 })).toBeLessThan(8);
+    const white = parseColour('lab(100 0 0)')!;
+    expect(toHex(white)).toBe('#FFFFFF');
+  });
+
+  it('measures luminance like WCAG', () => {
+    expect(luminance({ r: 255, g: 255, b: 255 })).toBeCloseTo(1, 5);
+    expect(luminance({ r: 0, g: 0, b: 0 })).toBe(0);
+  });
+
+  it('names colours in plain words', () => {
+    expect(nameColour('#000000')).toBe('Black');
+    expect(nameColour('#FFFFFF')).toBe('White');
+    expect(nameColour('#5E6AD2')).toBe('Blue');
+    expect(nameColour('#0A3D1A')).toBe('Dark green');
+  });
+
+  it('builds a palette that merges near colours and ranks by area', () => {
+    const palette = buildPalette([
+      { value: 'rgb(255, 255, 255)', role: 'background', weight: 1000 },
+      { value: 'rgb(254, 254, 254)', role: 'background', weight: 500 },
+      { value: 'rgb(10, 10, 10)', role: 'text', weight: 300 },
+      { value: 'rgba(0, 0, 0, 0)', role: 'background', weight: 9999 },
+      { value: 'rgb(94, 106, 210)', role: 'accent', weight: 200 },
+    ]);
+    expect(palette.map((p) => p.hex)).toEqual(['#FFFFFF', '#0A0A0A', '#5E6AD2']);
+    expect(palette[0]!.role).toBe('background');
+    expect(palette.reduce((s, p) => s + p.coverage, 0)).toBeCloseTo(1, 2);
+  });
+});
+
+describe('fonts', () => {
+  it('splits a font stack and finds the real family', () => {
+    expect(splitFontFamily('"Inter Display", Inter, system-ui, sans-serif')).toEqual(['Inter Display', 'Inter', 'system-ui', 'sans-serif']);
+    expect(primaryFamily('-apple-system, "SF Pro Text", sans-serif')).toBe('SF Pro Text');
+    expect(primaryFamily('monospace')).toBe('monospace');
+  });
+
+  it('reads weights', () => {
+    expect(parseWeight('normal')).toBe(400);
+    expect(parseWeight('bold')).toBe(700);
+    expect(parseWeight('650')).toBe(650);
+  });
+
+  it('describes usage in words', () => {
+    expect(describeUsage(['body', 'headings'])).toBe('Headings and body');
+    expect(describeUsage(['ui', 'body', 'code'])).toBe('Body, buttons and links and code');
+  });
+
+  it('aggregates samples by family, most used first', () => {
+    const fonts = aggregateFonts([
+      { family: 'Inter, sans-serif', weight: '400', size: 16, tag: 'p', chars: 500 },
+      { family: 'Inter, sans-serif', weight: '600', size: 40, tag: 'h1', chars: 30 },
+      { family: '"JetBrains Mono", monospace', weight: '400', size: 14, tag: 'code', chars: 80 },
+    ]);
+    expect(fonts.map((f) => f.family)).toEqual(['Inter', 'JetBrains Mono']);
+    expect(fonts[0]!.weights).toEqual([400, 600]);
+    expect(fonts[0]!.usage).toBe('Headings and body');
+    expect(fonts[1]!.usage).toBe('Code');
+  });
+});
+
+describe('save', () => {
+  const now = new Date('2026-11-13T10:00:00.000Z');
+
+  it('creates a valid save', () => {
+    const save = createSave({
+      kind: 'section',
+      title: '  Linear   hero ',
+      url: 'https://www.linear.app/features',
+      pageTitle: 'Linear  Features',
+      space: 'inspiration',
+      now,
+      files: { screenshot: 'screenshot.png', html: undefined },
+      box: { width: 1200.4, height: 640.6 },
+      colours: [{ hex: '#5e6ad2', coverage: 1.4 }],
+      fonts: [{ family: 'Inter', weights: [400.2, 600] }],
+    });
+    expect(save.title).toBe('Linear hero');
+    expect(save.source).toEqual({ url: 'https://www.linear.app/features', domain: 'linear.app', pageTitle: 'Linear Features' });
+    expect(save.files).toEqual({ screenshot: 'screenshot.png' });
+    expect(save.box).toEqual({ width: 1200, height: 641 });
+    expect(save.colours).toEqual([{ hex: '#5E6AD2', coverage: 1 }]);
+    expect(save.fonts).toEqual([{ family: 'Inter', weights: [400, 600] }]);
+    expect(save.createdAt).toBe('2026-11-13T10:00:00.000Z');
+    expect(isUlid(save.id)).toBe(true);
+    expect(validateSave(save)).toEqual([]);
+  });
+
+  it('cleans long titles to the schema limit', () => {
+    const long = 'word '.repeat(80);
+    const t = cleanTitle(long);
+    expect([...t].length).toBeLessThanOrEqual(200);
+    expect(t.endsWith('…')).toBe(true);
+    expect(cleanTitle('   ', 'Fallback')).toBe('Fallback');
+  });
+
+  it('reads domains', () => {
+    expect(domainOf('https://www.stripe.com/pricing')).toBe('stripe.com');
+    expect(domainOf('not a url')).toBe('');
+  });
+
+  it('reports what is wrong with a bad save', () => {
+    const errors = validateSave({ schemaVersion: 2, id: 1, kind: 'gif', title: 'x', source: { url: 'nope' }, space: 's', createdAt: 'today', extra: true });
+    const paths = errors.map((e) => e.path).sort();
+    expect(paths).toEqual(['createdAt', 'extra', 'id', 'kind', 'schemaVersion', 'source.domain', 'source.url'].sort());
+    expect(isValidSave(null)).toBe(false);
+  });
+});
+
+describe('messages', () => {
+  it('parses good and bad replies', () => {
+    expect(parsePingReply({ ok: true, version: '1', freeSavesLeft: 12 })).toEqual({ ok: true, version: '1', freeSavesLeft: 12 });
+    expect(parsePingReply({ ok: true })).toMatchObject({ ok: false, error: { code: 'bad_reply' } });
+    expect(parsePingReply('x')).toMatchObject({ ok: false });
+    expect(parseSaveReply({ ok: false, error: { code: 'no_space', message: 'gone' } })).toEqual({ ok: false, error: { code: 'no_space', message: 'gone' } });
+    expect(parseSaveReply({ ok: false })).toMatchObject({ ok: false, error: { code: 'bad_reply' } });
+    expect(parseSaveReply({ ok: true, id: 'a', path: 'spaces/x/y' })).toEqual({ ok: true, id: 'a', path: 'spaces/x/y' });
+  });
+
+  it('keeps only well formed spaces', () => {
+    const reply = parseListSpacesReply({ ok: true, spaces: [{ name: 'A', folder: 'a' }, { name: 3 }, 'x', { name: 'B', folder: 'b', colour: 'pink', count: 4 }] });
+    expect(reply).toEqual({
+      ok: true,
+      spaces: [
+        { name: 'A', folder: 'a', colour: 'blue', count: 0 },
+        { name: 'B', folder: 'b', colour: 'pink', count: 4 },
+      ],
+    });
+  });
+
+  it('drops empty files from a save request and measures its size', () => {
+    const save = createSave({ kind: 'link', title: 'x', url: 'https://x.com', space: 'a', now: new Date(0) });
+    const request = saveRequest(save, { html: '', css: 'a{}', preview: undefined });
+    expect(request).toEqual({ type: 'save', save, files: { css: 'a{}' } });
+    expect(requestBytes(request)).toBe(new TextEncoder().encode(JSON.stringify(request)).length);
+  });
+
+  it('has words for every error code', () => {
+    for (const code of [...HOST_ERROR_CODES, 'not_installed', 'disconnected', 'timeout', 'other']) {
+      const words = describeHostError({ code, message: '' });
+      expect(words.title.length).toBeGreaterThan(5);
+      expect(words.detail.length).toBeGreaterThan(5);
+      // House style: no dashes used as punctuation in user facing text.
+      expect(`${words.title} ${words.detail}`).not.toMatch(/\s[-–—]\s/);
+    }
+  });
+});
+
+describe('copy for AI', () => {
+  it('follows the format in docs/spec.md', () => {
+    const save = createSave({
+      kind: 'section',
+      title: 'Linear hero',
+      url: 'https://linear.app',
+      space: 'inspiration',
+      now: new Date(0),
+      files: { screenshot: 'screenshot.png' },
+      fonts: [{ family: 'Inter', weights: [600, 400] }],
+      colours: [{ hex: '#0A0A0A' }, { hex: '#5E6AD2' }],
+    });
+    const md = copyForAI(save, { html: '<section class="hero">…</section>' });
+    expect(md).toBe(
+      [
+        '## Linear hero (section)',
+        'Source: https://linear.app',
+        'Fonts: Inter 600, Inter 400',
+        'Colours: #0A0A0A, #5E6AD2',
+        '```html',
+        '<section class="hero">…</section>',
+        '```',
+        'Screenshot: attached',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('uses a longer fence when the code has backticks', () => {
+    const save = createSave({ kind: 'section', title: 'x', url: 'https://x.com', space: 'a', now: new Date(0) });
+    const md = copyForAI(save, { css: 'a::after { content: "````" }' });
+    expect(md).toContain('`````css');
+  });
+});

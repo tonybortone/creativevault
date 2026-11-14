@@ -13,6 +13,8 @@
     "verbatimModuleSyntax": false,
     "skipLibCheck": true,
     "resolveJsonModule": true,
+    "allowJs": true,
+    "checkJs": false,
     "allowImportingTsExtensions": false,
     "noEmit": true,
     "paths": {
