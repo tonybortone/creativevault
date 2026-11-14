@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { test, expect, pngSize, readLibrary, validateSchema } from './fixtures';
+import { test, expect, pngSize, readLibrary, savesSent, validateSchema } from './fixtures';
 
 /** Chooses a space in the open Save to picker by typing, like a keyboard user. */
 async function saveTo(page: Page, name: string) {
@@ -251,6 +251,33 @@ test.describe('capture', () => {
     await card.getByRole('button', { name: 'Try again' }).click();
     await waitSaved(page);
     expect(readLibrary(library)).toHaveLength(1);
+    // Try again resends the same id, which the app uses as an idempotency key.
+    const sent = savesSent(library);
+    expect(sent.map((s) => s.code)).toEqual(['write_failed', null]);
+    expect(new Set(sent.map((s) => s.id)).size).toBe(1);
+  });
+
+  test('picks another space when the space is gone, and keeps the save id', async ({ page, startPicker, failSaves, library }) => {
+    failSaves('no_space');
+    await startPicker(page);
+    await page.locator('#hero h1').hover();
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    // No dead end Try again: the picker comes back with fresh spaces.
+    const picker = page.getByTestId('cv-space-picker');
+    await expect(picker).toBeVisible();
+    failSaves(null);
+    await saveTo(page, 'Brand moodboard');
+    await waitSaved(page);
+    const items = readLibrary(library);
+    expect(items).toHaveLength(1);
+    expect(items[0]!.save.space).toBe('brand-moodboard');
+    const sent = savesSent(library);
+    expect(sent.map((s) => [s.space, s.code])).toEqual([
+      ['inspiration', 'no_space'],
+      ['brand-moodboard', null],
+    ]);
+    expect(sent[0]!.id).toBe(sent[1]!.id);
   });
 
   test('offers no Try again when the free saves are used', async ({ page, startPicker, failSaves }) => {

@@ -96,7 +96,6 @@ export class Controller {
   private picker: SpacePicker | null = null;
   private panel: FoundPanel | null = null;
   private card: HTMLElement | null = null;
-  private spaces: Space[] | null = null;
   private readonly listeners: [string, EventListener][] = [];
 
   run(action: PopupAction) {
@@ -300,13 +299,10 @@ export class Controller {
 
   // Choosing a space --------------------------------------------------------
 
+  /** Asks the app every time: the call is cheap and a space made in the app meanwhile shows up. */
   private async loadSpaces(): Promise<{ ok: true; spaces: Space[] } | { ok: false; error: HostError }> {
-    if (this.spaces) return { ok: true, spaces: this.spaces };
     const reply = await send<HostSpacesReply>({ type: 'host:spaces' });
-    if (reply?.ok) {
-      this.spaces = reply.spaces;
-      return reply;
-    }
+    if (reply?.ok) return reply;
     return { ok: false, error: reply?.error ?? { code: 'disconnected', message: 'No reply' } };
   }
 
@@ -368,7 +364,6 @@ export class Controller {
     const words = describeHostError(error);
     const card = noticeCard(words.title, words.detail, () => this.stop(), retry && error.code !== 'trial_ended' ? { label: 'Try again', run: () => {
       card.remove();
-      this.spaces = null;
       retry();
     } } : undefined);
     this.card = card;
@@ -401,6 +396,7 @@ export class Controller {
       const reply = await sendSave(built);
       if (!reply?.ok) {
         const error = reply?.error ?? { code: 'disconnected', message: 'No reply' };
+        if (error.code === 'no_space') return this.chooseNewSpace(card, builds.slice(done), onSaved);
         const words = describeHostError(error);
         card.error(words.title, words.detail, error.code === 'trial_ended' ? undefined : () => {
           card.el.remove();
@@ -421,6 +417,28 @@ export class Controller {
     this.state = 'idle';
     await card.leave(1200);
     this.stop();
+  }
+
+  /**
+   * The space went away while saving: show the picker again with fresh spaces
+   * and send the same saves, with the same ids, to the space chosen.
+   */
+  private chooseNewSpace(card: ProgressCard, builds: Built[], onSaved?: () => void) {
+    card.el.remove();
+    this.card = null;
+    this.state = 'choosing';
+    this.overlay.announce('That space is gone. Pick another space.');
+    this.showPicker(
+      null,
+      (space) => {
+        this.state = 'saving';
+        for (const built of builds) built.save.space = space.folder;
+        const retryCard = this.startCard([]);
+        retryCard.setSubtitle(`to ${space.name}`);
+        void this.deliver(retryCard, builds, space.name, onSaved);
+      },
+      () => this.stop(),
+    );
   }
 
   private async savePart(el: Element, mode: PickMode, space: Space) {

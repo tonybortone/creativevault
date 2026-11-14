@@ -54,6 +54,18 @@ export interface SavedItem {
 }
 
 /** Every save in the library, oldest first. */
+/** Save requests the mock host received, oldest first, from <library>/.mock/log.jsonl. */
+export function savesSent(library: string): { id: string; space: string; code: string | null }[] {
+  const path = join(library, '.mock', 'log.jsonl');
+  if (!existsSync(path)) return [];
+  return readFileSync(path, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter((e) => e.request?.type === 'save')
+    .map((e) => ({ id: e.request.id, space: e.request.space, code: e.reply?.ok ? null : (e.reply?.error?.code ?? 'no_reply') }));
+}
+
 export function readLibrary(library: string): SavedItem[] {
   const spaces = join(library, 'spaces');
   if (!existsSync(spaces)) return [];
