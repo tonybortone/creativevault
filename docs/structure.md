@@ -120,7 +120,7 @@ Change a contract first, then every part that uses it, in one pull request.
 
 ## Checks
 
-`npm run check` runs every check that exists and skips parts that have no code yet. Run one part with `npm run check -- extension`. See all parts with `npm run check -- --list`. The slow end to end tests run only when named: `npm run check -- e2e`.
+`npm run check` runs every check that exists and skips parts that have no code yet. Run one part with `npm run check -- extension`. See all parts with `npm run check -- --list`. Two parts run only when named: the slow end to end tests (`npm run check -- e2e`) and the dependency audit (`npm run check -- audit`).
 
 | Part | Runs when | What it runs |
 | --- | --- | --- |
@@ -131,6 +131,7 @@ Change a contract first, then every part that uses it, in one pull request.
 | `core`, `extension`, `mcp`, `landing` | The folder has a `package.json` with scripts | Its `lint`, `typecheck`, `build` and `test` scripts, the ones it has. `packages/core` has none: the extension typechecks and tests it |
 | `mac` | `apps/mac/Package.swift` exists, on macOS | `swift build`, and `swift test` when there is a test target |
 | `e2e` | Only when named. `apps/extension` has a `test:e2e` script | Builds the extension, installs Chrome for Testing, runs the Playwright suite with the mock native host |
+| `audit` | Only when named. A folder has a `package-lock.json` | `npm audit --omit=dev --audit-level=high` in each such folder, from the lockfile alone. Fails on a high or critical advisory in what ships |
 
 What each part needs so the check finds it:
 
@@ -151,3 +152,11 @@ One GitHub Actions workflow per part, in `.github/workflows`. Each one runs only
 | `mcp.yml` | `packages/core`, then `packages/mcp` | Ubuntu |
 | `landing.yml` | `apps/landing` | Ubuntu |
 | `mac.yml` | `apps/mac` | macOS 26 |
+| `audit.yml` | The dependency audit (`audit`), when a `package.json` or lockfile changes and every Monday | Ubuntu |
+
+Rules for every workflow:
+
+- `permissions: contents: read` at the top. No workflow writes to the repository.
+- Actions pinned to a full commit SHA, with the version in a comment (`actions/checkout@<sha> # v7.0.1`). A moved tag cannot change what runs.
+- `persist-credentials: false` on every checkout, so the token is not left in `.git/config` for later steps.
+- `.github/dependabot.yml` opens update pull requests every Monday: npm in `apps/extension` and `apps/landing` (minor and patch grouped), and the pinned actions (SHA and comment together).

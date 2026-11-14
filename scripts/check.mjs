@@ -1,9 +1,10 @@
 // Runs every check in the repository. Parts with no code yet are skipped.
 // CI runs the same script, one part per workflow.
 //
-//   npm run check                    every part except the slow ones
+//   npm run check                    every part except e2e and audit
 //   npm run check -- extension mac   only these parts
 //   npm run check -- e2e             the slow end to end tests
+//   npm run check -- audit           npm audit of the shipped dependencies
 //   npm run check -- --list          list the parts
 //
 // Uses only Node built ins, so it works before anything is installed.
@@ -27,7 +28,8 @@ const parts = [
   { name: 'mcp', dir: 'packages/mcp', about: 'MCP server', run: checkNode },
   { name: 'landing', dir: 'apps/landing', about: 'Landing page', run: checkNode },
   { name: 'mac', dir: 'apps/mac', about: 'Mac app (macOS only)', run: checkSwift },
-  { name: 'e2e', dir: 'apps/extension', about: 'Extension end to end tests in Chrome for Testing (slow, only when named)', run: checkE2E, slow: true },
+  { name: 'e2e', dir: 'apps/extension', about: 'Extension end to end tests in Chrome for Testing (only when named)', run: checkE2E, onlyNamed: 'slow' },
+  { name: 'audit', about: 'npm audit of production dependencies, fails on high or critical (only when named)', run: checkAudit, onlyNamed: 'online, the result changes as advisories appear' },
 ];
 
 const passed = (note = '', warnings = []) => ({ status: 'passed', note, warnings });
@@ -161,6 +163,18 @@ function checkE2E(part) {
   return passed('ran build, test:e2e', warnings);
 }
 
+// Audits what ships, not dev tools: every folder with a package-lock.json, from the lockfile alone,
+// so nothing needs to be installed. Fails on a high or critical advisory.
+function checkAudit() {
+  const dirs = [...new Set(['', ...parts.filter((p) => p.dir).map((p) => p.dir)])]
+    .filter((d) => existsSync(join(root, d, 'package-lock.json')));
+  if (!dirs.length) return skipped('no package-lock.json yet');
+  const bad = dirs.filter((d) => !sh('npm', ['audit', '--omit=dev', '--audit-level=high'], join(root, d)));
+  const names = dirs.map((d) => d || 'root');
+  if (bad.length) return failed(`high or critical advisory, or the registry could not be reached, in ${bad.map((d) => d || 'root').join(', ')}. Run npm audit fix there`);
+  return passed(`no high or critical advisory in ${names.join(', ')}`);
+}
+
 function checkSwift(part) {
   const dir = join(root, part.dir);
   const manifest = join(dir, 'Package.swift');
@@ -183,7 +197,7 @@ const args = process.argv.slice(2);
 if (args.includes('--list') || args.includes('--help')) {
   console.log('Parts (npm run check -- <part> ...):\n');
   for (const p of parts) console.log(`  ${p.name.padEnd(10)} ${p.about}${p.dir ? `   ${p.dir}` : ''}`);
-  console.log('\nWith no part named, every part runs except the slow ones (e2e).');
+  console.log(`\nWith no part named, every part runs except ${parts.filter((p) => p.onlyNamed).map((p) => p.name).join(' and ')}.`);
   process.exit(0);
 }
 const unknown = args.filter((a) => !parts.some((p) => p.name === a));
@@ -195,8 +209,8 @@ const selected = args.length ? parts.filter((p) => args.includes(p.name)) : part
 
 const results = [];
 for (const part of selected) {
-  if (part.slow && !args.includes(part.name)) {
-    results.push({ part, ...skipped(`slow, run npm run check -- ${part.name}`), seconds: '0.0' });
+  if (part.onlyNamed && !args.includes(part.name)) {
+    results.push({ part, ...skipped(`${part.onlyNamed}, run npm run check -- ${part.name}`), seconds: '0.0' });
     continue;
   }
   console.log(`\n▸ ${part.name}${part.dir ? ` (${part.dir})` : ''}`);
