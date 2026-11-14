@@ -476,17 +476,18 @@ final class AppModel {
         let settings = settings ?? self.settings.copyForAI
         let html = settings.code ? store?.readText(item.htmlURL) : nil
         let css = settings.code ? store?.readText(item.cssURL) : nil
-        let input = CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.screenshotURL != nil)
+        let input = CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.screenshotURL != nil, hasImage: item.imageURL != nil)
         return CopyForAI.build(input, settings: settings)
     }
 
-    /// Puts the Markdown (or JSON) on the clipboard, plus the screenshot as a second item.
+    /// Puts the Markdown (or JSON) on the clipboard, plus the original image of an image save
+    /// (or else the screenshot) as a second item.
     func copyForAI(_ item: SavedItem) {
         let text = copyForAIText(item)
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         var objects: [NSPasteboardWriting] = [text as NSString]
-        if settings.copyForAI.screenshot, let url = item.screenshotURL, let image = NSImage(contentsOf: url) {
+        if settings.copyForAI.screenshot, let url = item.imageURL ?? item.screenshotURL, let image = NSImage(contentsOf: url) {
             objects.append(image)
         }
         pasteboard.writeObjects(objects)
@@ -512,6 +513,31 @@ final class AppModel {
             return
         }
         saveFile(data, suggestedName: "\(FolderNames.slug(item.title).isEmpty ? "colours" : FolderNames.slug(item.title)).\(ext)")
+    }
+
+    /// Saves a copy of the original image, byte for byte, where the user picks.
+    func exportImage(_ item: SavedItem) {
+        guard let source = item.imageURL else { return }
+        let slug = FolderNames.slug(item.title)
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(slug.isEmpty ? "image" : slug).\(source.pathExtension)"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        let fm = FileManager.default
+        do {
+            // The panel already asked before replacing a file.
+            if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
+            try fm.copyItem(at: source, to: destination)
+            show(Toast(style: .success, message: "Saved \(destination.lastPathComponent)"))
+        } catch {
+            showError("Could not save \(destination.lastPathComponent): \(error.localizedDescription)")
+        }
+    }
+
+    /// Shows the saved font files in the Finder, selected.
+    func showFontFiles(_ item: SavedItem) {
+        guard !item.fontURLs.isEmpty else { return }
+        NSWorkspace.shared.activateFileViewerSelecting(item.fontURLs)
     }
 
     /// Writes fonts.css and copies the saved font files into a folder the user picks.

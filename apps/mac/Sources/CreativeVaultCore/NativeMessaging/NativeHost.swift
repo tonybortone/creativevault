@@ -137,7 +137,9 @@ public struct NativeHost: Sendable {
         do {
             payload = try Self.files(from: request["files"] as? [String: Any] ?? [:])
         } catch DataURL.DecodeError.tooBig(let slot, let limit) {
-            return Self.error(.tooBig, "The \(slot) is over \(limit / 1024) KB.")
+            return Self.error(.tooBig, "The \(slot) is over \(DataURL.sizeText(limit)).")
+        } catch DataURL.DecodeError.tooMany(let slot, let limit) {
+            return Self.error(.tooBig, "A save can carry at most \(limit) \(slot).")
         } catch {
             return Self.error(.badRequest, "A file could not be read: \(error)")
         }
@@ -199,9 +201,36 @@ public struct NativeHost: Sendable {
         payload.preview = try file(.preview)
         payload.video = try file(.video)
         payload.favicon = try file(.favicon)
+        payload.image = try file(.image)
         payload.html = try text("html")
         payload.css = try text("css")
+        payload.fonts = try fonts(value("fonts"))
         return payload
+    }
+
+    /// Reads `files.fonts`: a list of at most `DataURL.maxFonts` `{ name, data }` objects. Each
+    /// name is a plain file name (`DataURL.isValidFontName`), unique in the save ignoring case
+    /// and normalisation (the library usually sits on a disk that ignores both), and its data is
+    /// a font of the type the name ends in, up to `DataURL.Slot.font.maxBytes`.
+    static func fonts(_ raw: Any?) throws -> [String: FileBlob] {
+        guard let raw else { return [:] }
+        guard let list = raw as? [Any] else { throw DataURL.DecodeError.badFontList }
+        guard list.count <= DataURL.maxFonts else { throw DataURL.DecodeError.tooMany(slot: "fonts", limit: DataURL.maxFonts) }
+        var fonts: [String: FileBlob] = [:]
+        var seen = Set<String>()
+        for entry in list {
+            guard let object = entry as? [String: Any], let name = object["name"] as? String, let data = object["data"] as? String else {
+                throw DataURL.DecodeError.badFontList
+            }
+            guard DataURL.isValidFontName(name), let type = DataURL.fontType(forName: name),
+                  seen.insert(name.precomposedStringWithCanonicalMapping.lowercased()).inserted else {
+                throw DataURL.DecodeError.badFontName(name)
+            }
+            let decoded = try DataURL.decode(data, as: .font)
+            guard decoded.mimeType == type else { throw DataURL.DecodeError.wrongType(slot: name, mimeType: decoded.mimeType) }
+            fonts[name] = decoded.blob
+        }
+        return fonts
     }
 
     // MARK: JSON
@@ -232,6 +261,9 @@ public enum DataURL {
         case wrongType(slot: String, mimeType: String)
         case contentMismatch(slot: String, mimeType: String)
         case tooBig(slot: String, limit: Int)
+        case tooMany(slot: String, limit: Int)
+        case badFontList
+        case badFontName(String)
 
         public var description: String {
             switch self {
@@ -241,20 +273,29 @@ public enum DataURL {
             case .notText(let slot): "\(slot) must be text"
             case .wrongType(let slot, let mime): "\(slot) cannot be \(mime)"
             case .contentMismatch(let slot, let mime): "\(slot) is not a real \(mime) file"
-            case .tooBig(let slot, let limit): "\(slot) is over \(limit / 1024) KB"
+            case .tooBig(let slot, let limit): "\(slot) is over \(DataURL.sizeText(limit))"
+            case .tooMany(let slot, let limit): "more than \(limit) \(slot)"
+            case .badFontList: "fonts must be a list of { name, data } objects"
+            case .badFontName(let name): "\(name) is not a plain font file name, or is there twice"
             }
         }
     }
 
-    /// The files a save can carry, with the types and sizes each one accepts.
+    /// The files a save can carry, with the types and sizes each one accepts. `font` is one
+    /// entry of `files.fonts`.
     public enum Slot: String, CaseIterable, Sendable {
-        case preview, screenshot, favicon, video
+        case preview, screenshot, favicon, video, image, font
 
         public var allowedTypes: Set<String> {
             switch self {
             case .preview, .screenshot: ["image/webp", "image/png", "image/jpeg", "image/jpg"]
             case .favicon: ["image/png", "image/webp", "image/jpeg", "image/jpg", "image/gif", "image/x-icon", "image/vnd.microsoft.icon"]
             case .video: ["video/webm", "video/mp4", "video/quicktime"]
+            case .image: [
+                "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/avif",
+                "image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon",
+            ]
+            case .font: ["font/woff2", "font/woff", "font/ttf", "font/otf"]
             }
         }
 
@@ -264,12 +305,43 @@ public enum DataURL {
             case .screenshot: 40_000_000
             case .favicon: 512 * 1024
             case .video: 50_000_000
+            case .image: 20_000_000
+            case .font: 5_000_000
             }
         }
     }
 
     /// Text files (`html`, `css`) accepted up to this size each.
     public static let maxTextBytes = 10_000_000
+
+    /// Most font files one save can carry.
+    public static let maxFonts = 10
+
+    /// "20 MB" for whole megabytes (1 MB is 1 000 000 bytes, as in docs/messaging.md), else KB.
+    public static func sizeText(_ bytes: Int) -> String {
+        bytes >= 1_000_000 && bytes % 1_000_000 == 0 ? "\(bytes / 1_000_000) MB" : "\(bytes / 1024) KB"
+    }
+
+    /// The type a font file name asks for: `font/woff2`, `font/woff`, `font/ttf` or `font/otf`.
+    public static func fontType(forName name: String) -> String? {
+        switch (name as NSString).pathExtension.lowercased() {
+        case "woff2": "font/woff2"
+        case "woff": "font/woff"
+        case "ttf": "font/ttf"
+        case "otf": "font/otf"
+        default: nil
+        }
+    }
+
+    /// A plain font file name: at most 100 characters, no folder separators or control
+    /// characters, not hidden, with a name before a font extension. Anything else could write
+    /// outside the save folder or hide a file, so it is refused, never cleaned up.
+    public static func isValidFontName(_ name: String) -> Bool {
+        guard name.count <= 100, FolderNames.isSafeComponent(name), !name.contains("\\") else { return false }
+        guard !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return false }
+        guard fontType(forName: name) != nil else { return false }
+        return !(name as NSString).deletingPathExtension.isEmpty
+    }
 
     /// Decodes `string` for `slot`: the type must be one the slot accepts, the size within its
     /// limit (checked from the encoded length before anything is decoded) and the bytes must
@@ -344,7 +416,7 @@ public enum DataURL {
 
     /// True when `data` starts the way a file of `mime` does.
     static func hasSignature(_ data: Data, of mime: String) -> Bool {
-        let bytes = [UInt8](data.prefix(12))
+        let bytes = [UInt8](data.prefix(64))
         func starts(_ prefix: [UInt8], at offset: Int = 0) -> Bool {
             bytes.count >= offset + prefix.count && Array(bytes[offset..<offset + prefix.count]) == prefix
         }
@@ -355,11 +427,41 @@ public enum DataURL {
         case "image/webp": return starts(ascii("RIFF")) && starts(ascii("WEBP"), at: 8)
         case "image/gif": return starts(ascii("GIF87a")) || starts(ascii("GIF89a"))
         case "image/x-icon", "image/vnd.microsoft.icon": return starts([0x00, 0x00, 0x01, 0x00])
+        case "image/avif": return starts(ascii("ftyp"), at: 4) && ftypBrands(bytes).contains { $0 == "avif" || $0 == "avis" }
+        case "image/svg+xml": return looksLikeSVG(data)
+        case "font/woff2": return starts(ascii("wOF2"))
+        case "font/woff": return starts(ascii("wOFF"))
+        // Both extensions are used for both outline flavours, so either sfnt version is fine.
+        case "font/ttf", "font/otf": return starts([0x00, 0x01, 0x00, 0x00]) || starts(ascii("true")) || starts(ascii("OTTO"))
         case "video/webm": return starts([0x1A, 0x45, 0xDF, 0xA3])
         case "video/mp4": return starts(ascii("ftyp"), at: 4)
         case "video/quicktime": return ["ftyp", "moov", "mdat", "wide", "free", "skip"].contains { starts(ascii($0), at: 4) }
         default: return false
         }
+    }
+
+    /// The major and compatible brands of an ISO media `ftyp` box at the start of `bytes`.
+    static func ftypBrands(_ bytes: [UInt8]) -> [String] {
+        guard bytes.count >= 12 else { return [] }
+        let size = Int(bytes[0]) << 24 | Int(bytes[1]) << 16 | Int(bytes[2]) << 8 | Int(bytes[3])
+        let end = min(max(size, 12), bytes.count)
+        var brands = [String(decoding: bytes[8..<12], as: UTF8.self)]
+        var offset = 16
+        while offset + 4 <= end {
+            brands.append(String(decoding: bytes[offset..<offset + 4], as: UTF8.self))
+            offset += 4
+        }
+        return brands
+    }
+
+    /// SVG is text: after an optional byte order mark and white space it starts with an XML
+    /// declaration, a comment, a doctype or the `<svg` element, and has an `<svg` element.
+    static func looksLikeSVG(_ data: Data) -> Bool {
+        var head = data.prefix(4096)
+        if head.starts(with: [0xEF, 0xBB, 0xBF]) { head = head.dropFirst(3) }
+        let text = String(decoding: head, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard ["<?xml", "<!--", "<!doctype svg", "<svg"].contains(where: { text.hasPrefix($0) }) else { return false }
+        return text.contains("<svg")
     }
 
     public static func fileExtension(for mime: String) -> String {
@@ -374,6 +476,10 @@ public enum DataURL {
         case "video/webm": "webm"
         case "video/mp4": "mp4"
         case "video/quicktime": "mov"
+        case "font/woff2": "woff2"
+        case "font/woff": "woff"
+        case "font/ttf": "ttf"
+        case "font/otf": "otf"
         default: "bin"
         }
     }

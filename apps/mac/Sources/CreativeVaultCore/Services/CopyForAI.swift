@@ -12,6 +12,7 @@ import Foundation
 /// ```
 /// Screenshot: attached
 /// ```
+/// An image save attaches its original image instead ("Image: attached, the original file").
 /// What is included follows Settings › Copy for AI.
 public enum CopyForAI {
     public struct Input: Sendable {
@@ -19,12 +20,15 @@ public enum CopyForAI {
         public var html: String?
         public var css: String?
         public var hasScreenshot: Bool
+        /// The save has its original image (an image save), attached in place of a screenshot.
+        public var hasImage: Bool
 
-        public init(save: Save, html: String? = nil, css: String? = nil, hasScreenshot: Bool = false) {
+        public init(save: Save, html: String? = nil, css: String? = nil, hasScreenshot: Bool = false, hasImage: Bool = false) {
             self.save = save
             self.html = html
             self.css = css
             self.hasScreenshot = hasScreenshot
+            self.hasImage = hasImage
         }
     }
 
@@ -54,7 +58,9 @@ public enum CopyForAI {
             if let html = nonEmpty(input.html) { lines.append(contentsOf: codeBlock(html, language: "html")) }
             if let css = nonEmpty(input.css) { lines.append(contentsOf: codeBlock(css, language: "css")) }
         }
-        if settings.screenshot && input.hasScreenshot {
+        if settings.screenshot && input.hasImage {
+            lines.append("Image: attached, the original file")
+        } else if settings.screenshot && input.hasScreenshot {
             lines.append("Screenshot: attached")
         }
         return lines.joined(separator: "\n")
@@ -99,7 +105,9 @@ public enum CopyForAI {
             if let css = nonEmpty(input.css) { code["css"] = css }
             if !code.isEmpty { object["code"] = code }
         }
-        if settings.screenshot && input.hasScreenshot {
+        if settings.screenshot && input.hasImage {
+            object["image"] = "attached, the original file"
+        } else if settings.screenshot && input.hasScreenshot {
             object["screenshot"] = "attached"
         }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()

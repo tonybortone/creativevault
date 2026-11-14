@@ -102,8 +102,17 @@ struct InspectorView: View {
                     .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
                     .menuIndicator(.hidden)
                 }
+                if item.imageURL != nil {
+                    Button { model.exportImage(item) } label: { Label("Export image", systemImage: "square.and.arrow.down") }
+                        .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
+                        .help("Save the original image, as the page served it")
+                }
                 if item.kind == .font {
                     Button { model.exportFonts(item) } label: { Label("Export all fonts", systemImage: "square.and.arrow.down") }
+                        .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
+                }
+                if !item.fontURLs.isEmpty {
+                    Button { model.showFontFiles(item) } label: { Label("Show font files in Finder", systemImage: "folder") }
                         .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
                 }
                 Button { model.copyForAI(item) } label: {
