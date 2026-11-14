@@ -1,0 +1,78 @@
+"use client";
+
+import { useInView, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
+import { CircleCheck } from "lucide-react";
+import { useRef } from "react";
+import { AppIcon } from "@/components/ui/app-icon";
+import { ChromeCta, DownloadCta } from "@/components/ui/cta";
+import { Section } from "@/components/ui/section";
+import { SectionHeader } from "@/components/ui/section-header";
+import { duration, ease, reducedFade, springs } from "@/lib/motion";
+
+const INCLUDED = ["Free for your first 20 saves", "Use it on up to 3 Macs", "Every 1.x update included", "No subscription"];
+
+/**
+ * Pricing: 49 € once. The card rises from 98 percent on the gentle spring (a big surface moves slower),
+ * then the checks pop in 50 ms apart on the pop spring, so each one lands with a small overshoot.
+ */
+export function Pricing() {
+  const card = useRef<HTMLDivElement>(null);
+  const inView = useInView(card, { once: true, amount: 0.3 });
+  const reduce = useReducedMotion();
+
+  return (
+    <Section id="pricing" labelledBy="pricing-title">
+      <SectionHeader id="pricing-title" eyebrow="Pricing" title="Pay once. Keep it." lead="Try it free. When it earns its place, unlock it for good." />
+      <m.div
+        ref={card}
+        className="flex w-full max-w-[560px] flex-col gap-6 rounded-[24px] border border-line bg-card p-6 md:gap-8 md:rounded-[32px] md:p-12"
+        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 32, scale: 0.98 }}
+        animate={inView ? { opacity: 1, y: 0, scale: 1 } : undefined}
+        transition={reduce ? reducedFade : { default: springs.gentle, opacity: { duration: duration.slow, ease: ease.out } }}
+        data-reveal=""
+      >
+        <div className="flex items-center gap-3.5">
+          <AppIcon size={44} />
+          <div className="flex flex-col gap-0.5">
+            <h3 className="type-headline text-fg">CreativeVault</h3>
+            <p className="type-caption text-fg-2">For Mac, with the helper for Chrome</p>
+          </div>
+        </div>
+
+        <p className="flex items-baseline gap-3">
+          <span className="text-[52px] font-bold leading-[1.08] tracking-[-0.02em] text-fg md:text-[72px] md:leading-[1.05]">49 €</span>
+          <span className="type-lead text-fg-2">once</span>
+        </p>
+
+        <hr className="h-px w-full border-0 bg-line-strong" />
+
+        <ul className="flex flex-col gap-3.5 md:gap-4" aria-label="What you get">
+          {INCLUDED.map((item, i) => (
+            <li key={item} className="flex items-center gap-3">
+              <m.span
+                className="flex text-green"
+                initial={{ opacity: 0, scale: reduce ? 1 : 0.4, rotate: reduce ? 0 : -30 }}
+                animate={inView ? { opacity: 1, scale: 1, rotate: 0 } : undefined}
+                transition={
+                  reduce
+                    ? reducedFade
+                    : { default: { ...springs.pop, delay: 0.12 + i * 0.05 }, opacity: { duration: 0.16, delay: 0.12 + i * 0.05 } }
+                }
+                aria-hidden="true"
+              >
+                <CircleCheck size={20} strokeWidth={2} />
+              </m.span>
+              <span className="type-body text-fg">{item}</span>
+            </li>
+          ))}
+        </ul>
+
+        <div className="flex flex-col gap-2.5 md:flex-row md:gap-3">
+          <DownloadCta />
+          <ChromeCta />
+        </div>
+      </m.div>
+    </Section>
+  );
+}
