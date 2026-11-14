@@ -49,7 +49,15 @@ Checks that the app is installed and which contract version it speaks, and tells
 { "type": "ping", "shortcut": "⌃⇧C" }
 ```
 
-`shortcut` is optional: the picker shortcut set in Chrome, as Chrome shows it, left out when none is set. The app keeps it in its `extension.json` with the time it last heard from the extension, and shows it in setup and Settings. A ping without `shortcut` keeps the one the app knows. The app ignores a shortcut that is empty, over 32 characters or holds a control character. That is never an error.
+`shortcut` is optional: the picker shortcut set in Chrome, as Chrome shows it. The app keeps it in its `extension.json` with the time it last heard from the extension, and shows it in setup and Settings.
+
+| `shortcut` in the ping | The app |
+| --- | --- |
+| A shortcut, such as `"⌃⇧C"` | Keeps it |
+| `""` (empty) | Forgets the one it knew: no shortcut is set in Chrome. The extension sends this when the user removes the shortcut |
+| Left out | Keeps the one it knew. An older extension, or a ping that does not read the shortcut |
+
+The app ignores a shortcut over 32 characters or holding a control character, and keeps the one it knew. That is never an error.
 
 ```json
 { "ok": true, "version": "1", "freeSavesLeft": 7 }
