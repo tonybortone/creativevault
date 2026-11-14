@@ -30,4 +30,11 @@ describe('shipped source', () => {
     const hits = sources.filter((path) => re.test(readFileSync(path, 'utf8')));
     expect(hits).toEqual([]);
   });
+
+  it('promises no version 1.1 feature: no recording, no direct AI connection', () => {
+    // User facing strings only: text between quotes.
+    const strings = sources.flatMap((path) => readFileSync(path, 'utf8').match(/(['"`])(?:(?!\1).)*\1/g) ?? []);
+    const promises = strings.filter((s) => /\brecord(s|ing)?\b|\bMCP\b|\b(Claude|ChatGPT|Gemini|Cursor)\b/.test(s));
+    expect(promises).toEqual([]);
+  });
 });
