@@ -271,7 +271,7 @@ export function HeroSentence() {
       <h1
         ref={titleRef}
         id="hero-title"
-        className="type-hero mx-auto text-center text-fg leading-[48px] [--overlap:-7px] md:leading-[76px] md:[--overlap:-12px] lg:leading-[86px]"
+        className="type-hero mx-auto overflow-x-clip text-center text-fg leading-[48px] [--overlap:-7px] md:leading-[76px] md:[--overlap:-12px] lg:leading-[86px]"
       >
         <span className="sr-only">Save sections, animations and colours from any website, ready for your AI.</span>
 
