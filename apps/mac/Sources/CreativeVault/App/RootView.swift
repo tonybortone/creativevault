@@ -1,0 +1,322 @@
+import AppKit
+import CreativeVaultCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Setup flow on first launch, then the library window.
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+    @ViewState private var window: NSWindow?
+
+    var body: some View {
+        Group {
+            if model.config.setupComplete {
+                MainView()
+                    .frame(minWidth: 1040, minHeight: 680)
+            } else {
+                SetupView()
+                    .frame(width: 880, height: 600)
+            }
+        }
+        .background(WindowAccessor { window = $0 })
+        .onAppear { model.applyAppearance() }
+        .onChange(of: model.config.setupComplete, initial: true) { _, done in
+            resize(window, forLibrary: done)
+        }
+        .onChange(of: window) { _, window in
+            resize(window, forLibrary: model.config.setupComplete)
+            focusClearer.attach(to: window)
+        }
+    }
+
+    @ViewState private var focusClearer = InitialFocusClearer()
+
+    private func resize(_ window: NSWindow?, forLibrary: Bool) {
+        guard let window else { return }
+        window.isMovableByWindowBackground = true
+        window.titlebarAppearsTransparent = true
+        let size = forLibrary ? NSSize(width: 1280, height: 800) : NSSize(width: 880, height: 600)
+        if forLibrary {
+            window.styleMask.insert(.resizable)
+        } else {
+            window.styleMask.remove(.resizable)
+        }
+        guard abs(window.frame.width - size.width) > 1 || abs(window.frame.height - size.height) > 1 else { return }
+        let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
+        let fitted = NSSize(width: min(size.width, screen.width), height: min(size.height, screen.height))
+        let origin = NSPoint(x: screen.midX - fitted.width / 2, y: screen.midY - fitted.height / 2)
+        window.setFrame(NSRect(origin: origin, size: fitted), display: true, animate: window.isVisible)
+    }
+}
+
+/// Nothing has keyboard focus when the window first opens: AppKit would otherwise put it on
+/// the first control (the Search field) and draw a focus ring nobody asked for. Tab still
+/// starts from the first control. Runs once, the first time the window becomes key.
+@MainActor
+final class InitialFocusClearer {
+    private var observer: NSObjectProtocol?
+    private var done = false
+
+    func attach(to window: NSWindow?) {
+        guard let window, !done, observer == nil else { return }
+        if window.isKeyWindow {
+            clear(window)
+            return
+        }
+        observer = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.clear(window) }
+        }
+    }
+
+    private func clear(_ window: NSWindow) {
+        done = true
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        // After SwiftUI has placed its own first responder for this pass.
+        DispatchQueue.main.async { window.makeFirstResponder(nil) }
+    }
+}
+
+/// Hands the hosting NSWindow to SwiftUI.
+struct WindowAccessor: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = WindowReportingView()
+        view.onWindow = onWindow
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class WindowReportingView: NSView {
+        var onWindow: ((NSWindow?) -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let window = self.window
+            DispatchQueue.main.async { [onWindow] in onWindow?(window) }
+        }
+    }
+}
+
+/// The library window: sidebar on the raised surface, pages in a rounded panel.
+struct MainView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        @Bindable var model = model
+        HStack(spacing: 0) {
+            SidebarView()
+                .frame(width: 248)
+            ContentPanel()
+                .padding(.top, 8)
+                .padding(.trailing, 8)
+                .padding(.bottom, 8)
+        }
+        .background(Theme.surfaceRaised)
+        .ignoresSafeArea()
+        .overlay { OverlayHost() }
+        .animation(Motion.animation(reduceMotion), value: model.isSearchOpen)
+        .animation(Motion.animation(reduceMotion), value: model.dialog?.id)
+    }
+}
+
+/// The white panel that holds every page.
+struct ContentPanel: View {
+    @Environment(AppModel.self) private var model
+    @ViewState private var dropTargeted = false
+    @ViewState private var dropCount = 0
+
+    var body: some View {
+        ZStack {
+            Theme.surfacePage
+            page
+            if dropTargeted, model.libraryState == .ready {
+                DropZoneView(count: dropCount, destination: dropDestinationName)
+                    .padding(.top, 60)
+                    .padding([.horizontal, .bottom], 14)
+                    .cvTransition(.bottom)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
+        .shadow(color: Shadows.panelColor, radius: 1, y: 1)
+        .overlay(alignment: .bottom) { ToastStack() }
+        .onDrop(of: [.fileURL], delegate: FileDropDelegate(targeted: $dropTargeted, count: $dropCount) { urls in
+            model.importFiles(urls)
+        })
+        .cvAnimation(value: dropTargeted)
+    }
+
+    private var dropDestinationName: String {
+        if case .library(.space(let folder)) = model.route, let space = model.space(folder) { return space.name }
+        return "All saves"
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        switch model.libraryState {
+        case .missing(let url):
+            FolderMissingView(lastSeen: url)
+        case .notConfigured:
+            FolderMissingView(lastSeen: nil)
+        case .ready:
+            if let item = model.openItem {
+                SaveDetailView(item: item)
+                    .id(item.id)
+                    .cvTransition(.trailing)
+            } else {
+                switch model.route {
+                case .library(.content):
+                    ContentPage()
+                case .library(let filter):
+                    LibraryPage(filter: filter)
+                        .id(filter)
+                case .websites:
+                    WebsitesPage()
+                case .settings(let page):
+                    SettingsView(page: page)
+                }
+            }
+        }
+    }
+}
+
+/// Reads dropped file URLs and reports how many are being dragged.
+struct FileDropDelegate: DropDelegate {
+    @Binding var targeted: Bool
+    @Binding var count: Int
+    let onDrop: ([URL]) -> Void
+
+    func dropEntered(info: DropInfo) {
+        count = info.itemProviders(for: [.fileURL]).count
+        targeted = true
+    }
+
+    func dropExited(info: DropInfo) { targeted = false }
+
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        targeted = false
+        let providers = info.itemProviders(for: [.fileURL])
+        Task { @MainActor in
+            var urls: [URL] = []
+            for provider in providers {
+                if let url = await provider.loadFileURL() { urls.append(url) }
+            }
+            if !urls.isEmpty { onDrop(urls) }
+        }
+        return true
+    }
+}
+
+extension NSItemProvider {
+    func loadFileURL() async -> URL? {
+        await withCheckedContinuation { continuation in
+            _ = loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
+        }
+    }
+}
+
+/// Dialogs, the command palette and their dim layer.
+struct OverlayHost: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ZStack {
+            if model.dialog != nil || model.isSearchOpen {
+                Shadows.dim
+                    .ignoresSafeArea()
+                    .onTapGesture { close() }
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+            }
+            if model.isSearchOpen {
+                VStack {
+                    CommandPalette()
+                        .padding(.top, 96)
+                    Spacer()
+                }
+                .padding(.leading, 192)
+                .cvTransition(.top)
+            }
+            if let dialog = model.dialog {
+                DialogView(dialog: dialog)
+                    .cvTransition(.bottom)
+            }
+        }
+    }
+
+    private func close() {
+        withCVAnimation {
+            model.isSearchOpen = false
+            model.dialog = nil
+        }
+    }
+}
+
+/// Toasts at the bottom of the panel: error with Retry, or a short confirmation.
+struct ToastStack: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(model.toasts.suffix(3)) { toast in
+                ToastView(toast: toast) { model.dismissToast(toast.id) }
+                    .cvTransition(.bottom)
+            }
+        }
+        .padding(.bottom, 22)
+    }
+}
+
+struct ToastView: View {
+    let toast: Toast
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(toast.message)
+                .textStyle(.label)
+                .foregroundStyle(Theme.textOnToast)
+                .lineLimit(2)
+            if let title = toast.actionTitle, let action = toast.action {
+                Button(title) { action(); onClose() }
+                    .buttonStyle(LinkButtonStyle(color: Theme.toastLink))
+            }
+            Button(action: onClose) {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textOnToast.opacity(0.7))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Theme.surfaceToast, in: Capsule())
+        .shadow(color: Shadows.floatColor, radius: 10, y: 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    private var symbol: String {
+        switch toast.style {
+        case .success: "checkmark.circle"
+        case .error: "xmark.circle"
+        case .info: "info.circle"
+        }
+    }
+
+    private var tint: Color {
+        switch toast.style {
+        case .success: Theme.accentGreenSolid
+        case .error: Theme.accentRedSolid
+        case .info: Theme.accentBlueSolid
+        }
+    }
+}

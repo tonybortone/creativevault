@@ -1,0 +1,24 @@
+{
+  "box": {
+    "height": 64,
+    "width": 960
+  },
+  "createdAt": "2026-11-13T06:10:00.000Z",
+  "files": {
+    "css": "code/styles.css",
+    "html": "code/index.html",
+    "preview": "preview.png",
+    "screenshot": "screenshot.png"
+  },
+  "id": "01M79RDXP0V37E3S3E28JT97KB",
+  "kind": "section",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "linear.app",
+    "favicon": "favicon.png",
+    "url": "https://linear.app/method"
+  },
+  "space": "inspiration",
+  "starred": false,
+  "title": "Floating nav"
+}

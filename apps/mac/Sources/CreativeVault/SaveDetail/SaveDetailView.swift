@@ -1,0 +1,380 @@
+import CreativeVaultCore
+import SwiftUI
+
+/// 13 to 16: one save, its preview on the left and its inspector on the right.
+struct SaveDetailView: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PanelToolbar(title: item.title, onBack: { model.closeDetail() }) {
+                IconButton(
+                    symbol: item.save.starred ? "star.fill" : "star",
+                    label: item.save.starred ? "Unstar" : "Star",
+                    tint: Theme.accentYellowSolid
+                ) { model.toggleStar(item) }
+                .keyboardShortcut("d", modifiers: .command)
+                MoreMenuButton(item: item, floating: false, highlighted: false)
+                    .overlay(Circle().strokeBorder(Theme.lineHairline).frame(width: 32, height: 32))
+                    .frame(width: 32, height: 32)
+            }
+            HStack(alignment: .top, spacing: 0) {
+                main
+                    .padding(.leading, 28)
+                    .padding(.trailing, 28)
+                    .padding(.bottom, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                Rectangle()
+                    .fill(Theme.lineHairline)
+                    .frame(width: 1)
+                    .padding(.bottom, 24)
+                InspectorView(item: item)
+                    .frame(width: 276)
+            }
+        }
+        .onExitCommand { model.closeDetail() }
+        .onDeleteCommand { model.requestDelete(item) }
+    }
+
+    @ViewBuilder
+    private var main: some View {
+        switch item.kind {
+        case .motion:
+            MotionDetail(item: item)
+        case .font:
+            FontDetail(item: item)
+        case .colours:
+            ColourDetail(item: item)
+        case .section, .page:
+            SectionDetail(item: item)
+        default:
+            PreviewCard(item: item)
+        }
+    }
+}
+
+/// The big rounded card that shows a screenshot, with "open on the website" in its corner.
+struct PreviewCard: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+
+    var body: some View {
+        ZStack {
+            Theme.surfaceCard
+            // The saved thing exactly in the middle, aspect kept, never blown up past its size.
+            CenteredFileImage(url: item.screenshotURL, cornerRadius: Radius.panel) {
+                KindPlaceholder(kind: item.kind, colourful: model.config.colourfulPreviews, iconSize: 44)
+            }
+            .padding(36)
+            .accessibilityLabel("Screenshot of \(item.title)")
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            IconButton(symbol: "arrow.up.right.square", label: "Open on \(item.domain)", floating: true) { model.openSource(item) }
+                .padding(14)
+        }
+    }
+}
+
+// MARK: Section
+
+private struct SectionDetail: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+    @ViewState private var tab: Tab = .preview
+
+    enum Tab { case preview, code }
+
+    private var hasCode: Bool { item.htmlURL != nil || item.cssURL != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 6) {
+                Pill(title: "Preview", isSelected: tab == .preview, size: .small) { withCVAnimation { tab = .preview } }
+                Pill(title: "Code", isSelected: tab == .code, size: .small) { withCVAnimation { tab = .code } }
+                    .disabled(!hasCode)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Show")
+            switch tab {
+            case .preview: PreviewCard(item: item)
+            case .code: CodeView(item: item)
+            }
+        }
+    }
+}
+
+private struct CodeView: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let html = model.store?.readText(item.htmlURL) {
+                    CodeBlock(title: "HTML", fileName: "index.html", code: html)
+                }
+                if let css = model.store?.readText(item.cssURL) {
+                    CodeBlock(title: "CSS", fileName: "styles.css", code: css)
+                }
+            }
+        }
+    }
+}
+
+struct CodeBlock: View {
+    @Environment(AppModel.self) private var model
+    let title: String
+    let fileName: String
+    let code: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary)
+                Text(fileName).font(CVFonts.mono(size: 12)).foregroundStyle(Theme.textTertiary)
+                Spacer()
+                Button { model.copyText(code, confirmation: "\(title) copied") } label: { Label("Copy", systemImage: "doc.on.doc") }
+                    .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            Rectangle().fill(Theme.lineHairline).frame(height: 1)
+            ScrollView(.horizontal) {
+                Text(code)
+                    .font(CVFonts.mono(size: 13, weight: .regular))
+                    .foregroundStyle(Theme.textPrimary)
+                    .textSelection(.enabled)
+                    .lineSpacing(3)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
+    }
+}
+
+// MARK: Motion
+
+private struct MotionDetail: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+
+    var body: some View {
+        if let url = item.videoURL {
+            MotionPlayer(url: url, item: item)
+        } else {
+            PreviewCard(item: item)
+        }
+    }
+}
+
+// MARK: Fonts
+
+private struct FontDetail: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+
+    private var fonts: [Save.FontInfo] { item.save.fonts ?? [] }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(Formatting.plural(fonts.count, "font")) on \(item.domain)")
+                            .textStyle(.headline)
+                            .foregroundStyle(Theme.textPrimary)
+                        Text("Hover a font to copy its CSS or download it")
+                            .textStyle(.callout).fontWeight(.regular)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer()
+                    IconButton(symbol: "arrow.up.right.square", label: "Open on \(item.domain)") { model.openSource(item) }
+                }
+                .padding(.bottom, 6)
+                if !model.isDismissed("fonts-licence") {
+                    Banner(
+                        style: .warning,
+                        title: "Fonts have licences",
+                        message: "Check the licence before you use \(fonts.prefix(2).map(\.family).joined(separator: " or ")) in your own projects.",
+                        actionTitle: "Read licence",
+                        action: { model.openSource(item) },
+                        onClose: { model.dismiss("fonts-licence") }
+                    )
+                }
+                if fonts.isEmpty {
+                    PreviewCard(item: item).frame(height: 360)
+                }
+                ForEach(fonts, id: \.family) { font in
+                    FontRow(item: item, font: font)
+                }
+            }
+            .padding(.top, 2)
+        }
+    }
+}
+
+private struct FontRow: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+    let font: Save.FontInfo
+    @ViewState private var hovering = false
+    @FocusState private var focused: Bool
+
+    private var files: [URL] {
+        let all = item.save.fonts ?? []
+        return item.fontURLs.filter { FontExporter.family(forFile: $0.lastPathComponent, among: all) == font.family }
+    }
+
+    private var detail: String {
+        let weights = (font.weights ?? []).map(String.init).joined(separator: ", ")
+        return [font.usage, weights.isEmpty ? nil : weights].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text("Aa")
+                .font(.custom(font.family, size: 26).weight(.medium))
+                .foregroundStyle(Theme.textPrimary)
+                .frame(width: 56, height: 56)
+                .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.control))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(font.family).textStyle(.callout).foregroundStyle(Theme.textPrimary)
+                if !detail.isEmpty {
+                    Text(detail).textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
+                }
+            }
+            Spacer()
+            // Actions stay in the keyboard order; they show on hover or when focused.
+            ZStack(alignment: .trailing) {
+                Text(files.isEmpty ? "No files" : Formatting.plural(files.count, "file"))
+                    .textStyle(.caption).fontWeight(.regular)
+                    .foregroundStyle(Theme.textTertiary)
+                    .opacity(hovering || focused ? 0 : 1)
+                HStack(spacing: 8) {
+                    Button { model.copyText(FontExporter.cssSnippet(font), confirmation: "CSS for \(font.family) copied") } label: {
+                        Label("Copy CSS", systemImage: "chevron.left.forwardslash.chevron.right")
+                    }
+                    .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
+                    .focused($focused)
+                    Button { download() } label: { Label("Download", systemImage: "arrow.down.to.line") }
+                        .buttonStyle(PillButtonStyle(kind: .primary, size: .small))
+                        .disabled(files.isEmpty)
+                        .help(files.isEmpty ? "The font files were not saved, their licence did not allow it" : "Save the font files")
+                }
+                .opacity(hovering || focused ? 1 : 0)
+            }
+        }
+        .padding(12)
+        .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: Radius.panel))
+        .overlay(RoundedRectangle(cornerRadius: Radius.panel).strokeBorder(hovering ? Theme.lineStrong : Theme.lineHairline))
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(font.family), \(detail)")
+    }
+
+    private func download() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Save here"
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        for file in files {
+            try? FileManager.default.copyItem(at: file, to: folder.appendingPathComponent(file.lastPathComponent))
+        }
+        model.show(Toast(style: .success, message: "Saved \(Formatting.plural(files.count, "file"))"))
+    }
+}
+
+// MARK: Colours
+
+private struct ColourDetail: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+
+    private var colours: [Save.Colour] { item.save.colours ?? [] }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(Formatting.plural(colours.count, "colour")) on \(item.domain)")
+                            .textStyle(.headline).foregroundStyle(Theme.textPrimary)
+                        Text("Hover a colour to copy it")
+                            .textStyle(.callout).fontWeight(.regular).foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer()
+                    IconButton(symbol: "arrow.up.right.square", label: "Open on \(item.domain)") { model.openSource(item) }
+                }
+                if colours.isEmpty {
+                    PreviewCard(item: item).frame(height: 360)
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 14) {
+                        ForEach(Array(colours.enumerated()), id: \.offset) { _, colour in
+                            Swatch(colour: colour)
+                        }
+                    }
+                }
+            }
+            .padding(.top, 2)
+        }
+    }
+}
+
+private struct Swatch: View {
+    @Environment(AppModel.self) private var model
+    let colour: Save.Colour
+    @ViewState private var hovering = false
+    @FocusState private var focused: Bool
+
+    private var fill: Color {
+        guard let (r, g, b) = HexColour.components(colour.hex) else { return Theme.surfaceCard }
+        return Color(.sRGB, red: r, green: g, blue: b)
+    }
+
+    private var label: Color { HexColour.luminance(colour.hex) > 0.4 ? Theme.markBlack : Theme.markWhite }
+
+    var body: some View {
+        Button {
+            model.copyText(colour.hex.uppercased(), confirmation: "\(colour.hex.uppercased()) copied")
+        } label: {
+            RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+                .fill(fill)
+                .aspectRatio(1, contentMode: .fit)
+                .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
+                .overlay {
+                    if hovering || focused {
+                        Label("Copy", systemImage: "doc.on.doc")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.textPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Theme.surfacePage, in: Capsule())
+                            .floatShadow()
+                    }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if hovering || focused {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let name = colour.name { Text(name).font(.system(size: 12, weight: .medium)) }
+                            Text(colour.hex.uppercased()).font(CVFonts.mono(size: 12))
+                        }
+                        .foregroundStyle(label)
+                        .padding(10)
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
+                .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
+        }
+        .buttonStyle(.plain)
+        .focused($focused)
+        .onHover { hovering = $0 }
+        .accessibilityLabel("\(colour.name ?? "Colour") \(colour.hex.uppercased())\(colour.role.map { ", \($0)" } ?? "")")
+        .accessibilityHint("Copies the hex value")
+    }
+}

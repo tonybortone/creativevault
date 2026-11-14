@@ -1,0 +1,97 @@
+import CreativeVaultCore
+import SwiftUI
+
+/// The 60 px toolbar at the top of the content panel.
+struct PanelToolbar<Trailing: View>: View {
+    let title: String
+    var onBack: (() -> Void)? = nil
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let onBack {
+                IconButton(symbol: "chevron.left", label: "Back", size: 28, bordered: false, tint: Theme.textSecondary, action: onBack)
+                    .keyboardShortcut("[", modifiers: .command)
+            }
+            Text(title)
+                .textStyle(.callout)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 12)
+            HStack(spacing: 10) { trailing }
+        }
+        .padding(.horizontal, 20)
+        .frame(height: 60)
+    }
+}
+
+extension PanelToolbar where Trailing == EmptyView {
+    init(title: String, onBack: (() -> Void)? = nil) {
+        self.init(title: title, onBack: onBack) { EmptyView() }
+    }
+}
+
+/// Big page title with a line under it.
+struct PageHeading<Accessory: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder var accessory: Accessory
+
+    var body: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                    .textStyle(.title)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle)
+                    .textStyle(.callout)
+                    .foregroundStyle(Theme.textTertiary)
+            }
+            Spacer()
+            accessory
+        }
+    }
+}
+
+extension PageHeading where Accessory == EmptyView {
+    init(title: String, subtitle: String) {
+        self.init(title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+/// Black Capture button with the crosshair.
+struct CaptureButton: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button {
+            model.startCapture()
+        } label: {
+            Label("Capture", systemImage: "scope")
+                .labelStyle(.titleAndIcon)
+        }
+        .buttonStyle(PillButtonStyle(kind: .primary))
+        .help("Open Chrome and capture with \(Kbd.chromePicker)")
+    }
+}
+
+/// List, Grid and Stack.
+struct ViewModeSwitch: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        SegmentedSwitch(
+            segments: [
+                .init(value: ViewMode.list, title: "List", symbol: "list.bullet"),
+                .init(value: ViewMode.grid, title: "Grid", symbol: "square.grid.2x2"),
+                .init(value: ViewMode.stack, title: "Stack", symbol: "square.stack.3d.up"),
+            ],
+            selection: $model.viewMode,
+            label: "View"
+        )
+    }
+}

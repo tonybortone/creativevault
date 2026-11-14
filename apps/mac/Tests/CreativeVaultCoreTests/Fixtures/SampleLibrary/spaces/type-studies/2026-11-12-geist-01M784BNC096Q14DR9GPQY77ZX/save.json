@@ -1,0 +1,43 @@
+{
+  "createdAt": "2026-11-12T15:00:00.000Z",
+  "files": {
+    "preview": "preview.png",
+    "screenshot": "screenshot.png"
+  },
+  "fonts": [
+    {
+      "family": "Geist",
+      "usage": "Headings",
+      "weights": [
+        600,
+        700
+      ]
+    },
+    {
+      "family": "Inter",
+      "usage": "Body text",
+      "weights": [
+        400,
+        500
+      ]
+    },
+    {
+      "family": "Geist Mono",
+      "usage": "Code",
+      "weights": [
+        400
+      ]
+    }
+  ],
+  "id": "01M784BNC096Q14DR9GPQY77ZX",
+  "kind": "font",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "vercel.com",
+    "favicon": "favicon.png",
+    "url": "https://vercel.com/font"
+  },
+  "space": "type-studies",
+  "starred": false,
+  "title": "Geist"
+}

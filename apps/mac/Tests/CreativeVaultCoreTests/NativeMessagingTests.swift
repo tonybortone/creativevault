@@ -1,0 +1,364 @@
+import Foundation
+import Testing
+@testable import CreativeVaultCore
+
+@Suite("Native messaging framing")
+struct FramingTests {
+    /// Reads from an in memory buffer in small chunks, like a pipe would.
+    final class Buffer {
+        var data: Data
+        let chunk: Int
+        init(_ data: Data, chunk: Int = 3) { self.data = data; self.chunk = chunk }
+        func read(_ count: Int) -> Data {
+            let n = min(count, chunk, data.count)
+            defer { data.removeFirst(n) }
+            return data.prefix(n)
+        }
+    }
+
+    @Test("length is a 32 bit little endian prefix")
+    func frame() {
+        let framed = MessageFraming.frame(Data(#"{"type":"ping"}"#.utf8))
+        #expect([UInt8](framed.prefix(4)) == [15, 0, 0, 0])
+        #expect(MessageFraming.length(fromHeader: Data([0x00, 0x01, 0x00, 0x00])) == 256)
+    }
+
+    @Test("reads several messages from one stream, then a clean end")
+    func readsStream() throws {
+        let stream = MessageFraming.frame(Data(#"{"type":"ping"}"#.utf8)) + MessageFraming.frame(Data(#"{"type":"listSpaces"}"#.utf8))
+        let buffer = Buffer(stream)
+        let reader = MessageReader { buffer.read($0) }
+        #expect(try reader.next() == Data(#"{"type":"ping"}"#.utf8))
+        #expect(try reader.next() == Data(#"{"type":"listSpaces"}"#.utf8))
+        #expect(try reader.next() == nil)
+    }
+
+    @Test("a message cut short is an error")
+    func truncated() {
+        let buffer = Buffer(MessageFraming.frame(Data("{\"type\":\"ping\"}".utf8)).dropLast(3))
+        let reader = MessageReader { buffer.read($0) }
+        #expect(throws: MessageFramingError.truncated) { try reader.next() }
+    }
+
+    @Test("a message over 64 MiB is refused before it is read, and can be skipped")
+    func tooBig() throws {
+        var header = UInt32(MessageFraming.maxIncomingBytes + 1).littleEndian
+        let buffer = Buffer(Data(bytes: &header, count: 4) + Data(count: 10) + MessageFraming.frame(Data("{}".utf8)), chunk: 1 << 20)
+        let reader = MessageReader { buffer.read($0) }
+        #expect(throws: MessageFramingError.tooBig(MessageFraming.maxIncomingBytes + 1)) { try reader.next() }
+        #expect(throws: MessageFramingError.truncated) { try reader.discard(MessageFraming.maxIncomingBytes + 1) }
+    }
+
+    @Test("responses over 1 MB are refused, smaller ones are framed")
+    func writer() throws {
+        var out = Data()
+        let writer = MessageWriter { out.append($0) }
+        try writer.write(Data("{\"ok\":true}".utf8))
+        #expect(out == MessageFraming.frame(Data("{\"ok\":true}".utf8)))
+        #expect(throws: MessageFramingError.responseTooBig(MessageFraming.maxOutgoingBytes + 1)) {
+            try writer.write(Data(count: MessageFraming.maxOutgoingBytes + 1))
+        }
+    }
+}
+
+@Suite("Native messaging host")
+struct NativeHostTests {
+    func send(_ host: NativeHost, _ object: [String: Any]) throws -> [String: Any] {
+        try Sample.jsonObject(host.handle(Sample.request(object)))
+    }
+
+    func errorCode(_ response: [String: Any]) -> String? {
+        (response["error"] as? [String: Any])?["code"] as? String
+    }
+
+    @Test("ping answers with the protocol version and records the extension")
+    func ping() throws {
+        let library = try TempLibrary()
+        let response = try send(library.host(), ["type": "ping"])
+        #expect(response["ok"] as? Bool == true)
+        #expect(response["version"] as? String == "1")
+        #expect(response["freeSavesLeft"] as? Int == 20)
+        let status = try #require(ExtensionStatus.load(from: library.support.appendingPathComponent("extension.json")))
+        #expect(status.origin == "chrome-extension://abcdefghijklmnopabcdefghijklmnop/")
+
+        try library.licence.recordSave()
+        #expect(try send(library.host(), ["type": "ping"])["freeSavesLeft"] as? Int == 19)
+    }
+
+    @Test("ping works before a library is chosen")
+    func pingWithoutLibrary() throws {
+        let library = try TempLibrary()
+        let host = NativeHost(environment: HostEnvironment(
+            libraryURL: { nil },
+            licence: library.licence,
+            extensionStatusURL: library.support.appendingPathComponent("extension.json")
+        ))
+        #expect(try send(host, ["type": "ping"])["ok"] as? Bool == true)
+    }
+
+    @Test("the same save sent twice gives one folder and one counted save")
+    func saveIsIdempotent() throws {
+        let library = try TempLibrary()
+        let request: [String: Any] = ["type": "save", "save": try Sample.saveObject(Sample.save(title: "Retried")), "files": ["html": "<section></section>"]]
+        let first = try send(library.host(), request)
+        let second = try send(library.host(), request)
+        #expect(first["ok"] as? Bool == true)
+        #expect(second["ok"] as? Bool == true)
+        #expect(second["path"] as? String == first["path"] as? String)
+        #expect(second["id"] as? String == "01JD8Y3ZQK7V4W2N6P8R0S1T2V")
+        let matches = library.store().load().items.filter { $0.id == "01JD8Y3ZQK7V4W2N6P8R0S1T2V" }
+        #expect(matches.count == 1)
+        #expect(library.licence.load().savesMade == 1)
+    }
+
+    @Test("a retry is answered before the trial check, even after the last free save")
+    func retryAfterTrialEnded() throws {
+        let library = try TempLibrary()
+        for _ in 0..<19 { try library.licence.recordSave() }
+        let request: [String: Any] = ["type": "save", "save": try Sample.saveObject(Sample.save(title: "Last one"))]
+        #expect(try send(library.host(), request)["ok"] as? Bool == true)
+        #expect(library.licence.status == .trialEnded)
+        let retry = try send(library.host(), request)
+        #expect(retry["ok"] as? Bool == true, "\(retry)")
+        #expect(library.licence.load().savesMade == 20)
+    }
+
+    @Test("a save moved into a folder of its space is still found by id")
+    func idempotentInsideFolder() throws {
+        let library = try TempLibrary()
+        let store = library.store()
+        let item = try store.write(Sample.save(title: "Moved"))
+        let folder = item.folderURL.deletingLastPathComponent().appendingPathComponent("heroes", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: item.folderURL, to: folder.appendingPathComponent(item.folderURL.lastPathComponent))
+        let found = try #require(store.existingSave(id: item.id, inSpace: "inspiration"))
+        #expect(found.subfolder == "heroes")
+        #expect(store.existingSave(id: item.id, inSpace: "brand") == nil)
+    }
+
+    @Test("listSpaces returns name, folder, colour and count")
+    func listSpaces() throws {
+        let response = try send(TempLibrary().host(), ["type": "listSpaces"])
+        #expect(response["ok"] as? Bool == true)
+        let spaces = try #require(response["spaces"] as? [[String: Any]])
+        #expect(spaces.count == 5)
+        let first = try #require(spaces.first)
+        #expect(first["name"] as? String == "Inspiration")
+        #expect(first["folder"] as? String == "inspiration")
+        #expect(first["colour"] as? String == "blue")
+        #expect(first["count"] as? Int == 5)
+        #expect(Set(first.keys) == ["name", "folder", "colour", "count"])
+    }
+
+    @Test("save writes the folder and counts one save for the licence")
+    func save() throws {
+        let library = try TempLibrary()
+        let png = "data:image/png;base64," + Sample.png.base64EncodedString()
+        let response = try send(library.host(), [
+            "type": "save",
+            "save": Sample.saveObject(Sample.save(title: "Hero from Chrome")),
+            "files": ["screenshot": png, "preview": png.replacingOccurrences(of: "image/png", with: "image/webp"), "html": "<section></section>", "css": "section{}"],
+        ])
+        #expect(response["ok"] as? Bool == true, "\(response)")
+        #expect(response["id"] as? String == "01JD8Y3ZQK7V4W2N6P8R0S1T2V")
+        let path = try #require(response["path"] as? String)
+        #expect(path.hasPrefix("spaces/inspiration/2026-11-13-hero-from-chrome-01JD8Y3ZQK7V4W2N6P8R0S1T2V") || path.hasPrefix("spaces/inspiration/2026-11-1"))
+        let folder = library.root.appendingPathComponent(path)
+        for file in ["save.json", "screenshot.png", "preview.webp", "code/index.html", "code/styles.css"] {
+            #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(file).path), "missing \(file)")
+        }
+        #expect(library.licence.load().savesMade == 1)
+    }
+
+    @Test("trial_ended once the 20 free saves are used, and nothing is written")
+    func trialEnded() throws {
+        let library = try TempLibrary()
+        for _ in 0..<20 { try library.licence.recordSave() }
+        let response = try send(library.host(), ["type": "save", "save": Sample.saveObject(Sample.save(title: "One more"))])
+        #expect(response["ok"] as? Bool == false)
+        #expect(errorCode(response) == "trial_ended")
+        #expect(library.store().load().items.count == 13)
+    }
+
+    @Test("no_space for a space that is not in the library")
+    func noSpace() throws {
+        let library = try TempLibrary()
+        let response = try send(library.host(), ["type": "save", "save": Sample.saveObject(Sample.save(space: "gone"))])
+        #expect(errorCode(response) == "no_space")
+        #expect(library.licence.load().savesMade == 0)
+    }
+
+    @Test("library_missing from listSpaces and save, before setup or when the folder is gone")
+    func libraryMissing() throws {
+        let library = try TempLibrary()
+        for url in [nil, library.base.appendingPathComponent("does-not-exist")] as [URL?] {
+            let host = NativeHost(environment: HostEnvironment(
+                libraryURL: { url },
+                licence: library.licence,
+                extensionStatusURL: library.support.appendingPathComponent("extension.json")
+            ))
+            #expect(errorCode(try send(host, ["type": "listSpaces"])) == "library_missing")
+            #expect(errorCode(try send(host, ["type": "save", "save": Sample.saveObject(Sample.save())])) == "library_missing")
+        }
+        #expect(library.licence.load().savesMade == 0)
+    }
+
+    @Test("too_big when the files are larger than the limit")
+    func tooBig() throws {
+        let library = try TempLibrary()
+        let big = "data:image/png;base64," + Data(count: 2048).base64EncodedString()
+        let response = try send(library.host(maxSaveBytes: 1024), ["type": "save", "save": Sample.saveObject(Sample.save()), "files": ["screenshot": big]])
+        #expect(errorCode(response) == "too_big")
+        #expect(library.store().load().items.count == 13)
+    }
+
+    @Test("write_failed when the disk refuses the write")
+    func writeFailed() throws {
+        let library = try TempLibrary()
+        let space = library.root.appendingPathComponent("spaces/clients")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: space.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: space.path) }
+        let response = try send(library.host(), ["type": "save", "save": Sample.saveObject(Sample.save(space: "clients"))])
+        #expect(errorCode(response) == "write_failed")
+    }
+
+    @Test("bad_request for messages that are not part of the contract")
+    func badRequests() throws {
+        let host = try TempLibrary().host()
+        #expect(errorCode(try Sample.jsonObject(host.handle(Data("nope".utf8)))) == "bad_request")
+        #expect(errorCode(try send(host, ["type": "dance"])) == "bad_request")
+        #expect(errorCode(try send(host, ["kind": "ping"])) == "bad_request")
+        #expect(errorCode(try send(host, ["type": "save", "save": ["title": "missing fields"]])) == "bad_request")
+        #expect(errorCode(try send(host, ["type": "save", "save": Sample.saveObject(Sample.save()), "files": ["screenshot": "not a data url"]])) == "bad_request")
+    }
+
+    @Test("data URLs, base64 or plain")
+    func dataURLs() throws {
+        let png = try DataURL.decode("data:image/png;base64," + Sample.png.base64EncodedString())
+        #expect(png.mimeType == "image/png")
+        #expect(png.blob.fileExtension == "png")
+        #expect(png.data == Sample.png)
+        let svg = try DataURL.decode("data:image/svg+xml,%3Csvg%3E%3C/svg%3E")
+        #expect(String(decoding: svg.data, as: UTF8.self) == "<svg></svg>")
+        #expect(svg.blob.fileExtension == "svg")
+        #expect(throws: DataURL.DecodeError.notADataURL) { try DataURL.decode("https://example.com/a.png") }
+    }
+
+    @Test("the host manifest Chrome reads")
+    func manifest() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let manifest = HostManifest(executable: URL(fileURLWithPath: "/Applications/CreativeVault.app/Contents/MacOS/creativevault-host"), extensionIDs: ["abcdefghijklmnopabcdefghijklmnop"])
+        let object = try Sample.jsonObject(JSONEncoder().encode(manifest))
+        #expect(object["name"] as? String == "com.designcheer.creativevault")
+        #expect(object["type"] as? String == "stdio")
+        #expect(object["path"] as? String == "/Applications/CreativeVault.app/Contents/MacOS/creativevault-host")
+        #expect(object["allowed_origins"] as? [String] == ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"])
+
+        let written = try manifest.install(home: library.base)
+        #expect(written.first == HostManifest.chromeManifestURL(home: library.base))
+        #expect(HostManifest.installed(home: library.base) == manifest)
+        #expect(HostManifest.isValidExtensionID("abcdefghijklmnopabcdefghijklmnop"))
+        #expect(!HostManifest.isValidExtensionID("ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP"))
+    }
+
+    /// A fake `CreativeVault.app/Contents/MacOS` with both executables in it.
+    func fakeApp(in base: URL, named name: String) throws -> URL {
+        let macOS = base.appendingPathComponent("\(name)/Contents/MacOS", isDirectory: true)
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        for file in ["CreativeVault", "creativevault-host"] {
+            let url = macOS.appendingPathComponent(file)
+            try Data("#!/bin/sh\n".utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        return macOS.appendingPathComponent("CreativeVault")
+    }
+
+    @Test("the app's launch path installs the manifest into a temporary home, and rewrites it when the app moves")
+    func appInstallsManifest() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let app = try fakeApp(in: library.base, named: "First/CreativeVault.app")
+
+        let first = try HostInstaller.ensureInstalled(appExecutable: app, home: home)
+        #expect(first == .installed([HostManifest.chromeManifestURL(home: home)]))
+        let installed = try #require(HostManifest.installed(home: home))
+        #expect(installed.path == HostInstaller.helperURL(appExecutable: app).path)
+        #expect(installed.allowed_origins == ["chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/"])
+
+        #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home) == .unchanged)
+
+        let moved = try fakeApp(in: library.base, named: "Applications/CreativeVault.app")
+        #expect(try HostInstaller.ensureInstalled(appExecutable: moved, home: home) != .unchanged)
+        #expect(HostManifest.installed(home: home)?.path == HostInstaller.helperURL(appExecutable: moved).path)
+    }
+
+    @Test("ids added by the install script are kept, and a missing helper is an error")
+    func installKeepsIDsAndNeedsHelper() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let app = try fakeApp(in: library.base, named: "CreativeVault.app")
+        try HostManifest(executable: URL(fileURLWithPath: "/old/creativevault-host"), extensionIDs: ["abcdefghijklmnopabcdefghijklmnop"]).install(home: home)
+        try HostInstaller.ensureInstalled(appExecutable: app, home: home)
+        #expect(Set(HostManifest.installed(home: home)?.allowed_origins ?? []) == [
+            "chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/", "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
+        ])
+
+        try FileManager.default.removeItem(at: HostInstaller.helperURL(appExecutable: app))
+        #expect(throws: HostInstaller.InstallError.self) { try HostInstaller.ensureInstalled(appExecutable: app, home: home) }
+    }
+}
+
+/// Runs the real `creativevault-host` binary over pipes, the way Chrome does.
+@Suite("Host executable")
+struct HostExecutableTests {
+    static let binary = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent(".build/debug/creativevault-host")
+
+    @Test("answers framed messages on stdout", .enabled(if: FileManager.default.isExecutableFile(atPath: binary.path)))
+    func endToEnd() throws {
+        let library = try TempLibrary()
+        let process = Process()
+        process.executableURL = Self.binary
+        process.arguments = ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"]
+        process.environment = ["CREATIVEVAULT_LIBRARY": library.root.path, "CREATIVEVAULT_SUPPORT_DIR": library.support.path]
+        let input = Pipe()
+        let output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        try process.run()
+
+        input.fileHandleForWriting.write(MessageFraming.frame(Data(#"{"type":"ping"}"#.utf8)))
+        input.fileHandleForWriting.write(MessageFraming.frame(Data(#"{"type":"listSpaces"}"#.utf8)))
+        try input.fileHandleForWriting.close()
+        process.waitUntilExit()
+
+        let reader = MessageReader(handle: output.fileHandleForReading)
+        let ping = try Sample.jsonObject(try #require(try reader.next()))
+        #expect(ping["version"] as? String == "1")
+        let spaces = try Sample.jsonObject(try #require(try reader.next()))
+        #expect((spaces["spaces"] as? [Any])?.count == 5)
+        #expect(try reader.next() == nil)
+        #expect(process.terminationStatus == 0)
+        #expect(FileManager.default.fileExists(atPath: library.support.appendingPathComponent("extension.json").path))
+    }
+}
+
+@Suite("Host favicons")
+struct HostFaviconTests {
+    @Test("files.favicon is written next to save.json and source.favicon points at it")
+    func favicon() throws {
+        let library = try TempLibrary()
+        let png = "data:image/png;base64," + Sample.png.base64EncodedString()
+        let reply = try Sample.jsonObject(library.host().handle(Sample.request([
+            "type": "save", "save": Sample.saveObject(Sample.save(title: "With icon")), "files": ["favicon": png, "preview": png],
+        ])))
+        let path = try #require(reply["path"] as? String)
+        let folder = library.root.appendingPathComponent(path)
+        let json = try Sample.jsonObject(Data(contentsOf: folder.appendingPathComponent("save.json")))
+        #expect((json["source"] as? [String: Any])?["favicon"] as? String == "favicon.png")
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("favicon.png").path))
+        let item = try #require(library.store().existingSave(id: "01JD8Y3ZQK7V4W2N6P8R0S1T2V", inSpace: "inspiration"))
+        #expect(item.faviconURL?.lastPathComponent == "favicon.png")
+    }
+}

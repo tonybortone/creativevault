@@ -1,0 +1,57 @@
+// swift-tools-version: 6.0
+// CreativeVault Mac app. Builds with the Command Line Tools today; an Xcode
+// project can wrap these targets later for signing and notarisation.
+import Foundation
+import PackageDescription
+
+/// Swift Testing's macro plugin lives in `plugins/testing` inside the Command Line Tools,
+/// a folder this SwiftPM does not search on its own. Add it only when the Command Line
+/// Tools are the active developer folder, so an Xcode build uses Xcode's own plugin.
+let commandLineTools = "/Library/Developer/CommandLineTools"
+let selectedDeveloperDir = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/var/db/xcode_select_link"))
+    .flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+let activeDeveloperDir = ProcessInfo.processInfo.environment["DEVELOPER_DIR"] ?? selectedDeveloperDir ?? commandLineTools
+let testingPluginPath = "\(commandLineTools)/usr/lib/swift/host/plugins/testing"
+let testingSettings: [SwiftSetting] =
+    activeDeveloperDir.hasPrefix(commandLineTools) && FileManager.default.fileExists(atPath: testingPluginPath)
+        ? [.unsafeFlags(["-plugin-path", testingPluginPath])]
+        : []
+
+let package = Package(
+    name: "CreativeVault",
+    platforms: [.macOS(.v14)],
+    products: [
+        .executable(name: "CreativeVault", targets: ["CreativeVault"]),
+        .executable(name: "creativevault-host", targets: ["CreativeVaultHost"]),
+        .library(name: "CreativeVaultCore", targets: ["CreativeVaultCore"]),
+    ],
+    targets: [
+        // Models and services: the library folder, search, Copy for AI,
+        // exports, licence counting and the native messaging protocol.
+        // No SwiftUI here, so it is shared by the app, the host and the tests.
+        .target(
+            name: "CreativeVaultCore",
+            path: "Sources/CreativeVaultCore"
+        ),
+        // The SwiftUI app, one folder per feature.
+        .executableTarget(
+            name: "CreativeVault",
+            dependencies: ["CreativeVaultCore"],
+            path: "Sources/CreativeVault"
+        ),
+        // Chrome native messaging host: com.designcheer.creativevault.
+        .executableTarget(
+            name: "CreativeVaultHost",
+            dependencies: ["CreativeVaultCore"],
+            path: "Sources/CreativeVaultHost"
+        ),
+        .testTarget(
+            name: "CreativeVaultCoreTests",
+            dependencies: ["CreativeVaultCore"],
+            path: "Tests/CreativeVaultCoreTests",
+            exclude: ["Fixtures"],
+            swiftSettings: testingSettings
+        ),
+    ],
+    swiftLanguageModes: [.v5]
+)

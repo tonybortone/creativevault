@@ -1,0 +1,4 @@
+.pricing { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.plan { border-radius: 12px; padding: 24px; background: #FFFFFF; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }
+.plan--featured { background: #0A0A0A; color: #FFFFFF; }
+.plan--featured .cta { background: #34C759; }

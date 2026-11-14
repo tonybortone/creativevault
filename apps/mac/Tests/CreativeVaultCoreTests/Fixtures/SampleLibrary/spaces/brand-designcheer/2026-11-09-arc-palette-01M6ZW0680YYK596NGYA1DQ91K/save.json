@@ -1,0 +1,64 @@
+{
+  "colours": [
+    {
+      "coverage": 0.42,
+      "hex": "#FFFFFF",
+      "name": "Paper",
+      "role": "background"
+    },
+    {
+      "coverage": 0.2,
+      "hex": "#0A0A0A",
+      "name": "Ink",
+      "role": "text"
+    },
+    {
+      "coverage": 0.12,
+      "hex": "#F2F2F7",
+      "name": "Mist",
+      "role": "surface"
+    },
+    {
+      "coverage": 0.08,
+      "hex": "#5856D6",
+      "name": "Indigo",
+      "role": "accent"
+    },
+    {
+      "coverage": 0.06,
+      "hex": "#0A84FF",
+      "name": "Blue"
+    },
+    {
+      "coverage": 0.05,
+      "hex": "#FF2D55",
+      "name": "Pink"
+    },
+    {
+      "coverage": 0.04,
+      "hex": "#34C759",
+      "name": "Green"
+    },
+    {
+      "coverage": 0.03,
+      "hex": "#FFD60A",
+      "name": "Yellow"
+    }
+  ],
+  "createdAt": "2026-11-09T10:00:00.000Z",
+  "files": {
+    "preview": "preview.png",
+    "screenshot": "screenshot.png"
+  },
+  "id": "01M6ZW0680YYK596NGYA1DQ91K",
+  "kind": "colours",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "arc.net",
+    "favicon": "favicon.png",
+    "url": "https://arc.net"
+  },
+  "space": "brand-designcheer",
+  "starred": false,
+  "title": "Arc palette"
+}

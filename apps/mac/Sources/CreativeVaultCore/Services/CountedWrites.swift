@@ -1,0 +1,45 @@
+import Foundation
+
+/// Every way the app adds a save goes through here, so each one is checked against the trial
+/// and counted the same way as a save from Chrome (docs/spec.md, section 7): imports, posts
+/// and duplicates. A save is counted only when it was written, and a save whose count could
+/// not be stored is moved to the Trash again.
+public struct CountedWrites: Sendable {
+    public let store: LibraryStore
+    public let licence: LicenceStore
+
+    public init(store: LibraryStore, licence: LicenceStore) {
+        self.store = store
+        self.licence = licence
+    }
+
+    /// Writes a new save and counts it.
+    @discardableResult
+    public func write(_ save: Save, files: SaveFilesPayload = SaveFilesPayload()) throws -> SavedItem {
+        try licence.performSave(undo: undo) { try store.write(save, files: files) }
+    }
+
+    /// Copies a save. A copy is a new save, so it counts and needs a free save.
+    @discardableResult
+    public func duplicate(_ item: SavedItem, now: Date = Date()) throws -> SavedItem {
+        try licence.performSave(undo: undo) { try store.duplicate(item, now: now) }
+    }
+
+    /// Turns one file into a save. Returns nil, and counts nothing, when the file is not an
+    /// image, icon, font or video, or could not be read.
+    public func importFile(_ url: URL, into space: String, now: Date = Date()) throws -> SavedItem? {
+        struct NothingWritten: Error {}
+        do {
+            return try licence.performSave(undo: undo) {
+                guard let item = try store.importFiles([url], into: space, now: now).saved.first else { throw NothingWritten() }
+                return item
+            }
+        } catch is NothingWritten {
+            return nil
+        }
+    }
+
+    private var undo: (SavedItem) -> Void {
+        { [store] item in _ = try? store.trash(item) }
+    }
+}

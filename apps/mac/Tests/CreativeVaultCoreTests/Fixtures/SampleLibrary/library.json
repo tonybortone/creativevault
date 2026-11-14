@@ -1,0 +1,21 @@
+{
+  "createdAt": "2026-10-01T09:00:00.000Z",
+  "settings": {
+    "capture": {
+      "destination": "ask",
+      "hideCookieBanners": true,
+      "imageFormat": "png",
+      "motionFPS": 60
+    },
+    "copyForAI": {
+      "code": true,
+      "fontsAndColours": true,
+      "format": "markdown",
+      "motion": true,
+      "screenshot": true,
+      "sourceLink": true
+    },
+    "storageLimitGB": 2
+  },
+  "version": 1
+}

@@ -1,0 +1,5 @@
+.hero { display: grid; gap: 24px; padding: 96px 48px; background: linear-gradient(180deg, #F7F8F8 0%, #FFFFFF 100%); font-family: "Inter", sans-serif; }
+.hero__title { font-size: 64px; font-weight: 600; letter-spacing: -0.02em; color: #0A0A0A; }
+.hero__lead { font-size: 20px; font-weight: 400; color: #5E6AD2; }
+.button { border-radius: 999px; padding: 10px 18px; transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.button--primary { background: #5E6AD2; color: #FFFFFF; }
