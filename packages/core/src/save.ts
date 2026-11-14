@@ -7,6 +7,7 @@ import {
   SAVE_KINDS,
   SCHEMA_VERSION,
   type Save,
+  type SaveBox,
   type SaveColour,
   type SaveFiles,
   type SaveFont,
@@ -18,6 +19,9 @@ import { ulid } from './ulid';
 
 export const TITLE_MAX = 200;
 
+/** The box fields that place a part on screenshot.png (see SaveBox). */
+export const BOX_PLACE = ['x', 'y', 'scrollX', 'scrollY', 'viewportWidth', 'viewportHeight'] as const;
+
 export interface NewSave {
   kind: SaveKind;
   title: string;
@@ -28,7 +32,7 @@ export interface NewSave {
   id?: string;
   note?: string;
   files?: SaveFiles;
-  box?: { width: number; height: number };
+  box?: { width: number; height: number } & Partial<Record<(typeof BOX_PLACE)[number], number>>;
   colours?: SaveColour[];
   fonts?: SaveFont[];
   motion?: SaveMotion;
@@ -118,7 +122,12 @@ export function createSave(input: NewSave): Save {
     const files = compact(input.files);
     if (Object.keys(files).length) save.files = files;
   }
-  if (input.box) save.box = { width: Math.round(input.box.width), height: Math.round(input.box.height) };
+  if (input.box) {
+    const box: SaveBox = { width: Math.round(input.box.width), height: Math.round(input.box.height) };
+    // Where it was on screenshot.png: kept only when every value is there.
+    if (BOX_PLACE.every((k) => Number.isFinite(input.box?.[k]))) for (const k of BOX_PLACE) box[k] = Math.round(input.box[k]!);
+    save.box = box;
+  }
   if (input.colours?.length) {
     save.colours = input.colours.map((c) =>
       compact({
@@ -229,7 +238,7 @@ export function validateSave(value: unknown): ValidationError[] {
   if ('box' in value) {
     const b = value.box;
     if (!isObject(b)) err('box', 'must be an object');
-    else for (const k of ['width', 'height'] as const) if (k in b && !isNumber(b[k])) err(`box.${k}`, 'must be a number');
+    else for (const k of ['width', 'height', ...BOX_PLACE] as const) if (k in b && !isNumber(b[k])) err(`box.${k}`, 'must be a number');
   }
 
   if ('colours' in value) {

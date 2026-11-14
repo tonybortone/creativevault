@@ -1,9 +1,12 @@
 // Capture progress card: parts tick off as they land, 34 ticks fill left to
-// right (blue while saving, green at 100). When the save lands the card
-// settles into a small toast: the real preview and "Saved to <space>".
-// Errors replace the body with a banner that says what to do.
+// right (blue while saving, green at 100). A fast save never shows it: it
+// appears only when a save takes longer than half a second. When the save
+// lands it becomes the receipt toast: the real preview, "Saved to <space>",
+// what was kept, a few of its colours, Copy for AI and Open. The toast stays
+// while the pointer or focus is on it. Errors say what happened in the
+// headline and what to do under it.
 
-import { formatBytes, h, prefersReducedMotion, svg, wait } from '../../ui/dom';
+import { h, prefersReducedMotion, svg, wait } from '../../ui/dom';
 import { icon, type IconName } from '../../ui/icons';
 
 const TICKS = 34;
@@ -48,17 +51,39 @@ export interface Part {
   label: string;
 }
 
+/** What the receipt says and offers. */
+export interface Receipt {
+  space: string;
+  /** Code, 4 colours, 2 fonts… */
+  parts: string[];
+  /** One more line for the sub text: no motion found, free saves left. */
+  note?: string | null;
+  swatches: string[];
+  thumb?: SavedThumb;
+  /** Opens the save in CreativeVault. False when nothing could open it. */
+  open?: () => Promise<boolean>;
+  /** Copies the save as Markdown for an AI. False when the clipboard refused. */
+  copy?: () => Promise<boolean>;
+}
+
+/** How long a receipt with buttons stays once the pointer and focus have left it. */
+export const RECEIPT_MS = 8000;
+const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
 export class ProgressCard {
   readonly el: HTMLDivElement;
   private readonly headline = h('div', { class: 'cv-headline' }, 'Saving');
   private readonly sub = h('div', { class: 'cv-sub' }, '');
-  private readonly percent = h('span', {}, '0%');
   private readonly ticks: HTMLDivElement[];
   private readonly parts = new Map<string, HTMLLIElement>();
   private readonly partList = h('ul', { class: 'cv-parts' });
   private readonly titleRow: HTMLDivElement;
   private readonly body: HTMLDivElement;
   private value = 0;
+  private mountTimer = 0;
+  private layer: HTMLElement | null = null;
+  private held = 0;
+  private closed: (() => void) | null = null;
 
   constructor(parts: Part[], private readonly onClose: () => void) {
     this.ticks = Array.from({ length: TICKS }, () => h('div', { class: 'cv-tick' }));
@@ -75,9 +100,8 @@ export class ProgressCard {
     }
     this.body = h(
       'div',
-      { style: 'display:contents' },
-      h('div', { class: 'cv-progress-row' }, h('span', {}, 'Progress'), this.percent),
-      h('div', { class: 'cv-ticks', 'aria-hidden': 'true' }, ...this.ticks),
+      { class: 'cv-body' },
+      h('div', { class: 'cv-ticks', role: 'progressbar', 'aria-label': 'Saving', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, ...this.ticks),
       this.partList,
     );
     this.el = h(
@@ -91,6 +115,36 @@ export class ProgressCard {
       (this.titleRow = h('div', { class: 'cv-title-row' }, h('div', { class: 'cv-title-text' }, this.headline, this.sub))),
       this.body,
     );
+    // Hovering or focusing the toast keeps it.
+    this.el.addEventListener('pointerenter', () => this.held++);
+    this.el.addEventListener('pointerleave', () => (this.held = Math.max(0, this.held - 1)));
+    this.el.addEventListener('focusin', () => this.el.setAttribute('data-focused', ''));
+    this.el.addEventListener('focusout', (e) => {
+      if (!this.el.contains(e.relatedTarget as Node | null)) this.el.removeAttribute('data-focused');
+    });
+  }
+
+  /** Shows the card after `delay` ms unless the save is done by then. */
+  mountAfter(layer: HTMLElement, delay = 500) {
+    this.layer = layer;
+    if (delay <= 0) return this.mountNow();
+    this.mountTimer = window.setTimeout(() => this.mountNow(), delay);
+  }
+
+  private mountNow() {
+    window.clearTimeout(this.mountTimer);
+    if (!this.el.isConnected && this.layer) this.layer.append(this.el);
+  }
+
+  /** Replaced or given up: it never shows, and goes if it is on screen. */
+  cancel() {
+    window.clearTimeout(this.mountTimer);
+    this.layer = null;
+    this.el.remove();
+  }
+
+  get mounted(): boolean {
+    return this.el.isConnected;
   }
 
   setSubtitle(text: string) {
@@ -100,15 +154,20 @@ export class ProgressCard {
   /** 0 to 100. */
   setProgress(value: number) {
     this.value = Math.max(this.value, Math.min(100, Math.round(value)));
-    this.percent.textContent = `${this.value}%`;
     const on = Math.round((this.value / 100) * TICKS);
     this.ticks.forEach((t, i) => (i < on ? t.setAttribute('data-on', '') : t.removeAttribute('data-on')));
+    this.body.firstElementChild?.setAttribute('aria-valuenow', String(this.value));
   }
 
-  partDone(id: string, label?: string) {
+  /** Ticks a part off; `info` marks one that is saved but not as asked (no motion found). */
+  partDone(id: string, label?: string, tone: 'done' | 'info' = 'done') {
     const li = this.parts.get(id);
     if (!li) return;
     li.setAttribute('data-done', '');
+    if (tone === 'info') {
+      li.setAttribute('data-tone', 'info');
+      li.lastElementChild?.replaceWith(svg(icon('info', 16), 'cv-icon cv-done'));
+    }
     if (label) li.children[1]!.textContent = label;
   }
 
@@ -117,20 +176,116 @@ export class ProgressCard {
     this.parts.delete(id);
   }
 
-  saved(input: { space: string; parts: number; bytes: number; thumb?: SavedThumb }) {
+  /**
+   * The card becomes the receipt. A card on screen changes shape smoothly
+   * (FLIP, 220 ms) while its content crossfades; a save that never showed
+   * the card rises in as the toast. Returns the thumbnail, for the preview
+   * to land in.
+   */
+  saved(input: Receipt): HTMLElement | null {
+    window.clearTimeout(this.mountTimer);
+    const wasShown = this.mounted;
+    const first = wasShown ? this.el.getBoundingClientRect() : null;
     this.setProgress(100);
-    for (const id of this.parts.keys()) this.partDone(id);
+    for (const id of this.parts.keys()) if (!this.parts.get(id)!.hasAttribute('data-done')) this.partDone(id);
     this.el.setAttribute('data-state', 'saved');
     this.headline.textContent = `Saved to ${input.space}`;
-    this.sub.textContent = `${input.parts} ${input.parts === 1 ? 'part' : 'parts'} · ${formatBytes(input.bytes)}`;
+    this.sub.textContent = [input.parts.join(' · '), input.note].filter(Boolean).join(' · ');
     const thumb = thumbFor(input.thumb ?? null);
     if (thumb) this.titleRow.prepend(thumb);
+    const close = h(
+      'button',
+      { type: 'button', class: 'cv-close cv-close-small', 'aria-label': 'Close', onclick: (e: Event) => e.isTrusted && this.dismiss() },
+      svg(icon('x', 12)),
+    );
+    this.titleRow.append(close);
+    this.body.replaceChildren(this.receiptActions(input));
+    this.mountNow();
+    if (first && !prefersReducedMotion()) {
+      const last = this.el.getBoundingClientRect();
+      if (last.width > 0 && last.height > 0) {
+        this.el.animate(
+          [{ transform: `translate(${first.right - last.right}px, ${first.bottom - last.bottom}px) scale(${first.width / last.width}, ${first.height / last.height})` }, { transform: 'none' }],
+          { duration: 220, easing: EASE },
+        );
+      }
+    }
+    if (wasShown) {
+      for (const part of [this.titleRow, this.body]) part.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: EASE });
+    }
+    return thumb;
+  }
+
+  private receiptActions(input: Receipt): HTMLDivElement {
+    const dots = h(
+      'div',
+      { class: 'cv-dots', 'aria-hidden': 'true' },
+      ...input.swatches.slice(0, 5).map((hex) => h('span', { class: 'cv-dot', style: `background:${hex}` })),
+    );
+    const actions = h('div', { class: 'cv-receipt-actions' }, dots);
+    if (input.copy) {
+      const copy = h('button', { type: 'button', class: 'cv-btn cv-btn-secondary cv-btn-small', 'data-testid': 'cv-copy-ai' }, 'Copy for AI');
+      copy.addEventListener('click', (e) => {
+        if (!e.isTrusted) return;
+        void input.copy!().then((ok) => {
+          copy.textContent = ok ? 'Copied' : 'Couldn’t copy';
+          window.setTimeout(() => (copy.textContent = 'Copy for AI'), 1600);
+        });
+      });
+      actions.append(copy);
+    }
+    if (input.open) {
+      const open = h('button', { type: 'button', class: 'cv-btn cv-btn-primary cv-btn-small', 'data-testid': 'cv-open' }, 'Open');
+      open.addEventListener('click', (e) => {
+        if (!e.isTrusted) return;
+        void input.open!().then((ok) => {
+          if (ok) return this.dismiss();
+          // Never a button that does nothing: say what to do instead.
+          open.remove();
+          this.sub.textContent = 'Open CreativeVault on your Mac to see it.';
+        });
+      });
+      actions.append(open);
+    }
+    return actions;
+  }
+
+  /**
+   * Waits until the toast has been left alone for `ms` (the pointer and
+   * focus elsewhere), or until it is closed. Then it fades out.
+   */
+  async linger(ms = RECEIPT_MS) {
+    let idle = 0;
+    let last = performance.now();
+    await new Promise<void>((resolve) => {
+      this.closed = resolve;
+      const tick = () => {
+        if (!this.el.isConnected) return resolve();
+        const now = performance.now();
+        if (this.held || this.el.hasAttribute('data-focused')) idle = 0;
+        else idle += now - last;
+        last = now;
+        if (idle >= ms) return resolve();
+        window.setTimeout(tick, 100);
+      };
+      tick();
+    });
+    await this.leave(0);
+  }
+
+  /** Closes the toast now. */
+  dismiss() {
+    this.closed?.();
+    this.closed = null;
+    this.onClose();
   }
 
   error(title: string, detail: string, retry?: () => void) {
+    window.clearTimeout(this.mountTimer);
     this.el.setAttribute('data-state', 'error');
     this.el.setAttribute('role', 'alert');
-    this.headline.textContent = 'Not saved';
+    // The headline says what happened; the banner under it says what to do.
+    this.headline.textContent = title;
     this.sub.textContent = '';
     const actions = h(
       'div',
@@ -138,12 +293,14 @@ export class ProgressCard {
       h('button', { type: 'button', class: 'cv-btn cv-btn-secondary', onclick: (e: Event) => e.isTrusted && this.onClose() }, 'Close'),
       retry ? h('button', { type: 'button', class: 'cv-btn cv-btn-primary', onclick: (e: Event) => e.isTrusted && retry() }, 'Try again') : null,
     );
-    this.body.replaceChildren(banner('error', title, detail), actions);
+    this.body.replaceChildren(banner('error', '', detail), actions);
+    this.mountNow();
     (actions.lastElementChild as HTMLButtonElement | null)?.focus({ preventScroll: true });
   }
 
   /** Fades out and removes itself. */
   async leave(after = 1200) {
+    window.clearTimeout(this.mountTimer);
     await wait(after);
     this.el.setAttribute('data-leaving', '');
     await wait(prefersReducedMotion() ? 120 : 300);
@@ -156,7 +313,7 @@ export function banner(tone: 'info' | 'error', title: string, detail: string): H
     'div',
     { class: 'cv-banner', 'data-tone': tone },
     svg(icon(tone === 'error' ? 'x-circle' : 'info', 20)),
-    h('div', { class: 'cv-banner-text' }, h('div', { class: 'cv-banner-title' }, title), h('div', { class: 'cv-banner-detail' }, detail)),
+    h('div', { class: 'cv-banner-text' }, title ? h('div', { class: 'cv-banner-title' }, title) : null, h('div', { class: 'cv-banner-detail' }, detail)),
   );
 }
 

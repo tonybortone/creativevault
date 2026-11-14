@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createSave, describeHostError, MAX_REQUEST_BYTES } from '@creativevault/core';
+import { createSave, describeHostError, EXTENSION_ID, MAX_REQUEST_BYTES } from '@creativevault/core';
 import { NativeHost, errorFromChrome, type Send } from '../../src/background/native';
 import { restrictedReason } from '../../src/shared/restricted';
 import { formatShortcut } from '../../src/shared/shortcut';
@@ -39,12 +39,47 @@ describe('NativeHost', () => {
     expect(errorFromChrome('Error when communicating with the native messaging host.').error.code).toBe('too_big');
   });
 
+  it('makes spaces and opens app links through the host, checking both first', async () => {
+    const sent: object[] = [];
+    const reply = (value: unknown): Send => async (_host, message) => {
+      sent.push(message);
+      return (message as { type: string }).type === 'ping' ? { ok: true, version: '1' } : value;
+    };
+    const space = { name: 'Moodboard', folder: 'moodboard', colour: 'pink', count: 0 };
+    expect(await new NativeHost(reply({ ok: true, created: true, space })).createSpace(' Moodboard ')).toEqual({ ok: true, created: true, space });
+    expect(sent).toContainEqual({ type: 'createSpace', name: 'Moodboard' });
+    // Refused before anything is sent.
+    expect(await new NativeHost(reply({ ok: true })).createSpace('   ')).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    expect(await new NativeHost(reply({ ok: true })).open('https://example.com')).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    expect(await new NativeHost(reply({ ok: true })).open('creativevault://save/01JD8ZQ4X8ABCDEFGHJKMNPQRS')).toEqual({ ok: true });
+    // The shortcut rides along with the ping, when there is one.
+    sent.length = 0;
+    await new NativeHost(reply({})).ping('⌃⇧C');
+    await new NativeHost(reply({})).ping(null);
+    expect(sent).toEqual([{ type: 'ping', shortcut: '⌃⇧C' }, { type: 'ping' }]);
+  });
+
+  it('tells another copy of the extension apart from a manifest that lost our id', async () => {
+    const forbidden = 'Access to the specified native messaging host is forbidden.';
+    const fail: Send = async () => {
+      throw new Error(forbidden);
+    };
+    // Chrome refuses both; only the extension's own id tells which fix works.
+    expect(errorFromChrome(forbidden, EXTENSION_ID).error.code).toBe('not_allowed');
+    expect(errorFromChrome(forbidden, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa').error.code).toBe('other_copy');
+    expect(await new NativeHost(fail, undefined, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa').ping()).toMatchObject({ ok: false, error: { code: 'other_copy' } });
+    expect(await new NativeHost(fail, undefined, EXTENSION_ID).ping()).toMatchObject({ ok: false, error: { code: 'not_allowed' } });
+  });
+
   it('gives each Chrome error the advice from docs/messaging.md', () => {
     const words = (text: string) => describeHostError(errorFromChrome(text).error);
-    expect(words('Specified native messaging host not found.').title).toBe('CreativeVault app not found');
-    expect(words('Access to the specified native messaging host is forbidden.').detail).toMatch(/setup/i);
+    // Not installed, never opened and moved all read "not found": opening the app comes first.
+    expect(words('Specified native messaging host not found.').title).toBe('Open the CreativeVault app once');
+    expect(words('Specified native messaging host not found.').detail).toMatch(/not installed yet\? install/i);
+    expect(words('Access to the specified native messaging host is forbidden.').detail).toMatch(/open creativevault/i);
+    expect(describeHostError(errorFromChrome('Access to the specified native messaging host is forbidden.', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa').error).detail).toMatch(/Remove it and add the one from CreativeVault’s setup/);
     expect(words('Native host has exited.').detail).toMatch(/try again/i);
-    expect(words('Error when communicating with the native messaging host.').detail).toMatch(/smaller part/i);
+    expect(words('Error when communicating with the native messaging host.').detail).toMatch(/something smaller/i);
   });
 
   it('refuses to save when the app speaks another contract version', async () => {

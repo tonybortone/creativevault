@@ -35,9 +35,25 @@ export interface SaveFiles {
   fonts?: string[];
 }
 
+/**
+ * Where the element was when it was captured, in CSS pixels. width and
+ * height are its border box. For a part, x and y place that box on
+ * screenshot.png, measured from its top left corner (they can be negative,
+ * or reach past the edges, when the part did not fit the window);
+ * viewportWidth and viewportHeight are the area screenshot.png shows, so
+ * its pixel width divided by viewportWidth is the scale; scrollX and scrollY
+ * are the page scroll at that moment, so x + scrollX and y + scrollY place
+ * the box on the whole page. A page save has width and height only.
+ */
 export interface SaveBox {
   width?: number;
   height?: number;
+  x?: number;
+  y?: number;
+  scrollX?: number;
+  scrollY?: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
 }
 
 export interface SaveColour {

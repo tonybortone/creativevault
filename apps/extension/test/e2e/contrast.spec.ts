@@ -111,7 +111,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       const popup = await openPopup(page);
       const closed = popup.waitForEvent('close');
-      await popup.locator('[data-action="colours"]').click();
+      await popup.locator('[data-action="found"]').click();
       await closed;
       await page.bringToFront();
       await expect(page.getByTestId('cv-found-save')).toBeEnabled();

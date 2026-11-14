@@ -8,6 +8,7 @@ import {
   expandRect,
   iconRenderSize,
   noInsets,
+  overlaps,
   parseSrcset,
   PREVIEW_MAX_SIDE,
   previewSize,
@@ -114,5 +115,18 @@ describe('centred previews', () => {
     const cut = centredClip({ x: -20, y: 700, width: 200, height: 200 }, { top: 10, right: 10, bottom: 10, left: 10 }, view);
     expect(cut.x).toBe(0);
     expect(cut.y + cut.height).toBeLessThanOrEqual(800);
+  });
+});
+
+describe('what covers a part', () => {
+  it('counts a fixed header as covering only when it shares area with the part', () => {
+    const header = { x: 0, y: 0, width: 1440, height: 73 };
+    // The top 24 px of the part are under the header.
+    expect(overlaps(header, { x: 60, y: 49, width: 600, height: 300 })).toBe(true);
+    // Touching edges share no area: one capture is enough.
+    expect(overlaps(header, { x: 60, y: 73, width: 600, height: 300 })).toBe(false);
+    expect(overlaps(header, { x: 60, y: 400, width: 600, height: 300 })).toBe(false);
+    // An empty box covers nothing.
+    expect(overlaps({ x: 0, y: 0, width: 0, height: 900 }, { x: 0, y: 0, width: 10, height: 10 })).toBe(false);
   });
 });

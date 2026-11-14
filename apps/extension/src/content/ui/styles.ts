@@ -96,12 +96,24 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-bar button:hover, .cv-bar button:focus-visible { color: var(--cv-on-toast); }
 .cv-bar button[aria-pressed="true"] { background: var(--cv-toast-pill-bg); color: var(--cv-toast-pill-text); }
 .cv-bar button:active { transform: scale(0.97); }
+.cv-bar { align-items: center; }
+.cv-bar-rule { width: 1px; height: 20px; margin: 0 4px; background: var(--cv-toast-key); flex: none; }
+.cv-bar .cv-bar-done { color: var(--cv-on-toast); }
+.cv-bar { transition: opacity var(--cv-move) var(--cv-ease), transform var(--cv-move) var(--cv-ease); }
+/* Save to opens where the bar is; the bar steps back while it is open. */
+.cv-bar[data-away] { opacity: 0; transform: translateX(-50%) scale(0.96); pointer-events: none; }
 
 /* Save to picker ------------------------------------------------------ */
 .cv-picker {
   position: absolute; width: 300px; display: flex; flex-direction: column; gap: 8px;
   transform-origin: top left;
   animation: cv-rise var(--cv-move) var(--cv-ease);
+}
+/* At the bar, bottom centre: the field where the bar was, the spaces above it. */
+.cv-picker[data-place="bar"] {
+  left: 50%; bottom: 24px; transform: translateX(-50%);
+  flex-direction: column-reverse; transform-origin: bottom center;
+  animation: cv-rise-centre var(--cv-move) var(--cv-ease);
 }
 .cv-search {
   display: flex; align-items: center; gap: 8px;
@@ -125,6 +137,9 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   caret-color: var(--cv-accent-blue-solid);
 }
 .cv-search input::placeholder { color: var(--cv-text-tertiary); }
+/* Nothing to clear while the field is empty. */
+.cv-search:has(input:placeholder-shown) .cv-clear { visibility: hidden; }
+.cv-option-new .cv-icon { color: var(--cv-text-secondary); }
 .cv-clear {
   /* A 24 px target (WCAG 2.5.8) around the 20 px circle. */
   width: 24px; height: 24px; padding: 2px; margin: 0 -2px; border-radius: 12px;
@@ -185,15 +200,33 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 }
 .cv-card[data-leaving] { opacity: 0; transform: translateY(8px) scale(0.98); }
 
-/* Saved: the card settles into a small toast with the real preview. */
+/* Saved: the card becomes the receipt toast (its shape change is a FLIP in progress.ts). */
 .cv-card[data-state="saved"] {
-  width: auto; min-width: 280px; max-width: 360px;
-  padding: 12px 16px 12px 12px; gap: 0; border-radius: 20px;
-  animation: cv-settle var(--cv-move) var(--cv-ease);
+  width: 340px;
+  padding: 12px; gap: 12px; border-radius: 20px;
 }
-.cv-card[data-state="saved"] .cv-progress-row,
-.cv-card[data-state="saved"] .cv-ticks,
-.cv-card[data-state="saved"] .cv-parts { display: none; }
+.cv-body { display: flex; flex-direction: column; gap: 16px; }
+/* The receipt line may take two lines rather than cut a word. */
+.cv-card[data-state="saved"] .cv-sub { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.cv-card[data-state="saved"] .cv-title-row { gap: 12px; }
+.cv-receipt-actions { display: flex; align-items: center; gap: 8px; }
+.cv-dots { flex: 1; min-width: 0; display: flex; gap: 4px; padding-left: 4px; }
+.cv-dot { width: 12px; height: 12px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--cv-line-hairline); }
+.cv-btn-small { min-height: 32px; padding: 6px 12px; }
+.cv-close-small { width: 24px; height: 24px; border-radius: 12px; align-self: flex-start; color: var(--cv-text-tertiary); }
+/* The preview lifting off the page into the toast: one layer, transform and opacity only. */
+.cv-ghost {
+  position: fixed; margin: 0; z-index: 1; pointer-events: none;
+  transform-origin: 0 0; will-change: transform, opacity;
+  border-radius: 12px; object-fit: cover;
+  box-shadow: var(--cv-shadow-panel);
+}
+.cv-saved-thumb[data-landing] { opacity: 0; }
+.cv-saved-thumb { transition: opacity var(--cv-fast) var(--cv-ease); }
+/* Closing: everything fades together instead of vanishing. */
+[data-closing] { opacity: 0 !important; pointer-events: none !important; transition: opacity var(--cv-fast) var(--cv-ease) !important; }
+.cv-picker[data-closing="shrink"], .cv-card[data-closing="shrink"] { scale: 0.98; transition: opacity var(--cv-fast) var(--cv-ease), scale var(--cv-fast) var(--cv-ease) !important; }
+.cv-hint-message { color: var(--cv-on-toast); }
 .cv-saved-thumb {
   width: 48px; height: 48px; flex: none; overflow: hidden;
   display: inline-flex; align-items: center; justify-content: center;
@@ -213,9 +246,6 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--cv-accent-green-strong); color: var(--cv-on-accent);
 }
-.cv-progress-row { display: flex; gap: 8px; font: var(--cv-text-caption); color: var(--cv-text-secondary); }
-.cv-progress-row span:first-child { flex: 1; }
-.cv-progress-row span:last-child { font: var(--cv-text-mono); color: var(--cv-text-primary); }
 .cv-ticks { display: flex; gap: 3px; }
 .cv-tick { width: 5px; height: 28px; border-radius: 2px; background: var(--cv-surface-control); transition: background-color var(--cv-fast) var(--cv-ease); }
 .cv-tick[data-on] { background: var(--cv-accent-blue-solid); }
@@ -225,6 +255,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-part > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-part .cv-done { color: var(--cv-accent-green-solid); opacity: 0; transform: scale(0.6); transition: opacity var(--cv-fast) var(--cv-ease), transform var(--cv-move) var(--cv-ease); }
 .cv-part[data-done] .cv-done { opacity: 1; transform: none; }
+.cv-part[data-tone="info"] .cv-done { color: var(--cv-text-tertiary); }
 .cv-part[data-kind="section"] > .cv-icon:first-child { color: var(--cv-accent-blue-solid); }
 .cv-part[data-kind="fonts"] > .cv-icon:first-child { color: var(--cv-accent-indigo-solid); }
 .cv-part[data-kind="colours"] > .cv-icon:first-child { color: var(--cv-accent-pink-solid); }
@@ -305,14 +336,18 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-check .cv-icon { visibility: hidden; }
 [aria-checked="true"] > .cv-check { background: var(--cv-accent-blue-solid); border-color: var(--cv-accent-blue-solid); }
 [aria-checked="true"] > .cv-check .cv-icon { visibility: visible; }
+/* A colour turned off steps back, so what will be saved is clear. */
+.cv-swatch[aria-pressed="false"] { opacity: 0.35; transform: scale(0.92); }
 .cv-aa { font-size: 20px; font-weight: 600; line-height: 24px; width: 30px; flex: none; color: var(--cv-text-primary); overflow: hidden; }
 .cv-font-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .cv-font-text strong { font: var(--cv-text-label); color: var(--cv-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-font-text span { font: var(--cv-text-caption); color: var(--cv-text-tertiary); }
-.cv-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.cv-swatches { display: flex; flex-wrap: wrap; gap: 8px 4px; }
+.cv-swatch-item { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; width: 56px; }
+.cv-swatch-hex { font: var(--cv-text-micro); color: var(--cv-text-tertiary); font-variant-numeric: tabular-nums; }
 .cv-swatch {
   width: 36px; height: 36px; border-radius: 8px; padding: 4px;
-  transition: transform var(--cv-fast) var(--cv-ease);
+  transition: transform var(--cv-fast) var(--cv-ease), opacity var(--cv-fast) var(--cv-ease);
   display: inline-flex; align-items: flex-end; justify-content: flex-end;
   border: 1px solid color-mix(in srgb, var(--cv-text-primary) 8%, transparent);
 }
@@ -368,12 +403,13 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-step-text { font: var(--cv-text-labelRegular); color: var(--cv-text-secondary); }
 .cv-mini-cards { position: absolute; left: 50%; top: 28px; transform: translateX(-50%); display: flex; gap: 8px; }
 .cv-mini-card { width: 54px; height: 64px; border-radius: 8px; background: var(--cv-surface-page); }
-.cv-mini-card[data-active] { border: 2px solid var(--cv-accent-blue-solid); background: var(--cv-accent-blue-tint); }
-.cv-mini-cursor { position: absolute; left: calc(50% + 1px); top: 66px; width: 28px; height: 28px; }
+.cv-mini-card[data-active] { border: 2px solid var(--cv-accent-blue-solid); background: var(--cv-accent-blue-tint); animation: cv-how-outline 4s var(--cv-ease) infinite; }
+.cv-mini-cursor { position: absolute; left: calc(50% + 1px); top: 66px; width: 28px; height: 28px; animation: cv-how-cursor 4s var(--cv-ease) infinite; }
 .cv-mini-space {
   position: absolute; left: 50%; top: 28px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px; padding: 5px 10px 5px 8px; border-radius: 10px;
   background: var(--cv-surface-page); font: var(--cv-text-caption); color: var(--cv-text-primary); white-space: nowrap;
+  animation: cv-how-drop 4s var(--cv-ease) infinite;
 }
 .cv-mini-bar {
   position: absolute; left: 50%; top: 72px; transform: translateX(-50%);
@@ -382,7 +418,15 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-mini-bar span { padding: 5px 9px; border-radius: 10px; font: var(--cv-text-micro); color: var(--cv-on-toast); white-space: nowrap; }
 .cv-mini-bar span:first-child { background: var(--cv-toast-pill-bg); color: var(--cv-toast-pill-text); }
 .cv-thumbs { position: absolute; left: 50%; top: 30px; transform: translateX(-50%); display: flex; gap: 4px; }
-.cv-thumb { width: 56px; height: 36px; border-radius: 6px; overflow: hidden; background: var(--cv-surface-page); line-height: 0; }
+.cv-thumb { width: 56px; height: 36px; border-radius: 6px; overflow: hidden; background: var(--cv-surface-page); line-height: 0; animation: cv-how-fan 4s var(--cv-ease) infinite; }
+.cv-thumb:first-child { --cv-fan: 6px; }
+.cv-thumb:last-child { --cv-fan: -6px; }
+/* How it works, as a gentle loop: the pointer glides onto the middle card, its outline shows,
+   the space chip drops in, the saved thumbs fan out. Transform and opacity only. */
+@keyframes cv-how-cursor { 0%, 10% { transform: translate(48px, 26px); opacity: 0; } 35%, 80% { transform: none; opacity: 1; } 100% { transform: none; opacity: 0; } }
+@keyframes cv-how-outline { 0%, 30% { opacity: 0; } 42%, 88% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes cv-how-drop { 0%, 20% { transform: translate(-50%, -8px); opacity: 0; } 36%, 86% { transform: translateX(-50%); opacity: 1; } 100% { transform: translateX(-50%); opacity: 0; } }
+@keyframes cv-how-fan { 0%, 30% { transform: translateX(var(--cv-fan, 0)); } 50%, 100% { transform: none; } }
 .cv-thumb svg { width: 56px; height: 35px; }
 .cv-stripes { display: flex; height: 35px; }
 .cv-stripes span { flex: 1; }
@@ -405,7 +449,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 @keyframes cv-fade { from { opacity: 0; } }
 @keyframes cv-rise { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
 @keyframes cv-rise-bar { from { opacity: 0; transform: translate(-50%, 12px); } }
-@keyframes cv-settle { from { opacity: 0.4; transform: scale(0.96); } }
+@keyframes cv-rise-centre { from { opacity: 0; transform: translate(-50%, 8px); } }
 
 /* Reduced motion: things fade, nothing moves or scales. */
 @media (prefers-reduced-motion: reduce) {
@@ -413,6 +457,9 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   .cv-hl, .cv-card, .cv-panel, .cv-part .cv-done, .cv-tick, .cv-btn, .cv-swatch { transition-property: opacity, background-color, border-color, color !important; }
   .cv-card[data-leaving], .cv-panel[data-entering], .cv-part .cv-done { transform: none; }
   .cv-btn:active, .cv-bar button:active { transform: none; }
+  .cv-picker[data-closing="shrink"], .cv-card[data-closing="shrink"] { scale: none; }
+  .cv-mini-card[data-active], .cv-mini-cursor, .cv-mini-space, .cv-thumb { animation: none !important; }
+  .cv-bar[data-away] { transform: translateX(-50%); }
 }
 `;
 

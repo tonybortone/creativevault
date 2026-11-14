@@ -1,6 +1,7 @@
 // The toolbar popup: ready, app missing, Can't capture, and the first run.
 
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { test, expect, readLibrary, realHost } from './fixtures';
 
 test.describe('popup', () => {
@@ -12,7 +13,7 @@ test.describe('popup', () => {
     expect(size.w).toBeLessThanOrEqual(380);
   });
 
-  test('is ready when the app answers, and lists the one click saves', async ({ page, server, openPopup }) => {
+  test('is ready when the app answers, and lists the other ways to save', async ({ page, server, openPopup }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
@@ -20,7 +21,10 @@ test.describe('popup', () => {
     await expect(popup.locator('.domain')).toHaveText('127.0.0.1');
     await expect(popup.getByTestId('pick')).toBeFocused();
     const actions = await popup.locator('.action strong').allTextContents();
-    expect(actions).toEqual(['Section', 'Motion', 'Fonts', 'Colours', 'Images and icons', 'Whole page', 'Link']);
+    // The main button picks a section, so the list does not repeat it.
+    expect(actions).toEqual(['Motion', 'Image or icon', 'Fonts and colours', 'Whole page', 'Link']);
+    await expect(popup.getByRole('heading', { name: 'More ways to save' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Open CreativeVault settings' })).toBeVisible();
     await expect(popup.getByTestId('host-warning')).toHaveCount(0);
     // Every action is reachable with the keyboard.
     await popup.keyboard.press('Tab');
@@ -33,17 +37,32 @@ test.describe('popup', () => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     await expect(popup.getByTestId('status')).toHaveText('App not answering');
-    await expect(popup.getByTestId('host-warning')).toContainText('Open CreativeVault on your Mac');
+    await expect(popup.getByTestId('host-warning')).toContainText('Open CreativeVault on your Mac, then try again');
+    // The app is there, so the banner offers to open it.
+    await expect(popup.getByTestId('host-warning').getByRole('button', { name: 'Open CreativeVault' })).toBeVisible();
   });
 
-  test('shows the Can’t capture state on pages Chrome keeps to itself', async ({ context, openPopup }) => {
+  test('shows a calm Can’t capture state on pages Chrome keeps to itself', async ({ context, openPopup }) => {
     const blank = await context.newPage();
     await blank.goto('about:blank');
     const popup = await openPopup(blank);
-    await expect(popup.getByTestId('cannot-capture')).toContainText('This page can’t be captured');
+    const banner = popup.getByTestId('cannot-capture');
+    await expect(banner).toContainText('This page can’t be captured');
+    // Nothing went wrong: a status, not an alert.
+    await expect(banner).toHaveAttribute('role', 'status');
+    await expect(popup.getByText('File › Add a Post')).toBeVisible();
     await expect(popup.getByTestId('pick')).toHaveCount(0);
     await expect(popup.getByRole('button', { name: 'Open library' })).toBeVisible();
   });
+});
+
+test('says hello to the app as soon as it is installed, before any click', async ({ context, library }) => {
+  test.skip(realHost, 'The fixtures check the Swift host wrote extension.json after every test.');
+  expect(context.pages().length).toBeGreaterThan(0);
+  // No popup opened and nothing picked: the install alone pinged the app.
+  const status = join(library, '.mock', 'extension.json');
+  await expect.poll(() => existsSync(status)).toBe(true);
+  expect(JSON.parse(readFileSync(status, 'utf8')).lastSeen).toMatch(/^\d{4}-/);
 });
 
 test.describe('popup without the app', () => {
@@ -53,33 +72,43 @@ test.describe('popup without the app', () => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     await expect(popup.getByTestId('status')).toHaveText('App not found');
-    await expect(popup.getByTestId('host-warning')).toContainText('Install the Mac app to save');
+    // No link that could not open anything.
+    await expect(popup.getByRole('button', { name: /Open library|Open CreativeVault/ })).toHaveCount(0);
+    // Not installed and installed but never opened look the same to Chrome: opening the app comes first.
+    await expect(popup.getByTestId('host-warning')).toContainText('Open the CreativeVault app once');
+    await expect(popup.getByTestId('host-warning')).toContainText('Not installed yet? Install CreativeVault on your Mac first');
     await expect(popup.getByTestId('pick')).toBeEnabled();
   });
 
-  test('explains the missing app when you try to save', async ({ page, server, startPicker }) => {
+  test('explains the missing app as picking starts, before anything is picked', async ({ page, server, startPicker }) => {
     await page.goto(`${server.origin}/landing.html`);
     await startPicker(page);
-    await page.locator('#hero h1').hover({ force: true });
-    await page.keyboard.press('Enter');
-    await expect(page.getByTestId('cv-notice')).toContainText('CreativeVault app not found');
+    await expect(page.getByTestId('cv-notice')).toContainText('Open the CreativeVault app once');
+    // Picking stopped: no outline, and the page takes clicks again.
+    await expect(page.getByTestId('cv-bar')).toHaveCount(0);
   });
 });
 
 test.describe('first run', () => {
   test.use({ firstRunDone: false });
 
-  test('opens How it works on the page, then the picker', async ({ page, server, openPopup, worker }) => {
+  test('starts picking at once, with one line that says what to do', async ({ page, server, openPopup, worker }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page, { waitUntilReady: false });
     if (!popup.isClosed()) await popup.waitForEvent('close');
     await page.bringToFront();
-    const dialog = page.getByTestId('cv-how');
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('heading').first()).toBeVisible();
-    await page.getByTestId('cv-try').click();
     await expect(page.getByTestId('cv-bar')).toBeVisible();
+    await expect(page.getByText('Hover anything, click to save it')).toBeVisible();
+    await expect(page.getByTestId('cv-how')).toHaveCount(0);
     expect(await worker.evaluate(() => chrome.storage.local.get('firstRunDone'))).toEqual({ firstRunDone: true });
+  });
+
+  test('says CreativeVault is ready on Chrome’s extensions page', async ({ context, openPopup }) => {
+    const ext = await context.newPage();
+    await ext.goto('chrome://extensions');
+    const popup = await openPopup(ext);
+    await expect(popup.getByTestId('cannot-capture')).toContainText('CreativeVault is ready');
+    await expect(popup.getByText('Pin it: click the puzzle piece')).toBeVisible();
   });
 });
 
@@ -88,12 +117,12 @@ test.describe('before setup chose a library', () => {
     rmSync(library, { recursive: true, force: true });
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
-    // ping answers even before a library is chosen.
-    await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
+    // ping answers before a library is chosen; the popup asks for the spaces too, so it already says so.
+    await expect(popup.getByTestId('status')).toHaveText('Setup not finished');
+    await expect(popup.getByTestId('host-warning')).toContainText('Finish setup in the CreativeVault app');
     await popup.close();
+    // The notice comes as picking starts, before anything is picked.
     await startPicker(page);
-    await page.locator('#hero h1').hover({ force: true });
-    await page.keyboard.press('Enter');
     const notice = page.getByTestId('cv-notice');
     await expect(notice).toContainText('Finish setup in the CreativeVault app');
     await expect(notice).not.toContainText('space is gone');
@@ -105,7 +134,7 @@ test.describe('first use with an empty library', () => {
   // Like the real app before its setup flow: no spaces, no saves.
   test.use({ spaces: '' });
 
-  test('shows only what the app reports: 20 free saves and no spaces', async ({ page, server, openPopup, startPicker, library }) => {
+  test('shows only what the app reports, and makes the first space from Save to', async ({ page, server, openPopup, startPicker, library }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
@@ -116,20 +145,16 @@ test.describe('first use with an empty library', () => {
     await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
     const picker = page.getByTestId('cv-space-picker');
-    await expect(picker).toContainText('No spaces yet. Create one in the app.');
-    await expect(picker.getByRole('option')).toHaveCount(0);
-    await page.keyboard.press('Escape');
-
-    // Found on this page cannot save anywhere either, and says so.
-    await page.keyboard.press('Escape');
-    const again = await openPopup(page);
-    const closed = again.waitForEvent('close');
-    await again.locator('[data-action="colours"]').click();
-    await closed;
-    await page.bringToFront();
-    await expect(page.getByTestId('cv-found').locator('.cv-space-button')).toHaveText('No spaces');
-    await expect(page.getByTestId('cv-found-save')).toBeDisabled();
+    // No spaces yet: one row asks for a name, and the name becomes the space.
+    await expect(picker.getByRole('option')).toHaveText(['New space…']);
     expect(readLibrary(library)).toEqual([]);
+    await page.keyboard.type('Moodboard');
+    await expect(picker.getByRole('option')).toHaveText(['New space “Moodboard”']);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('cv-progress')).toHaveAttribute('data-state', 'saved');
+    const [item] = readLibrary(library);
+    expect(item!.dir).toContain(join('spaces', 'moodboard'));
+    expect(JSON.parse(readFileSync(join(library, 'spaces', 'moodboard', 'space.json'), 'utf8'))).toMatchObject({ name: 'Moodboard' });
   });
 
   test.describe('with one free save left', () => {

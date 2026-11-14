@@ -3,6 +3,12 @@
 
 import {
   aggregateFonts,
+  appLink,
+  createSpaceRequest,
+  isAppLink,
+  parseCreateSpaceReply,
+  parseOpenReply,
+  validSpaceName,
   buildPalette,
   cleanTitle,
   sourceDomain,
@@ -200,6 +206,17 @@ describe('save', () => {
     expect(validateSave(save)).toEqual([]);
   });
 
+  it('keeps where a part was on screenshot.png, in whole CSS pixels', () => {
+    const placed = { x: -12.4, y: 140.6, width: 640.2, height: 420.5, scrollX: 0, scrollY: 1840.3, viewportWidth: 1440, viewportHeight: 900 };
+    const save = createSave({ kind: 'section', title: 'x', url: 'https://x.com', space: 'a', now, box: placed });
+    expect(save.box).toEqual({ width: 640, height: 421, x: -12, y: 141, scrollX: 0, scrollY: 1840, viewportWidth: 1440, viewportHeight: 900 });
+    expect(validateSave(save)).toEqual([]);
+    // Half a placement is no placement: the app could not outline it.
+    const partial = createSave({ kind: 'section', title: 'x', url: 'https://x.com', space: 'a', now, box: { width: 10, height: 10, x: 5, y: 5 } });
+    expect(partial.box).toEqual({ width: 10, height: 10 });
+    expect(validateSave({ ...save, box: { ...save.box, x: '12' } })).toEqual([{ path: 'box.x', message: 'must be a number' }]);
+  });
+
   it('cleans long titles to the schema limit', () => {
     const long = 'word '.repeat(80);
     const t = cleanTitle(long);
@@ -333,16 +350,43 @@ describe('messages', () => {
     expect(requestBytes(request)).toBe(new TextEncoder().encode(JSON.stringify(request)).length);
   });
 
+  it('builds only the three CreativeVault links, and checks space names like the app', () => {
+    expect(appLink('library')).toBe('creativevault://open');
+    expect(appLink('settings')).toBe('creativevault://settings');
+    expect(appLink({ save: '01jd8zq4x8abcdefghjkmnpqrs' })).toBe('creativevault://save/01JD8ZQ4X8ABCDEFGHJKMNPQRS');
+    expect(appLink({ save: '../../etc' })).toBeNull();
+    expect(isAppLink('creativevault://save/01JD8ZQ4X8ABCDEFGHJKMNPQRS')).toBe(true);
+    expect(isAppLink('creativevault://save/01JD8ZQ4X8ABCDEFGHJKMNPQRS/x')).toBe(false);
+    expect(isAppLink('https://creativevault.app')).toBe(false);
+    expect(validSpaceName(' Moodboard ')).toBe(true);
+    expect(validSpaceName('  ')).toBe(false);
+    expect(validSpaceName('😀'.repeat(100))).toBe(true);
+    expect(validSpaceName('x'.repeat(101))).toBe(false);
+    expect(validSpaceName('a\nb')).toBe(false);
+    expect(createSpaceRequest('  Moodboard ')).toEqual({ type: 'createSpace', name: 'Moodboard' });
+    const space = { name: 'Moodboard', folder: 'moodboard', colour: 'pink', count: 0 };
+    expect(parseCreateSpaceReply({ ok: true, created: false, space })).toEqual({ ok: true, created: false, space });
+    expect(parseCreateSpaceReply({ ok: true, space: { ...space, colour: 'mauve' } })).toEqual({ ok: true, created: true, space: { ...space, colour: 'neutral' } });
+    expect(parseCreateSpaceReply({ ok: true })).toMatchObject({ ok: false, error: { code: 'bad_reply' } });
+    expect(parseOpenReply({ ok: true })).toEqual({ ok: true });
+    expect(parseOpenReply({ ok: false, error: { code: 'bad_request', message: 'Unknown message type open.' } })).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+  });
+
   it('has words for every error code', () => {
     expect(HOST_ERROR_CODES).toEqual(['library_missing', 'no_space', 'too_big', 'write_failed', 'trial_ended', 'bad_request']);
     expect(describeHostError({ code: 'library_missing', message: '' }).title).toBe('Finish setup in the CreativeVault app');
     expect(describeHostError({ code: 'bad_request', message: 'x' }).title).not.toBe(describeHostError({ code: 'other', message: 'x' }).title);
-    for (const code of [...HOST_ERROR_CODES, 'not_installed', 'not_allowed', 'disconnected', 'timeout', 'update_app', 'update_extension', 'other']) {
+    // A raw message from the system never reaches the user.
+    expect(JSON.stringify(describeHostError({ code: 'other', message: 'ENOENT: /Users/me/Library' }))).not.toContain('ENOENT');
+    expect(describeHostError({ code: 'trial_ended', message: '' }).title).toBe('You’ve used your 20 free saves');
+    for (const code of [...HOST_ERROR_CODES, 'not_installed', 'not_allowed', 'other_copy', 'disconnected', 'timeout', 'update_app', 'update_extension', 'other']) {
       const words = describeHostError({ code, message: '' });
       expect(words.title.length).toBeGreaterThan(5);
       expect(words.detail.length).toBeGreaterThan(5);
       // House style: no dashes used as punctuation in user facing text.
       expect(`${words.title} ${words.detail}`).not.toMatch(/\s[-–—]\s/);
+      // The voice: never "we", curly apostrophes, CreativeVault by name rather than "the app did".
+      expect(`${words.title} ${words.detail}`).not.toMatch(/\bwe\b|'|\bthe app (did|could)/i);
     }
   });
 });

@@ -1,5 +1,6 @@
 // "Save to" picker: a search pill and the list of spaces. Type to filter,
 // ↑ ↓ to move, Enter to save, Esc to go back. Matched letters turn bold.
+// A name no space has yet gets a last row, New space “name”, that makes it.
 
 import type { Space } from '@creativevault/core';
 import { folderIcon, icon } from '../../ui/icons';
@@ -15,12 +16,16 @@ export class SpacePicker {
   private readonly listBox: HTMLDivElement;
   private spaces: Space[] = [];
   private filtered: Space[] = [];
+  /** The New space row: the name to make, '' to ask for one, null when there is none. */
+  private newName: string | null = null;
   private active = 0;
   private readonly id = `cv-spaces-${++uid}`;
 
   constructor(
     private readonly onPick: (space: Space) => void,
     private readonly onCancel: () => void,
+    /** Makes a space with this name and saves there. Without it there is no New space row. */
+    private readonly onCreate?: (name: string) => void,
   ) {
     const inputId = `${this.id}-input`;
     this.input = h('input', {
@@ -65,12 +70,6 @@ export class SpacePicker {
       this.render();
     });
     this.input.addEventListener('keydown', (e) => this.onKey(e));
-    this.setLoading();
-  }
-
-  setLoading() {
-    this.list.replaceChildren(h('li', { class: 'cv-list-empty', role: 'presentation' }, 'Loading your spaces…'));
-    this.footer.textContent = '';
   }
 
   setSpaces(spaces: Space[], preferred: string | null) {
@@ -87,20 +86,28 @@ export class SpacePicker {
     this.input.focus({ preventScroll: true });
   }
 
+  /** Rows: the spaces that match, then New space when the name is new. */
+  private get rows(): number {
+    return this.filtered.length + (this.newName === null ? 0 : 1);
+  }
+
   private render() {
-    const q = this.input.value.trim().toLowerCase();
+    const typed = this.input.value.trim();
+    const q = typed.toLowerCase();
     this.filtered = q ? this.spaces.filter((s) => s.name.toLowerCase().includes(q)) : this.spaces;
-    this.active = Math.min(this.active, Math.max(0, this.filtered.length - 1));
-    if (!this.filtered.length) {
+    const exists = this.spaces.some((s) => s.name.toLowerCase() === q);
+    // A name no space has, not even in part, can become a space; an empty library asks for a name.
+    this.newName = !this.onCreate || exists ? null : typed && !this.filtered.length ? typed.slice(0, 100) : !typed && !this.spaces.length ? '' : null;
+    this.active = Math.min(this.active, Math.max(0, this.rows - 1));
+    if (!this.rows) {
       this.list.replaceChildren(
-        h('li', { class: 'cv-list-empty', role: 'presentation' }, this.spaces.length ? 'No space with that name.' : 'No spaces yet. Create one in the app.'),
+        h('li', { class: 'cv-list-empty', role: 'presentation' }, this.spaces.length ? 'No space with that name.' : 'No spaces yet. In the app, click + next to Spaces.'),
       );
       this.input.removeAttribute('aria-activedescendant');
       this.footer.textContent = '';
       return;
     }
-    this.list.replaceChildren(
-      ...this.filtered.map((space, i) => {
+    const rows = this.filtered.map((space, i) => {
         const name = h('span', { class: 'cv-name' }, ...matchParts(space.name, q).map((p) => (p.match ? h('mark', {}, p.text) : p.text)));
         const li = h(
           'li',
@@ -126,17 +133,47 @@ export class SpacePicker {
           this.onPick(space);
         });
         return li;
-      }),
-    );
+      });
+    if (this.newName !== null) rows.push(this.newRow(rows.length));
+    this.list.replaceChildren(...rows);
     this.updateActive();
+  }
+
+  /** New space “name”, or New space… with no name yet, which asks for one. */
+  private newRow(i: number): HTMLLIElement {
+    const name = this.newName ?? '';
+    const li = h(
+      'li',
+      { id: `${this.id}-${i}`, class: 'cv-option cv-option-new', role: 'option', 'aria-selected': String(i === this.active), 'data-new': '' },
+      svg(icon('plus', 16), 'cv-icon'),
+      h('span', { class: 'cv-name' }, name ? `New space “${name}”` : 'New space…'),
+    );
+    li.addEventListener('mousemove', () => {
+      if (this.active !== i) {
+        this.active = i;
+        this.updateActive();
+      }
+    });
+    li.addEventListener('click', (e) => {
+      if (!e.isTrusted) return;
+      this.chooseNew();
+    });
+    return li;
+  }
+
+  private chooseNew() {
+    if (this.newName) this.onCreate?.(this.newName);
+    else this.focus();
   }
 
   private updateActive() {
     this.list.querySelectorAll('[role=option]').forEach((li, i) => li.setAttribute('aria-selected', String(i === this.active)));
     const current = this.filtered[this.active];
-    if (current) {
+    const onNew = !current && this.newName !== null;
+    if (current || onNew) {
       this.input.setAttribute('aria-activedescendant', `${this.id}-${this.active}`);
-      this.footer.replaceChildren(h('span', {}, `↵  Save to ${current.name}`));
+      const words = current ? `↵  Save to ${current.name}` : this.newName ? `↵  Make “${this.newName}” and save there` : 'Type a name for the new space';
+      this.footer.replaceChildren(h('span', {}, words));
       this.list.children[this.active]?.scrollIntoView({ block: 'nearest' });
     }
   }
@@ -164,28 +201,25 @@ export class SpacePicker {
     if (!forwarded) e.stopPropagation();
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      if (!this.filtered.length) return;
-      this.active = (this.active + (e.key === 'ArrowDown' ? 1 : -1) + this.filtered.length) % this.filtered.length;
+      if (!this.rows) return;
+      this.active = (this.active + (e.key === 'ArrowDown' ? 1 : -1) + this.rows) % this.rows;
       this.updateActive();
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const space = this.filtered[this.active];
       if (space) this.onPick(space);
+      else if (this.newName !== null) this.chooseNew();
     } else if (e.key === 'Escape') {
       e.preventDefault();
       this.onCancel();
     }
   }
 
-  /** Places the picker next to a rectangle, inside the window. */
-  placeNear(r: DOMRect) {
-    const width = 300;
-    const gap = 10;
-    let left = r.right + gap;
-    if (left + width > window.innerWidth - 8) left = r.left - gap - width;
-    if (left < 8) left = Math.min(Math.max(8, r.left + 8), window.innerWidth - width - 8);
-    const height = this.el.offsetHeight || 220;
-    const top = Math.min(Math.max(8, r.top), window.innerHeight - height - 8);
-    Object.assign(this.el.style, { left: `${left}px`, top: `${Math.max(8, top)}px` });
+  /**
+   * Opens where the capture bar is, bottom centre: always the same spot, and
+   * never over the part that was just picked.
+   */
+  placeAtBar() {
+    this.el.setAttribute('data-place', 'bar');
   }
 }

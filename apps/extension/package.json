@@ -17,6 +17,8 @@
     "host:uninstall": "node scripts/install-mock-host.mjs --uninstall",
     "techtest": "npm run build:test && node scripts/tech-test.mjs",
     "test:sites": "npm run build:test && node test/sites/run.mjs",
+    "test:accuracy": "npm run build:test && node test/sites/accuracy.mjs",
+    "test:host-errors": "npm run build:test && node test/sites/host-errors.mjs",
     "test:shots": "npm run build:test && node test/sites/shots.mjs"
   },
   "engines": {

@@ -1,10 +1,14 @@
 // Screenshots: capture the visible tab, crop to the element, and stitch
 // several captures when the element is taller than the window.
 // Chrome allows two captureVisibleTab calls per second, so calls are spaced.
+//
+// Two images come out of a capture: preview.webp is the element alone, and
+// screenshot.png is the whole visible tab as it was (the whole page for a
+// page save), so the app can show where the element came from.
 
 import { PREVIEW_QUALITY, previewSize } from '../shared/crop';
 import { FAVICON_SIZE, fitSquare } from '../shared/favicon';
-import { TAB_LEFT, type Corners, type FaviconReply, type OriginalReply, type Rect, type ShotReply } from '../shared/messages';
+import { TAB_LEFT, type Corners, type FaviconReply, type OriginalReply, type Rect, type ShotReply, type ViewReply } from '../shared/messages';
 import { FILE_LIMITS } from '@creativevault/core';
 import { LIMITS, MAX_PIXELS, ORIGINAL_IMAGE_TYPES, safeFetch, sniffImageType, tooManyPixels } from '../shared/safeFetch';
 
@@ -21,6 +25,8 @@ interface EncodeOptions {
   radii?: Corners;
   /** Only the top of the image goes into the preview: the first screen of a whole page, in CSS pixels. */
   previewHeight?: number;
+  /** The whole page: the stitched image itself is its screenshot.png. */
+  whole?: boolean;
 }
 
 let lastCapture = 0;
@@ -36,7 +42,7 @@ async function stillInFront(tabId: number, windowId: number) {
  * switched tabs mid capture, captureVisibleTab would take the other one.
  * Checked before and after, so another tab never ends up in a save.
  */
-async function captureTab(tabId: number, windowId: number): Promise<ImageBitmap> {
+async function captureTab(tabId: number, windowId: number): Promise<{ bitmap: ImageBitmap; dataUrl: string; bytes: number }> {
   const wait = lastCapture + MIN_GAP_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   await stillInFront(tabId, windowId);
@@ -44,7 +50,7 @@ async function captureTab(tabId: number, windowId: number): Promise<ImageBitmap>
   const dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
   await stillInFront(tabId, windowId);
   const blob = await (await fetch(dataUrl)).blob();
-  return createImageBitmap(blob);
+  return { bitmap: await createImageBitmap(blob), dataUrl, bytes: blob.size };
 }
 
 async function blobToDataUrl(blob: Blob): Promise<string> {
@@ -68,8 +74,9 @@ function cutCorners(canvas: OffscreenCanvas, radii: Corners, scale: number) {
 }
 
 async function encode(canvas: OffscreenCanvas, options: EncodeOptions): Promise<ShotReply> {
+  // The whole page's screenshot is the stitched page, before any corner is cut.
+  const png = options.whole ? await canvas.convertToBlob({ type: 'image/png' }) : null;
   if (options.radii) cutCorners(canvas, options.radii, options.scale);
-  const png = await canvas.convertToBlob({ type: 'image/png' });
   const sourceHeight = options.previewHeight ? Math.min(canvas.height, Math.max(1, Math.round(options.previewHeight * options.scale))) : canvas.height;
   const size = previewSize(canvas.width, sourceHeight);
   const preview = new OffscreenCanvas(size.width, size.height);
@@ -80,9 +87,9 @@ async function encode(canvas: OffscreenCanvas, options: EncodeOptions): Promise<
   const webp = await preview.convertToBlob({ type: 'image/webp', quality: PREVIEW_QUALITY });
   return {
     ok: true,
-    screenshot: await blobToDataUrl(png),
+    ...(png ? { screenshot: await blobToDataUrl(png) } : {}),
     preview: await blobToDataUrl(webp),
-    bytes: png.size + webp.size,
+    bytes: (png?.size ?? 0) + webp.size,
     width: canvas.width,
     height: canvas.height,
   };
@@ -101,15 +108,31 @@ function clampClip(clip: Rect, bitmap: ImageBitmap, scale: number) {
   return { sx, sy, sw, sh };
 }
 
-export async function singleShot(tabId: number, windowId: number, clip: Rect, viewportWidth: number, dpr: number, radii?: Corners): Promise<ShotReply> {
+/**
+ * One capture: the element cut out of it for the preview and, with view,
+ * the whole visible tab as the screenshot.
+ */
+export async function singleShot(tabId: number, windowId: number, clip: Rect, viewportWidth: number, dpr: number, radii?: Corners, view = false): Promise<ShotReply> {
   try {
-    const bitmap = await captureTab(tabId, windowId);
+    const { bitmap, dataUrl, bytes } = await captureTab(tabId, windowId);
     const scale = scaleOf(bitmap, viewportWidth, dpr);
     const { sx, sy, sw, sh } = clampClip(clip, bitmap, scale);
     const canvas = new OffscreenCanvas(sw, sh);
     canvas.getContext('2d')!.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
     bitmap.close();
-    return encode(canvas, { scale, radii });
+    const shot = await encode(canvas, { scale, radii });
+    return shot.ok && view ? { ...shot, screenshot: dataUrl, bytes: shot.bytes + bytes } : shot;
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** The visible tab as it is, for screenshot.png. */
+export async function viewShot(tabId: number, windowId: number): Promise<ViewReply> {
+  try {
+    const { bitmap, dataUrl, bytes } = await captureTab(tabId, windowId);
+    bitmap.close();
+    return { ok: true, screenshot: dataUrl, bytes };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
@@ -123,11 +146,12 @@ interface Session {
   dpr: number;
   radii?: Corners;
   previewHeight?: number;
+  whole?: boolean;
 }
 
 const sessions = new Map<number, Session>();
 
-export function beginStitch(tabId: number, width: number, height: number, dpr: number, options: { radii?: Corners; previewHeight?: number } = {}) {
+export function beginStitch(tabId: number, width: number, height: number, dpr: number, options: { radii?: Corners; previewHeight?: number; whole?: boolean } = {}) {
   const fit = Math.min(1, MAX_SIDE / (width * dpr), MAX_SIDE / (height * dpr));
   const outScale = dpr * fit;
   const canvas = new OffscreenCanvas(Math.max(1, Math.round(width * outScale)), Math.max(1, Math.round(height * outScale)));
@@ -138,7 +162,7 @@ export async function stitchPart(tabId: number, windowId: number, clip: Rect, de
   const session = sessions.get(tabId);
   if (!session) return { ok: false, error: 'No capture in progress' };
   try {
-    const bitmap = await captureTab(tabId, windowId);
+    const { bitmap } = await captureTab(tabId, windowId);
     const scale = scaleOf(bitmap, viewportWidth, session.dpr);
     const { sx, sy, sw, sh } = clampClip(clip, bitmap, scale);
     const k = session.outScale / scale;
@@ -159,13 +183,13 @@ export async function endStitch(tabId: number): Promise<ShotReply> {
   const session = sessions.get(tabId);
   sessions.delete(tabId);
   if (!session) return { ok: false, error: 'No capture in progress' };
-  return encode(session.canvas, { scale: session.outScale, radii: session.radii, previewHeight: session.previewHeight });
+  return encode(session.canvas, { scale: session.outScale, radii: session.radii, previewHeight: session.previewHeight, whole: session.whole });
 }
 
 /**
- * An image file from the page, at its own resolution, as screenshot and
- * preview. Works for the page's own origin (activeTab) and for image hosts
- * that allow cross origin reads; the caller falls back to a screenshot.
+ * An image file from the page, at its own resolution, as the preview. Works
+ * for the page's own origin (activeTab) and for image hosts that allow cross
+ * origin reads; the caller falls back to a screenshot.
  */
 /** Decodes image bytes, refusing anything over the pixel limit before and after. */
 async function decode(bytes: Uint8Array<ArrayBuffer>, type: string): Promise<ImageBitmap | null> {

@@ -1,20 +1,51 @@
 // Service worker: routes messages, injects the content script on demand,
 // takes screenshots and talks to the Mac app.
 
-import { domainOf, versionMismatch } from '@creativevault/core';
-import type { PopupAction, PopupState, ToBackground, ToContent } from '../shared/messages';
+import { appLink, domainOf, versionMismatch, type AppTarget } from '@creativevault/core';
+import type { AppOpenReply, PopupAction, PopupState, ToBackground, ToContent } from '../shared/messages';
 import { restrictedReason } from '../shared/restricted';
 import { PICKER_COMMAND, pickerShortcut } from '../shared/shortcut';
 import { getSettings, setSettings } from '../shared/storage';
 import { NativeHost } from './native';
 import { checkSave, senderAllowed } from './senders';
-import { beginStitch, cancelStitch, endStitch, fetchFavicon, fetchImage, fetchOriginal, singleShot, stitchPart } from './screenshot';
+import { beginStitch, cancelStitch, endStitch, fetchFavicon, fetchImage, fetchOriginal, singleShot, stitchPart, viewShot } from './screenshot';
 
 const host = new NativeHost();
 
+/**
+ * Says hello to the app, with the shortcut set in Chrome. The app records the
+ * time, so its setup sees the extension at once, without a click on the icon.
+ */
+async function greetApp() {
+  await host.ping(await pickerShortcut().catch(() => null));
+}
+
 chrome.runtime.onInstalled.addListener(async (details) => {
   if (details.reason === 'install') await setSettings({ firstRunDone: false });
+  await greetApp();
 });
+
+chrome.runtime.onStartup.addListener(() => void greetApp());
+
+/**
+ * Opens a CreativeVault link. The app opens it itself when it can (no Chrome
+ * prompt, no empty tab). An app without the open message, or one that did not
+ * answer, gets the link through Chrome, which hands it to macOS. When the app
+ * is not installed nothing would open, so nothing is tried.
+ */
+async function openLink(target: AppTarget, tabId: number | undefined): Promise<AppOpenReply> {
+  const url = appLink(target);
+  if (!url) return { ok: false };
+  const reply = await host.open(url);
+  if (reply.ok) return { ok: true, via: 'app' };
+  if (reply.error.code === 'not_installed' || reply.error.code === 'other_copy' || tabId === undefined) return { ok: false };
+  try {
+    await chrome.tabs.update(tabId, { url });
+    return { ok: true, via: 'chrome' };
+  } catch {
+    return { ok: false };
+  }
+}
 
 async function contentReady(tabId: number): Promise<boolean> {
   try {
@@ -50,6 +81,9 @@ async function popupState(tabId: number): Promise<PopupState> {
   const fileAccess = await chrome.extension.isAllowedFileSchemeAccess();
   const restricted = restrictedReason(url, fileAccess);
   const [ping, settings] = await Promise.all([host.ping(), getSettings()]);
+  // ping answers before setup is finished; Save to would then fail. Say so here already.
+  const library = ping.ok && !versionMismatch(ping.version) ? await host.listSpaces() : null;
+  const setupLeft = library && !library.ok && library.error.code === 'library_missing' ? library : null;
   return {
     tabId,
     url,
@@ -58,7 +92,7 @@ async function popupState(tabId: number): Promise<PopupState> {
     capturable: !restricted,
     reason: restricted ? `${restricted.title}. ${restricted.detail}` : null,
     // Tell the user to update the older side before they pick anything.
-    host: ping.ok ? (versionMismatch(ping.version) ?? ping) : ping,
+    host: ping.ok ? (versionMismatch(ping.version) ?? setupLeft ?? ping) : ping,
     firstRun: !settings.firstRunDone,
   };
 }
@@ -74,7 +108,7 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
     }
     return;
   }
-  await run(tab.id, { action: 'pick', mode: 'section' });
+  await run(tab.id, { action: 'pick', mode: 'section', toggle: true });
 });
 
 function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Promise<unknown> | undefined {
@@ -90,16 +124,25 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return host.ping();
     case 'host:spaces':
       return host.listSpaces();
+    case 'host:createSpace':
+      return host.createSpace(message.name);
+    case 'app:open':
+      return openLink(message.target, tab?.id);
+    case 'popup:open':
+      return openLink(message.target, message.tabId);
     case 'host:save': {
       const refused = checkSave(message.save, tab?.url);
       return refused ? Promise.resolve(refused) : host.save(message.save, message.files);
     }
     case 'shot:single':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
-      return singleShot(tab.id, tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii);
+      return singleShot(tab.id, tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii, message.view);
+    case 'shot:view':
+      if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
+      return viewShot(tab.id, tab.windowId);
     case 'shot:begin':
       if (!tab?.id) return Promise.resolve({ ok: false });
-      beginStitch(tab.id, message.width, message.height, message.dpr, { radii: message.radii, previewHeight: message.previewHeight });
+      beginStitch(tab.id, message.width, message.height, message.dpr, { radii: message.radii, previewHeight: message.previewHeight, whole: message.whole });
       return Promise.resolve({ ok: true });
     case 'shot:part':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });

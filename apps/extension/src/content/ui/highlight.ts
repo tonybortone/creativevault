@@ -56,8 +56,31 @@ export class Highlight {
   private velocity: Box = { x: 0, y: 0, w: 0, h: 0 };
   private gliding = false;
   private last = 0;
+  private flashTimer = 0;
+  private readonly hintItems: Node[] = [];
 
-  constructor(private readonly parent: HTMLElement) {}
+  constructor(private readonly parent: HTMLElement) {
+    this.hintItems = [...this.hint.childNodes];
+  }
+
+  /** A short message where the key hint is, for `ms`; then the hint again, or nothing. */
+  flash(text: string, ms = 2000) {
+    const hadHint = this.hint.isConnected && this.hint.firstChild === this.hintItems[0];
+    window.clearTimeout(this.flashTimer);
+    this.hint.replaceChildren(h('div', { class: 'cv-hint-item' }, h('span', { class: 'cv-hint-word cv-hint-message' }, text)));
+    if (!this.hint.isConnected && this.target) this.parent.append(this.hint);
+    this.flashTimer = window.setTimeout(() => {
+      this.hint.replaceChildren(...this.hintItems);
+      if (!hadHint) this.hint.remove();
+    }, ms);
+  }
+
+  /** Stops following, and leaves the outline where it is for the overlay to fade out. */
+  detach() {
+    cancelAnimationFrame(this.frame);
+    window.clearTimeout(this.flashTimer);
+    this.target = null;
+  }
 
   show(target: Element, text: string, options: { hint?: boolean } = {}) {
     const changed = target !== this.target;
@@ -96,6 +119,7 @@ export class Highlight {
 
   hide() {
     cancelAnimationFrame(this.frame);
+    window.clearTimeout(this.flashTimer);
     this.target = null;
     this.current = null;
     this.gliding = false;

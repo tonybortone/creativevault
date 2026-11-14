@@ -1,7 +1,7 @@
 // One shadow root on the page holds everything CreativeVault draws, so page
 // CSS cannot touch it and it cannot touch the page.
 
-import { h, nextFrame } from '../../ui/dom';
+import { h, nextFrame, prefersReducedMotion } from '../../ui/dom';
 import { OVERLAY_CSS } from './styles';
 
 export class Overlay {
@@ -98,19 +98,58 @@ export class Overlay {
     return document.elementsFromPoint(x, y).filter((el) => el !== this.host);
   }
 
-  /** Hides everything for a screenshot and waits until the page repainted. */
+  /**
+   * Hides our UI for a screenshot and waits until the page repainted. The
+   * shield stays: it is transparent, and while it covers the page the
+   * element under the pointer never shows its hover state in the capture.
+   */
   async hideForShot(): Promise<void> {
-    this.host.style.setProperty('visibility', 'hidden', 'important');
+    // Opacity as well: a child that sets visibility: visible would still show.
+    for (const layer of [this.passive, this.layer]) {
+      layer.style.setProperty('visibility', 'hidden', 'important');
+      layer.style.setProperty('opacity', '0', 'important');
+    }
     await nextFrame();
     await nextFrame();
   }
 
   showAfterShot() {
-    this.host.style.setProperty('visibility', 'visible', 'important');
+    for (const layer of [this.passive, this.layer]) {
+      layer.style.removeProperty('visibility');
+      layer.style.removeProperty('opacity');
+    }
   }
 
   clear() {
     this.passive.replaceChildren();
     this.layer.replaceChildren();
   }
+
+  /**
+   * Fades out what is on screen now (160 ms) and removes it. What a new flow
+   * adds meanwhile stays. When nothing is left and `idle()` says so, the
+   * overlay leaves the page.
+   */
+  fadeAway(idle: () => boolean) {
+    const nodes = [...this.passive.children, ...this.layer.children] as HTMLElement[];
+    for (const n of nodes) leaving(n, '');
+    window.setTimeout(() => {
+      for (const n of nodes) if (n.hasAttribute('data-closing')) n.remove();
+      if (!this.passive.children.length && !this.layer.children.length && idle()) this.unmount();
+    }, prefersReducedMotion() ? 120 : 160);
+  }
+
+  /** One element out: it fades and shrinks a little (160 ms), then goes. */
+  fadeOut(el: HTMLElement) {
+    leaving(el, 'shrink');
+    window.setTimeout(() => el.remove(), prefersReducedMotion() ? 120 : 160);
+  }
+}
+
+/** Marks UI on its way out: no longer part of the page's UI for queries or screen readers. */
+function leaving(el: HTMLElement, how: string) {
+  el.setAttribute('data-closing', how);
+  el.removeAttribute('data-testid');
+  el.setAttribute('aria-hidden', 'true');
+  el.removeAttribute('role');
 }

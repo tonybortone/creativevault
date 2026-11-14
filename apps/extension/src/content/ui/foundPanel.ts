@@ -31,6 +31,8 @@ export class FoundPanel {
     private readonly input: { domain: string; favicon: string | null; fonts: FontEntry[]; colours: PaletteEntry[]; focus: 'fonts' | 'colours' },
     private readonly onSave: (selection: FoundSelection) => void,
     private readonly onClose: () => void,
+    /** Makes a space from the New space row; null when it could not. */
+    private readonly createSpace?: (name: string) => Promise<Space | null>,
   ) {
     this.fontsOn = input.fonts.map(() => true);
     this.coloursOn = input.colours.map(() => true);
@@ -115,13 +117,14 @@ export class FoundPanel {
         'section',
         { class: 'cv-group', 'aria-label': 'Fonts' },
         h('h3', { class: 'cv-group-title' }, `Fonts · ${input.fonts.length}`),
-        ...(fontRows.length ? fontRows : [h('p', { class: 'cv-empty-note' }, 'No text on this page.')]),
+        ...(fontRows.length ? fontRows : [h('p', { class: 'cv-empty-note' }, 'No fonts found on this page.')]),
       ),
       h(
         'section',
         { class: 'cv-group', 'aria-label': 'Colours' },
         h('h3', { class: 'cv-group-title' }, `Colours · ${input.colours.length}`),
-        h('div', { class: 'cv-swatches' }, ...swatches),
+        // Each swatch with its hex under it, so what will be saved reads at a glance.
+        h('div', { class: 'cv-swatches' }, ...swatches.map((b, i) => h('span', { class: 'cv-swatch-item' }, b, h('span', { class: 'cv-swatch-hex', 'aria-hidden': 'true' }, input.colours[i]!.hex)))),
       ),
       h('div', { class: 'cv-spacer' }),
       this.saveTo,
@@ -167,8 +170,9 @@ export class FoundPanel {
 
   private renderSpace() {
     if (!this.space) {
-      this.spaceButton.textContent = 'No spaces';
-      this.spaceButton.disabled = true;
+      // No spaces yet: the button opens Save to with its New space row.
+      this.spaceButton.textContent = this.createSpace ? 'New space…' : 'No spaces';
+      this.spaceButton.disabled = !this.createSpace;
       return;
     }
     this.spaceButton.disabled = false;
@@ -186,6 +190,17 @@ export class FoundPanel {
         this.update();
       },
       () => this.closePicker(),
+      this.createSpace
+        ? (name) =>
+            void this.createSpace!(name).then((space) => {
+              if (!space) return;
+              if (!this.spaces.some((s) => s.folder === space.folder)) this.spaces = [...this.spaces, space];
+              this.space = space;
+              this.renderSpace();
+              this.closePicker();
+              this.update();
+            })
+        : undefined,
     );
     this.picker.el.classList.add('cv-popover');
     this.picker.el.style.position = 'absolute';

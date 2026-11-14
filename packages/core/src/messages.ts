@@ -2,12 +2,30 @@
 // docs/messaging.md is the source; this file follows it exactly.
 // Host name: com.designcheer.creativevault
 //
-//   {"type":"ping"}        -> {"ok":true,"version":"1","freeSavesLeft":7}
+//   {"type":"ping","shortcut":"⌃⇧C"}
+//                          -> {"ok":true,"version":"1","freeSavesLeft":7}
 //                             freeSavesLeft is an optional integer, left out once
 //                             licensed. ping succeeds even before a library is chosen.
+//                             shortcut is optional: the picker shortcut set in Chrome,
+//                             for the app to show. The extension pings on install,
+//                             update and Chrome start, so setup sees it at once.
 //   {"type":"listSpaces"}  -> {"ok":true,"spaces":[{"name","folder","colour","count"}]}
 //                             colour is one of the nine accent names; any other
 //                             value shows as neutral. No spaces is an empty list.
+//   {"type":"createSpace","name":"Moodboard"}
+//                          -> {"ok":true,"created":true,"space":{"name","folder","colour","count"}}
+//                             The name is trimmed. A space with the same name, ignoring
+//                             case, is not made twice: the reply is that space with
+//                             created false. An empty name, over 100 characters or
+//                             control characters is bad_request. No library is
+//                             library_missing. The colour is the next one the app picks.
+//   {"type":"open","url":"creativevault://save/01JD..."}
+//                          -> {"ok":true}
+//                             The app opens one of its own links: creativevault://open,
+//                             creativevault://settings or creativevault://save/<ULID>.
+//                             Anything else is bad_request. An app that does not know
+//                             open replies bad_request; the extension then opens the
+//                             link through Chrome.
 //   {"type":"save","save":<save.json>,"files":{"screenshot","preview","html","css","favicon","image","fonts"}}
 //                             image: the original image (20 MB), fonts: [{name, data}] (10 of 5 MB),
 //                             50 MB in all (MB = 1 000 000 bytes); fitFiles keeps a save within them.
@@ -37,7 +55,14 @@ export const HOST_ERROR_CODES = ['library_missing', 'no_space', 'too_big', 'writ
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];
 
 /** Errors the extension raises itself, never sent by the host. */
-export type ClientErrorCode = 'not_installed' | 'not_allowed' | 'disconnected' | 'bad_reply' | 'timeout' | 'update_app' | 'update_extension';
+export type ClientErrorCode = 'not_installed' | 'not_allowed' | 'other_copy' | 'disconnected' | 'bad_reply' | 'timeout' | 'update_app' | 'update_extension';
+
+/**
+ * The extension id the Mac app lets in (its host manifest's allowed_origins),
+ * fixed by the "key" in the extension's manifest. A copy with another id, such
+ * as an old copy loaded from another folder, is refused by Chrome.
+ */
+export const EXTENSION_ID = 'mlpepodlbdlfobmbcnfmamochhhnohgg';
 
 export interface SaveFilesPayload {
   /** data:image/png;base64,... */
@@ -139,8 +164,10 @@ export function fitFiles(input: SaveFilesPayload): { files: SaveFilesPayload; dr
 }
 
 export type HostRequest =
-  | { type: 'ping' }
+  | { type: 'ping'; shortcut?: string }
   | { type: 'listSpaces' }
+  | { type: 'createSpace'; name: string }
+  | { type: 'open'; url: string }
   | { type: 'save'; save: Save; files: SaveFilesPayload };
 
 export interface HostError {
@@ -151,10 +178,38 @@ export interface HostError {
 export type PingReply = { ok: true; version: string; freeSavesLeft?: number };
 export type ListSpacesReply = { ok: true; spaces: Space[] };
 export type SaveReply = { ok: true; id: string; path: string };
+export type CreateSpaceReply = { ok: true; created: boolean; space: Space };
+export type OpenReply = { ok: true };
 export type ErrorReply = { ok: false; error: HostError };
 
-export const pingRequest = (): HostRequest => ({ type: 'ping' });
+export const pingRequest = (shortcut?: string | null): HostRequest => (shortcut ? { type: 'ping', shortcut } : { type: 'ping' });
 export const listSpacesRequest = (): HostRequest => ({ type: 'listSpaces' });
+export const createSpaceRequest = (name: string): HostRequest => ({ type: 'createSpace', name: name.trim() });
+export const openRequest = (url: string): HostRequest => ({ type: 'open', url });
+
+/** A space name the app takes: trimmed, 1 to 100 characters, no control characters. */
+export function validSpaceName(name: string): boolean {
+  const n = name.trim();
+  return n.length > 0 && [...n].length <= 100 && !/[\u0000-\u001f\u007f]/.test(n);
+}
+
+/** Where a CreativeVault link goes. */
+export type AppTarget = 'library' | 'settings' | { save: string };
+
+/**
+ * The creativevault:// link for a target: open (the library), settings, or
+ * save/<ULID>. Null for a save id that is not a ULID, so nothing else is ever opened.
+ */
+export function appLink(target: AppTarget): string | null {
+  if (target === 'library') return 'creativevault://open';
+  if (target === 'settings') return 'creativevault://settings';
+  return /^[0-9A-HJKMNP-TV-Z]{26}$/i.test(target.save) ? `creativevault://save/${target.save.toUpperCase()}` : null;
+}
+
+/** True for the three links the app answers, as the host checks them. */
+export function isAppLink(url: string): boolean {
+  return url === 'creativevault://open' || url === 'creativevault://settings' || /^creativevault:\/\/save\/[0-9A-HJKMNP-TV-Z]{26}$/.test(url);
+}
 export const saveRequest = (save: Save, files: SaveFilesPayload): HostRequest => {
   const clean: SaveFilesPayload = {};
   const fitted = fitFiles(files).files;
@@ -196,6 +251,30 @@ export function parsePingReply(reply: unknown): PingReply | ErrorReply {
   return out;
 }
 
+function parseSpace(s: unknown): Space | null {
+  if (!isObject(s) || typeof s.name !== 'string' || typeof s.folder !== 'string') return null;
+  return {
+    name: s.name,
+    folder: s.folder,
+    colour: spaceColour(s.colour),
+    count: typeof s.count === 'number' && Number.isFinite(s.count) ? s.count : 0,
+  };
+}
+
+export function parseCreateSpaceReply(reply: unknown): CreateSpaceReply | ErrorReply {
+  if (!isObject(reply)) return badReply('createSpace');
+  if (reply.ok === false) return parseError(reply);
+  const space = reply.ok === true ? parseSpace(reply.space) : null;
+  if (!space) return badReply('createSpace');
+  return { ok: true, created: reply.created !== false, space };
+}
+
+export function parseOpenReply(reply: unknown): OpenReply | ErrorReply {
+  if (!isObject(reply)) return badReply('open');
+  if (reply.ok === false) return parseError(reply);
+  return reply.ok === true ? { ok: true } : badReply('open');
+}
+
 /** One of the nine accent names, or neutral for anything else. */
 export function spaceColour(value: unknown): SpaceColour | 'neutral' {
   return typeof value === 'string' && (SPACE_COLOURS as readonly string[]).includes(value) ? (value as SpaceColour) : 'neutral';
@@ -220,16 +299,7 @@ export function parseListSpacesReply(reply: unknown): ListSpacesReply | ErrorRep
   if (!isObject(reply)) return badReply('listSpaces');
   if (reply.ok === false) return parseError(reply);
   if (reply.ok !== true || !Array.isArray(reply.spaces)) return badReply('listSpaces');
-  const spaces: Space[] = [];
-  for (const s of reply.spaces) {
-    if (!isObject(s) || typeof s.name !== 'string' || typeof s.folder !== 'string') continue;
-    spaces.push({
-      name: s.name,
-      folder: s.folder,
-      colour: spaceColour(s.colour),
-      count: typeof s.count === 'number' && Number.isFinite(s.count) ? s.count : 0,
-    });
-  }
+  const spaces = reply.spaces.map(parseSpace).filter((s): s is Space => s !== null);
   return { ok: true, spaces };
 }
 
@@ -242,37 +312,46 @@ export function parseSaveReply(reply: unknown): SaveReply | ErrorReply {
 
 /** Words for the user, per error code. Short, says what to do. */
 export function describeHostError(error: HostError): { title: string; detail: string } {
+  // Voice (polish-decisions.md): what happened, then the one thing to do,
+  // naming CreativeVault and the button as it appears. Never "we", never a
+  // code or a raw message.
   switch (error.code) {
+    // Chrome says the same "host not found" whether the app is missing, was
+    // never opened, or was moved: opening it once fixes the last two.
     case 'not_installed':
       return {
-        title: 'CreativeVault app not found',
-        detail: 'Install the Mac app and open it once. It connects Chrome to your library.',
+        title: 'Open the CreativeVault app once',
+        detail: 'Opening it connects Chrome to your library. Not installed yet? Install CreativeVault on your Mac first, then open it.',
       };
     case 'update_app':
-      return { title: 'Update CreativeVault', detail: 'The Mac app is older than this extension. Update the app, then save again.' };
+      return { title: 'Update CreativeVault', detail: 'CreativeVault on your Mac is older than this extension. Update it, then save again.' };
     case 'update_extension':
-      return { title: 'Update the extension', detail: 'CreativeVault on your Mac is newer than this extension. Update it in Chrome, then save again.' };
+      return { title: 'Update the extension', detail: 'CreativeVault on your Mac is newer. Quit and reopen Chrome to load the new extension, then save again.' };
+    // This extension, but the host manifest on the Mac does not list it: the app adds it again on launch.
     case 'not_allowed':
+      return { title: 'Chrome can’t reach CreativeVault', detail: 'Open CreativeVault on your Mac once. It lets Chrome in again.' };
+    // Another copy of the extension, with another id: the app only lets in its own.
+    case 'other_copy':
       return {
-        title: 'Chrome is not allowed to reach the app',
-        detail: 'Open CreativeVault and run the Chrome step of setup again.',
+        title: 'Chrome can’t reach CreativeVault',
+        detail: 'This copy of the extension isn’t the one CreativeVault knows. Remove it and add the one from CreativeVault’s setup.',
       };
     case 'disconnected':
     case 'timeout':
-      return { title: 'The app did not answer', detail: 'Open CreativeVault on your Mac and try again.' };
+      return { title: 'CreativeVault didn’t answer', detail: 'Open CreativeVault on your Mac, then try again. It doesn’t need to stay open.' };
     case 'library_missing':
-      return { title: 'Finish setup in the CreativeVault app', detail: 'Open the app and choose where your library lives. Then save again.' };
+      return { title: 'Finish setup in the CreativeVault app', detail: 'Open CreativeVault and choose where your library lives, then save again.' };
     case 'no_space':
-      return { title: 'That space is gone', detail: 'Pick another space, or create it again in the app.' };
+      return { title: 'That space is gone', detail: 'Pick another space, or type its name to make it again.' };
     case 'too_big':
-      return { title: 'This part is too big to save', detail: 'Pick a smaller part of the page and try again.' };
+      return { title: 'This part is too large', detail: 'Press ↓ to pick something smaller, or save the page as a link.' };
     case 'write_failed':
-      return { title: 'Could not write to your library', detail: 'Check that your Mac has free space, then try again or open the app.' };
+      return { title: 'Couldn’t save to your library', detail: 'Your Mac may be out of space. Free some up, then click Try again.' };
     case 'bad_request':
-      return { title: 'The app could not read this save', detail: 'Try again. If it keeps failing, update the extension and the app.' };
+      return { title: 'CreativeVault couldn’t read this save', detail: 'Try again. If it keeps happening, update CreativeVault and the extension.' };
     case 'trial_ended':
-      return { title: 'Your free saves are used', detail: 'Unlock CreativeVault in the app to keep saving. Your library stays yours.' };
+      return { title: 'You’ve used your 20 free saves', detail: 'Open CreativeVault on your Mac to unlock and keep saving. Everything you saved stays yours.' };
     default:
-      return { title: 'Something went wrong', detail: error.message || 'Try again in a moment.' };
+      return { title: 'Couldn’t save', detail: 'Try again. If it keeps happening, quit and reopen CreativeVault on your Mac.' };
   }
 }

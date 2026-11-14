@@ -1,12 +1,13 @@
 // Messages between the popup, the content script and the background worker.
 
-import type { ErrorReply, ListSpacesReply, PingReply, Save, SaveFilesPayload, SaveReply } from '@creativevault/core';
+import type { AppTarget, CreateSpaceReply, ErrorReply, ListSpacesReply, PingReply, Save, SaveFilesPayload, SaveReply } from '@creativevault/core';
 
 export type PickMode = 'section' | 'motion' | 'image' | 'icon';
 
 /** What the popup asks for. */
 export type PopupAction =
-  | { action: 'pick'; mode: PickMode }
+  /** toggle: from the shortcut, which ends picking when it is on, like other Mac tools. */
+  | { action: 'pick'; mode: PickMode; toggle?: boolean }
   | { action: 'found'; focus: 'fonts' | 'colours' }
   | { action: 'page' }
   | { action: 'link' }
@@ -27,9 +28,17 @@ export type ToBackground =
   | ({ type: 'popup:run'; tabId: number } & PopupAction)
   | { type: 'host:ping' }
   | { type: 'host:spaces' }
+  | { type: 'host:createSpace'; name: string }
+  /** Opens a CreativeVault link: through the app when it can, else through Chrome. */
+  | { type: 'app:open'; target: AppTarget }
+  | { type: 'popup:open'; tabId: number; target: AppTarget }
   | { type: 'host:save'; save: Save; files: SaveFilesPayload }
-  | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number; radii?: Corners }
-  | { type: 'shot:begin'; width: number; height: number; dpr: number; radii?: Corners; previewHeight?: number }
+  /** view: also send the whole visible tab as the screenshot (screenshot.png). */
+  | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number; radii?: Corners; view?: boolean }
+  /** The visible tab alone, for screenshot.png. */
+  | { type: 'shot:view' }
+  /** whole: the whole page, which keeps the stitched image as its screenshot. */
+  | { type: 'shot:begin'; width: number; height: number; dpr: number; radii?: Corners; previewHeight?: number; whole?: boolean }
   | { type: 'image:fetch'; url: string }
   | { type: 'image:original'; url: string }
   | { type: 'favicon:fetch'; urls: string[] }
@@ -47,14 +56,35 @@ export type ToContent =
 
 export interface ShotResult {
   ok: true;
-  /** data:image/png;base64 */
-  screenshot: string;
-  /** data:image/webp;base64, the same image at most 2400 px on the long side */
+  /**
+   * data:image/png;base64 for screenshot.png: the visible tab when the part
+   * was captured (the whole page for a page save). Absent when the capture
+   * has no page around it, such as a picture read from its file.
+   */
+  screenshot?: string;
+  /** data:image/webp;base64, the element alone, at most 2400 px on the long side */
   preview: string;
   bytes: number;
   width: number;
   height: number;
+  /** Where the element is on the screenshot, added by the content script (SaveBox). */
+  box?: PlacedBox;
 }
+
+/** The SaveBox of a part: its border box on screenshot.png, the scroll and the area shown, in CSS pixels. */
+export interface PlacedBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scrollX: number;
+  scrollY: number;
+  viewportWidth: number;
+  viewportHeight: number;
+}
+
+/** The visible tab, as a PNG data URL. */
+export type ViewReply = { ok: true; screenshot: string; bytes: number } | { ok: false; error: string };
 
 export type ShotReply = ShotResult | { ok: false; error: string };
 
@@ -80,5 +110,9 @@ export interface PopupState {
 }
 
 export type HostSpacesReply = ListSpacesReply | ErrorReply;
+export type HostCreateSpaceReply = CreateSpaceReply | ErrorReply;
+/** via: the app opened it, or Chrome handed the link to macOS. */
+export type AppOpenReply = { ok: true; via: 'app' | 'chrome' } | { ok: false };
+export type { AppTarget };
 export type HostSaveReply = SaveReply | ErrorReply;
 export type HostPingReply = PingReply | ErrorReply;

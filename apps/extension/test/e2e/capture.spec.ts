@@ -1,11 +1,11 @@
 // The capture flows on a real page, end to end: pick, Save to, native
 // messaging to the mock host, and what lands in the library folder.
 
-import { chmodSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
-import { test, expect, pngSize, readLibrary, realHost, savesSent, validateSchema, webpSize } from './fixtures';
+import { test, expect, expectPlaced, pngSize, readLibrary, realHost, savesSent, validateSchema, webpSize } from './fixtures';
 
 const FIXTURES = fileURLToPath(new URL('../fixtures/', import.meta.url));
 
@@ -55,8 +55,12 @@ test.describe('capture', () => {
     await expect(card).toContainText('Saved to Inspiration');
     // The toast shows the real preview of what was saved.
     await expect(card.locator('.cv-saved-thumb img')).toHaveAttribute('src', /^data:image\/webp;base64,/);
-    // The overlay goes away after the save.
-    await expect(page.locator('[data-creativevault]')).toHaveCount(0, { timeout: 5000 });
+    // The receipt says what was kept, in the app's words, with Copy for AI and Open.
+    await expect(card.locator('.cv-sub')).toContainText('Code');
+    await expect(card.getByTestId('cv-copy-ai')).toBeVisible();
+    // Picking carries on for the next save: the bar is back, and the hint says how to stop.
+    await expect(page.getByTestId('cv-bar')).toBeVisible();
+    await expect(page.getByTestId('cv-label')).toContainText('Saved to Inspiration');
 
     const [item, ...rest] = readLibrary(library);
     expect(rest).toEqual([]);
@@ -78,11 +82,12 @@ test.describe('capture', () => {
     expect(save.fonts.map((f: { family: string }) => f.family)).toEqual(expect.arrayContaining(['Northwind Display', 'Inter']));
     expect(save.colours.map((c: { hex: string }) => c.hex)).toEqual(expect.arrayContaining(['#5E6AD2']));
 
-    // Screenshot: the hero at 2x, cropped exactly.
-    const png = pngSize(join(item!.dir, 'screenshot.png'));
-    expect(Math.abs(png.width - Math.round(hero!.width * 2))).toBeLessThanOrEqual(2);
-    expect(Math.abs(png.height - Math.round(hero!.height * 2))).toBeLessThanOrEqual(2);
-    expect(readFileSync(join(item!.dir, 'preview.webp')).subarray(8, 12).toString()).toBe('WEBP');
+    // Preview: the hero alone at 2x (at most 2400 px across), cropped exactly.
+    const preview = webpSize(join(item!.dir, 'preview.webp'));
+    expect(Math.abs(preview.width - Math.min(2400, Math.round(hero!.width * 2)))).toBeLessThanOrEqual(2);
+    expect(Math.abs(preview.width / preview.height - hero!.width / hero!.height)).toBeLessThan(0.01);
+    // screenshot.png: the visible page as it was, and the box that outlines the hero on it.
+    await expectPlaced(page, item!, '#hero');
 
     const html = readFileSync(join(item!.dir, 'code/index.html'), 'utf8');
     expect(html).toContain('<h1>Plan and build products</h1>');
@@ -197,6 +202,9 @@ test.describe('capture', () => {
     // A real label, and a clear button with a 24 px target, measured once the picker has risen in.
     await expect(picker.getByLabel('Save to space')).toBeFocused();
     await picker.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+    // Nothing to clear yet, so no clear button; it comes with the first letter.
+    await expect(picker.getByRole('button', { name: 'Clear search' })).toBeHidden();
+    await page.keyboard.type('I');
     const clear = await picker.getByRole('button', { name: 'Clear search' }).boundingBox();
     expect(clear!.width).toBeGreaterThanOrEqual(24);
     expect(clear!.height).toBeGreaterThanOrEqual(24);
@@ -205,6 +213,25 @@ test.describe('capture', () => {
     await expect.poll(ring).toContain('0px 0px 0px 2px');
     await picker.getByRole('button', { name: 'Clear search' }).focus();
     await expect.poll(ring).not.toContain('0px 0px 0px 2px');
+  });
+
+  test('Done on the bar ends picking for mouse users, and text picks its block', async ({ page, startPicker }) => {
+    await startPicker(page);
+    // Hovering a word in a link picks the paragraph around it.
+    const inline = page.locator('a, strong, em, span').filter({ hasText: /\S/ }).first();
+    if (await inline.count()) {
+      const block = await inline.evaluate((el) => {
+        let e: Element = el;
+        while (e.parentElement && getComputedStyle(e).display === 'inline') e = e.parentElement;
+        const r = e.getBoundingClientRect();
+        return `${Math.round(r.width)} × ${Math.round(r.height)}`;
+      });
+      await inline.hover({ force: true });
+      await expect(page.getByTestId('cv-label')).toContainText(block);
+    }
+    await page.getByTestId('cv-bar').getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByTestId('cv-bar')).toHaveCount(0);
+    await expect(page.locator('[data-creativevault]')).toHaveCount(0);
   });
 
   test('clicks while picking never reach the page', async ({ page, startPicker }) => {
@@ -249,7 +276,7 @@ test.describe('capture', () => {
     };
     await pick('#photo', '3'); // Image, an SVG file
     await pick('#poster', '3'); // Image, a PNG with a srcset
-    await pick('#icon-bolt', '4'); // Icon, inline SVG
+    await pick('#icon-bolt', '3'); // Image mode saves an inline SVG as an icon
 
     const [image, poster, icon] = readLibrary(library);
     for (const item of [image!, poster!, icon!]) {
@@ -258,8 +285,11 @@ test.describe('capture', () => {
     }
     expect(image!.save).toMatchObject({ kind: 'image', title: 'Mountain lake at dawn', space: 'brand-moodboard', box: { width: 480, height: 320 } });
     // A vector image is drawn at twice its size, not cropped from the screen.
-    expect(pngSize(join(image!.dir, 'screenshot.png'))).toEqual({ width: 960, height: 640 });
     expect(webpSize(join(image!.dir, 'preview.webp'))).toEqual({ width: 960, height: 640 });
+    // The preview comes from the file; screenshot.png is still the page around it, with the box.
+    await expectPlaced(page, image!, '#photo');
+    await expectPlaced(page, poster!, '#poster');
+    await expectPlaced(page, icon!, '#icon-bolt');
     expect(readFileSync(join(image!.dir, 'code/index.html'), 'utf8')).toMatch(/<img[^>]+src="http:\/\/127\.0\.0\.1:\d+\/images\/mountain\.svg"/);
 
     // Image saves also keep the original file, byte for byte; an icon does not.
@@ -271,7 +301,6 @@ test.describe('capture', () => {
 
     // A raster image keeps the widest file of its srcset, 1600 px, though it shows at 320.
     expect(poster!.save).toMatchObject({ kind: 'image', title: 'Blue poster', box: { width: 320, height: 200 } });
-    expect(pngSize(join(poster!.dir, 'screenshot.png'))).toEqual({ width: 1600, height: 1000 });
     expect(webpSize(join(poster!.dir, 'preview.webp'))).toEqual({ width: 1600, height: 1000 });
 
     // An icon is rendered from its SVG, big enough for a card, and saved as a standalone SVG.
@@ -292,11 +321,29 @@ test.describe('capture', () => {
     await waitSaved(page);
     const [item] = readLibrary(library);
     const box = await page.locator('#tall').boundingBox();
-    const png = pngSize(join(item!.dir, 'screenshot.png'));
-    // 2600 px is more than three windows, so this took several captures.
-    expect(Math.abs(png.height - Math.round(box!.height * 2))).toBeLessThanOrEqual(4);
-    expect(Math.abs(png.width - Math.round(box!.width * 2))).toBeLessThanOrEqual(4);
+    // 2600 px is more than three windows, so this took several captures; the preview has its whole shape.
+    const preview = webpSize(join(item!.dir, 'preview.webp'));
+    expect(Math.abs(preview.width / preview.height - box!.width / box!.height)).toBeLessThan(0.01);
     expect(item!.save.box.height).toBe(Math.round(box!.height));
+    // screenshot.png shows the window at its top; the box reaches past its bottom.
+    const { box: placed } = await expectPlaced(page, item!, '#tall');
+    expect(placed.y + placed.height).toBeGreaterThan(placed.viewportHeight);
+  });
+
+  test('stitches a tall part that does not start at the left edge', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/fixed-header.html`);
+    await page.locator('#side').scrollIntoViewIfNeeded();
+    await startPicker(page);
+    await page.locator('#side').hover({ position: { x: 40, y: 120 }, force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    // It used to stop at once with "You switched tabs": the clip's left edge was read as the tab left flag.
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    const preview = webpSize(join(item!.dir, 'preview.webp'));
+    expect(Math.abs(preview.width / preview.height - 600 / 2000)).toBeLessThan(0.01);
+    const { box } = await expectPlaced(page, item!, '#side');
+    expect(box.x).toBe(120);
   });
 
   test('a fixed site header never covers the saved part', async ({ page, server, startPicker, library }) => {
@@ -310,24 +357,35 @@ test.describe('capture', () => {
       await expect(page.locator('#nav')).toBeVisible();
     }
     const items = readLibrary(library).sort((a, b) => a.save.box.height - b.save.box.height);
-    for (const [item, rgb] of [
-      [items[0]!, [0, 0, 255]],
-      [items[1]!, [0, 160, 0]],
+    const pixel = (file: string, x: number, y: number) =>
+      page.evaluate(
+        async ({ data, type, x, y }) => {
+          const img = new Image();
+          img.src = `data:${type};base64,${data}`;
+          await img.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = img.width;
+          canvas.height = img.height;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(img, 0, 0);
+          return [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)];
+        },
+        { data: readFileSync(file).toString('base64'), type: file.endsWith('.webp') ? 'image/webp' : 'image/png', x, y },
+      );
+    const near = (got: number[], want: readonly number[]) => got.every((v, i) => Math.abs(v - want[i]!) <= 6);
+    for (const [item, rgb, id] of [
+      [items[0]!, [0, 0, 255], '#short'],
+      [items[1]!, [0, 160, 0], '#tall'],
     ] as const) {
-      // The top left pixel is the section's own colour, not the red header.
-      const png = readFileSync(join(item.dir, 'screenshot.png')).toString('base64');
-      const pixel = await page.evaluate(async (data) => {
-        const img = new Image();
-        img.src = `data:image/png;base64,${data}`;
-        await img.decode();
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext('2d')!;
-        ctx.drawImage(img, 0, 0);
-        return [...ctx.getImageData(10, 10, 1, 1).data.slice(0, 3)];
-      }, png);
-      expect(pixel).toEqual([...rgb]);
+      // The preview's top left pixel is the section's own colour, not the red header.
+      expect(near(await pixel(join(item.dir, 'preview.webp'), 10, 10), rgb), `${id} preview`).toBe(true);
+      // screenshot.png is the page as it looked: the header is there, over the top of the window.
+      const { box, dpr } = await expectPlaced(page, item, id);
+      // Mid header, away from its "Site" text.
+      expect(near(await pixel(join(item.dir, 'screenshot.png'), Math.round((box.viewportWidth / 2) * dpr), Math.round(40 * dpr)), [255, 0, 0]), `${id} screenshot header`).toBe(true);
+      // Under the box, below the header, the section itself.
+      const below = Math.max(box.y, 64) + 40;
+      expect(near(await pixel(join(item.dir, 'screenshot.png'), Math.round((box.x + 20) * dpr), Math.round(below * dpr)), rgb), `${id} screenshot part`).toBe(true);
     }
   });
 
@@ -343,17 +401,25 @@ test.describe('capture', () => {
     }
     const [shadowed, rounded, edge, big] = readLibrary(library);
     // 300 by 160, plus the shadow: 12 left and right, 16 above and below (the larger of 8 and 16). At 2x.
-    expect(pngSize(join(shadowed!.dir, 'screenshot.png'))).toEqual({ width: 648, height: 384 });
     expect(webpSize(join(shadowed!.dir, 'preview.webp'))).toEqual({ width: 648, height: 384 });
-    expect(pngSize(join(rounded!.dir, 'screenshot.png'))).toEqual({ width: 600, height: 320 });
+    expect(webpSize(join(rounded!.dir, 'preview.webp'))).toEqual({ width: 600, height: 320 });
+    // screenshot.png is the page they sit on, each placed by its box.
+    for (const [item, id] of [
+      [shadowed!, '#shadowed'],
+      [rounded!, '#rounded'],
+      [edge!, '#edge'],
+      [big!, '#big'],
+    ] as const)
+      await expectPlaced(page, item, id);
 
-    /** Pixels at points, and the box of pixels close to a colour, in a PNG from the library. */
+    /** Pixels at points, and the box of pixels close to a colour, in a PNG or WebP from the library. */
     const inspect = async (file: string, points: [number, number][], rgb?: [number, number, number]) => {
       const data = readFileSync(file).toString('base64');
+      const type = file.endsWith('.webp') ? 'image/webp' : 'image/png';
       return page.evaluate(
-        async ({ data, points, rgb }) => {
+        async ({ data, type, points, rgb }) => {
           const img = new Image();
-          img.src = `data:image/png;base64,${data}`;
+          img.src = `data:${type};base64,${data}`;
           await img.decode();
           const canvas = document.createElement('canvas');
           canvas.width = img.width;
@@ -374,16 +440,17 @@ test.describe('capture', () => {
           const margins = box && { left: box.left, right: img.width - 1 - box.right, top: box.top, bottom: img.height - 1 - box.bottom };
           return { width: img.width, height: img.height, margins, at: points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]) };
         },
-        { data, points, rgb },
+        { data, type, points, rgb },
       );
     };
     // No yellow page in the corners of the rounded part: they are transparent.
-    const corners = await inspect(join(rounded!.dir, 'screenshot.png'), [
+    const corners = await inspect(join(rounded!.dir, 'preview.webp'), [
       [2, 2],
       [300, 160],
     ]);
     expect(corners.at[0]![3]).toBe(0);
-    expect(corners.at[1]).toEqual([0, 0, 255, 255]);
+    // WebP is lossy: blue within a few levels, fully opaque.
+    expect(corners.at[1]!.map((v, i) => Math.abs(v - [0, 0, 255, 255][i]!) <= 6)).toEqual([true, true, true, true]);
 
     // Centred: the same margin left and right, and above and below.
     for (const [item, rgb] of [
@@ -391,16 +458,16 @@ test.describe('capture', () => {
       [big!, [0, 160, 0]],
       [shadowed!, [255, 255, 255]],
     ] as const) {
-      const { margins } = await inspect(join(item.dir, 'screenshot.png'), [], [...rgb]);
+      const { margins } = await inspect(join(item.dir, 'preview.webp'), [], [...rgb]);
       expect(margins, item.save.title).not.toBeNull();
       expect(Math.abs(margins!.left - margins!.right), `${item.save.title} left and right`).toBeLessThanOrEqual(2);
       expect(Math.abs(margins!.top - margins!.bottom), `${item.save.title} top and bottom`).toBeLessThanOrEqual(2);
     }
     // 8 px from the right edge of the window: 8 px kept on each side, not 30 on the left only.
-    const edgeLook = await inspect(join(edge!.dir, 'screenshot.png'), [], [255, 0, 128]);
+    const edgeLook = await inspect(join(edge!.dir, 'preview.webp'), [], [255, 0, 128]);
     expect(edgeLook.margins!.left).toBeLessThanOrEqual(18);
     // 0 40px 60px: 100 px above and below at 1x, so 200 at 2x.
-    expect(pngSize(join(big!.dir, 'screenshot.png'))).toEqual({ width: 840, height: 720 });
+    expect(webpSize(join(big!.dir, 'preview.webp'))).toEqual({ width: 840, height: 720 });
 
     // The site icon: apple-touch-icon first, as a 128 px PNG, its name in source.favicon.
     for (const item of [shadowed!, rounded!, edge!, big!]) {
@@ -430,7 +497,8 @@ test.describe('capture', () => {
     await waitSaved(page);
     const [item] = readLibrary(library);
     expect(item!.save).toMatchObject({ kind: 'image', title: 'Covered poster' });
-    expect(pngSize(join(item!.dir, 'screenshot.png'))).toEqual({ width: 800, height: 500 });
+    expect(webpSize(join(item!.dir, 'preview.webp'))).toEqual({ width: 800, height: 500 });
+    await expectPlaced(page, item!, '#covered-img');
   });
 
   test('Save to still takes the keys when the page pulls focus back', async ({ page, server, openPopup, library }) => {
@@ -454,7 +522,7 @@ test.describe('capture', () => {
   test('the Found panel is a modal dialog that keeps Tab inside', async ({ page, openPopup }) => {
     const popup = await openPopup(page);
     const closed = popup.waitForEvent('close');
-    await popup.locator('[data-action="fonts"]').click();
+    await popup.locator('[data-action="found"]').click();
     await closed;
     await page.bringToFront();
     const panel = page.getByTestId('cv-found');
@@ -476,7 +544,7 @@ test.describe('capture', () => {
   test('saves the fonts and colours found on the page', async ({ page, server, openPopup, library }) => {
     const popup = await openPopup(page);
     const closed = popup.waitForEvent('close');
-    await popup.locator('[data-action="fonts"]').click();
+    await popup.locator('[data-action="found"]').click();
     await closed;
     await page.bringToFront();
     const panel = page.getByTestId('cv-found');
@@ -529,7 +597,9 @@ test.describe('capture', () => {
       await page.bringToFront();
       await saveTo(page, 'Landing pages');
       await waitSaved(page);
-      await expect(page.locator('[data-creativevault]')).toHaveCount(0, { timeout: 5000 });
+      // The page works again as soon as it says Saved to: no shield left over it.
+      const top = await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.hasAttribute('data-creativevault') ?? false);
+      expect(top).toBe(false);
     }
     const [link, whole] = readLibrary(library);
     expectValid(link!.save);
@@ -560,7 +630,7 @@ test.describe('capture', () => {
     await saveTo(page, 'Inspiration');
     const card = page.getByTestId('cv-progress');
     await expect(card).toHaveAttribute('data-state', 'error');
-    await expect(card).toContainText('Could not write to your library');
+    await expect(card).toContainText('Couldn’t save to your library');
     expect(readLibrary(library)).toEqual([]);
     lockSpace(library, 'inspiration', false);
     await card.getByRole('button', { name: 'Try again' }).click();
@@ -614,15 +684,45 @@ test.describe('capture', () => {
   test.describe('with the free saves used', () => {
     test.use({ savesMade: 20 });
 
-    test('offers no Try again when the free saves are used', async ({ page, startPicker, library }) => {
+    test('says the free saves are used as picking starts, with no Try again', async ({ page, startPicker, library }) => {
+      await startPicker(page);
+      const notice = page.getByTestId('cv-notice');
+      await expect(notice).toContainText('free saves');
+      await expect(notice.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+      expect(readLibrary(library)).toEqual([]);
+    });
+  });
+
+  test('Open on the receipt asks the app to show the save', async ({ page, startPicker, library }) => {
+    test.skip(realHost, 'The mock host records what it was asked to open.');
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    const card = await waitSaved(page);
+    await card.getByTestId('cv-open').click();
+    const [item] = readLibrary(library);
+    await expect
+      .poll(() => (existsSync(join(library, '.mock', 'opened.jsonl')) ? readFileSync(join(library, '.mock', 'opened.jsonl'), 'utf8') : ''))
+      .toContain(`creativevault://save/${item!.save.id}`);
+  });
+
+  test.describe('with one space', () => {
+    test.use({ spaces: 'Inspiration:blue' });
+
+    test('a pick saves at once; Shift opens Save to, already filled', async ({ page, startPicker, library }) => {
       await startPicker(page);
       await page.locator('#hero h1').hover({ force: true });
       await page.keyboard.press('Enter');
-      await saveTo(page, 'Inspiration');
-      const card = page.getByTestId('cv-progress');
-      await expect(card).toContainText('Your free saves are used');
-      await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-      expect(readLibrary(library)).toEqual([]);
+      await waitSaved(page);
+      await expect(page.getByTestId('cv-space-picker')).toHaveCount(0);
+      expect(readLibrary(library)).toHaveLength(1);
+      // Shift asks where: the spaces are there at once, never a loading row.
+      await page.locator('#features').hover({ force: true });
+      await page.keyboard.press('Shift+Enter');
+      const picker = page.getByTestId('cv-space-picker');
+      await expect(picker.getByRole('option')).toHaveText([/Inspiration/]);
+      await expect(picker).not.toContainText('Loading');
     });
   });
 

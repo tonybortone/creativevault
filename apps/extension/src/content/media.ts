@@ -97,7 +97,7 @@ async function vectorImageShot(img: HTMLImageElement): Promise<ShotReply | null>
   }
 }
 
-/** Draws an image onto a canvas of this size and encodes screenshot and preview. */
+/** Draws an image onto a canvas of this size and encodes the preview. screenshot.png is the page around it, taken apart. */
 async function renderToShot(source: CanvasImageSource, size: { width: number; height: number }): Promise<ShotReply | null> {
   const canvas = document.createElement('canvas');
   canvas.width = size.width;
@@ -107,9 +107,8 @@ async function renderToShot(source: CanvasImageSource, size: { width: number; he
   ctx.drawImage(source, 0, 0, size.width, size.height);
   if (blank(ctx, size.width, size.height)) return null;
   const fit = previewSize(size.width, size.height, PREVIEW_MAX_SIDE);
-  const png = await canvasToDataUrl(canvas, 'image/png');
   const webp = await canvasToDataUrl(canvas, 'image/webp', PREVIEW_QUALITY);
-  return { ok: true, screenshot: png.url, preview: webp.url, bytes: png.size + webp.size, width: fit.width, height: fit.height };
+  return { ok: true, preview: webp.url, bytes: webp.size, width: fit.width, height: fit.height };
 }
 
 /** Copies the defs a <use> points to from elsewhere in the page, as icon sprites do. */

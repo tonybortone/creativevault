@@ -377,3 +377,17 @@ kbd {
     opacity: 0;
   }
 }
+
+/* Calm states: nothing went wrong (Chrome's own pages, right after installing). */
+.banner[data-tone='info'] {
+  border-color: var(--cv-accent-blue-soft);
+  background: var(--cv-accent-blue-tint);
+}
+
+.banner[data-tone='info'] .cv-icon {
+  color: var(--cv-accent-blue-solid);
+}
+
+.tip {
+  margin: 0;
+}

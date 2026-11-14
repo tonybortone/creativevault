@@ -1,15 +1,13 @@
-// Toolbar popup: start the picker, one click saves, and the Can't capture
-// state for pages Chrome keeps to itself.
+// Toolbar popup: start the picker, a few more ways to save, and a calm
+// state for pages Chrome keeps to itself. Links to the app show only when the
+// app can open them; when it can't, the popup says what to do instead.
 
-import { describeHostError } from '@creativevault/core';
-import type { PopupAction, PopupState, ToBackground } from '../shared/messages';
+import { describeHostError, type AppTarget } from '@creativevault/core';
+import type { AppOpenReply, PopupAction, PopupState, ToBackground } from '../shared/messages';
 import { DERIVED_TOKENS } from '../ui/tokens';
 import { appIconSvg, icon, type IconName } from '../ui/icons';
 import { h, plural, svg } from '../ui/dom';
 import { pickerShortcut } from '../shared/shortcut';
-
-/** The Mac app registers this scheme to open the library. */
-export const LIBRARY_URL = 'creativevault://open';
 
 const app = document.getElementById('app')!;
 const derived = document.createElement('style');
@@ -30,87 +28,138 @@ async function targetTabId(): Promise<number | null> {
   return tab?.id ?? null;
 }
 
-function openLibrary() {
-  void chrome.tabs.create({ url: LIBRARY_URL });
-  window.close();
+/**
+ * True when CreativeVault is on this Mac, so a link to it opens: it answered,
+ * or it is there but did not answer this time. Not when it is missing, or when
+ * this copy of the extension is not the one it lets in.
+ */
+function appThere(state: PopupState): boolean {
+  return state.host.ok || !['not_installed', 'other_copy'].includes(state.host.error.code);
 }
 
+/** Opens a CreativeVault link through the app; if it can't, says what to do. */
+async function openApp(tabId: number, target: AppTarget) {
+  const reply = await send<AppOpenReply>({ type: 'popup:open', tabId, target }).catch(() => undefined);
+  if (reply?.ok) return window.close();
+  showProblem('CreativeVault didn’t open', 'Open it from your Applications folder.');
+}
+
+// The main button picks a section; these are the other ways, each one action.
 const ACTIONS: { id: string; title: string; text: string; icon: IconName; tone: string; action: PopupAction }[] = [
-  { id: 'section', title: 'Section', text: 'A block of the page, with its code', icon: 'layout', tone: 'blue', action: { action: 'pick', mode: 'section' } },
   { id: 'motion', title: 'Motion', text: 'The timing of an animation', icon: 'play', tone: 'purple', action: { action: 'pick', mode: 'motion' } },
-  { id: 'fonts', title: 'Fonts', text: 'Every font this page uses', icon: 'type', tone: 'indigo', action: { action: 'found', focus: 'fonts' } },
-  { id: 'colours', title: 'Colours', text: 'The whole colour palette', icon: 'droplet', tone: 'pink', action: { action: 'found', focus: 'colours' } },
-  { id: 'images', title: 'Images and icons', text: 'Pictures and SVG icons on the page', icon: 'image', tone: 'green', action: { action: 'pick', mode: 'image' } },
+  { id: 'images', title: 'Image or icon', text: 'Pick one picture or icon', icon: 'image', tone: 'green', action: { action: 'pick', mode: 'image' } },
+  { id: 'found', title: 'Fonts and colours', text: 'Every font and colour on this page', icon: 'droplet', tone: 'pink', action: { action: 'found', focus: 'fonts' } },
   { id: 'page', title: 'Whole page', text: 'A full page screenshot with its code', icon: 'layers', tone: 'orange', action: { action: 'page' } },
   { id: 'link', title: 'Link', text: 'Just bookmark this page', icon: 'link', tone: 'teal', action: { action: 'link' } },
 ];
 
-function head(): HTMLElement {
+function head(state: PopupState): HTMLElement {
   return h(
     'header',
     { class: 'head' },
     svg(appIconSvg(26)),
     h('h1', {}, 'CreativeVault'),
-    h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Open CreativeVault settings', onclick: openLibrary }, svg(icon('settings', 16))),
+    appThere(state)
+      ? h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Open CreativeVault settings', onclick: () => void openApp(state.tabId, 'settings') }, svg(icon('settings', 16)))
+      : '',
   );
 }
 
 function hostStatus(state: PopupState): { tone: 'ok' | 'warn'; text: string } {
   if (state.host.ok) return { tone: 'ok', text: 'Ready to capture' };
-  if (state.host.error.code === 'not_installed') return { tone: 'warn', text: 'App not found' };
-  if (state.host.error.code === 'not_allowed') return { tone: 'warn', text: 'App not connected' };
-  if (state.host.error.code.startsWith('update_')) return { tone: 'warn', text: 'Update needed' };
+  const code = state.host.error.code;
+  if (code === 'not_installed') return { tone: 'warn', text: 'App not found' };
+  if (code === 'not_allowed' || code === 'other_copy') return { tone: 'warn', text: 'App not connected' };
+  if (code === 'library_missing') return { tone: 'warn', text: 'Setup not finished' };
+  if (code.startsWith('update_')) return { tone: 'warn', text: 'Update needed' };
   return { tone: 'warn', text: 'App not answering' };
 }
 
-function hostWarning(code: string): string {
-  if (code === 'not_installed') return 'Install the Mac app to save';
-  if (code === 'not_allowed') return 'Run the Chrome step of setup again in the app';
-  if (code.startsWith('update_')) return describeHostError({ code, message: '' }).title;
-  return 'Open CreativeVault on your Mac';
+/**
+ * The banner when saving cannot work yet: what is wrong, and the one next
+ * step that fixes it, with a button for it when one can do it.
+ */
+function hostWarning(state: PopupState & { host: { ok: false } }): HTMLElement {
+  const code = state.host.error.code;
+  const words = describeHostError({ code, message: '' });
+  const action =
+    code === 'other_copy'
+      ? h('button', { type: 'button', class: 'link', onclick: () => chrome.tabs.create({ url: 'chrome://extensions' }) }, 'Open Chrome extensions')
+      : appThere(state) && !code.startsWith('update_extension')
+        ? h('button', { type: 'button', class: 'link', onclick: () => void openApp(state.tabId, 'library') }, 'Open CreativeVault')
+        : null;
+  return h(
+    'div',
+    { class: 'banner', 'data-tone': 'warn', role: 'status', 'data-testid': 'host-warning' },
+    svg(icon('info', 20)),
+    h('div', { class: 'text' }, h('strong', {}, words.title), h('span', {}, words.detail), action ?? ''),
+  );
 }
 
+/** Before anyone picks: the free saves are used, so picking would end in an error. */
+function freeSavesUsed(): HTMLElement {
+  const words = describeHostError({ code: 'trial_ended', message: '' });
+  return h(
+    'div',
+    { class: 'banner', 'data-tone': 'warn', role: 'status', 'data-testid': 'host-warning' },
+    svg(icon('info', 20)),
+    h('div', { class: 'text' }, h('strong', {}, words.title), h('span', {}, words.detail)),
+  );
+}
+
+/**
+ * Pages Chrome keeps to itself. Nothing went wrong, so the state is calm: an
+ * info banner, never red. Right after installing, the page in front is
+ * usually chrome://extensions: there it says CreativeVault is ready.
+ */
 function renderCannotCapture(state: PopupState, shortcut: string | null) {
+  const ready = state.firstRun || /^chrome:\/\/extensions/.test(state.url);
   const [title, ...rest] = (state.reason ?? 'This page can’t be captured.').split('. ');
+  const where = shortcut ? `Open any website and press ${shortcut}, or click this icon there.` : 'Open any website and click this icon there.';
+  const banner = h(
+    'div',
+    { class: 'banner', 'data-tone': 'info', role: 'status', 'data-testid': 'cannot-capture' },
+    svg(icon('info', 20)),
+    ready
+      ? h('div', { class: 'text' }, h('strong', {}, 'CreativeVault is ready'), h('span', {}, where))
+      : h('div', { class: 'text' }, h('strong', {}, title!.replace(/\.$/, '')), h('span', {}, rest.join('. '))),
+  );
+  const open = appThere(state) ? h('button', { type: 'button', class: 'button secondary', onclick: () => void openApp(state.tabId, 'library') }, 'Open library') : '';
+  if (ready) {
+    app.replaceChildren(head(state), banner, h('p', { class: 'hint tip' }, 'Pin it: click the puzzle piece, then the pin next to CreativeVault.'), open);
+    return;
+  }
   app.replaceChildren(
-    h(
-      'div',
-      { class: 'banner', role: 'alert', 'data-testid': 'cannot-capture' },
-      svg(icon('x-circle', 20)),
-      h('div', { class: 'text' }, h('strong', {}, title!.replace(/\.$/, '')), h('span', {}, rest.join('. '))),
-    ),
+    head(state),
+    banner,
     h('h2', { class: 'section-title' }, 'What you can do'),
     h(
       'ul',
       { class: 'todo' },
-      h(
-        'li',
-        {},
-        svg(icon('crosshair', 16)),
-        shortcut ? ['Open any normal website and press ', h('kbd', {}, shortcut)] : 'Open any normal website and click Pick something on this page',
-      ),
+      h('li', {}, svg(icon('crosshair', 16)), shortcut ? ['Open any normal website and press ', h('kbd', {}, shortcut)] : 'Open any normal website and click Pick something on this page'),
       h('li', {}, svg(icon('download', 16)), 'Drop a screenshot on the CreativeVault window'),
-      h('li', {}, svg(icon('link', 16)), 'Paste a link in the app to keep it as a bookmark'),
+      h('li', {}, svg(icon('link', 16)), 'To keep this page, copy its link and use File › Add a Post in the app'),
     ),
-    h('button', { type: 'button', class: 'button secondary', onclick: openLibrary }, 'Open library'),
+    open,
   );
 }
 
 async function run(tabId: number, action: PopupAction) {
   const reply = await send<{ ok: boolean; error?: string }>({ type: 'popup:run', tabId, ...action });
-  if (reply?.ok) window.close();
-  else renderError(reply?.error ?? 'This page did not answer.');
+  if (reply?.ok) return window.close();
+  // The details are for the console; the banner says what to do.
+  console.warn('CreativeVault:', reply?.error ?? 'The page did not answer.');
+  showProblem('Can’t start on this page', 'Reload the page, then try again.');
 }
 
-function renderError(detail: string) {
-  const existing = app.querySelector('[data-testid="run-error"]');
-  existing?.remove();
+function showProblem(title: string, detail: string) {
+  app.querySelector('[data-testid="run-error"]')?.remove();
   app.prepend(
     h(
       'div',
       { class: 'banner', role: 'alert', 'data-testid': 'run-error' },
       svg(icon('x-circle', 20)),
-      h('div', { class: 'text' }, h('strong', {}, 'Could not start on this page'), h('span', {}, `Reload the page and try again. (${detail})`)),
+      h('div', { class: 'text' }, h('strong', {}, title), h('span', {}, detail)),
     ),
   );
 }
@@ -133,7 +182,7 @@ function renderReady(state: PopupState, shortcut: string | null) {
   const freeLeft = state.host.ok && typeof state.host.freeSavesLeft === 'number' ? `${plural(state.host.freeSavesLeft, 'free save', 'free saves')} left` : '';
 
   app.replaceChildren(
-    head(),
+    head(state),
     h(
       'div',
       { class: 'site' },
@@ -148,10 +197,10 @@ function renderReady(state: PopupState, shortcut: string | null) {
       'Hover anything, click to save it. Shortcut',
       shortcut ? h('kbd', {}, shortcut) : h('button', { type: 'button', class: 'link', onclick: () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }) }, 'Set one'),
     ),
-    h('h2', { class: 'section-title' }, 'Or save in one click'),
+    h('h2', { class: 'section-title' }, 'More ways to save'),
     h(
       'ul',
-      { class: 'actions', 'aria-label': 'Save in one click' },
+      { class: 'actions', 'aria-label': 'More ways to save' },
       ...ACTIONS.map((a) =>
         h(
           'li',
@@ -170,25 +219,11 @@ function renderReady(state: PopupState, shortcut: string | null) {
       { class: 'footer' },
       h('span', { class: 'left', 'data-testid': 'free-saves' }, freeLeft),
       h('button', { type: 'button', class: 'link', onclick: () => run(state.tabId, { action: 'howItWorks' }) }, 'How it works'),
-      h('button', { type: 'button', class: 'link', onclick: openLibrary }, 'Open library ↗'),
+      appThere(state) ? h('button', { type: 'button', class: 'link', onclick: () => void openApp(state.tabId, 'library') }, 'Open library ↗') : '',
     ),
   );
-  if (!state.host.ok) {
-    app.insertBefore(
-      h(
-        'div',
-        { class: 'banner', 'data-tone': 'warn', role: 'status', 'data-testid': 'host-warning' },
-        svg(icon('info', 20)),
-        h(
-          'div',
-          { class: 'text' },
-          h('strong', {}, hostWarning(state.host.error.code)),
-          h('span', {}, 'You can pick things now. Saving needs the app, it writes to your library folder.'),
-        ),
-      ),
-      pick,
-    );
-  }
+  if (!state.host.ok) app.insertBefore(hostWarning(state as PopupState & { host: { ok: false } }), pick);
+  else if (state.host.freeSavesLeft === 0) app.insertBefore(freeSavesUsed(), pick);
   pick.focus();
 }
 
@@ -202,9 +237,10 @@ async function main() {
   const [state, shortcut] = await Promise.all([send<PopupState>({ type: 'popup:state', tabId }), pickerShortcut()]);
   app.removeAttribute('aria-busy');
   if (!state.capturable) return renderCannotCapture(state, shortcut);
-  if (state.firstRun) {
-    // First time: show How it works on the page itself.
-    const reply = await send<{ ok: boolean }>({ type: 'popup:run', tabId, action: 'howItWorks' });
+  if (state.firstRun && state.host.ok) {
+    // First time, with the app ready: start picking at once. The page says
+    // "Hover anything, click to save it"; How it works stays behind its link.
+    const reply = await send<{ ok: boolean }>({ type: 'popup:run', tabId, action: 'pick', mode: 'section' });
     if (reply?.ok) return window.close();
   }
   renderReady(state, shortcut);

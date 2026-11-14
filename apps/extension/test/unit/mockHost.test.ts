@@ -168,6 +168,32 @@ describe('mock library', () => {
     expect(again({ image: `data:image/png;base64,${Buffer.from('GIF89a').toString('base64')}` })).toMatchObject({ error: { code: 'bad_request' } });
   });
 
+  it('makes a space like the app: trimmed, next colour, never twice ignoring case', () => {
+    const root = temp();
+    const lib = new MockLibrary(root, { spaces: [{ name: 'Inspiration', colour: 'blue' }] });
+    lib.ensure();
+    const made = call(lib, { type: 'createSpace', name: '  Moodboard ' });
+    expect(made).toEqual({ ok: true, created: true, space: { name: 'Moodboard', folder: 'moodboard', colour: 'pink', count: 0 } });
+    expect(JSON.parse(readFileSync(join(root, 'spaces', 'moodboard', 'space.json'), 'utf8'))).toMatchObject({ name: 'Moodboard', colour: 'pink' });
+    // The same name in other letters gives back the space that is there.
+    expect(call(lib, { type: 'createSpace', name: 'moodBOARD' })).toEqual({ ok: true, created: false, space: { name: 'Moodboard', folder: 'moodboard', colour: 'pink', count: 0 } });
+    for (const name of ['', '   ', 'x'.repeat(101), 'a\u0007b', 42]) expect(call(lib, { type: 'createSpace', name }).error.code).toBe('bad_request');
+    rmSync(root, { recursive: true, force: true });
+    expect(call(new MockLibrary(join(temp(), 'missing')), { type: 'createSpace', name: 'Moodboard' }).error.code).toBe('library_missing');
+  });
+
+  it('opens only CreativeVault links, and records the ping with its shortcut', () => {
+    const root = temp();
+    const lib = new MockLibrary(root);
+    for (const url of ['creativevault://open', 'creativevault://settings', 'creativevault://save/01JD8ZQ4X8ABCDEFGHJKMNPQRS']) expect(call(lib, { type: 'open', url })).toEqual({ ok: true });
+    for (const url of ['https://example.com', 'creativevault://save/x', 'file:///etc/passwd', 'creativevault://open/../x']) expect(call(lib, { type: 'open', url }).error.code).toBe('bad_request');
+    const opened = readFileSync(join(root, '.mock', 'opened.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).url);
+    expect(opened).toEqual(['creativevault://open', 'creativevault://settings', 'creativevault://save/01JD8ZQ4X8ABCDEFGHJKMNPQRS']);
+    call(lib, { type: 'ping', shortcut: '⌃⇧C' });
+    expect(JSON.parse(readFileSync(join(root, '.mock', 'extension.json'), 'utf8'))).toMatchObject({ shortcut: '⌃⇧C' });
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it('leaves out freeSavesLeft once licensed', () => {
     expect(call(new MockLibrary(temp(), { licensed: true }), { type: 'ping' })).toEqual({ ok: true, version: '1' });
   });
