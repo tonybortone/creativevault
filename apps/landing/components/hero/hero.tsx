@@ -1,13 +1,12 @@
 import type { CSSProperties } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import { ChromeCta, DownloadCta } from "@/components/ui/cta";
-import { FilmPlayer } from "./film-player";
 import { HeroSentence } from "./hero-sentence";
-import { WatchFilmButton } from "./watch-film-button";
+import { TiltPicture } from "./tilt-picture";
 
 const delay = (s: number, rise?: number) => ({ "--d": `${s}s`, ...(rise ? { "--rise": `${rise}px` } : {}) }) as CSSProperties;
 
-/** Hero: the sentence with picture chips, the lead, the buttons, then the film player and chapters. */
+/** Hero: the sentence with picture chips, the lead, the buttons, then the app window with its 3D tilt. */
 export function Hero() {
   return (
     <section aria-labelledby="hero-title" className="px-5 pb-10 pt-14 md:px-10 md:pb-[88px] md:pt-[104px]">
@@ -31,13 +30,12 @@ export function Hero() {
             <div className="flex w-full flex-col items-stretch gap-3 md:w-auto md:flex-row md:items-center">
               <DownloadCta />
               <ChromeCta />
-              <WatchFilmButton />
             </div>
             <p className="type-caption text-fg-3">Free for your first 20 saves. Then 49 €, once.</p>
           </div>
         </div>
 
-        <FilmPlayer />
+        <TiltPicture />
       </div>
     </section>
   );

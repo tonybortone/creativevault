@@ -28,15 +28,13 @@ Set `NEXT_PUBLIC_SITE_URL` at build time once the domain is known. It feeds the 
 | `app/layout.tsx` | Metadata, viewport, the no JavaScript fallback for reveals |
 | `app/globals.css` | Tailwind theme mapped to the tokens, type styles, the spring as a CSS easing, CSS animations |
 | `app/opengraph-image.png`, `app/apple-icon.png`, `app/icon.svg` | Social card and icons |
-| `components/hero` | Hero sentence with picture chips, film player with preview loop and chapters |
+| `components/hero` | Hero sentence (one kind and one AI app at a time), the app window with its 3D tilt |
 | `components/nav` | Sticky frosted nav and the mobile menu |
 | `components/sections` | One file per section, in page order |
 | `components/ui` | Buttons, section header, feature card, kind tag, picture and favicon |
-| `components/motion` | Motion provider (features load on demand) and the scroll reveal |
-| `lib` | Site settings and links, motion tokens, film data, questions |
+| `components/motion` | Motion provider (features load on demand), the scroll reveal and the swap animation |
+| `lib` | Site settings and links, motion tokens, questions, the rotation hook |
 | `public/images` | Product shots as AVIF with a WebP fallback, favicons in `fav/` |
-| `public/media` | Stand in film, its preview loop, captions and chapters |
-| `scripts/make-film.sh` | Builds the stand in film from the product shots |
 | `assets/motion-reference` | The motion spec and the two Figma motion clips it was checked against |
 
 ## Design rules followed
@@ -44,7 +42,8 @@ Set `NEXT_PUBLIC_SITE_URL` at build time once the domain is known. It feeds the 
 * Colours come from `packages/tokens/dist/tokens.css` (Theme, Dark mode) plus the five Landing colours from Figma, declared once in `globals.css`. Raw colours appear only in brand art (the app icon gradient) and sample content (the palettes shown in pictures). `npm test` checks this.
 * System font stack, no self hosted SF Pro.
 * One spring for everything (stiffness 300, damping 30). CSS transitions use the same spring through `--ease-spring`, a `linear()` curve sampled from it. The hero intro is pure CSS so it starts with the first paint.
-* Reduced motion: no marquee, no preview loop, no travel or blur, everything fades in over 150 ms, the Your AI tabs stop advancing and work on click.
+* Rotating items: the hero kind and AI app change every 2.8 s, the Your AI apps every 1.5 s. They pause on mouse hover and on keyboard focus, and stop off screen. Screen readers get the full list once, never the changes.
+* Reduced motion: no marquee, no rotation (the full still sentence and the full app grid show instead), no tilt, no travel or blur, everything fades in over 150 ms, the Your AI tabs stop advancing and work on click.
 * Keyboard: skip link, focus ring on every control, menu traps focus and closes on Escape, tabs move with the arrow keys, Home and End, the marquee pauses on focus.
 * Tap targets are 44 px or more on mobile. No text under 12 px.
 
@@ -58,7 +57,8 @@ Set `NEXT_PUBLIC_SITE_URL` at build time once the domain is known. It feeds the 
 
 ## Before launch
 
-* **The film.** `public/media/film.mp4` is a stand in made from the product shots (40 s, the same five chapters). Replace it and `film-preview.mp4` with the real screen recording; the chapter times and captions in `lib/film.ts` and `public/media/*.vtt` stay valid if the chapters keep their times. Rewrite the captions to match the real voice over.
+* **Hero picture.** The hero shows the dark library window (Figma `02 Library / Grid · Dark`, 118:13143) from `public/images/hero-library` at 1792 x 1120. A true 2x export (2560 x 1600) would be a little sharper on large retina screens.
+* **The film.** The film player and its stand in film were removed in favour of the picture. They are in the git history (commit e82c016 and earlier) if the real film is made later.
 * **Muted loops.** Figma shows short loops with a Pause control on the Motion card and on the How it works shot. They are still images until real recordings exist.
 * **Links.** `lib/site.ts`: Download for Mac and Add to Chrome point to the pricing section; Privacy and Terms point to anchors that do not exist yet. The contact address `hello@designcheer.com` and the default domain `creativevault.app` are guesses and need to be confirmed.
 * **Questions.** Only the first answer is from Figma. The other six are drafted from `docs/scope.md` and `docs/spec.md` and need a final read.

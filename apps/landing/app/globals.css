@@ -284,18 +284,6 @@
   animation-fill-mode: forwards;
 }
 
-/* Film preview: the loop fades in over the poster; the first fifth of the bar fills with each 8 s loop. */
-.preview-in {
-  animation: intro-fade 0.5s var(--ease-out-fade) both;
-}
-.preview-bar {
-  transform: scaleX(0);
-  transform-origin: left;
-}
-.preview-bar.preview-progress {
-  animation: ai-bar 8s linear infinite;
-}
-
 /* Mobile menu: the scrim fades in, the sheet fades and drops a little on the spring. */
 @keyframes sheet-in {
   from {
