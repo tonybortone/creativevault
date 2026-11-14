@@ -27,7 +27,7 @@
   "permissions": ["activeTab", "scripting", "storage", "nativeMessaging"],
   "commands": {
     "start-picker": {
-      "suggested_key": { "default": "Alt+C", "mac": "Alt+C" },
+      "suggested_key": { "default": "Alt+Shift+C", "mac": "MacCtrl+Shift+C" },
       "description": "Pick something on this page"
     }
   },

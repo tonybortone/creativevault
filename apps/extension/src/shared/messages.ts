@@ -29,6 +29,7 @@ export type ToBackground =
   | { type: 'shot:begin'; width: number; height: number; dpr: number }
   | { type: 'shot:part'; clip: Rect; destY: number; viewportWidth: number }
   | { type: 'shot:end' }
+  | { type: 'shortcut:get' }
   | { type: 'storage:firstRunDone' }
   | { type: 'storage:lastSpace'; folder: string };
 

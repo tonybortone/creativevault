@@ -3,7 +3,8 @@
 import { appIconSvg, folderIcon, icon, illustrations } from '../../ui/icons';
 import { h, svg } from '../../ui/dom';
 
-export function howItWorks(onTry: () => void, onSkip: () => void): HTMLDivElement {
+/** `keys` is the picker shortcut as the user set it, or null when none is set. */
+export function howItWorks(keys: string | null, onTry: () => void, onSkip: () => void): HTMLDivElement {
   const titleId = 'cv-how-title';
   const step = (n: number, title: string, text: string, illus: HTMLElement) =>
     h(
@@ -61,7 +62,7 @@ export function howItWorks(onTry: () => void, onSkip: () => void): HTMLDivElemen
       step(2, 'Click', 'Pick what to keep and the space it goes to.', click),
       step(3, 'Use it', 'Find it in your library with its code, ready for your AI.', use),
     ),
-    h('div', { class: 'cv-shortcuts' }, shortcut('⌥ C', 'start'), shortcut('↑', 'bigger part'), shortcut('↓', 'smaller part'), shortcut('Esc', 'stop')),
+    h('div', { class: 'cv-shortcuts' }, ...(keys ? [shortcut(keys, 'start')] : []), shortcut('↑', 'bigger part'), shortcut('↓', 'smaller part'), shortcut('Esc', 'stop')),
     h('div', { class: 'cv-buttons' }, skip, tryIt),
     h('p', { class: 'cv-fineprint' }, 'Works on most websites. Chrome’s own pages and some protected videos can’t be captured.'),
   );

@@ -33,7 +33,7 @@ Run it again after every `npm install`, because npm replaces the link with a rea
 1. `npm run build`
 2. Chrome › Extensions › turn on Developer mode › Load unpacked › pick `apps/extension/dist`.
 3. Until the Mac app exists, install the mock host and name the spaces you want: `npm run host:install -- --space "Moodboard" --space "Web:pink"`. It writes saves to `~/CreativeVault Mock`. Restart Chrome after installing.
-4. Open any website, press ⌥ C (or click the toolbar button, then Pick something on this page).
+4. Open any website, press ⌃ ⇧ C (or click the toolbar button, then Pick something on this page).
 
 The mock library starts empty, like the real app before its setup flow; it only has the spaces you name. The mock refuses to replace a real CreativeVault host. Options: `--browser chrome|chromium|chrome-for-testing`, `--library <folder>`, `--space <name[:colour]>` (repeat it), `--force`. Remove it with `npm run host:uninstall`.
 
@@ -52,7 +52,7 @@ Test data (the three spaces of the end to end tests, fixture pages) lives only i
 
 ```
 popup ─┐                                   ┌─ content script (on demand, activeTab)
-⌥ C ───┴─> background service worker ──────┤    picker, capture bar, Save to, Found on this page,
+⌃⇧C ───┴─> background service worker ──────┤    picker, capture bar, Save to, Found on this page,
                 │                          │    How it works, progress, HTML and CSS extraction
                 │  captureVisibleTab ◀─────┘    (asks the worker for screenshots)
                 ▼
@@ -100,4 +100,4 @@ The `key` in `public/manifest.json` fixes the development extension ID to `mlpep
 
 The end to end copy of the extension gets two test only permissions (`<all_urls>` and `tabs`), because a test cannot click the toolbar button to grant `activeTab`. Profiles and libraries live in the system temp folder; a failed test keeps its library and prints the path.
 
-Not covered by automated tests: the ⌥ C shortcut (needs a real key press on the browser), the real Mac app host, and motion video recording (1.1).
+Not covered by automated tests: the ⌃ ⇧ C shortcut (needs a real key press on the browser), the real Mac app host, and motion video recording (1.1).

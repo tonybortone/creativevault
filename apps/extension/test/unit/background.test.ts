@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createSave, MAX_REQUEST_BYTES } from '@creativevault/core';
 import { NativeHost, errorFromChrome, type Send } from '../../src/background/native';
 import { restrictedReason } from '../../src/shared/restricted';
+import { formatShortcut } from '../../src/shared/shortcut';
 
 const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../../public/manifest.json', import.meta.url)), 'utf8'));
 const save = () => createSave({ kind: 'link', title: 'Example', url: 'https://example.com', space: 'inspiration', now: new Date(0) });
@@ -116,7 +117,15 @@ describe('manifest', () => {
     expect(id).toBe('mlpepodlbdlfobmbcnfmamochhhnohgg');
   });
 
-  it('has the picker shortcut', () => {
-    expect(manifest.commands['start-picker'].suggested_key.mac).toBe('Alt+C');
+  it('has a picker shortcut that types no character on a Mac', () => {
+    // Option shortcuts type a character on most Mac layouts (Option C is a cedilla).
+    expect(manifest.commands['start-picker'].suggested_key).toEqual({ default: 'Alt+Shift+C', mac: 'MacCtrl+Shift+C' });
+  });
+
+  it('shows the shortcut as Chrome reports it, one key at a time', () => {
+    expect(formatShortcut('⌃⇧C')).toBe('⌃ ⇧ C');
+    expect(formatShortcut('Alt+Shift+C')).toBe('Alt Shift C');
+    expect(formatShortcut('')).toBeNull();
+    expect(formatShortcut(undefined)).toBeNull();
   });
 });

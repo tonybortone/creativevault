@@ -5,6 +5,7 @@ import type { PopupAction, PopupState, ToBackground } from '../shared/messages';
 import { DERIVED_TOKENS } from '../ui/tokens';
 import { appIconSvg, icon, type IconName } from '../ui/icons';
 import { h, plural, svg } from '../ui/dom';
+import { pickerShortcut } from '../shared/shortcut';
 
 /** The Mac app registers this scheme to open the library. */
 export const LIBRARY_URL = 'creativevault://open';
@@ -24,14 +25,6 @@ async function targetTabId(): Promise<number | null> {
   if (Number.isInteger(fromQuery) && fromQuery > 0) return fromQuery;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab?.id ?? null;
-}
-
-async function shortcutLabel(): Promise<string | null> {
-  const commands = await chrome.commands.getAll();
-  const shortcut = commands.find((c) => c.name === 'start-picker')?.shortcut;
-  if (!shortcut) return null;
-  // Chrome gives "⌥C" on a Mac and "Alt+C" elsewhere.
-  return shortcut.replace(/\+/g, ' ').replace(/^([⌥⌘⌃⇧]+)(\S)$/, '$1 $2');
 }
 
 function openLibrary() {
@@ -65,7 +58,7 @@ function hostStatus(state: PopupState): { tone: 'ok' | 'warn'; text: string } {
   return { tone: 'warn', text: 'App not answering' };
 }
 
-function renderCannotCapture(state: PopupState) {
+function renderCannotCapture(state: PopupState, shortcut: string | null) {
   const [title, ...rest] = (state.reason ?? 'This page can’t be captured.').split('. ');
   app.replaceChildren(
     h(
@@ -78,7 +71,12 @@ function renderCannotCapture(state: PopupState) {
     h(
       'ul',
       { class: 'todo' },
-      h('li', {}, svg(icon('crosshair', 16)), 'Open any normal website and press ⌥ C'),
+      h(
+        'li',
+        {},
+        svg(icon('crosshair', 16)),
+        shortcut ? ['Open any normal website and press ', h('kbd', {}, shortcut)] : 'Open any normal website and click Pick something on this page',
+      ),
       h('li', {}, svg(icon('download', 16)), 'Drop a screenshot on the CreativeVault window'),
       h('li', {}, svg(icon('link', 16)), 'Paste a link in the app to keep it as a bookmark'),
     ),
@@ -189,9 +187,9 @@ async function main() {
     app.replaceChildren(h('p', { class: 'loading' }, 'Open a website to start.'));
     return;
   }
-  const [state, shortcut] = await Promise.all([send<PopupState>({ type: 'popup:state', tabId }), shortcutLabel()]);
+  const [state, shortcut] = await Promise.all([send<PopupState>({ type: 'popup:state', tabId }), pickerShortcut()]);
   app.removeAttribute('aria-busy');
-  if (!state.capturable) return renderCannotCapture(state);
+  if (!state.capturable) return renderCannotCapture(state, shortcut);
   if (state.firstRun) {
     // First time: show How it works on the page itself.
     const reply = await send<{ ok: boolean }>({ type: 'popup:run', tabId, action: 'howItWorks' });

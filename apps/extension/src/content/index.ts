@@ -1,4 +1,4 @@
-// Content script entry. Injected on demand (popup or ⌥ C) with activeTab,
+// Content script entry. Injected on demand (popup or the shortcut) with activeTab,
 // so it only ever runs on a page the user asked to capture.
 
 import type { ToContent } from '../shared/messages';

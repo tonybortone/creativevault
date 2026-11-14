@@ -4,6 +4,7 @@
 import { domainOf } from '@creativevault/core';
 import type { PopupAction, PopupState, ToBackground, ToContent } from '../shared/messages';
 import { restrictedReason } from '../shared/restricted';
+import { PICKER_COMMAND, pickerShortcut } from '../shared/shortcut';
 import { getSettings, setSettings } from '../shared/storage';
 import { NativeHost } from './native';
 import { beginStitch, endStitch, singleShot, stitchPart } from './screenshot';
@@ -61,7 +62,7 @@ async function popupState(tabId: number): Promise<PopupState> {
 }
 
 chrome.commands.onCommand.addListener(async (command, tab) => {
-  if (command !== 'start-picker' || !tab?.id) return;
+  if (command !== PICKER_COMMAND || !tab?.id) return;
   if (restrictedReason(tab.url, await chrome.extension.isAllowedFileSchemeAccess())) {
     // Show why in the popup instead of failing silently.
     try {
@@ -102,6 +103,8 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
     case 'shot:end':
       if (!tab?.id) return Promise.resolve({ ok: false, error: 'No tab' });
       return endStitch(tab.id);
+    case 'shortcut:get':
+      return pickerShortcut().then((shortcut) => ({ shortcut }));
     case 'storage:firstRunDone':
       return setSettings({ firstRunDone: true }).then(() => ({ ok: true }));
     case 'storage:lastSpace':

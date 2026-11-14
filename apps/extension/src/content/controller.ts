@@ -555,10 +555,13 @@ export class Controller {
 
   // How it works --------------------------------------------------------------
 
-  showHowItWorks() {
+  async showHowItWorks() {
+    // Content scripts cannot read chrome.commands, the background can.
+    const reply = await send<{ shortcut: string | null } | undefined>({ type: 'shortcut:get' }).catch(() => undefined);
     this.reset();
     this.state = 'dialog';
     const dialog = howItWorks(
+      reply?.shortcut ?? null,
       () => {
         void send({ type: 'storage:firstRunDone' });
         this.startPicking('section');
