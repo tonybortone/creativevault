@@ -243,7 +243,7 @@ struct LibraryPage: View {
             Banner(
                 style: .warning,
                 title: "iCloud sync is paused",
-                message: "Your saves stay on this Mac and sync again when iCloud is back.",
+                message: "This Mac isn\u{2019}t signed in to iCloud. Your saves are safe here and sync again once you sign in.",
                 actionTitle: "Open iCloud settings",
                 action: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preferences.AppleIDPrefPane")!) },
                 onClose: { model.dismiss("sync-paused") }
@@ -252,8 +252,8 @@ struct LibraryPage: View {
         if !model.snapshot.problems.isEmpty, filter == .all {
             Banner(
                 style: .error,
-                title: "\(Formatting.plural(model.snapshot.problems.count, "save")) could not be read",
-                message: "Their save.json is missing a field or is not valid JSON.",
+                title: "\(Formatting.plural(model.snapshot.problems.count, "save")) can\u{2019}t be opened",
+                message: "Their info file was changed outside CreativeVault. Click Show in Finder to fix or delete them.",
                 actionTitle: "Show in Finder",
                 action: { NSWorkspace.shared.activateFileViewerSelecting(model.snapshot.problems.map(\.url)) }
             )
@@ -492,7 +492,7 @@ private struct NoMatchesView: View {
 
     private var emptyMessage: String {
         switch filter {
-        case .starred: "Star a save from its page or its … menu."
+        case .starred: "Click the star on any save to keep it here."
         case .recent: "Saves from the last 7 days show up here."
         default: "Capture a section, an animation, a font or a palette from any website."
         }

@@ -151,6 +151,23 @@ public enum CopyForAI {
         value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
     }
 
+    /// The toast after a copy says what went along: "Copied for AI: code, 4 colours and a
+    /// screenshot". `attached` is whether a picture made it onto the clipboard.
+    public static func summary(_ input: Input, settings: CopyForAISettings, attached: Bool) -> String {
+        var parts: [String] = []
+        if settings.code, nonEmpty(input.html) != nil || nonEmpty(input.css) != nil { parts.append("code") }
+        if settings.fontsAndColours {
+            let colours = input.save.colours?.count ?? 0
+            let fonts = input.save.fonts?.count ?? 0
+            if colours > 0 { parts.append(colours == 1 ? "1 colour" : "\(colours) colours") }
+            if fonts > 0 { parts.append(fonts == 1 ? "1 font" : "\(fonts) fonts") }
+        }
+        if settings.motion, input.save.motion != nil { parts.append("the motion") }
+        if attached { parts.append(input.hasImage ? "the image" : "a screenshot") }
+        guard let last = parts.popLast() else { return "Copied for AI" }
+        return "Copied for AI: " + (parts.isEmpty ? last : parts.joined(separator: ", ") + " and " + last)
+    }
+
     private static func nonEmpty(_ text: String?) -> String? {
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return text

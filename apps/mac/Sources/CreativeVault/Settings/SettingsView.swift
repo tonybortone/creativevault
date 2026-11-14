@@ -126,7 +126,7 @@ private func changeLibrary(_ model: AppModel) {
         try LibraryStore(root: url).prepare()
         model.chooseLibrary(url)
     } catch {
-        model.showError(error.localizedDescription)
+        model.showError("Couldn\u{2019}t use that folder. Your library is unchanged. Pick a folder you can save to.")
     }
 }
 
@@ -216,7 +216,13 @@ private struct CaptureSettingsPage: View {
                     if model.extensionConnected {
                         StatusBadge(title: "Connected")
                     } else {
-                        Button("Open \(model.browserName)") { model.openChrome() }
+                        // The way back to setup's Chrome step: the extension folder, then
+                        // the extensions page.
+                        Button("Set up \(model.browserName)") {
+                            if model.setUpChrome() {
+                                model.show(Toast(style: .info, message: "Paste the copied address in \(model.browserName), then drag the CreativeVault folder onto that page."))
+                            }
+                        }
                             .buttonStyle(PillButtonStyle(kind: .secondary))
                     }
                 }
@@ -230,7 +236,7 @@ private struct CaptureSettingsPage: View {
 
     private var extensionSubtitle: String {
         guard let status = model.extensionStatus, model.extensionConnected else {
-            return "Not connected yet. Add it to Chrome and pin it."
+            return "Not connected yet. Open \(model.browserName) once."
         }
         return "Connected · last seen \(Formatting.spokenAge(status.lastSeen))"
     }

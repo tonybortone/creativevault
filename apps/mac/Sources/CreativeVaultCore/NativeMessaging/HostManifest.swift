@@ -95,8 +95,8 @@ public enum HostInstaller {
 
         public var errorDescription: String? {
             switch self {
-            case .helperMissing: "The Chrome helper is missing from CreativeVault. Install the app again."
-            case .writeFailed(let reason): "CreativeVault could not connect to Chrome: \(reason)"
+            case .helperMissing: "Part of CreativeVault is missing, so Chrome can\u{2019}t reach it. Download the app again and replace this copy."
+            case .writeFailed: "CreativeVault couldn\u{2019}t connect to Chrome. Quit and reopen the app. If that doesn\u{2019}t help, install it again."
             case .temporaryLocation: "Move CreativeVault to your Applications folder, then open it again. Chrome can\u{2019}t reach it while it runs from a disk image or a temporary copy."
             }
         }

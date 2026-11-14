@@ -26,7 +26,7 @@ struct LicencePage: View {
                 .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
             }
             if !model.isDismissed("privacy") {
-                Banner(style: .info, title: "We never receive your saves.", message: "No account, no analytics.", onClose: { model.dismiss("privacy") })
+                Banner(style: .info, title: "Only you have your saves.", message: "They stay in your library folder. No account, no analytics.", onClose: { model.dismiss("privacy") })
             }
         }
     }
@@ -70,7 +70,7 @@ struct LicencePage: View {
         case .licensed: "Unlocked · thank you"
         case .trial(_, let left): "Free trial · \(left) of \(Licence.freeSaves) saves left"
         case .trialEnded: "Free trial ended · \(Licence.freeSaves) of \(Licence.freeSaves) saves used"
-        case .unreadable: "Couldn\u{2019}t read your licence, try again"
+        case .unreadable: "Couldn\u{2019}t check your licence"
         }
     }
 

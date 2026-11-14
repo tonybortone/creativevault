@@ -262,13 +262,13 @@ final class AppModel {
     /// the Finder, ready to drag in. Returns false, after saying why, when it cannot.
     func setUpChrome() -> Bool {
         guard let source = BundledExtension.bundled() else {
-            showError("This copy of CreativeVault has no Chrome extension inside.")
+            showError("This copy of CreativeVault is incomplete. Download the app again, then click Set up Chrome.")
             return false
         }
         do {
             try BundledExtension.install(from: source, to: extensionFolder)
         } catch {
-            showError("Could not prepare the Chrome extension: \(error.localizedDescription)")
+            showError("Couldn\u{2019}t get the Chrome extension ready. Check that your Mac has free space, then click Set up Chrome again.")
             return false
         }
         let pasteboard = NSPasteboard.general
@@ -289,7 +289,7 @@ final class AppModel {
         do {
             try LoginItem.setEnabled(enabled)
         } catch {
-            showError("Could not change Open at login: \(error.localizedDescription)")
+            showError("Couldn\u{2019}t change Open at login. You can set it in System Settings \u{203A} General \u{203A} Login Items.")
         }
         opensAtLogin = LoginItem.isEnabled
     }
@@ -315,7 +315,7 @@ final class AppModel {
         change(&copy)
         guard copy != config else { return }
         config = copy
-        do { try configStore.save(copy) } catch { showError("Could not save your settings: \(error.localizedDescription)") }
+        do { try configStore.save(copy) } catch { showError("Couldn\u{2019}t save that setting. Try again, or quit and reopen CreativeVault.") }
         applyAppearance()
     }
 
@@ -350,7 +350,7 @@ final class AppModel {
         do {
             try store.prepare()
         } catch {
-            showError("Could not prepare the library folder: \(error.localizedDescription)")
+            showError("Couldn\u{2019}t open your library folder. Check that its drive is connected, or choose another in Settings.")
         }
         self.store = store
         manifest = store.loadManifest()
@@ -438,7 +438,7 @@ final class AppModel {
         change(&manifest.settings)
         guard manifest != self.manifest else { return }
         self.manifest = manifest
-        do { try store.saveManifest(manifest) } catch { showError("Could not save the library settings: \(error.localizedDescription)") }
+        do { try store.saveManifest(manifest) } catch { showError("Couldn\u{2019}t save that change to your library. Try again.") }
     }
 
     /// Setup step 1: prepares the library, makes a first space named "Inspiration" when it has
@@ -679,7 +679,7 @@ final class AppModel {
             let updated = try store.update(item, with: save)
             replace(updated)
         } catch {
-            showError("Couldn't update \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
+            showError("Couldn\u{2019}t save your change to \u{201C}\(item.title)\u{201D}. Try again.")
         }
     }
 
@@ -766,7 +766,7 @@ final class AppModel {
                 if let trashed = try store.trash(item) { moved.append((item.folderURL, trashed)) }
                 gone.insert(item.id)
             } catch {
-                showError("Couldn't move \u{201C}\(item.title)\u{201D} to the Trash: \(error.localizedDescription)")
+                showError("Couldn\u{2019}t move \u{201C}\(item.title)\u{201D} to the Trash. Use Show in Finder to delete it there.")
             }
         }
         guard !gone.isEmpty else { return }
@@ -793,7 +793,7 @@ final class AppModel {
                 try store.restore(trashed: entry.trashed, to: entry.original)
                 back += 1
             } catch {
-                showError("Couldn't put \(entry.original.lastPathComponent) back. It is still in the Trash.")
+                showError("Couldn\u{2019}t put that save back. It\u{2019}s still in the Trash, where you can drag it out.")
             }
         }
         if back > 0 { show(Toast(style: .success, message: back == 1 ? "Put back from the Trash" : "Put \(back) saves back from the Trash")) }
@@ -807,7 +807,7 @@ final class AppModel {
             show(Toast(style: .success, message: "Moved \(Formatting.saves(count)) to the Trash"))
             reload()
         } catch {
-            showError("Could not delete the saves: \(error.localizedDescription)")
+            showError("Some saves couldn\u{2019}t move to the Trash. Click Delete all to try again.")
         }
     }
 
@@ -825,7 +825,7 @@ final class AppModel {
                 try store.move(item, toSpace: space.folder, subfolder: folder)
                 undo.append((item.id, item.spaceFolder, item.subfolder))
             } catch {
-                showError("Couldn't move \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
+                showError("Couldn\u{2019}t move \u{201C}\(item.title)\u{201D} to \(space.name). Try again.")
             }
         }
         if !undo.isEmpty {
@@ -891,7 +891,7 @@ final class AppModel {
             licence = licenceStore.load()
             dialog = .trialEnded
         } catch {
-            showError("Could not duplicate \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
+            showError("Couldn\u{2019}t duplicate \u{201C}\(item.title)\u{201D}. Check that your Mac has free space, then try again.")
         }
     }
 
@@ -915,7 +915,7 @@ final class AppModel {
             show(Toast(style: .info, message: "\u{201C}\(item.title)\u{201D} has no web address to open"))
             return
         }
-        if !NSWorkspace.shared.open(url) { showError("Could not open \(item.domain) in your browser.") }
+        if !NSWorkspace.shared.open(url) { showError("Couldn\u{2019}t open \(item.domain). Use Copy Link and paste it into your browser.") }
     }
 
     func copyLink(_ item: SavedItem) {
@@ -929,10 +929,13 @@ final class AppModel {
 
     func copyForAIText(_ item: SavedItem, settings: CopyForAISettings? = nil) -> String {
         let settings = settings ?? self.settings.copyForAI
+        return CopyForAI.build(copyForAIInput(item, settings: settings), settings: settings)
+    }
+
+    private func copyForAIInput(_ item: SavedItem, settings: CopyForAISettings) -> CopyForAI.Input {
         let html = settings.code ? store?.readText(item.htmlURL) : nil
         let css = settings.code ? store?.readText(item.cssURL) : nil
-        let input = CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.previewURL != nil, hasImage: item.imageURL != nil)
-        return CopyForAI.build(input, settings: settings)
+        return CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.previewURL != nil, hasImage: item.imageURL != nil)
     }
 
     /// Puts the Markdown (or JSON) on the clipboard, plus the original image of an image save
@@ -944,19 +947,22 @@ final class AppModel {
     /// check for 1.5 s). The short toast always shows, since Copy for AI often runs from a
     /// menu or the keyboard.
     func copyForAI(_ item: SavedItem, inline: Bool = false) {
-        let text = copyForAIText(item)
+        let options = settings.copyForAI
+        let input = copyForAIInput(item, settings: options)
         // One clipboard item with both the text and the image, so a single paste in a
         // browser chat carries both (chats read only the first item).
         let entry = NSPasteboardItem()
-        entry.setString(text, forType: .string)
+        entry.setString(CopyForAI.build(input, settings: options), forType: .string)
         // The part alone (or the original image), never the whole page.
-        if settings.copyForAI.screenshot, let url = item.previewURL, let png = Self.pastePNG(url) {
+        var attached = false
+        if options.screenshot, let url = item.previewURL, let png = Self.pastePNG(url) {
             entry.setData(png, forType: .png)
+            attached = true
         }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.writeObjects([entry])
-        show(Toast(style: .success, message: "Copied \u{201C}\(item.title)\u{201D} for AI"))
+        show(Toast(style: .success, message: CopyForAI.summary(input, settings: options, attached: attached)))
         guard inline else { return }
         withAnimation(Motion.fade) { copiedID = item.id }
         let id = item.id
@@ -1032,7 +1038,7 @@ final class AppModel {
             try fm.copyItem(at: source, to: destination)
             show(Toast(style: .success, message: "Saved \(destination.lastPathComponent)"))
         } catch {
-            showError("Could not save \(destination.lastPathComponent): \(error.localizedDescription)")
+            showError("Couldn\u{2019}t save \(destination.lastPathComponent) there. Choose another folder and try again.")
         }
     }
 
@@ -1066,7 +1072,7 @@ final class AppModel {
             try Data(css.utf8).write(to: folder.appendingPathComponent("fonts.css"))
             show(Toast(style: .success, message: "Exported fonts.css"))
         } catch {
-            showError("Could not export the fonts: \(error.localizedDescription)")
+            showError("Couldn\u{2019}t export the fonts there. Choose another folder and try again.")
         }
     }
 
@@ -1079,7 +1085,7 @@ final class AppModel {
             try data.write(to: url, options: .atomic)
             show(Toast(style: .success, message: "Saved \(url.lastPathComponent)"))
         } catch {
-            showError("Could not save \(url.lastPathComponent): \(error.localizedDescription)")
+            showError("Couldn\u{2019}t save \(url.lastPathComponent) there. Choose another folder and try again.")
         }
     }
 
@@ -1106,10 +1112,10 @@ final class AppModel {
                 let ok = process.terminationStatus == 0
                 await MainActor.run { [weak self] in
                     if ok { self?.show(Toast(style: .success, message: "Exported \(destination.lastPathComponent)")) }
-                    else { self?.showError("Could not export \(name).") }
+                    else { self?.showError("Couldn\u{2019}t export \(name). Check that there\u{2019}s free space where you saved it, then try again.") }
                 }
             } catch {
-                await MainActor.run { [weak self] in self?.showError("Could not export \(name): \(error.localizedDescription)") }
+                await MainActor.run { [weak self] in self?.showError("Couldn\u{2019}t export \(name). Check that there\u{2019}s free space where you saved it, then try again.") }
             }
         }
     }
@@ -1125,7 +1131,7 @@ final class AppModel {
             withCVAnimation { route = .library(.space(space.folder)) }
             return space
         } catch {
-            showError(error.localizedDescription)
+            showError(Self.message(for: error, otherwise: "Couldn\u{2019}t create that space. Try again."))
             return nil
         }
     }
@@ -1135,7 +1141,7 @@ final class AppModel {
         guard let store, !trimmed.isEmpty else { return }
         var info = space.info
         info.name = trimmed
-        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(error.localizedDescription) }
+        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(Self.message(for: error, otherwise: "Couldn\u{2019}t update \(space.name). Try again.")) }
     }
 
     // MARK: Folders
@@ -1165,7 +1171,7 @@ final class AppModel {
             show(Toast(style: .success, message: "Made the folder \(SpaceFolder(name: folder, saveCount: 0).displayName) in \(space.name)"))
             reload()
         } catch {
-            showError(error.localizedDescription)
+            showError(Self.message(for: error, otherwise: "Couldn\u{2019}t create that folder. Try again."))
         }
     }
 
@@ -1178,7 +1184,7 @@ final class AppModel {
             }
             reload()
         } catch {
-            showError(error.localizedDescription)
+            showError(Self.message(for: error, otherwise: "Couldn\u{2019}t rename \(folder.displayName). Try again."))
         }
     }
 
@@ -1194,7 +1200,7 @@ final class AppModel {
             show(Toast(style: .success, message: "Moved the folder \(folder.displayName) to the Trash"))
             reload()
         } catch {
-            showError(error.localizedDescription)
+            showError("Couldn\u{2019}t move \(folder.displayName) to the Trash. Use Show in Finder to delete it there.")
         }
     }
 
@@ -1206,14 +1212,14 @@ final class AppModel {
         guard let store else { return }
         var info = space.info
         info.colour = colour
-        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(error.localizedDescription) }
+        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(Self.message(for: error, otherwise: "Couldn\u{2019}t update \(space.name). Try again.")) }
     }
 
     func togglePin(_ space: Space) {
         guard let store else { return }
         var info = space.info
         info.pinned.toggle()
-        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(error.localizedDescription) }
+        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(Self.message(for: error, otherwise: "Couldn\u{2019}t update \(space.name). Try again.")) }
     }
 
     func showInFinder(_ space: Space) {
@@ -1233,7 +1239,7 @@ final class AppModel {
             show(Toast(style: .success, message: "Moved \(space.name) to the Trash"))
             reload()
         } catch {
-            showError(error.localizedDescription)
+            showError("Couldn\u{2019}t move \(space.name) to the Trash. Use Show in Finder to delete it there.")
         }
     }
 
@@ -1252,7 +1258,7 @@ final class AppModel {
         if case .library(.folder(let folder, _)) = route, let space = space(folder) { return space }
         if let first = snapshot.spaces.first { return first }
         if askIfNone {
-            show(Toast(style: .info, message: "Make a space first, then add your files to it"))
+            show(Toast(style: .info, message: "Create a space first. Your saves will go into it."))
             dialog = .newSpace
         }
         return nil
@@ -1277,11 +1283,11 @@ final class AppModel {
                 dialog = .trialEnded
                 break
             } catch {
-                showError("Could not save \(url.lastPathComponent): \(error.localizedDescription)")
+                showError("Couldn\u{2019}t import \(url.lastPathComponent). Check that it opens on your Mac, then try again.")
             }
         }
         if saved > 0 { show(Toast(style: .success, message: "Saved \(Formatting.plural(saved, "file")) to \(target.name)")) }
-        if skipped > 0 { show(Toast(style: .info, message: "Skipped \(Formatting.plural(skipped, "file")) that could not be read or are not images, fonts or videos")) }
+        if skipped > 0 { show(Toast(style: .info, message: "Skipped \(Formatting.plural(skipped, "file")). CreativeVault imports images, icons, fonts and videos.")) }
         reload()
     }
 
@@ -1301,7 +1307,7 @@ final class AppModel {
         var text = string.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.contains("://") { text = "https://" + text }
         guard let url = URL(string: text), let host = url.host(), url.scheme == "https" || url.scheme == "http" else {
-            showError("That doesn't look like a link.")
+            showError("That doesn\u{2019}t look like a link. Copy the address from your browser and paste it here.")
             return false
         }
         guard !licenceBlocksSaving() else { return false }
@@ -1319,7 +1325,7 @@ final class AppModel {
             dialog = .trialEnded
             return false
         } catch {
-            showError(error.localizedDescription)
+            showError(Self.message(for: error, otherwise: "Couldn\u{2019}t save that link. Try again."))
             return false
         }
     }
@@ -1331,7 +1337,7 @@ final class AppModel {
     func startCapture() {
         guard !licenceBlocksSaving() else { return }
         guard openChrome() else { return }
-        show(Toast(style: .info, message: "In \(browserName), press \(pickerShortcut) on any page to start capturing, or the key you set there"))
+        show(Toast(style: .info, message: "In \(browserName), press \(pickerShortcut) on any page to start capturing."))
     }
 
     /// The Chromium browser to capture in: the default browser when it is one, else the first
@@ -1351,7 +1357,7 @@ final class AppModel {
     func openChrome(url: URL? = nil) -> Bool {
         let workspace = NSWorkspace.shared
         guard let browser = captureBrowser, let app = workspace.urlForApplication(withBundleIdentifier: browser.bundleID) else {
-            showError("CreativeVault captures in Chrome, Arc, Brave or Edge, and none of them is installed.")
+            showError("CreativeVault saves from Chrome, Arc, Brave or Edge. Install one of them to start capturing.")
             return false
         }
         let configuration = NSWorkspace.OpenConfiguration()
@@ -1392,7 +1398,7 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(6))
                 guard let self, self.pendingLinkID == id else { return }
                 self.pendingLinkID = nil
-                self.show(Toast(style: .info, message: "That save is not in the library yet. If it is syncing from iCloud, it opens from the library once it arrives."))
+                self.show(Toast(style: .info, message: "That save hasn\u{2019}t arrived yet. If it\u{2019}s syncing from iCloud, it will appear in All saves soon."))
             }
         }
     }
@@ -1410,7 +1416,7 @@ final class AppModel {
             dialog = .trialEnded
             return true
         case .unreadable:
-            showError("Couldn\u{2019}t read your licence, try again.") { [weak self] in self?.refreshLicence() }
+            showError("Couldn\u{2019}t check your licence. Your saves are safe. Click Try again.") { [weak self] in self?.refreshLicence() }
             return true
         case .trial, .licensed:
             return false
@@ -1464,8 +1470,18 @@ final class AppModel {
     /// The toast under the pointer, which stays until the pointer leaves.
     var hoveredToast: UUID?
 
+    /// A library error's own sentence when it helps (a name taken, an unusable name, a full
+    /// disk), else `otherwise`. Never the system's text: it names files and folders in
+    /// Apple's words.
+    nonisolated static func message(for error: Error, otherwise: String) -> String {
+        switch error as? LibraryError {
+        case .spaceExists, .folderExists, .invalidName, .diskFull, .spaceNotFound, .fileTooBig: error.localizedDescription
+        default: otherwise
+        }
+    }
+
     func showError(_ message: String, retry: (() -> Void)? = nil) {
-        show(Toast(style: .error, message: message, actionTitle: retry == nil ? nil : "Retry", action: retry))
+        show(Toast(style: .error, message: message, actionTitle: retry == nil ? nil : "Try again", action: retry))
     }
 
     func dismissToast(_ id: UUID) {

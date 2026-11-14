@@ -519,9 +519,9 @@ private struct TrialCard: View {
         case .trial(_, let left):
             card(title: left == 1 ? "1 free save left" : "\(left) free saves left")
         case .trialEnded:
-            card(title: "Your free saves are used")
+            card(title: "You\u{2019}ve used your \(Licence.freeSaves) free saves")
         case .unreadable:
-            card(title: "Couldn\u{2019}t read your licence", button: "Try again") { model.refreshLicence() }
+            card(title: "Couldn\u{2019}t check your licence", button: "Try again") { model.refreshLicence() }
         }
     }
 

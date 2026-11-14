@@ -187,7 +187,7 @@ struct NativeHostTests {
         let response = try send(library.host(), ["type": "save", "save": Sample.saveObject(Sample.save(title: "Paying user"))])
         #expect(errorCode(response) == "write_failed")
         let message = (response["error"] as? [String: Any])?["message"] as? String
-        #expect(message == "Couldn\u{2019}t read your licence, try again.")
+        #expect(message == "Couldn\u{2019}t check your licence just now. Click Try again.")
         #expect(library.store().load().items.count == 13)
     }
 

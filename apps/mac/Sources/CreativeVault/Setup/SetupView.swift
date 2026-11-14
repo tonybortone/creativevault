@@ -166,7 +166,7 @@ struct SetupView: View {
                          ? "The address is on your clipboard, and the extension folder is open in the Finder."
                          : model.hasBundledExtension
                             ? "Opens \(model.browserName) and the extension folder, with the address ready to paste."
-                            : "This build has no extension inside. Build apps/extension, then package the app again.")
+                            : "This copy of CreativeVault is incomplete. Download the app again to add the extension.")
                         .textStyle(.caption).fontWeight(.regular)
                         .foregroundStyle(Theme.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -322,7 +322,7 @@ struct SetupView: View {
             try model.beginSetup(library: libraryURL)
             go(to: .chrome)
         } catch {
-            self.error = "We can\u{2019}t use this folder: \(error.localizedDescription)"
+            self.error = "This folder can\u{2019}t be used. Click Choose another folder to pick a different one."
         }
     }
 

@@ -361,7 +361,7 @@ private struct FontRow: View {
                     Button { download() } label: { Label("Download", systemImage: "arrow.down.to.line") }
                         .buttonStyle(PillButtonStyle(kind: .primary, size: .small))
                         .disabled(files.isEmpty)
-                        .help(files.isEmpty ? "The page did not let its font files be saved" : "Save the font files")
+                        .help(files.isEmpty ? "This site didn\u{2019}t allow its font files to be saved. You can still copy the CSS." : "Save the font files")
                 }
                 .opacity(hovering || focused ? 1 : 0)
             }
@@ -394,7 +394,7 @@ private struct FontRow: View {
         }
         if copied > 0 { model.show(Toast(style: .success, message: "Saved \(Formatting.plural(copied, "file"))")) }
         if !failed.isEmpty {
-            model.showError("Could not save \(failed.joined(separator: ", ")). A file with that name may already be in the folder.")
+            model.showError("Couldn\u{2019}t save \(failed.joined(separator: ", ")). A file with that name may already be there, so pick another folder.")
         }
     }
 }

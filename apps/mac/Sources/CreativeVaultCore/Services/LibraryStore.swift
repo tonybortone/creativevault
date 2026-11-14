@@ -13,15 +13,15 @@ public enum LibraryError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .notFound(let path): "We can't find the library at \(path)."
-        case .spaceNotFound(let folder): "There is no space called \(folder)."
-        case .spaceExists(let name): "A space called \(name) already exists."
-        case .invalidName(let name): "\(name) can't be used as a name."
-        case .writeFailed(let reason): "Couldn't write the save: \(reason)"
-        case .folderExists(let name): "This space already has a folder called \(name)."
-        case .fileTooBig(let name): "\(name) is larger than \(LibraryStore.maxImportBytes / 1_000_000) MB, the most that can be imported."
+        case .notFound: "Your library folder can\u{2019}t be found."
+        case .spaceNotFound: "That space is no longer in your library. It may have been moved or deleted in the Finder."
+        case .spaceExists(let name): "You already have a space called \(name). Try another name."
+        case .invalidName: "That name can\u{2019}t be used. Avoid / and :, and don\u{2019}t start it with a dot."
+        case .writeFailed: "Couldn\u{2019}t write to your library folder. Check that its drive is connected, then try again."
+        case .folderExists(let name): "This space already has a folder called \(name). Try another name."
+        case .fileTooBig(let name): "\(name) is over \(LibraryStore.maxImportBytes / (1024 * 1024)) MB, too big to import."
         case .diskFull(let needed, let free):
-            "The disk that holds your library is almost full: \(DiskSpace.text(free)) is free, and this save needs \(DiskSpace.text(needed)) plus \(DiskSpace.text(DiskSpace.saveMargin)) to spare. Free up some space, then save again."
+            "The disk with your library is almost full, \(DiskSpace.text(free)) left. Free up some space, then save again."
         }
     }
 }

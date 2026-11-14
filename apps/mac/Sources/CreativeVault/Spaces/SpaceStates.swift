@@ -153,9 +153,9 @@ struct FolderMissingView: View {
             PanelToolbar(title: "All saves")
             Spacer()
             VStack(spacing: 16) {
-                DialogIcon(symbol: "icloud.slash", tones: .orange, size: 64)
+                DialogIcon(symbol: "folder.badge.questionmark", tones: .orange, size: 64)
                     .padding(.bottom, 4)
-                Text("We can\u{2019}t find your library")
+                Text("Your library folder can\u{2019}t be found")
                     .font(.system(size: 28, weight: .bold))
                     .tracking(-0.28)
                     .foregroundStyle(Theme.textPrimary)
@@ -209,7 +209,7 @@ struct FolderMissingView: View {
             try LibraryStore(root: url).prepare()
             model.chooseLibrary(url)
         } catch {
-            model.showError(error.localizedDescription)
+            model.showError("Couldn\u{2019}t start a library in that folder. Choose one you can save to, like a folder in Documents.")
         }
     }
 }

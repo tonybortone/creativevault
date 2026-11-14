@@ -84,8 +84,7 @@ struct DiskSpaceTests {
     func diskFullMessage() {
         let message = LibraryError.diskFull(needed: 2_000_000, free: 40_000_000).localizedDescription
         #expect(message.contains("almost full"))
-        #expect(message.contains("40 MB is free"))
-        #expect(message.contains("needs 2 MB plus 100 MB to spare"))
+        #expect(message.contains("40 MB left"))
         #expect(message.contains("Free up some space, then save again."))
     }
 }
@@ -110,7 +109,7 @@ struct HostDiskSpaceTests {
         let (code, message) = error(response)
         #expect(code == "write_failed")
         #expect(message?.contains("almost full") == true)
-        #expect(message?.contains("40 MB is free") == true)
+        #expect(message?.contains("40 MB left") == true)
         #expect(library.licence.load().savesMade == 0)
         #expect(library.store().load().items.count == 13)
     }
