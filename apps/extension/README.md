@@ -100,4 +100,13 @@ The `key` in `public/manifest.json` fixes the development extension ID to `mlpep
 
 The end to end copy of the extension gets two test only permissions (`<all_urls>` and `tabs`), because a test cannot click the toolbar button to grant `activeTab`. Profiles and libraries live in the system temp folder; a failed test keeps its library and prints the path.
 
-Not covered by automated tests: the ⌃ ⇧ C shortcut (needs a real key press on the browser), the real Mac app host, and motion video recording (1.1).
+Against the real Mac app host: build it in debug from `apps/mac` and point the suite at it. The tests set `CREATIVEVAULT_LIBRARY` and `CREATIVEVAULT_SUPPORT_DIR` to the test's temp folder, so your library and licence are never touched (only debug builds keep the save counter in that folder).
+
+```bash
+(cd ../mac && swift build --product creativevault-host)
+CV_REAL_HOST="$(cd ../mac && swift build --show-bin-path)/creativevault-host" npm run test:e2e
+```
+
+Failures come from a read only space folder and a deleted space, so they work on both hosts. One test needs the mock (an app that goes away without replying) and is skipped on the real host. After each test the fixtures check that the Swift host answered.
+
+Not covered by automated tests: the ⌃ ⇧ C shortcut (needs a real key press on the browser) and motion video recording (1.1).

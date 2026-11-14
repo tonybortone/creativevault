@@ -1,10 +1,10 @@
 // The capture flows on a real page, end to end: pick, Save to, native
 // messaging to the mock host, and what lands in the library folder.
 
-import { readFileSync } from 'node:fs';
+import { chmodSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { test, expect, pngSize, readLibrary, savesSent, validateSchema } from './fixtures';
+import { test, expect, pngSize, readLibrary, realHost, savesSent, validateSchema } from './fixtures';
 
 /** Chooses a space in the open Save to picker by typing, like a keyboard user. */
 async function saveTo(page: Page, name: string) {
@@ -19,6 +19,11 @@ async function waitSaved(page: Page) {
   const card = page.getByTestId('cv-progress');
   await expect(card).toHaveAttribute('data-state', 'saved');
   return card;
+}
+
+/** A space folder the app cannot write to, so a save fails with write_failed on any host. */
+function lockSpace(library: string, folder: string, locked: boolean) {
+  chmodSync(join(library, 'spaces', folder), locked ? 0o555 : 0o755);
 }
 
 function expectValid(save: object) {
@@ -307,8 +312,8 @@ test.describe('capture', () => {
     expect(png.height).toBeGreaterThan(png.width);
   });
 
-  test('shows why a save failed and saves on Try again', async ({ page, startPicker, failSaves, library }) => {
-    failSaves('write_failed');
+  test('shows why a save failed and saves on Try again', async ({ page, startPicker, library }) => {
+    lockSpace(library, 'inspiration', true);
     await startPicker(page);
     await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
@@ -317,18 +322,20 @@ test.describe('capture', () => {
     await expect(card).toHaveAttribute('data-state', 'error');
     await expect(card).toContainText('Could not write to your library');
     expect(readLibrary(library)).toEqual([]);
-    failSaves(null);
+    lockSpace(library, 'inspiration', false);
     await card.getByRole('button', { name: 'Try again' }).click();
     await waitSaved(page);
     expect(readLibrary(library)).toHaveLength(1);
     // Try again resends the same id, which the app uses as an idempotency key.
+    // Only the mock keeps a log of what it received.
+    if (realHost) return;
     const sent = savesSent(library);
     expect(sent.map((s) => s.code)).toEqual(['write_failed', null]);
     expect(new Set(sent.map((s) => s.id)).size).toBe(1);
   });
 
-  test('Escape closes the card of a failed save', async ({ page, startPicker, failSaves }) => {
-    failSaves('write_failed');
+  test('Escape closes the card of a failed save', async ({ page, startPicker, library }) => {
+    lockSpace(library, 'inspiration', true);
     await startPicker(page);
     await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
@@ -336,23 +343,26 @@ test.describe('capture', () => {
     await expect(page.getByTestId('cv-progress')).toHaveAttribute('data-state', 'error');
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-creativevault]')).toHaveCount(0);
+    lockSpace(library, 'inspiration', false);
   });
 
-  test('picks another space when the space is gone, and keeps the save id', async ({ page, startPicker, failSaves, library }) => {
-    failSaves('no_space');
+  test('picks another space when the space is gone, and keeps the save id', async ({ page, startPicker, library }) => {
     await startPicker(page);
     await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
+    const picker = page.getByTestId('cv-space-picker');
+    await expect(picker.getByRole('option')).toHaveCount(3);
+    // The space goes away while the picker is open, as if deleted in the app.
+    rmSync(join(library, 'spaces', 'inspiration'), { recursive: true });
     await saveTo(page, 'Inspiration');
     // No dead end Try again: the picker comes back with fresh spaces.
-    const picker = page.getByTestId('cv-space-picker');
-    await expect(picker).toBeVisible();
-    failSaves(null);
+    await expect(picker.getByRole('option')).toHaveCount(2);
     await saveTo(page, 'Brand moodboard');
     await waitSaved(page);
     const items = readLibrary(library);
     expect(items).toHaveLength(1);
     expect(items[0]!.save.space).toBe('brand-moodboard');
+    if (realHost) return;
     const sent = savesSent(library);
     expect(sent.map((s) => [s.space, s.code])).toEqual([
       ['inspiration', 'no_space'],
@@ -361,15 +371,19 @@ test.describe('capture', () => {
     expect(sent[0]!.id).toBe(sent[1]!.id);
   });
 
-  test('offers no Try again when the free saves are used', async ({ page, startPicker, failSaves }) => {
-    failSaves('trial_ended');
-    await startPicker(page);
-    await page.locator('#hero h1').hover({ force: true });
-    await page.keyboard.press('Enter');
-    await saveTo(page, 'Inspiration');
-    const card = page.getByTestId('cv-progress');
-    await expect(card).toContainText('Your free saves are used');
-    await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  test.describe('with the free saves used', () => {
+    test.use({ savesMade: 20 });
+
+    test('offers no Try again when the free saves are used', async ({ page, startPicker, library }) => {
+      await startPicker(page);
+      await page.locator('#hero h1').hover({ force: true });
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      const card = page.getByTestId('cv-progress');
+      await expect(card).toContainText('Your free saves are used');
+      await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+      expect(readLibrary(library)).toEqual([]);
+    });
   });
 
   test('reads computed styles when the page CSS is on another origin', async ({ page, server, startPicker, library }) => {

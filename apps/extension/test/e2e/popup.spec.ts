@@ -1,7 +1,7 @@
 // The toolbar popup: ready, app missing, Can't capture, and the first run.
 
 import { existsSync, rmSync } from 'node:fs';
-import { test, expect, readLibrary } from './fixtures';
+import { test, expect, readLibrary, realHost } from './fixtures';
 
 test.describe('popup', () => {
   test('is ready when the app answers, and lists the one click saves', async ({ page, server, openPopup }) => {
@@ -20,6 +20,7 @@ test.describe('popup', () => {
   });
 
   test('says how to save when the app is not shown as answering', async ({ page, server, openPopup, failSaves }) => {
+    test.skip(realHost, 'Only the mock can be told to go away without replying.');
     failSaves('disconnected');
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
@@ -124,7 +125,7 @@ test.describe('first use with an empty library', () => {
   });
 
   test.describe('with one free save left', () => {
-    test.use({ freeSaves: 1 });
+    test.use({ savesMade: 19 });
 
     test('says 1 free save', async ({ page, server, openPopup }) => {
       await page.goto(`${server.origin}/landing.html`);

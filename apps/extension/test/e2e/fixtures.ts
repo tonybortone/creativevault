@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { installHost, EXTENSION_ID } from '../mock-host/install.mjs';
+import { parseSpaces, slugify } from '../mock-host/library.mjs';
 import { serveFixtures, type StaticServer } from './server';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -96,13 +97,34 @@ export function pngSize(path: string): { width: number; height: number } {
 /** Spaces the test library starts with. Test data only, never in the build. */
 export const TEST_SPACES = 'Inspiration:blue,Brand moodboard:pink,Landing pages:green';
 
+/**
+ * The Swift creativevault-host to test against instead of the mock, from
+ * CV_REAL_HOST. It runs with CREATIVEVAULT_LIBRARY and CREATIVEVAULT_SUPPORT_DIR
+ * in the test's temp folder, so the real library and licence are never touched.
+ */
+export const REAL_HOST = process.env.CV_REAL_HOST || '';
+export const realHost = REAL_HOST !== '';
+
+/** Spaces as the app writes them: spaces/<folder>/space.json. */
+function seedSpaces(library: string, spaces: string) {
+  for (const space of parseSpaces(spaces)) {
+    const dir = join(library, 'spaces', slugify(space.name) || 'space');
+    mkdirSync(dir, { recursive: true });
+    const created = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    writeFileSync(join(dir, 'space.json'), `${JSON.stringify({ name: space.name, colour: space.colour, created }, null, 2)}\n`);
+  }
+}
+
+/** The support folder: where the save counter lives (licence.json). */
+export const supportDir = (runDir: string, library: string) => (realHost ? join(runDir, 'support') : join(library, '.mock'));
+
 interface Options {
   /** Install the mock host. Off to test the "app not found" state. */
   withHost: boolean;
   /** Spaces of the test library, CV_MOCK_SPACES format. Empty for a first use. */
   spaces: string;
-  /** Free saves the mock app allows before trial_ended. */
-  freeSaves: number;
+  /** Saves already made on this Mac, as in licence.json. 20 ends the trial. */
+  savesMade: number;
   /** Mark How it works as seen, as after the first use. */
   firstRunDone: boolean;
 }
@@ -132,7 +154,7 @@ interface WorkerFixtures {
 export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
   withHost: [true, { option: true }],
   spaces: [TEST_SPACES, { option: true }],
-  freeSaves: [20, { option: true }],
+  savesMade: [0, { option: true }],
   firstRunDone: [true, { option: true }],
 
   crossServer: [
@@ -169,10 +191,16 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
     await use(dir);
   },
 
-  context: async ({ extensionPath, library, withHost, spaces, freeSaves, runDir }, use) => {
+  context: async ({ extensionPath, library, withHost, spaces, savesMade, runDir }, use, testInfo) => {
     const profile = join(runDir, 'profile');
     if (withHost) {
-      installHost({ dir: join(profile, 'NativeMessagingHosts'), library, env: { CV_MOCK_SPACES: spaces, CV_MOCK_FREE_SAVES: String(freeSaves) } });
+      seedSpaces(library, spaces);
+      const support = supportDir(runDir, library);
+      mkdirSync(support, { recursive: true });
+      if (savesMade) writeFileSync(join(support, 'licence.json'), `${JSON.stringify({ savesMade })}\n`);
+      const dir = join(profile, 'NativeMessagingHosts');
+      if (realHost) installHost({ dir, library, executable: REAL_HOST, env: { CREATIVEVAULT_LIBRARY: library, CREATIVEVAULT_SUPPORT_DIR: support } });
+      else installHost({ dir, library });
     }
     const context = await chromium.launchPersistentContext(profile, {
       channel: 'chromium',
@@ -189,6 +217,9 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
     });
     await use(context);
     await context.close();
+    // Proof that the Swift host answered, not a mock left over: it writes
+    // extension.json into the support folder on every ping.
+    if (realHost && withHost && testInfo.status !== 'skipped') expect(existsSync(join(supportDir(runDir, library), 'extension.json')), 'the Swift host answered a ping').toBe(true);
     // Profiles are large, so they go right away.
     rmSync(profile, { recursive: true, force: true });
   },
@@ -230,6 +261,8 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
 
   failSaves: async ({ library }, use) => {
     await use((code) => {
+      // Only the mock can be told to fail; tests that need it skip on the real host.
+      if (realHost) throw new Error('failSaves needs the mock host');
       const dir = join(library, '.mock');
       mkdirSync(dir, { recursive: true });
       if (code) writeFileSync(join(dir, 'fail'), code);
