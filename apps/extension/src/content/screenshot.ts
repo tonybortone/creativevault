@@ -91,7 +91,12 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
   try {
     // A fixed or sticky site header would sit over the top of the part.
     // The whole page keeps it once, in its first screen, like a visitor sees it.
-    if (!wholePage) hideFloating();
+    if (!wholePage) {
+      hideFloating();
+      // Let the page paint without them before the first capture.
+      await nextFrame();
+      await nextFrame();
+    }
     if (height <= vh) {
       const r0 = boxOf();
       // Off to a side: bring it in, centred, when the page scrolls that way.
