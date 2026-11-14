@@ -43,11 +43,13 @@ Every request has a `type`. Every reply has `ok`.
 
 ### ping
 
-Checks that the app is installed and which contract version it speaks. The extension pings before its first save.
+Checks that the app is installed and which contract version it speaks, and tells the app the extension is there. The extension pings when it is installed or updated, when Chrome starts, and before its first save, so setup sees the extension without a click on its icon.
 
 ```json
-{ "type": "ping" }
+{ "type": "ping", "shortcut": "⌃⇧C" }
 ```
+
+`shortcut` is optional: the picker shortcut set in Chrome, as Chrome shows it, left out when none is set. The app keeps it in its `extension.json` with the time it last heard from the extension, and shows it in setup and Settings. A ping without `shortcut` keeps the one the app knows. The app ignores a shortcut that is empty, over 32 characters or holds a control character. That is never an error.
 
 ```json
 { "ok": true, "version": "1", "freeSavesLeft": 7 }
@@ -82,6 +84,32 @@ A library with no spaces replies `ok` with an empty `spaces` list. No library re
 | `folder` | string | Folder name under `spaces/`. This is the value to put in `save.space` |
 | `colour` | string | Space colour: only one of the nine accent names in `packages/tokens`: `blue`, `green`, `orange`, `pink`, `purple`, `red`, `teal`, `yellow`, `indigo`. An unknown value shows as neutral |
 | `count` | integer | Number of saves in the space |
+
+### createSpace
+
+Makes a space, like New space in the app. The extension sends it from the New space row in Save to and in Found on this page.
+
+```json
+{ "type": "createSpace", "name": "Moodboard" }
+```
+
+```json
+{ "ok": true, "created": true, "space": { "name": "Moodboard", "folder": "moodboard", "colour": "pink", "count": 0 } }
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `name` (request) | string | The space name the user typed |
+| `created` | boolean | `true` when the app made the space, `false` when one with that name already existed |
+| `space` | object | The space, with the same fields as one entry of `listSpaces`. Its `folder` goes in `save.space` |
+
+Rules
+
+- `name` is trimmed first. Empty after trimming, over 100 characters (Unicode code points) or holding a control character (U+0000 to U+001F, U+007F) is `bad_request`. The name is checked before the library, so a bad name is `bad_request` even when there is no library.
+- A space with the same name, ignoring case, already exists: nothing is made, and the reply is that space with `"created": false`. The same holds when the app makes it at the same moment, so a retry or a race never makes two.
+- The folder is the name as a slug: lower case ASCII letters and digits joined by single hyphens, accents folded (`Café Über` becomes `cafe-uber`), at most 48 characters, `space` when nothing is left. `-2`, `-3` and so on are added when the folder is taken.
+- The extension never sends a colour. The app gives the first of `blue`, `pink`, `green`, `orange`, `purple`, `teal`, `yellow`, `indigo`, `red` that no space has yet, and starts the order again once all nine are used. So the reply's `colour` is always one of the nine accent names.
+- No library folder: `library_missing`. The space could not be written: `write_failed`.
 
 ### save
 
@@ -133,12 +161,39 @@ Rules
 | `video` | `motion.<ext>` | Video data URL (WebM, MP4 or QuickTime), motion saves in version 1.1 |
 
 - `fonts` only holds font files the page itself serves and allows to load: the files it loads through `@font-face`, fetched from the same origin or where CORS allows it. The extension never guesses a font URL, and leaves out a font it cannot fetch.
-- A font `name` is a plain file name: unique in the save, at most 100 characters, no `/` or `\`, not starting with `.`, ending in `.woff2`, `.woff`, `.ttf` or `.otf`. Any other name is a `bad_request`, so nothing is ever written outside the save folder.
+- A font `name` is a plain file name: unique in the save ignoring case, at most 100 characters, no `/`, `\`, `:` or control character, not starting with `.`, ending in `.woff2`, `.woff`, `.ttf` or `.otf`. Any other name is a `bad_request`, so nothing is ever written outside the save folder.
 - An SVG image is written as it is. The app shows it only as an image, never as a document, so a script inside it never runs.
 - The limits are on decoded bytes. The extension stays within them. The app replies `too_big` when the image is over 20 MB, a font is over 5 MB, there are more than 10 fonts, or all files together are over 50 MB.
 
 - `path` in the reply is relative to the library folder. The folder name follows `docs/spec.md`, section 1: date, slug, short id.
 - The app writes the save completely or not at all. A failed save leaves no folder behind.
+
+### open
+
+Opens one of the app's own links, so the extension needs no Chrome prompt and leaves no empty tab.
+
+```json
+{ "type": "open", "url": "creativevault://save/01JD8Z6Q4M3T9V2B7K5N1R8C0F" }
+```
+
+```json
+{ "ok": true }
+```
+
+`url` is exactly one of these links, character for character:
+
+| `url` | Opens |
+| --- | --- |
+| `creativevault://open` | The library |
+| `creativevault://settings` | Settings |
+| `creativevault://save/<id>` | That save. `<id>` is its ULID: 26 upper case Crockford base 32 characters, the digits and `A` to `Z` without `I`, `L`, `O` and `U` |
+
+Rules
+
+- Anything else is `bad_request`: another scheme or path, a lower case id, a query or a fragment. Nothing outside the app is ever opened.
+- The app hands the link to macOS (`NSWorkspace.open`), which starts CreativeVault when it is not running. It replies `ok` once the link is handed over and does not wait for the save to show.
+- macOS does not take the link: `write_failed`.
+- When the reply is not `ok`, the extension opens the link through Chrome instead, unless the app is not installed or this is another copy of the extension. An older app replies `bad_request` because it does not know `open`, and gets the same fallback. When the fallback fails too, the extension says "Open CreativeVault on your Mac to see it."
 
 ## Errors
 
@@ -150,12 +205,12 @@ Any request can fail with:
 
 | Code | When | What the extension shows |
 | --- | --- | --- |
-| `library_missing` | No library folder is chosen yet, or the chosen folder is missing. Returned by `listSpaces` and `save` | Open the Mac app to choose the library folder |
+| `library_missing` | No library folder is chosen yet, or the chosen folder is missing. Returned by `listSpaces`, `createSpace` and `save` | Open the Mac app to choose the library folder |
 | `no_space` | `save.space` is not a space in the library | The Save to picker again, with fresh spaces |
 | `too_big` | The decoded files are over 50 MB in total, or one is over its own limit (image 20 MB, font 5 MB, 10 fonts) | Save without the screenshot, or a smaller part |
-| `write_failed` | The save could not be written (disk full, no permission) | Try again, open the Mac app |
+| `write_failed` | The save or the space could not be written (disk full, no permission), or macOS did not take an `open` link | Try again, open the Mac app |
 | `trial_ended` | The 20 free saves are used and there is no licence. Nothing is written | Open the Mac app to buy a licence |
-| `bad_request` | A request the app cannot read (not JSON, no or unknown `type`), a `save` that breaks the schema, or a file it cannot take (a font name outside the rules, a data URL of the wrong type) | Something went wrong, try again. This is a bug on one side |
+| `bad_request` | A request the app cannot read (not JSON, no or unknown `type`), a `save` that breaks the schema, a file it cannot take (a font name outside the rules, a data URL of the wrong type), a `createSpace` name outside the rules, or an `open` link that is not one of the three | Something went wrong, try again. This is a bug on one side |
 
 `message` is plain English for logs. The extension shows its own text for each code.
 
@@ -167,6 +222,7 @@ These come from Chrome, not from the app, as `chrome.runtime.lastError`:
 | --- | --- | --- |
 | `Specified native messaging host not found.` | The app is not installed, or setup did not finish | Install or open the Mac app |
 | `Access to the specified native messaging host is forbidden.` | The extension id is not in `allowed_origins` | Reinstall from the Mac app setup |
+| The same message, in a copy of the extension whose id is not `mlpepodlbdlfobmbcnfmamochhhnohgg` | Another copy of the extension (code `other_copy`, decided in the extension) | Chrome can’t reach CreativeVault. This copy of the extension isn’t the one CreativeVault knows. Remove it and add the one from CreativeVault’s setup. |
 | `Native host has exited.` | The app crashed or closed before replying | Try again |
 | `Error when communicating with the native messaging host.` | The message was too big or the framing was wrong | Save a smaller part |
 
@@ -174,14 +230,15 @@ These come from Chrome, not from the app, as `chrome.runtime.lastError`:
 
 - `ping` returns the contract version as a string.
 - Adding an optional field keeps version `1`. Both sides ignore fields they do not know.
+- Adding a request type keeps version `1` too. An app that does not know a type replies `bad_request` ("Unknown message type …"), and the extension falls back. `createSpace`, `open` and the ping `shortcut` were added this way.
 - Removing or renaming a field, or changing what one means, bumps the version. The extension compares the version from `ping` and asks the user to update whichever side is older.
 
 ## Where each side implements it
 
 | Side | Code |
 | --- | --- |
-| Extension | `packages/core/src/messages.ts` (types and reply parsing), used by `apps/extension/src/background` |
-| Mac app | `apps/mac/Sources/CreativeVaultCore/NativeMessaging` (framing, host, manifest), run by `apps/mac/Sources/CreativeVaultHost` |
+| Extension | `packages/core/src/messages.ts` (types, reply parsing, `validSpaceName`, `appLink`, `isAppLink`), used by `apps/extension/src/background` |
+| Mac app | `apps/mac/Sources/CreativeVaultCore/NativeMessaging` (framing, host, manifest), run by `apps/mac/Sources/CreativeVaultHost`. Space names and colours in `LibraryStore.createSpace`, links in `Services/AppLink.swift` |
 | Test double | `apps/extension/test/mock-host`, a mock host the extension tests talk to |
 
 ## Open points
