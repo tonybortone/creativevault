@@ -126,7 +126,7 @@ export function YourAi() {
             role="tablist"
             aria-label="How CreativeVault works with your AI"
             onKeyDown={onKeyDown}
-            className="no-scrollbar -ml-5 flex min-w-0 flex-1 gap-4 overflow-x-auto pl-5 md:ml-0 md:w-fit md:flex-none md:gap-6 md:overflow-visible md:pl-0"
+            className="no-scrollbar -ml-5 flex min-w-0 flex-1 gap-4 overflow-x-auto pl-5 md:ml-0 md:w-fit md:flex-none md:gap-6 md:pl-0 lg:overflow-visible"
           >
             {STEPS.map((s, i) => {
               const active = i === step;
@@ -140,7 +140,7 @@ export function YourAi() {
                   aria-controls={`${base}-panel`}
                   tabIndex={active ? 0 : -1}
                   onClick={() => choose(i)}
-                  className="group flex w-[170px] shrink-0 flex-col gap-3 pb-1 text-left md:w-[260px] md:gap-4"
+                  className="group flex w-[170px] shrink-0 flex-col gap-3 pb-1 text-left md:w-[200px] md:gap-4 lg:w-[260px]"
                 >
                   <span aria-hidden="true" className="relative block h-0.5 w-full overflow-hidden rounded-[1px] bg-line-strong">
                     {active && animated ? (

@@ -168,8 +168,8 @@ export function TiltPicture() {
           <Picker />
         </span>
 
-        {/* Toast "Saved to Motion": drops in at 2.5 s and leaves at 6.2 s. Floats further in front of the window. */}
-        <span aria-hidden="true" className="pointer-events-none absolute left-[83%] top-[16%] hidden [transform:translateZ(40px)] lg:block">
+        {/* Toast "Saved to Motion": drops in at 2.5 s and leaves at 6.2 s, in front of the window. From 1280 px only: below that it would hang past the page edge. */}
+        <span aria-hidden="true" className="pointer-events-none absolute left-[83%] top-[16%] hidden [transform:translateZ(40px)] xl:block">
           <span className="intro-toast flex items-center gap-3 rounded-[14px] bg-toast py-2.5 pl-3.5 pr-2.5 shadow-[0_10px_30px_rgba(0,0,0,0.35)]">
             <CircleCheck size={18} className="text-green" strokeWidth={2} />
             <span className="type-body whitespace-nowrap text-[15px] text-fg">Saved to Motion</span>

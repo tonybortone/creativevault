@@ -320,7 +320,7 @@ export function AppWindow({ label, className }: { label: string; className?: str
   return (
     <div role="img" aria-label={label} className={cn("@container/window relative w-full", className)}>
       <div
-        className="relative w-full select-none overflow-hidden bg-black/45 font-sans"
+        className="relative w-full select-none overflow-hidden bg-black/45 font-sans in-data-[theme=light]:bg-elevated"
         style={{ "--u": "calc(100cqw / 1000)", aspectRatio: `${WINDOW.width} / ${WINDOW.height}` } as CSSProperties}
       >
         <Sidebar />
