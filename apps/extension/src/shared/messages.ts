@@ -12,6 +12,9 @@ export type PopupAction =
   | { action: 'link' }
   | { action: 'howItWorks' };
 
+/** Corner radii in CSS pixels: top left, top right, bottom right, bottom left. */
+export type Corners = [number, number, number, number];
+
 export interface Rect {
   x: number;
   y: number;
@@ -25,8 +28,9 @@ export type ToBackground =
   | { type: 'host:ping' }
   | { type: 'host:spaces' }
   | { type: 'host:save'; save: Save; files: SaveFilesPayload }
-  | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number }
-  | { type: 'shot:begin'; width: number; height: number; dpr: number }
+  | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number; radii?: Corners }
+  | { type: 'shot:begin'; width: number; height: number; dpr: number; radii?: Corners; previewHeight?: number }
+  | { type: 'image:fetch'; url: string }
   | { type: 'shot:part'; clip: Rect; destY: number; viewportWidth: number }
   | { type: 'shot:end' }
   | { type: 'shot:cancel' }
@@ -43,7 +47,7 @@ export interface ShotResult {
   ok: true;
   /** data:image/png;base64 */
   screenshot: string;
-  /** data:image/webp;base64, 600 px wide */
+  /** data:image/webp;base64, the same image at most 2400 px on the long side */
   preview: string;
   bytes: number;
   width: number;

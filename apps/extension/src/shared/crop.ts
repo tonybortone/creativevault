@@ -1,0 +1,150 @@
+// Crop and scale rules for previews. The Mac app shows every save as a card:
+// a neutral canvas with the preview inside, like an artboard. So a preview
+// is the element alone, cropped to its border box plus its box shadow, and
+// sharp: captured at the device pixel ratio, at most 2400 px on the long side.
+
+import type { Rect } from './messages';
+
+/** Longest side of preview.webp, in image pixels. */
+export const PREVIEW_MAX_SIDE = 2400;
+/** WebP quality for previews: high, they are what the user sees first. */
+export const PREVIEW_QUALITY = 0.92;
+/** Icons are vectors: render them big enough to fill a card. */
+export const ICON_MIN_SIDE = 512;
+
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** Splits a computed box-shadow list on commas outside rgb(...) and similar. */
+function splitShadows(value: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i];
+    if (c === '(') depth++;
+    else if (c === ')') depth--;
+    else if (c === ',' && depth === 0) {
+      out.push(value.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(value.slice(start));
+  return out.map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * How far the outer box shadows reach past the border box, in CSS pixels.
+ * Takes the computed value, for example "rgba(0, 0, 0, 0.1) 0px 4px 12px 0px".
+ * Each shadow reaches its blur radius plus its spread past its offset box.
+ * Inset shadows stay inside and add nothing.
+ */
+export function shadowExtents(boxShadow: string | null | undefined): Insets {
+  const out = { ...NO_INSETS };
+  if (!boxShadow || boxShadow === 'none') return out;
+  for (const shadow of splitShadows(boxShadow)) {
+    if (/\binset\b/.test(shadow)) continue;
+    const lengths = shadow
+      .replace(/[a-z-]+\([^)]*\)/gi, ' ')
+      .match(/-?\d*\.?\d+(?:px)?/g)
+      ?.map((n) => Number.parseFloat(n))
+      .filter((n) => Number.isFinite(n));
+    if (!lengths || lengths.length < 2) continue;
+    const [x = 0, y = 0, blur = 0, spread = 0] = lengths;
+    const reach = Math.max(0, blur) + spread;
+    out.left = Math.max(out.left, reach - x);
+    out.right = Math.max(out.right, reach + x);
+    out.top = Math.max(out.top, reach - y);
+    out.bottom = Math.max(out.bottom, reach + y);
+  }
+  for (const k of ['top', 'right', 'bottom', 'left'] as const) out[k] = Math.ceil(Math.max(0, out[k]));
+  return out;
+}
+
+/** The border box grown by the shadow reach. */
+export function expandRect(rect: Rect, by: Insets): Rect {
+  return { x: rect.x - by.left, y: rect.y - by.top, width: rect.width + by.left + by.right, height: rect.height + by.top + by.bottom };
+}
+
+/** True when nothing paints outside the border box. */
+export const noInsets = (i: Insets) => i.top === 0 && i.right === 0 && i.bottom === 0 && i.left === 0;
+
+/**
+ * Corner radii in CSS pixels, top left, top right, bottom right, bottom left,
+ * from computed values such as "12px", "8px 4px" (elliptical, the first is
+ * used) or "50%". Never more than half the shorter side.
+ */
+export function cornerRadii(values: [string, string, string, string], width: number, height: number): [number, number, number, number] {
+  const limit = Math.min(width, height) / 2;
+  return values.map((v) => {
+    const first = (v ?? '').trim().split(/\s+/)[0] ?? '';
+    const n = Number.parseFloat(first);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    const px = first.endsWith('%') ? (n / 100) * Math.min(width, height) : n;
+    return Math.min(px, limit);
+  }) as [number, number, number, number];
+}
+
+/** Size of a preview for an image of this size: the same, or scaled down to fit the long side. */
+export function previewSize(width: number, height: number, maxSide: number = PREVIEW_MAX_SIDE): { width: number; height: number; scale: number } {
+  const long = Math.max(width, height);
+  const scale = long > maxSide ? maxSide / long : 1;
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), scale };
+}
+
+/**
+ * Pixel size to render a vector icon at: at least twice its size on the
+ * page, at least ICON_MIN_SIDE on the long side, never more than the preview limit.
+ */
+export function iconRenderSize(width: number, height: number): { width: number; height: number } {
+  const long = Math.max(1, width, height);
+  const scale = Math.min(PREVIEW_MAX_SIDE / long, Math.max(2, ICON_MIN_SIDE / long));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+/** srcset candidates, parsed the way the HTML spec does, so URLs with commas survive. */
+export function parseSrcset(srcset: string): { url: string; descriptor: string }[] {
+  const out: { url: string; descriptor: string }[] = [];
+  let i = 0;
+  const n = srcset.length;
+  while (i < n) {
+    while (i < n && /[\s,]/.test(srcset[i]!)) i++;
+    if (i >= n) break;
+    let url = '';
+    while (i < n && !/\s/.test(srcset[i]!)) url += srcset[i++];
+    let descriptor = '';
+    if (url.endsWith(',')) url = url.replace(/,+$/, '');
+    else {
+      let depth = 0;
+      while (i < n) {
+        const c = srcset[i]!;
+        if (c === '(') depth++;
+        else if (c === ')') depth--;
+        else if (c === ',' && depth <= 0) break;
+        descriptor += c;
+        i++;
+      }
+    }
+    if (url) out.push({ url, descriptor: descriptor.trim() });
+  }
+  return out;
+}
+
+/** The best candidate in a srcset: the widest w descriptor, else the highest density. */
+export function bestSrcsetCandidate(srcset: string | null | undefined): string | null {
+  if (!srcset?.trim()) return null;
+  let best: { url: string; score: number } | null = null;
+  for (const { url, descriptor } of parseSrcset(srcset)) {
+    const m = (descriptor || '1x').match(/^(\d+(?:\.\d+)?)([wx])$/);
+    // w descriptors beat density ones: a width is a real pixel count.
+    const score = m ? (m[2] === 'w' ? 1_000_000 + Number(m[1]) : Number(m[1])) : 1;
+    if (!best || score > best.score) best = { url, score };
+  }
+  return best?.url ?? null;
+}

@@ -93,10 +93,25 @@ The `key` in `public/manifest.json` fixes the development extension ID to `mlpep
 
 `activeTab`, `scripting`, `storage`, `nativeMessaging`. No host permissions and no content scripts on every page: the extension only reads a page after the user clicks the toolbar button or presses the shortcut. A unit test keeps it that way.
 
+## Previews
+
+The Mac app shows every save as a card: a neutral canvas with the preview inside, like an artboard. So each preview is the thing alone, sharp:
+
+| Kind | `screenshot.png` | `preview.webp` |
+| --- | --- | --- |
+| Section, motion | The part at the device pixel ratio, cropped to its border box plus its box shadow. Rounded corners are transparent when there is no shadow. Never the picker outline, a hover state or a fixed site header | The same, at most 2400 px on the long side, quality 0.92 |
+| Image | The original file: the widest `srcset` candidate, at its own size up to 4096 px. An SVG file is drawn at vector size | Made from that file |
+| Icon | Rendered from its SVG at twice its size or more (512 px on the long side at least). `code/index.html` holds the SVG, with the page's colours and strokes inlined and sprites resolved | Made from that render |
+| Page | The whole page, stitched | The first screen |
+| Link | The first screen | The same |
+| Font, colours | None. The app draws these cards from the data: family, weights and usage; hex, name, role and coverage | None |
+
+When a page does not let the extension read a file (another origin without CORS, a strict CSP), the image or icon falls back to a crop of the screen. The crop and scale rules are in `src/shared/crop.ts`, with unit tests.
+
 ## Tests
 
-- Unit (Vitest, 115 tests): no sample content in the shipped source, keeping tokens out of saved URLs and attributes, emoji titles, the contract version check, core types against the JSON schema (checked with ajv), ULID, folder names, colour parsing (rgb, hsl, oklch, lab, display p3), palettes, fonts, Copy for AI, native messaging client and its errors and timeout, restricted pages, manifest and extension ID, CSS text helpers, HTML cleaning, titles, and the mock host process.
-- End to end (Playwright, 26 tests): the built extension in Chrome for Testing with the mock host installed in a fresh profile per test. Popup states (ready, app not answering, app not found, Can't capture, first run, before setup, first use with an empty library, one free save left), focus in Save to and the Found panel, no hover state while picking, no fixed header over a saved part, a new space after `no_space` with the same id, Escape on a failed save, section with code and exact 2x screenshot, keyboard picking, clicks blocked, motion timing, image and icon, stitching, Found on this page, link and whole page, write errors with Try again, trial ended, and the computed CSS fallback for blocked stylesheets. Every save.json is checked against `schema/save.schema.json`.
+- Unit (Vitest, 125 tests): crop and scale rules for previews, no sample content in the shipped source, keeping tokens out of saved URLs and attributes, emoji titles, the contract version check, core types against the JSON schema (checked with ajv), ULID, folder names, colour parsing (rgb, hsl, oklch, lab, display p3), palettes, fonts, Copy for AI, native messaging client and its errors and timeout, restricted pages, manifest and extension ID, CSS text helpers, HTML cleaning, titles, and the mock host process.
+- End to end (Playwright, 27 tests): the built extension in Chrome for Testing with the mock host installed in a fresh profile per test. Popup states (ready, app not answering, app not found, Can't capture, first run, before setup, first use with an empty library, one free save left), focus in Save to and the Found panel, no hover state while picking, no fixed header over a saved part, a new space after `no_space` with the same id, Escape on a failed save, section with code and exact 2x screenshot, keyboard picking, clicks blocked, motion timing, image and icon, stitching, Found on this page, link and whole page, write errors with Try again, trial ended, and the computed CSS fallback for blocked stylesheets. Every save.json is checked against `schema/save.schema.json`.
 
 The end to end copy of the extension gets two test only permissions (`<all_urls>` and `tabs`), because a test cannot click the toolbar button to grant `activeTab`. Profiles and libraries live in the system temp folder; a failed test keeps its library and prints the path.
 

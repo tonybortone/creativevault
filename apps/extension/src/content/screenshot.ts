@@ -1,7 +1,8 @@
 // Content side of screenshots: scrolls the part into view, hides our UI,
 // asks the background to capture, and stitches tall parts screen by screen.
 
-import type { Rect, ShotReply, ToBackground } from '../shared/messages';
+import { cornerRadii, expandRect, noInsets, shadowExtents, type Insets } from '../shared/crop';
+import type { Corners, Rect, ShotReply, ToBackground } from '../shared/messages';
 import { nextFrame, wait } from '../ui/dom';
 
 const MAX_HEIGHT = 12000; // CSS pixels; taller parts are cut at this height.
@@ -47,16 +48,35 @@ export interface ShotOptions {
  * taller parts are captured screen by screen and stitched (two captures a
  * second is Chrome's limit, so a very tall part takes a few seconds).
  */
+/**
+ * What the preview crops to: the border box plus the reach of its box
+ * shadow, and the corner radii to cut out when no shadow paints outside it.
+ */
+export function cropFor(el: Element): { pad: Insets; radii?: Corners } {
+  const cs = getComputedStyle(el);
+  const pad = shadowExtents(cs.boxShadow);
+  const r = el.getBoundingClientRect();
+  if (!noInsets(pad)) return { pad };
+  const radii = cornerRadii([cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius], r.width, r.height);
+  return { pad, radii: radii.some((v) => v > 0) ? radii : undefined };
+}
+
 export async function screenshotElement(el: Element, options: ShotOptions): Promise<ShotReply> {
   const startX = window.scrollX;
   const startY = window.scrollY;
   const vh = window.innerHeight;
   const vw = window.innerWidth;
-  const docTop = el.getBoundingClientRect().top + window.scrollY;
-  const fullHeight = el.getBoundingClientRect().height;
+  const wholePage = el === document.documentElement || el === document.body;
+  // The element alone: its border box and its shadow, nothing of the page around.
+  const { pad, radii } = wholePage ? { pad: { top: 0, right: 0, bottom: 0, left: 0 }, radii: undefined } : cropFor(el);
+  const boxOf = () => {
+    const b = el.getBoundingClientRect();
+    return expandRect({ x: b.left, y: b.top, width: b.width, height: b.height }, pad);
+  };
+  const docTop = boxOf().y + window.scrollY;
+  const fullHeight = boxOf().height;
   const height = Math.min(fullHeight, MAX_HEIGHT);
   const hidden: { el: HTMLElement; value: string; priority: string }[] = [];
-  const wholePage = el === document.documentElement || el === document.body;
   const hideFloating = () => {
     for (const f of floatingElements(el, wholePage)) {
       hidden.push({ el: f, value: f.style.getPropertyValue('visibility'), priority: f.style.getPropertyPriority('visibility') });
@@ -71,21 +91,21 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
     // The whole page keeps it once, in its first screen, like a visitor sees it.
     if (!wholePage) hideFloating();
     if (height <= vh) {
-      const r0 = el.getBoundingClientRect();
-      if (r0.top < 0 || r0.bottom > vh) {
+      const r0 = boxOf();
+      if (r0.y < 0 || r0.y + r0.height > vh) {
         scrollToY(Math.max(0, docTop - Math.max(0, (vh - height) / 2)));
         await settle();
       }
-      const r = el.getBoundingClientRect();
-      const clip = clipToViewport({ x: r.left, y: r.top, width: r.width, height: r.height }, vw, vh);
+      const clip = clipToViewport(boxOf(), vw, vh);
       options.onProgress?.(1);
-      return await send<ShotReply>({ type: 'shot:single', clip, dpr: window.devicePixelRatio, viewportWidth: vw });
+      return await send<ShotReply>({ type: 'shot:single', clip, dpr: window.devicePixelRatio, viewportWidth: vw, radii });
     }
 
-    const rect = el.getBoundingClientRect();
-    const left = Math.max(0, rect.left);
-    const width = Math.min(rect.right, vw) - left;
-    await send({ type: 'shot:begin', width, height, dpr: window.devicePixelRatio });
+    const rect = boxOf();
+    const left = Math.max(0, rect.x);
+    const width = Math.min(rect.x + rect.width, vw) - left;
+    // A whole page previews its first screen, like a visitor first sees it.
+    await send({ type: 'shot:begin', width, height, dpr: window.devicePixelRatio, radii, previewHeight: wholePage ? vh : undefined });
     stitching = true;
     let y = 0;
     let first = true;
@@ -95,10 +115,10 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       const viewTop = docTop + y - window.scrollY; // where the next slice starts in the window
       const sliceHeight = Math.min(vh - viewTop, height - y);
       if (sliceHeight <= 0) break;
-      const r = el.getBoundingClientRect();
+      const r = boxOf();
       const part = await send<{ ok: boolean; error?: string }>({
         type: 'shot:part',
-        clip: { x: Math.max(0, r.left), y: viewTop, width, height: sliceHeight },
+        clip: { x: Math.max(0, r.x), y: viewTop, width, height: sliceHeight },
         destY: y,
         viewportWidth: vw,
       });

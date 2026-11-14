@@ -87,6 +87,20 @@ export function readLibrary(library: string): SavedItem[] {
   return out.sort((a, b) => String(a.save.createdAt).localeCompare(String(b.save.createdAt)));
 }
 
+/** Width and height of a WebP file (lossy, lossless or extended). */
+export function webpSize(path: string): { width: number; height: number } {
+  const b = readFileSync(path);
+  expect(b.subarray(0, 4).toString()).toBe('RIFF');
+  expect(b.subarray(8, 12).toString()).toBe('WEBP');
+  const chunk = b.subarray(12, 16).toString();
+  if (chunk === 'VP8X') return { width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3) };
+  if (chunk === 'VP8L') {
+    const bits = b.readUInt32LE(21);
+    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+  }
+  return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
+}
+
 /** Width and height of a PNG file. */
 export function pngSize(path: string): { width: number; height: number } {
   const b = readFileSync(path);

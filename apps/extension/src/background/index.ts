@@ -7,7 +7,7 @@ import { restrictedReason } from '../shared/restricted';
 import { PICKER_COMMAND, pickerShortcut } from '../shared/shortcut';
 import { getSettings, setSettings } from '../shared/storage';
 import { NativeHost } from './native';
-import { beginStitch, cancelStitch, endStitch, singleShot, stitchPart } from './screenshot';
+import { beginStitch, cancelStitch, endStitch, fetchImage, singleShot, stitchPart } from './screenshot';
 
 const host = new NativeHost();
 
@@ -93,10 +93,10 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return host.save(message.save, message.files);
     case 'shot:single':
       if (!tab?.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
-      return singleShot(tab.windowId, message.clip, message.viewportWidth, message.dpr);
+      return singleShot(tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii);
     case 'shot:begin':
       if (!tab?.id) return Promise.resolve({ ok: false });
-      beginStitch(tab.id, message.width, message.height, message.dpr);
+      beginStitch(tab.id, message.width, message.height, message.dpr, { radii: message.radii, previewHeight: message.previewHeight });
       return Promise.resolve({ ok: true });
     case 'shot:part':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
@@ -106,6 +106,8 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return endStitch(tab.id);
     case 'shortcut:get':
       return pickerShortcut().then((shortcut) => ({ shortcut }));
+    case 'image:fetch':
+      return fetchImage(message.url);
     case 'shot:cancel':
       if (tab?.id) cancelStitch(tab.id);
       return Promise.resolve({ ok: true });

@@ -4,7 +4,7 @@
 import { chmodSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { test, expect, pngSize, readLibrary, realHost, savesSent, validateSchema } from './fixtures';
+import { test, expect, pngSize, readLibrary, realHost, savesSent, validateSchema, webpSize } from './fixtures';
 
 /** Chooses a space in the open Save to picker by typing, like a keyboard user. */
 async function saveTo(page: Page, name: string) {
@@ -159,31 +159,43 @@ test.describe('capture', () => {
     });
   });
 
-  test('saves an image and an SVG icon', async ({ page, startPicker, library }) => {
-    await startPicker(page);
-    await page.keyboard.press('3'); // Image
-    await page.locator('#photo').hover({ force: true });
-    await expect(page.getByTestId('cv-label')).toContainText('Image · 480 × 320');
-    await page.locator('#photo').click({ force: true });
-    await saveTo(page, 'Brand moodboard');
-    await waitSaved(page);
+  test('saves images and icons from the file itself, sharp', async ({ page, startPicker, library }) => {
+    const pick = async (selector: string, key: string) => {
+      await startPicker(page);
+      await page.keyboard.press(key);
+      await page.locator(selector).hover({ force: true });
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Brand moodboard');
+      await waitSaved(page);
+      await page.waitForTimeout(1600);
+    };
+    await pick('#photo', '3'); // Image, an SVG file
+    await pick('#poster', '3'); // Image, a PNG with a srcset
+    await pick('#icon-bolt', '4'); // Icon, inline SVG
 
-    await page.waitForTimeout(1600);
-    await startPicker(page);
-    await page.keyboard.press('4'); // Icon
-    await page.locator('#icon-bolt').hover({ force: true });
-    await page.keyboard.press('Enter');
-    await saveTo(page, 'Brand moodboard');
-    await waitSaved(page);
-
-    const [image, icon] = readLibrary(library);
-    expectValid(image!.save);
-    expectValid(icon!.save);
+    const [image, poster, icon] = readLibrary(library);
+    for (const item of [image!, poster!, icon!]) {
+      expectValid(item.save);
+      expect(item.files).toEqual(expect.arrayContaining(['preview.webp', 'screenshot.png']));
+    }
     expect(image!.save).toMatchObject({ kind: 'image', title: 'Mountain lake at dawn', space: 'brand-moodboard', box: { width: 480, height: 320 } });
+    // A vector image is drawn at twice its size, not cropped from the screen.
     expect(pngSize(join(image!.dir, 'screenshot.png'))).toEqual({ width: 960, height: 640 });
+    expect(webpSize(join(image!.dir, 'preview.webp'))).toEqual({ width: 960, height: 640 });
     expect(readFileSync(join(image!.dir, 'code/index.html'), 'utf8')).toMatch(/<img[^>]+src="http:\/\/127\.0\.0\.1:\d+\/images\/mountain\.svg"/);
+
+    // A raster image keeps the widest file of its srcset, 1600 px, though it shows at 320.
+    expect(poster!.save).toMatchObject({ kind: 'image', title: 'Blue poster', box: { width: 320, height: 200 } });
+    expect(pngSize(join(poster!.dir, 'screenshot.png'))).toEqual({ width: 1600, height: 1000 });
+    expect(webpSize(join(poster!.dir, 'preview.webp'))).toEqual({ width: 1600, height: 1000 });
+
+    // An icon is rendered from its SVG, big enough for a card, and saved as a standalone SVG.
     expect(icon!.save).toMatchObject({ kind: 'icon', box: { width: 24, height: 24 } });
-    expect(readFileSync(join(icon!.dir, 'code/index.html'), 'utf8')).toMatch(/^<svg[^>]*class="icon"/);
+    expect(webpSize(join(icon!.dir, 'preview.webp'))).toEqual({ width: 512, height: 512 });
+    const svg = readFileSync(join(icon!.dir, 'code/index.html'), 'utf8');
+    expect(svg).toMatch(/^<svg[^>]*class="icon"/);
+    expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(svg).toContain('stroke: rgb(94, 106, 210)');
   });
 
   test('stitches a part taller than the window', async ({ page, startPicker, library }) => {
@@ -232,6 +244,47 @@ test.describe('capture', () => {
       }, png);
       expect(pixel).toEqual([...rgb]);
     }
+  });
+
+  test('crops a part to its border box and shadow, with clear rounded corners', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/cards.html`);
+    for (const id of ['shadowed', 'rounded']) {
+      await startPicker(page);
+      await page.locator(`#${id}`).hover({ force: true });
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      await waitSaved(page);
+      await page.waitForTimeout(1600);
+    }
+    const [shadowed, rounded] = readLibrary(library);
+    // 300 by 160, plus the shadow: 12 left and right, 8 above, 16 below. At 2x.
+    expect(pngSize(join(shadowed!.dir, 'screenshot.png'))).toEqual({ width: 648, height: 368 });
+    expect(webpSize(join(shadowed!.dir, 'preview.webp'))).toEqual({ width: 648, height: 368 });
+    expect(pngSize(join(rounded!.dir, 'screenshot.png'))).toEqual({ width: 600, height: 320 });
+    const pixels = async (file: string, points: [number, number][]) => {
+      const data = readFileSync(file).toString('base64');
+      return page.evaluate(
+        async ({ data, points }) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${data}`;
+          await img.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = img.width;
+          canvas.height = img.height;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(img, 0, 0);
+          return points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]);
+        },
+        { data, points },
+      );
+    };
+    // No yellow page in the corners of the rounded part: they are transparent.
+    const [corner, centre] = await pixels(join(rounded!.dir, 'screenshot.png'), [
+      [2, 2],
+      [300, 160],
+    ]);
+    expect(corner![3]).toBe(0);
+    expect(centre).toEqual([0, 0, 255, 255]);
   });
 
   test('the Found panel is a modal dialog that keeps Tab inside', async ({ page, openPopup }) => {
@@ -285,6 +338,17 @@ test.describe('capture', () => {
     const colours = items.find((i) => i.save.kind === 'colours')!.save;
     expect(colours.colours.map((c: { hex: string }) => c.hex)).toEqual(expect.arrayContaining(['#FFFFFF', '#5E6AD2']));
     expect(server.origin).toContain('127.0.0.1');
+    // No screenshot: the app draws these cards from the data, so every field is there.
+    for (const c of colours.colours) {
+      expect(c).toEqual({ name: expect.any(String), hex: expect.stringMatching(/^#[0-9A-F]{6}$/), role: expect.any(String), coverage: expect.any(Number) });
+      expect(c.name.length).toBeGreaterThan(0);
+    }
+    expect(fonts.fonts.length).toBeGreaterThan(0);
+    for (const f of fonts.fonts) {
+      expect(f).toEqual({ family: expect.any(String), weights: expect.any(Array), usage: expect.any(String) });
+      expect(f.weights.length).toBeGreaterThan(0);
+      expect(f.weights.every((w: number) => Number.isInteger(w) && w >= 100 && w <= 1000)).toBe(true);
+    }
   });
 
   test('saves the link and the whole page from the popup', async ({ page, openPopup, library }) => {
@@ -310,6 +374,13 @@ test.describe('capture', () => {
     expect(html).not.toMatch(/<script|data-creativevault|secret-token|hidden-secret|person@example\.com/);
     const png = pngSize(join(whole!.dir, 'screenshot.png'));
     expect(png.height).toBeGreaterThan(png.width);
+    // The whole page in screenshot.png, its first screen in the preview, at most 2400 px wide.
+    const view = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+    const preview = webpSize(join(whole!.dir, 'preview.webp'));
+    expect(Math.max(preview.width, preview.height)).toBeLessThanOrEqual(2400);
+    expect(Math.abs(preview.width / preview.height - view.w / view.h)).toBeLessThan(0.02);
+    const linkPreview = webpSize(join(link!.dir, 'preview.webp'));
+    expect(Math.abs(linkPreview.width / linkPreview.height - view.w / view.h)).toBeLessThan(0.02);
   });
 
   test('shows why a save failed and saves on Try again', async ({ page, startPicker, library }) => {

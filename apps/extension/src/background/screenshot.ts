@@ -2,12 +2,23 @@
 // several captures when the element is taller than the window.
 // Chrome allows two captureVisibleTab calls per second, so calls are spaced.
 
-import type { Rect, ShotReply } from '../shared/messages';
+import { PREVIEW_QUALITY, previewSize } from '../shared/crop';
+import type { Corners, Rect, ShotReply } from '../shared/messages';
 
 const MIN_GAP_MS = 520;
-const PREVIEW_WIDTH = 600;
 /** Canvas side limit in Chrome is 32767, area limit about 268 million pixels; stay well below. */
 const MAX_SIDE = 16000;
+/** An original image is kept at most this size, so a camera photo stays far below 50 MB as PNG. */
+const MAX_ORIGINAL_SIDE = 4096;
+
+interface EncodeOptions {
+  /** Output pixels per CSS pixel. */
+  scale: number;
+  /** Rounded corners to cut out, in CSS pixels, when nothing paints outside the border box. */
+  radii?: Corners;
+  /** Only the top of the image goes into the preview: the first screen of a whole page, in CSS pixels. */
+  previewHeight?: number;
+}
 
 let lastCapture = 0;
 
@@ -28,14 +39,29 @@ async function blobToDataUrl(blob: Blob): Promise<string> {
   return `data:${blob.type};base64,${btoa(binary)}`;
 }
 
-async function encode(canvas: OffscreenCanvas): Promise<ShotReply> {
+/** Makes the corners outside the border radius transparent, so the card shows the element alone. */
+function cutCorners(canvas: OffscreenCanvas, radii: Corners, scale: number) {
+  if (!radii.some((r) => r > 0)) return;
+  const ctx = canvas.getContext('2d')!;
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.beginPath();
+  ctx.roundRect(0, 0, canvas.width, canvas.height, radii.map((r) => r * scale));
+  ctx.fill();
+  ctx.restore();
+}
+
+async function encode(canvas: OffscreenCanvas, options: EncodeOptions): Promise<ShotReply> {
+  if (options.radii) cutCorners(canvas, options.radii, options.scale);
   const png = await canvas.convertToBlob({ type: 'image/png' });
-  const scale = Math.min(1, PREVIEW_WIDTH / canvas.width);
-  const preview = new OffscreenCanvas(Math.max(1, Math.round(canvas.width * scale)), Math.max(1, Math.round(canvas.height * scale)));
+  const sourceHeight = options.previewHeight ? Math.min(canvas.height, Math.max(1, Math.round(options.previewHeight * options.scale))) : canvas.height;
+  const size = previewSize(canvas.width, sourceHeight);
+  const preview = new OffscreenCanvas(size.width, size.height);
   const pctx = preview.getContext('2d')!;
+  pctx.imageSmoothingEnabled = true;
   pctx.imageSmoothingQuality = 'high';
-  pctx.drawImage(canvas, 0, 0, preview.width, preview.height);
-  const webp = await preview.convertToBlob({ type: 'image/webp', quality: 0.82 });
+  pctx.drawImage(canvas, 0, 0, canvas.width, sourceHeight, 0, 0, size.width, size.height);
+  const webp = await preview.convertToBlob({ type: 'image/webp', quality: PREVIEW_QUALITY });
   return {
     ok: true,
     screenshot: await blobToDataUrl(png),
@@ -59,7 +85,7 @@ function clampClip(clip: Rect, bitmap: ImageBitmap, scale: number) {
   return { sx, sy, sw, sh };
 }
 
-export async function singleShot(windowId: number, clip: Rect, viewportWidth: number, dpr: number): Promise<ShotReply> {
+export async function singleShot(windowId: number, clip: Rect, viewportWidth: number, dpr: number, radii?: Corners): Promise<ShotReply> {
   try {
     const bitmap = await captureTab(windowId);
     const scale = scaleOf(bitmap, viewportWidth, dpr);
@@ -67,7 +93,7 @@ export async function singleShot(windowId: number, clip: Rect, viewportWidth: nu
     const canvas = new OffscreenCanvas(sw, sh);
     canvas.getContext('2d')!.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
     bitmap.close();
-    return encode(canvas);
+    return encode(canvas, { scale, radii });
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
@@ -79,15 +105,17 @@ interface Session {
   /** Output pixels per CSS pixel. */
   outScale: number;
   dpr: number;
+  radii?: Corners;
+  previewHeight?: number;
 }
 
 const sessions = new Map<number, Session>();
 
-export function beginStitch(tabId: number, width: number, height: number, dpr: number) {
+export function beginStitch(tabId: number, width: number, height: number, dpr: number, options: { radii?: Corners; previewHeight?: number } = {}) {
   const fit = Math.min(1, MAX_SIDE / (width * dpr), MAX_SIDE / (height * dpr));
   const outScale = dpr * fit;
   const canvas = new OffscreenCanvas(Math.max(1, Math.round(width * outScale)), Math.max(1, Math.round(height * outScale)));
-  sessions.set(tabId, { canvas, ctx: canvas.getContext('2d')!, outScale, dpr });
+  sessions.set(tabId, { canvas, ctx: canvas.getContext('2d')!, outScale, dpr, ...options });
 }
 
 export async function stitchPart(tabId: number, windowId: number, clip: Rect, destY: number, viewportWidth: number): Promise<{ ok: boolean; error?: string }> {
@@ -115,5 +143,30 @@ export async function endStitch(tabId: number): Promise<ShotReply> {
   const session = sessions.get(tabId);
   sessions.delete(tabId);
   if (!session) return { ok: false, error: 'No capture in progress' };
-  return encode(session.canvas);
+  return encode(session.canvas, { scale: session.outScale, radii: session.radii, previewHeight: session.previewHeight });
+}
+
+/**
+ * An image file from the page, at its own resolution, as screenshot and
+ * preview. Works for the page's own origin (activeTab) and for image hosts
+ * that allow cross origin reads; the caller falls back to a screenshot.
+ */
+export async function fetchImage(url: string): Promise<ShotReply> {
+  try {
+    if (!/^(https?|data):/i.test(url)) return { ok: false, error: 'Not a web image' };
+    const response = await fetch(url, { credentials: 'omit', cache: 'force-cache' });
+    if (!response.ok) return { ok: false, error: `HTTP ${response.status}` };
+    const blob = await response.blob();
+    if (!blob.type.startsWith('image/') || blob.type === 'image/svg+xml') return { ok: false, error: `Cannot decode ${blob.type || 'this file'}` };
+    const bitmap = await createImageBitmap(blob);
+    const fit = Math.min(1, MAX_ORIGINAL_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * fit)), Math.max(1, Math.round(bitmap.height * fit)));
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    return encode(canvas, { scale: 1 });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }

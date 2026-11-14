@@ -9,6 +9,7 @@ import { watchScriptedMotion } from './extract/motion';
 import { capturePage } from './extract/page';
 import { captureSection, titleFor } from './extract/section';
 import { buildColoursSave, buildFontsSave, buildImageSave, buildLinkSave, buildPageSave, buildPartSave, sendSave, type Built } from './saves';
+import { originalImageShot, svgIconShot } from './media';
 import { screenshotElement, screenshotViewport } from './screenshot';
 import { CaptureBar, type BarItem } from './ui/captureBar';
 import { FoundPanel } from './ui/foundPanel';
@@ -484,9 +485,20 @@ export class Controller {
       let built: Built;
       if (isMedia) {
         const r = el.getBoundingClientRect();
-        const html = el.tagName.toLowerCase() === 'svg' || el.tagName === 'IMG' || el.tagName === 'PICTURE' ? cleanCopy(el).clone.outerHTML : undefined;
+        let html = el.tagName.toLowerCase() === 'svg' || el.tagName === 'IMG' || el.tagName === 'PICTURE' ? cleanCopy(el).clone.outerHTML : undefined;
         card.setProgress(30);
-        const shot = await screenshotElement(el, this.shotOptions(card));
+        // The file itself when the page lets us read it: the SVG of an icon, the original of an image.
+        let shot: ShotReply | null = null;
+        if (el instanceof SVGSVGElement) {
+          const icon = await svgIconShot(el);
+          if (icon) {
+            shot = icon.shot;
+            html = icon.markup;
+          }
+        } else {
+          shot = await originalImageShot(el);
+        }
+        shot ??= await screenshotElement(el, this.shotOptions(card));
         built = buildImageSave({ kind: mode, space: space.folder, title, shot: okShot(shot), html, box: { width: r.width, height: r.height } });
       } else {
         const scripted = mode === 'motion' ? watchScriptedMotion(el) : Promise.resolve(0);
