@@ -1,0 +1,41 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="56" height="35.0933" viewBox="0 0 56 35.0933" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Preview" clip-path="url(#clip0_0_135)">
+<rect width="56" height="35.0933" fill="url(#paint0_linear_0_135)"/>
+<g id="Page" filter="url(#filter0_d_0_135)">
+<rect x="4.9" y="4.9" width="46.2" height="33.25" rx="1.75" fill="white"/>
+</g>
+<circle id="Ellipse" cx="8.05" cy="7.7" r="0.7" fill="#0A0A0A"/>
+<rect id="Shape" x="34.3" y="7.35" width="3.5" height="0.7" rx="0.35" fill="#C7C7CC"/>
+<rect id="Shape_2" x="39.2" y="7.35" width="3.5" height="0.7" rx="0.35" fill="#C7C7CC"/>
+<rect id="Shape_3" x="44.1" y="7.35" width="3.5" height="0.7" rx="0.35" fill="#C7C7CC"/>
+<rect id="Shape_4" x="8.05" y="12.95" width="26.25" height="1.925" rx="0.525" fill="#1C1C1E"/>
+<rect id="Shape_5" x="8.05" y="15.925" width="19.25" height="1.925" rx="0.525" fill="#1C1C1E"/>
+<rect id="Shape_6" x="8.05" y="19.6" width="24.5" height="1.05" rx="0.525" fill="#AEAEB2"/>
+<rect id="Shape_7" x="8.05" y="21.35" width="17.5" height="1.05" rx="0.525" fill="#AEAEB2"/>
+<rect id="Shape_8" x="8.05" y="24.85" width="10.85" height="3.15" rx="1.575" fill="#007AFF"/>
+<rect id="Shape_9" x="19.95" y="24.85" width="9.45" height="3.15" rx="1.575" fill="#E5E5EA"/>
+<rect id="Shape_10" x="36.05" y="12.25" width="12.6" height="16.8" rx="1.4" fill="url(#paint1_linear_0_135)"/>
+</g>
+<defs>
+<filter id="filter0_d_0_135" x="1.4" y="2.45" width="53.2" height="40.25" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="1.05"/>
+<feGaussianBlur stdDeviation="1.75"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.1 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_135"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_135" result="shape"/>
+</filter>
+<linearGradient id="paint0_linear_0_135" x1="4.66667" y1="2.92444" x2="30.9844" y2="44.9209" gradientUnits="userSpaceOnUse">
+<stop stop-color="#DCEBFF"/>
+<stop offset="1" stop-color="#ECE8FF"/>
+</linearGradient>
+<linearGradient id="paint1_linear_0_135" x1="37.1" y1="13.65" x2="50.54" y2="23.73" gradientUnits="userSpaceOnUse">
+<stop stop-color="#8FD3FE"/>
+<stop offset="1" stop-color="#7A78E8"/>
+</linearGradient>
+<clipPath id="clip0_0_135">
+<rect width="56" height="35.0933" fill="white"/>
+</clipPath>
+</defs>
+</svg>

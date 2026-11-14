@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Focus trap</title>
+    <style>
+      body { margin: 0; font: 16px/1.4 sans-serif; }
+      .modal { position: fixed; inset: 20% 30%; padding: 24px; background: white; box-shadow: 0 8px 40px rgba(0, 0, 0, 0.3); }
+    </style>
+  </head>
+  <body>
+    <main><h1>A page with a consent dialog</h1></main>
+    <div class="modal" role="dialog" aria-modal="true"><p>Before you continue</p><button id="trap">Reject all</button></div>
+    <script>
+      // Like many consent dialogs: focus that leaves the dialog is pulled back.
+      const trap = document.getElementById('trap');
+      document.addEventListener('focusin', (e) => {
+        if (!e.target.closest || !e.target.closest('.modal')) setTimeout(() => trap.focus(), 0);
+      }, true);
+      setInterval(() => { if (!document.activeElement || !document.activeElement.closest('.modal')) trap.focus(); }, 200);
+    </script>
+  </body>
+</html>

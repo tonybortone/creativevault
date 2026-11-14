@@ -1,0 +1,557 @@
+// The capture flows on a real page, end to end: pick, Save to, native
+// messaging to the mock host, and what lands in the library folder.
+
+import { chmodSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { test, expect, pngSize, readLibrary, realHost, savesSent, validateSchema, webpSize } from './fixtures';
+
+/** Chooses a space in the open Save to picker by typing, like a keyboard user. */
+async function saveTo(page: Page, name: string) {
+  const picker = page.getByTestId('cv-space-picker');
+  await expect(picker.getByRole('option').first()).toBeVisible();
+  await page.keyboard.type(name.slice(0, 4));
+  await expect(picker.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+}
+
+async function waitSaved(page: Page) {
+  const card = page.getByTestId('cv-progress');
+  await expect(card).toHaveAttribute('data-state', 'saved');
+  return card;
+}
+
+/** A space folder the app cannot write to, so a save fails with write_failed on any host. */
+function lockSpace(library: string, folder: string, locked: boolean) {
+  chmodSync(join(library, 'spaces', folder), locked ? 0o555 : 0o755);
+}
+
+function expectValid(save: object) {
+  const ok = validateSchema(save);
+  expect(validateSchema.errors ?? [], 'save.json follows schema/save.schema.json').toEqual([]);
+  expect(ok).toBe(true);
+}
+
+test.describe('capture', () => {
+  test.beforeEach(async ({ page, server }) => {
+    await page.goto(`${server.origin}/landing.html`);
+  });
+
+  test('picks a section with the mouse and keys, and saves its code and screenshot', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    const label = page.getByTestId('cv-label');
+    await expect(label).toContainText('Section ·');
+    // ↑ goes to the parent: the whole hero.
+    await page.keyboard.press('ArrowUp');
+    const hero = await page.locator('#hero').boundingBox();
+    await expect(label).toContainText(`${Math.round(hero!.width)} × ${Math.round(hero!.height)}`);
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    const card = await waitSaved(page);
+    await expect(card).toContainText('to Inspiration');
+    // The overlay goes away after the save.
+    await expect(page.locator('[data-creativevault]')).toHaveCount(0, { timeout: 5000 });
+
+    const [item, ...rest] = readLibrary(library);
+    expect(rest).toEqual([]);
+    expect(item!.dir).toContain(join('spaces', 'inspiration'));
+    expect(item!.files).toEqual(['code/index.html', 'code/styles.css', 'favicon.png', 'preview.webp', 'save.json', 'screenshot.png']);
+    // The site icon, a 128 px PNG drawn from the page's SVG icon.
+    expect(item!.save.source.favicon).toBe('favicon.png');
+    expect(pngSize(join(item!.dir, 'favicon.png'))).toEqual({ width: 128, height: 128 });
+    const save = item!.save;
+    expectValid(save);
+    expect(save).toMatchObject({
+      kind: 'section',
+      title: 'Hero: Plan and build products',
+      space: 'inspiration',
+      source: { domain: '127.0.0.1', pageTitle: 'Northwind, plan and build products' },
+      files: { screenshot: 'screenshot.png', preview: 'preview.webp', html: 'code/index.html', css: 'code/styles.css' },
+      box: { width: Math.round(hero!.width), height: Math.round(hero!.height) },
+    });
+    expect(save.fonts.map((f: { family: string }) => f.family)).toEqual(expect.arrayContaining(['Georgia', 'Inter']));
+    expect(save.colours.map((c: { hex: string }) => c.hex)).toEqual(expect.arrayContaining(['#5E6AD2']));
+
+    // Screenshot: the hero at 2x, cropped exactly.
+    const png = pngSize(join(item!.dir, 'screenshot.png'));
+    expect(Math.abs(png.width - Math.round(hero!.width * 2))).toBeLessThanOrEqual(2);
+    expect(Math.abs(png.height - Math.round(hero!.height * 2))).toBeLessThanOrEqual(2);
+    expect(readFileSync(join(item!.dir, 'preview.webp')).subarray(8, 12).toString()).toBe('WEBP');
+
+    const html = readFileSync(join(item!.dir, 'code/index.html'), 'utf8');
+    expect(html).toContain('<h1>Plan and build products</h1>');
+    expect(html).toContain('<html lang="en" data-theme="light">');
+    expect(html).not.toMatch(/<script|onclick|secret-token|csrf/);
+
+    const css = readFileSync(join(item!.dir, 'code/styles.css'), 'utf8');
+    expect(css).toContain('.hero h1');
+    expect(css).toMatch(/\.cta:hover/);
+    expect(css).toContain('@keyframes float');
+    expect(css).toContain('--brand');
+    expect(css).toContain('@media (max-width: 720px)');
+    expect(css).not.toContain('.unused-banner');
+    expect(css).not.toContain('.footer');
+  });
+
+  test('Escape stops picking and leaves the page as it was', async ({ page, startPicker }) => {
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-creativevault]')).toHaveCount(0);
+    // Clicks reach the page again: no shield is left over it.
+    await page.evaluate(() => document.getElementById('cta')!.addEventListener('click', (e) => e.preventDefault()));
+    await page.locator('#cta').click();
+  });
+
+  test('the page never enters its hover state while picking and saving', async ({ page, startPicker }) => {
+    await startPicker(page);
+    const cta = page.locator('#cta');
+    await cta.hover({ force: true });
+    await expect(page.getByTestId('cv-label')).toBeVisible();
+    expect(await cta.evaluate((el) => el.matches(':hover'))).toBe(false);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('cv-space-picker')).toBeVisible();
+    expect(await cta.evaluate((el) => el.matches(':hover'))).toBe(false);
+  });
+
+  test('the Save to field shows where focus is', async ({ page, startPicker }) => {
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Enter');
+    const picker = page.getByTestId('cv-space-picker');
+    await expect(picker.getByRole('combobox')).toBeFocused();
+    // A real label, and a clear button with a 24 px target.
+    await expect(picker.getByLabel('Save to space')).toBeFocused();
+    const clear = await picker.getByRole('button', { name: 'Clear search' }).boundingBox();
+    expect(clear!.width).toBeGreaterThanOrEqual(24);
+    expect(clear!.height).toBeGreaterThanOrEqual(24);
+    const ring = () => picker.locator('.cv-search').evaluate((el) => getComputedStyle(el).boxShadow);
+    expect(await ring()).toContain('0px 0px 0px 2px');
+    await picker.getByRole('button', { name: 'Clear search' }).focus();
+    expect(await ring()).not.toContain('0px 0px 0px 2px');
+  });
+
+  test('clicks while picking never reach the page', async ({ page, startPicker }) => {
+    await page.evaluate(() => {
+      (window as unknown as { clicks: number }).clicks = 0;
+      document.addEventListener('click', () => (window as unknown as { clicks: number }).clicks++);
+    });
+    await startPicker(page);
+    await page.locator('.card').first().click({ force: true });
+    await expect(page.getByTestId('cv-space-picker')).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { clicks: number }).clicks)).toBe(0);
+    expect(page.url()).toContain('/landing.html');
+  });
+
+  test('saves a hover animation with its timing', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await page.locator('#cta').hover({ force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    expectValid(item!.save);
+    expect(item!.save.kind).toBe('motion');
+    expect(item!.save.motion).toMatchObject({
+      duration: 240,
+      easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+      trigger: 'hover',
+      properties: expect.arrayContaining(['transform', 'box-shadow']),
+    });
+  });
+
+  test('saves images and icons from the file itself, sharp', async ({ page, startPicker, library }) => {
+    const pick = async (selector: string, key: string) => {
+      await startPicker(page);
+      await page.keyboard.press(key);
+      await page.locator(selector).hover({ force: true });
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Brand moodboard');
+      await waitSaved(page);
+      await page.waitForTimeout(1600);
+    };
+    await pick('#photo', '3'); // Image, an SVG file
+    await pick('#poster', '3'); // Image, a PNG with a srcset
+    await pick('#icon-bolt', '4'); // Icon, inline SVG
+
+    const [image, poster, icon] = readLibrary(library);
+    for (const item of [image!, poster!, icon!]) {
+      expectValid(item.save);
+      expect(item.files).toEqual(expect.arrayContaining(['preview.webp', 'screenshot.png']));
+    }
+    expect(image!.save).toMatchObject({ kind: 'image', title: 'Mountain lake at dawn', space: 'brand-moodboard', box: { width: 480, height: 320 } });
+    // A vector image is drawn at twice its size, not cropped from the screen.
+    expect(pngSize(join(image!.dir, 'screenshot.png'))).toEqual({ width: 960, height: 640 });
+    expect(webpSize(join(image!.dir, 'preview.webp'))).toEqual({ width: 960, height: 640 });
+    expect(readFileSync(join(image!.dir, 'code/index.html'), 'utf8')).toMatch(/<img[^>]+src="http:\/\/127\.0\.0\.1:\d+\/images\/mountain\.svg"/);
+
+    // A raster image keeps the widest file of its srcset, 1600 px, though it shows at 320.
+    expect(poster!.save).toMatchObject({ kind: 'image', title: 'Blue poster', box: { width: 320, height: 200 } });
+    expect(pngSize(join(poster!.dir, 'screenshot.png'))).toEqual({ width: 1600, height: 1000 });
+    expect(webpSize(join(poster!.dir, 'preview.webp'))).toEqual({ width: 1600, height: 1000 });
+
+    // An icon is rendered from its SVG, big enough for a card, and saved as a standalone SVG.
+    expect(icon!.save).toMatchObject({ kind: 'icon', box: { width: 24, height: 24 } });
+    expect(webpSize(join(icon!.dir, 'preview.webp'))).toEqual({ width: 512, height: 512 });
+    const svg = readFileSync(join(icon!.dir, 'code/index.html'), 'utf8');
+    expect(svg).toMatch(/^<svg[^>]*class="icon"/);
+    expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(svg).toContain('stroke: rgb(94, 106, 210)');
+  });
+
+  test('stitches a part taller than the window', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.locator('#tall h2').hover({ force: true });
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Landing pages');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    const box = await page.locator('#tall').boundingBox();
+    const png = pngSize(join(item!.dir, 'screenshot.png'));
+    // 2600 px is more than three windows, so this took several captures.
+    expect(Math.abs(png.height - Math.round(box!.height * 2))).toBeLessThanOrEqual(4);
+    expect(Math.abs(png.width - Math.round(box!.width * 2))).toBeLessThanOrEqual(4);
+    expect(item!.save.box.height).toBe(Math.round(box!.height));
+  });
+
+  test('a fixed site header never covers the saved part', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/fixed-header.html`);
+    for (const id of ['short', 'tall']) {
+      await startPicker(page);
+      await page.locator(`#${id}`).hover({ position: { x: 40, y: 120 }, force: true });
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      await waitSaved(page);
+      await expect(page.locator('#nav')).toBeVisible();
+    }
+    const items = readLibrary(library).sort((a, b) => a.save.box.height - b.save.box.height);
+    for (const [item, rgb] of [
+      [items[0]!, [0, 0, 255]],
+      [items[1]!, [0, 160, 0]],
+    ] as const) {
+      // The top left pixel is the section's own colour, not the red header.
+      const png = readFileSync(join(item.dir, 'screenshot.png')).toString('base64');
+      const pixel = await page.evaluate(async (data) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${data}`;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        return [...ctx.getImageData(10, 10, 1, 1).data.slice(0, 3)];
+      }, png);
+      expect(pixel).toEqual([...rgb]);
+    }
+  });
+
+  test('crops a part to its border box and shadow, centred, with clear rounded corners', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/cards.html`);
+    for (const id of ['shadowed', 'rounded', 'edge', 'big']) {
+      await startPicker(page);
+      await page.locator(`#${id}`).hover({ force: true });
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      await waitSaved(page);
+      await page.waitForTimeout(1600);
+    }
+    const [shadowed, rounded, edge, big] = readLibrary(library);
+    // 300 by 160, plus the shadow: 12 left and right, 16 above and below (the larger of 8 and 16). At 2x.
+    expect(pngSize(join(shadowed!.dir, 'screenshot.png'))).toEqual({ width: 648, height: 384 });
+    expect(webpSize(join(shadowed!.dir, 'preview.webp'))).toEqual({ width: 648, height: 384 });
+    expect(pngSize(join(rounded!.dir, 'screenshot.png'))).toEqual({ width: 600, height: 320 });
+
+    /** Pixels at points, and the box of pixels close to a colour, in a PNG from the library. */
+    const inspect = async (file: string, points: [number, number][], rgb?: [number, number, number]) => {
+      const data = readFileSync(file).toString('base64');
+      return page.evaluate(
+        async ({ data, points, rgb }) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${data}`;
+          await img.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = img.width;
+          canvas.height = img.height;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(img, 0, 0);
+          const px = ctx.getImageData(0, 0, img.width, img.height).data;
+          let box = null as null | { left: number; top: number; right: number; bottom: number };
+          if (rgb) {
+            for (let y = 0; y < img.height; y++) {
+              for (let x = 0; x < img.width; x++) {
+                const k = (y * img.width + x) * 4;
+                if (Math.abs(px[k]! - rgb[0]) + Math.abs(px[k + 1]! - rgb[1]) + Math.abs(px[k + 2]! - rgb[2]) > 12) continue;
+                box = box ? { left: Math.min(box.left, x), top: Math.min(box.top, y), right: Math.max(box.right, x), bottom: Math.max(box.bottom, y) } : { left: x, top: y, right: x, bottom: y };
+              }
+            }
+          }
+          const margins = box && { left: box.left, right: img.width - 1 - box.right, top: box.top, bottom: img.height - 1 - box.bottom };
+          return { width: img.width, height: img.height, margins, at: points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]) };
+        },
+        { data, points, rgb },
+      );
+    };
+    // No yellow page in the corners of the rounded part: they are transparent.
+    const corners = await inspect(join(rounded!.dir, 'screenshot.png'), [
+      [2, 2],
+      [300, 160],
+    ]);
+    expect(corners.at[0]![3]).toBe(0);
+    expect(corners.at[1]).toEqual([0, 0, 255, 255]);
+
+    // Centred: the same margin left and right, and above and below.
+    for (const [item, rgb] of [
+      [edge!, [255, 0, 128]],
+      [big!, [0, 160, 0]],
+      [shadowed!, [255, 255, 255]],
+    ] as const) {
+      const { margins } = await inspect(join(item.dir, 'screenshot.png'), [], [...rgb]);
+      expect(margins, item.save.title).not.toBeNull();
+      expect(Math.abs(margins!.left - margins!.right), `${item.save.title} left and right`).toBeLessThanOrEqual(2);
+      expect(Math.abs(margins!.top - margins!.bottom), `${item.save.title} top and bottom`).toBeLessThanOrEqual(2);
+    }
+    // 8 px from the right edge of the window: 8 px kept on each side, not 30 on the left only.
+    const edgeLook = await inspect(join(edge!.dir, 'screenshot.png'), [], [255, 0, 128]);
+    expect(edgeLook.margins!.left).toBeLessThanOrEqual(18);
+    // 0 40px 60px: 100 px above and below at 1x, so 200 at 2x.
+    expect(pngSize(join(big!.dir, 'screenshot.png'))).toEqual({ width: 840, height: 720 });
+
+    // The site icon: apple-touch-icon first, as a 128 px PNG, its name in source.favicon.
+    for (const item of [shadowed!, rounded!, edge!, big!]) {
+      expect(item.files).toContain('favicon.png');
+      expect(item.save.source.favicon).toBe('favicon.png');
+    }
+    expect(pngSize(join(big!.dir, 'favicon.png'))).toEqual({ width: 128, height: 128 });
+    const icon = await inspect(join(big!.dir, 'favicon.png'), [
+      [64, 4],
+      [20, 64],
+      [100, 64],
+    ]);
+    // The 1600 by 1000 poster, whole and centred: clear above, its two halves across the middle.
+    expect(icon.at[0]![3]).toBe(0);
+    expect(icon.at[1]!.slice(0, 3)).toEqual([30, 90, 200]);
+    expect(icon.at[2]!.slice(0, 3)).toEqual([225, 165, 55]);
+  });
+
+  test('picks an image under a transparent link', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/cards.html`);
+    await startPicker(page);
+    await page.keyboard.press('3'); // Image
+    await page.locator('#covered-img').hover({ force: true });
+    await expect(page.getByTestId('cv-label')).toContainText('Image · 320 × 200');
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    expect(item!.save).toMatchObject({ kind: 'image', title: 'Covered poster' });
+    expect(pngSize(join(item!.dir, 'screenshot.png'))).toEqual({ width: 800, height: 500 });
+  });
+
+  test('Save to still takes the keys when the page pulls focus back', async ({ page, server, openPopup, library }) => {
+    await page.goto(`${server.origin}/trap.html`);
+    const popup = await openPopup(page);
+    const closed = popup.waitForEvent('close');
+    await popup.locator('[data-action="link"]').click();
+    await closed;
+    await page.bringToFront();
+    const picker = page.getByTestId('cv-space-picker');
+    await expect(picker.getByRole('option').first()).toBeVisible();
+    // The page's focus trap has the focus, not our field.
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('trap');
+    await page.keyboard.type('Bran');
+    await expect(picker.getByRole('option')).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await waitSaved(page);
+    expect(readLibrary(library)[0]!.save.space).toBe('brand-moodboard');
+  });
+
+  test('the Found panel is a modal dialog that keeps Tab inside', async ({ page, openPopup }) => {
+    const popup = await openPopup(page);
+    const closed = popup.waitForEvent('close');
+    await popup.locator('[data-action="fonts"]').click();
+    await closed;
+    await page.bringToFront();
+    const panel = page.getByTestId('cv-found');
+    await expect(panel).toHaveAttribute('aria-modal', 'true');
+    await expect(page.getByTestId('cv-found-save')).toBeEnabled();
+    const inside = () =>
+      page.evaluate(() => {
+        const host = document.querySelector('[data-creativevault]');
+        return Boolean(host?.shadowRoot?.activeElement?.closest('[data-testid="cv-found"]'));
+      });
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.press(i % 7 === 6 ? 'Shift+Tab' : 'Tab');
+      expect(await inside(), `after ${i + 1} presses`).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+  });
+
+  test('saves the fonts and colours found on the page', async ({ page, server, openPopup, library }) => {
+    const popup = await openPopup(page);
+    const closed = popup.waitForEvent('close');
+    await popup.locator('[data-action="fonts"]').click();
+    await closed;
+    await page.bringToFront();
+    const panel = page.getByTestId('cv-found');
+    await expect(panel).toContainText('Found on 127.0.0.1');
+    const save = page.getByTestId('cv-found-save');
+    await expect(save).toBeEnabled();
+    await expect(save).toHaveText(/^Save \d+ fonts? and \d+ colours?$/);
+    // Turn off the first font with the keyboard.
+    await panel.locator('.cv-font-row').first().focus();
+    await page.keyboard.press('Space');
+    await expect(panel.locator('.cv-font-row').first()).toHaveAttribute('aria-checked', 'false');
+    await save.click();
+    await waitSaved(page);
+
+    const items = readLibrary(library);
+    expect(items.map((i) => i.save.kind).sort()).toEqual(['colours', 'font']);
+    for (const i of items) {
+      expectValid(i.save);
+      expect(i.files).toEqual(['favicon.png', 'save.json']);
+    }
+    const fonts = items.find((i) => i.save.kind === 'font')!.save;
+    expect(fonts.title).toBe('Fonts from 127.0.0.1');
+    const colours = items.find((i) => i.save.kind === 'colours')!.save;
+    expect(colours.colours.map((c: { hex: string }) => c.hex)).toEqual(expect.arrayContaining(['#FFFFFF', '#5E6AD2']));
+    expect(server.origin).toContain('127.0.0.1');
+    // No screenshot: the app draws these cards from the data, so every field is there.
+    for (const c of colours.colours) {
+      expect(c).toEqual({ name: expect.any(String), hex: expect.stringMatching(/^#[0-9A-F]{6}$/), role: expect.any(String), coverage: expect.any(Number) });
+      expect(c.name.length).toBeGreaterThan(0);
+    }
+    expect(fonts.fonts.length).toBeGreaterThan(0);
+    for (const f of fonts.fonts) {
+      expect(f).toEqual({ family: expect.any(String), weights: expect.any(Array), usage: expect.any(String) });
+      expect(f.weights.length).toBeGreaterThan(0);
+      expect(f.weights.every((w: number) => Number.isInteger(w) && w >= 100 && w <= 1000)).toBe(true);
+    }
+  });
+
+  test('saves the link and the whole page from the popup', async ({ page, openPopup, library }) => {
+    for (const action of ['link', 'page']) {
+      const popup = await openPopup(page);
+      const closed = popup.waitForEvent('close');
+      await popup.locator(`[data-action="${action}"]`).click();
+      await closed;
+      await page.bringToFront();
+      await saveTo(page, 'Landing pages');
+      await waitSaved(page);
+      await expect(page.locator('[data-creativevault]')).toHaveCount(0, { timeout: 5000 });
+    }
+    const [link, whole] = readLibrary(library);
+    expectValid(link!.save);
+    expectValid(whole!.save);
+    expect(link!.save).toMatchObject({ kind: 'link', title: 'Northwind, plan and build products', files: { preview: 'preview.webp' } });
+    expect(link!.files).toEqual(['favicon.png', 'preview.webp', 'save.json']);
+    expect(whole!.save.kind).toBe('page');
+    const html = readFileSync(join(whole!.dir, 'code/index.html'), 'utf8');
+    expect(html).toMatch(/^<!doctype html>\n<html/);
+    expect(html).toContain('<link rel="stylesheet" href="styles.css">');
+    expect(html).not.toMatch(/<script|data-creativevault|secret-token|hidden-secret|person@example\.com/);
+    const png = pngSize(join(whole!.dir, 'screenshot.png'));
+    expect(png.height).toBeGreaterThan(png.width);
+    // The whole page in screenshot.png, its first screen in the preview, at most 2400 px wide.
+    const view = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+    const preview = webpSize(join(whole!.dir, 'preview.webp'));
+    expect(Math.max(preview.width, preview.height)).toBeLessThanOrEqual(2400);
+    expect(Math.abs(preview.width / preview.height - view.w / view.h)).toBeLessThan(0.02);
+    // A link shows the picture the site chose for sharing (og:image), whole, not a screenshot.
+    expect(webpSize(join(link!.dir, 'preview.webp'))).toEqual({ width: 1600, height: 1000 });
+  });
+
+  test('shows why a save failed and saves on Try again', async ({ page, startPicker, library }) => {
+    lockSpace(library, 'inspiration', true);
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    const card = page.getByTestId('cv-progress');
+    await expect(card).toHaveAttribute('data-state', 'error');
+    await expect(card).toContainText('Could not write to your library');
+    expect(readLibrary(library)).toEqual([]);
+    lockSpace(library, 'inspiration', false);
+    await card.getByRole('button', { name: 'Try again' }).click();
+    await waitSaved(page);
+    expect(readLibrary(library)).toHaveLength(1);
+    // Try again resends the same id, which the app uses as an idempotency key.
+    // Only the mock keeps a log of what it received.
+    if (realHost) return;
+    const sent = savesSent(library);
+    expect(sent.map((s) => s.code)).toEqual(['write_failed', null]);
+    expect(new Set(sent.map((s) => s.id)).size).toBe(1);
+  });
+
+  test('Escape closes the card of a failed save', async ({ page, startPicker, library }) => {
+    lockSpace(library, 'inspiration', true);
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await expect(page.getByTestId('cv-progress')).toHaveAttribute('data-state', 'error');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-creativevault]')).toHaveCount(0);
+    lockSpace(library, 'inspiration', false);
+  });
+
+  test('picks another space when the space is gone, and keeps the save id', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Enter');
+    const picker = page.getByTestId('cv-space-picker');
+    await expect(picker.getByRole('option')).toHaveCount(3);
+    // The space goes away while the picker is open, as if deleted in the app.
+    rmSync(join(library, 'spaces', 'inspiration'), { recursive: true });
+    await saveTo(page, 'Inspiration');
+    // No dead end Try again: the picker comes back with fresh spaces.
+    await expect(picker.getByRole('option')).toHaveCount(2);
+    await saveTo(page, 'Brand moodboard');
+    await waitSaved(page);
+    const items = readLibrary(library);
+    expect(items).toHaveLength(1);
+    expect(items[0]!.save.space).toBe('brand-moodboard');
+    if (realHost) return;
+    const sent = savesSent(library);
+    expect(sent.map((s) => [s.space, s.code])).toEqual([
+      ['inspiration', 'no_space'],
+      ['brand-moodboard', null],
+    ]);
+    expect(sent[0]!.id).toBe(sent[1]!.id);
+  });
+
+  test.describe('with the free saves used', () => {
+    test.use({ savesMade: 20 });
+
+    test('offers no Try again when the free saves are used', async ({ page, startPicker, library }) => {
+      await startPicker(page);
+      await page.locator('#hero h1').hover({ force: true });
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      const card = page.getByTestId('cv-progress');
+      await expect(card).toContainText('Your free saves are used');
+      await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+      expect(readLibrary(library)).toEqual([]);
+    });
+  });
+
+  test('reads computed styles when the page CSS is on another origin', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/cross-origin.html`);
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    const css = readFileSync(join(item!.dir, 'code/styles.css'), 'utf8');
+    expect(css).toMatch(/mode: computed|computed/i);
+    expect(css).toMatch(/font-size: 56px/);
+    // The link keeps its look: no browser underline comes back in the copy.
+    expect(css).toMatch(/text-decoration-line: none/);
+  });
+});

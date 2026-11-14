@@ -1,0 +1,317 @@
+// A small stand in for the Mac app: writes saves into a library folder laid
+// out as in docs/spec.md section 1. Used by the end to end tests and for
+// trying the extension before the Mac app exists.
+//
+// It follows the Swift host (apps/mac/Sources/CreativeVaultCore/NativeMessaging)
+// and docs/messaging.md, so the tests see what the real app would answer:
+//
+// - ping always answers, with freeSavesLeft until a licence is active.
+// - A library folder that does not exist answers library_missing.
+// - Saves are counted for ever, like licence.json; deleting one gives nothing back.
+// - The same id in the same space answers ok with the existing folder,
+//   counts nothing, and comes before the trial check.
+// - The decoded files may be 50 MB in all.
+// - Folder names: date, slug, then the whole id in upper case.
+// - A save that breaks the schema, or a string with half an emoji, is bad_request.
+//
+// Folder rules mirror packages/core/src/folders.ts (a unit test checks they
+// give the same names), because this file runs in plain Node without a build.
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/**
+ * Reads "Name:colour,Other name" (the CV_MOCK_SPACES format) into a list.
+ * The mock never invents spaces: a library starts empty, like the real app
+ * before its setup flow, unless a test or `host:install --space` names some.
+ * @param {string | undefined} text
+ * @returns {{ name: string, colour: string }[]}
+ */
+export function parseSpaces(text) {
+  return String(text ?? '')
+    .split(',')
+    .map((part) => {
+      const [name = '', colour = ''] = part.split(':').map((s) => s.trim());
+      return { name, colour: colour || 'blue' };
+    })
+    .filter((space) => space.name !== '');
+}
+
+export const FREE_SAVES = 20;
+/** Largest save once its files are decoded, as NativeHost.maxSaveBytes. */
+export const MAX_SAVE_BYTES = 50 * 1024 * 1024;
+const TITLE_MAX = 200;
+
+/** Same as FolderNames.slug in Swift and slugify in packages/core. */
+export function slugify(text, max = 48) {
+  const folded = String(text).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  let slug = '';
+  let separated = true;
+  for (const ch of folded) {
+    if (/^[a-z0-9]$/.test(ch)) {
+      slug += ch;
+      separated = false;
+    } else if (!separated) {
+      slug += '-';
+      separated = true;
+    }
+  }
+  slug = slug.replace(/-+$/, '');
+  return slug.length > max ? slug.slice(0, max).replace(/-+$/, '') : slug;
+}
+
+export function localDate(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function saveFolderName({ title, id, createdAt }) {
+  return `${localDate(createdAt)}-${slugify(title) || 'save'}-${slugify(id, 32).toUpperCase()}`;
+}
+
+const error = (code, message) => ({ ok: false, error: { code, message } });
+
+function readJson(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** Decodes a data: URL to bytes, or returns null. */
+export function decodeDataUrl(value, mimePrefix) {
+  if (typeof value !== 'string') return null;
+  const m = value.match(/^data:([^;,]+)(;base64)?,(.*)$/s);
+  if (!m || !m[1].startsWith(mimePrefix)) return null;
+  return m[2] ? Buffer.from(m[3], 'base64') : Buffer.from(decodeURIComponent(m[3]), 'utf8');
+}
+
+/** Foundation's JSON reader refuses lone surrogates; Node's does not. */
+export function hasLoneSurrogate(value) {
+  if (typeof value === 'string') return /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(value);
+  if (Array.isArray(value)) return value.some(hasLoneSurrogate);
+  if (value && typeof value === 'object') return Object.entries(value).some(([k, v]) => hasLoneSurrogate(k) || hasLoneSurrogate(v));
+  return false;
+}
+
+/** Save.validate() in Swift: the schema rules the host checks. Returns an error reply or null. */
+function validate(save) {
+  if (!save || typeof save !== 'object' || Array.isArray(save)) return error('bad_request', 'The message has no save object.');
+  if (save.schemaVersion !== 1) return error('bad_request', 'The save does not match save.schema.json: schemaVersion.');
+  if (typeof save.id !== 'string' || !save.id.trim()) return error('bad_request', 'The save does not match save.schema.json: id.');
+  if (typeof save.title !== 'string' || [...save.title].length > TITLE_MAX) return error('bad_request', 'The title is longer than 200 characters.');
+  if (typeof save.source?.url !== 'string' || !save.source.url) return error('bad_request', 'The save has no source url.');
+  if (typeof save.source?.domain !== 'string' || !save.source.domain) return error('bad_request', 'The save has no source domain.');
+  if (typeof save.space !== 'string' || !save.space) return error('no_space', 'Pick a space to save to.');
+  for (const c of save.colours ?? []) {
+    if (!/^#[0-9A-Fa-f]{6}$/.test(c?.hex ?? '')) return error('bad_request', `${c?.hex} is not a six digit hex colour.`);
+  }
+  return null;
+}
+
+/** Same as FolderNames.isSafeComponent in Swift. */
+const safeComponent = (name) => typeof name === 'string' && name.length > 0 && name.length <= 255 && !name.startsWith('.') && !/[/:\0]/.test(name);
+
+export class MockLibrary {
+  /**
+   * @param {string} root library folder
+   * @param {{ freeSaves?: number, licensed?: boolean, supportDir?: string, now?: () => Date, spaces?: { name: string, colour?: string }[] }} [options]
+   *   spaces: created when the library folder is new. Empty by default.
+   *   supportDir: where the save counter lives, like Application Support. Defaults to <root>/.mock.
+   */
+  constructor(root, options = {}) {
+    this.root = root;
+    this.freeSaves = options.freeSaves ?? FREE_SAVES;
+    this.licensed = options.licensed ?? false;
+    this.seedSpaces = options.spaces ?? [];
+    this.now = options.now ?? (() => new Date());
+    this.mockDir = options.supportDir ?? join(root, '.mock');
+  }
+
+  get spacesDir() {
+    return join(this.root, 'spaces');
+  }
+
+  /** The library folder exists: the app's setup chose it. */
+  exists() {
+    return existsSync(this.root);
+  }
+
+  /** Like LibraryStore.prepare(): fills an existing library folder, with only the spaces it was given. */
+  ensure() {
+    if (!this.exists() || existsSync(this.spacesDir)) return;
+    mkdirSync(this.spacesDir, { recursive: true });
+    writeFileSync(join(this.root, 'library.json'), `${JSON.stringify({ version: 1, createdBy: 'creativevault-mock-host' }, null, 2)}\n`);
+    for (const space of this.seedSpaces) this.createSpace(space.name, space.colour);
+  }
+
+  createSpace(name, colour = 'blue') {
+    const base = slugify(name) || 'space';
+    let folder = base;
+    for (let n = 2; existsSync(join(this.spacesDir, folder)); n++) folder = `${base}-${n}`;
+    const dir = join(this.spacesDir, folder);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'space.json'), `${JSON.stringify({ name, colour, created: this.now().toISOString() }, null, 2)}\n`);
+    return folder;
+  }
+
+  /** A failure the tests switch on by writing an error code to .mock/fail. */
+  forcedError() {
+    const file = join(this.mockDir, 'fail');
+    const code = process.env.CV_MOCK_FAIL || (existsSync(file) ? readFileSync(file, 'utf8').trim() : '');
+    return code || null;
+  }
+
+  log(entry) {
+    // Never create the library folder just to log: a missing library must stay missing.
+    if (!existsSync(this.mockDir) && !this.exists()) return;
+    mkdirSync(this.mockDir, { recursive: true });
+    appendFileSync(join(this.mockDir, 'log.jsonl'), `${JSON.stringify({ at: this.now().toISOString(), ...entry })}\n`);
+  }
+
+  /** Saves ever made on this Mac, as licence.json savesMade. */
+  savesMade() {
+    const n = readJson(join(this.mockDir, 'licence.json'))?.savesMade;
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  }
+
+  recordSave() {
+    mkdirSync(this.mockDir, { recursive: true });
+    writeFileSync(join(this.mockDir, 'licence.json'), `${JSON.stringify({ savesMade: this.savesMade() + 1 })}\n`);
+  }
+
+  freeSavesLeft() {
+    return Math.max(0, this.freeSaves - this.savesMade());
+  }
+
+  saveFolders(space) {
+    const dir = join(this.spacesDir, space);
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && !d.name.startsWith('.') && existsSync(join(dir, d.name, 'save.json')))
+      .map((d) => d.name);
+  }
+
+  listSpaces() {
+    this.ensure();
+    return readdirSync(this.spacesDir, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+      .map((d) => {
+        const meta = readJson(join(this.spacesDir, d.name, 'space.json')) ?? {};
+        return { name: meta.name ?? d.name, folder: d.name, colour: meta.colour ?? 'blue', count: this.saveFolders(d.name).length };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** The save with this id in this space. Folder names end in the id. */
+  existingSave(id, space) {
+    const suffix = `-${slugify(id, 32).toUpperCase()}`;
+    for (const folder of this.saveFolders(space)) {
+      if (!folder.endsWith(suffix)) continue;
+      if (readJson(join(this.spacesDir, space, folder, 'save.json'))?.id === id) return `spaces/${space}/${folder}`;
+    }
+    return null;
+  }
+
+  /** Handles one request from the extension and returns the reply object. */
+  handle(request) {
+    if (!request || typeof request !== 'object' || Array.isArray(request) || hasLoneSurrogate(request)) {
+      return error('bad_request', 'The message is not a JSON object.');
+    }
+    const forced = this.forcedError();
+    switch (request.type) {
+      case 'ping': {
+        if (forced === 'disconnected') return null;
+        // Answers even before a library is chosen.
+        return this.licensed ? { ok: true, version: '1' } : { ok: true, version: '1', freeSavesLeft: this.freeSavesLeft() };
+      }
+      case 'listSpaces':
+        if (forced === 'disconnected') return null;
+        if (!this.exists()) return error('library_missing', 'No library yet. Open CreativeVault to choose where it lives.');
+        return { ok: true, spaces: this.listSpaces() };
+      case 'save':
+        if (forced && forced !== 'disconnected') return error(forced, `Forced by the mock host: ${forced}.`);
+        if (forced === 'disconnected') return null;
+        return this.write(request);
+      case undefined:
+        return error('bad_request', 'The message has no type.');
+      default:
+        return error('bad_request', `Unknown message type ${String(request.type)}.`);
+    }
+  }
+
+  write(request) {
+    const { save, files = {} } = request;
+    const invalid = validate(save);
+    if (invalid) return invalid;
+    if (!this.exists()) return error('library_missing', 'No library yet. Open CreativeVault to choose where it lives.');
+    this.ensure();
+    if (!safeComponent(save.space) || !existsSync(join(this.spacesDir, save.space))) {
+      return error('no_space', `The space ${save.space} is not in the library.`);
+    }
+    // The id is an idempotency key: a retry whose reply was lost gets the same folder.
+    const existing = this.existingSave(save.id, save.space);
+    if (existing) return { ok: true, id: save.id, path: existing };
+    if (!this.licensed && this.freeSavesLeft() <= 0) {
+      return error('trial_ended', `You've used your ${this.freeSaves} free saves. Unlock CreativeVault to keep saving.`);
+    }
+
+    const screenshot = decodeDataUrl(files.screenshot, 'image/png');
+    const preview = decodeDataUrl(files.preview, 'image/');
+    const favicon = decodeDataUrl(files.favicon, 'image/');
+    const faviconExt = { 'image/png': 'png', 'image/svg+xml': 'svg', 'image/x-icon': 'ico', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[String(files.favicon).slice(5).split(/[;,]/)[0]] ?? 'png';
+    const html = typeof files.html === 'string' ? files.html : '';
+    const css = typeof files.css === 'string' ? files.css : '';
+    const bytes = (screenshot?.length ?? 0) + (preview?.length ?? 0) + (favicon?.length ?? 0) + Buffer.byteLength(html) + Buffer.byteLength(css);
+    if (bytes > MAX_SAVE_BYTES) {
+      return error('too_big', `This save is ${Math.round(bytes / 1_000_000)} MB. The limit is ${MAX_SAVE_BYTES / 1_000_000} MB.`);
+    }
+
+    const created = new Date(save.createdAt);
+    const folder = saveFolderName({ title: save.title, id: save.id, createdAt: Number.isNaN(created.getTime()) ? this.now() : created });
+    const spaceDir = join(this.spacesDir, save.space);
+    const tmp = join(spaceDir, `.tmp-${save.id}`);
+    try {
+      rmSync(tmp, { recursive: true, force: true });
+      mkdirSync(tmp, { recursive: true });
+      const written = {};
+      if (screenshot) {
+        writeFileSync(join(tmp, 'screenshot.png'), screenshot);
+        written.screenshot = 'screenshot.png';
+      }
+      if (preview) {
+        writeFileSync(join(tmp, 'preview.webp'), preview);
+        written.preview = 'preview.webp';
+      }
+      if (html) {
+        mkdirSync(join(tmp, 'code'), { recursive: true });
+        writeFileSync(join(tmp, 'code', 'index.html'), html);
+        written.html = 'code/index.html';
+      }
+      if (css) {
+        mkdirSync(join(tmp, 'code'), { recursive: true });
+        writeFileSync(join(tmp, 'code', 'styles.css'), css);
+        written.css = 'code/styles.css';
+      }
+      // save.json lists only the files that were really written.
+      const out = { ...save };
+      // Like the Swift host: favicon.<ext> next to save.json, its name in source.favicon.
+      if (favicon) {
+        writeFileSync(join(tmp, `favicon.${faviconExt}`), favicon);
+        out.source = { ...save.source, favicon: `favicon.${faviconExt}` };
+      }
+      if (Object.keys(written).length) out.files = { ...written, ...(save.files?.fonts ? { fonts: save.files.fonts } : {}) };
+      else delete out.files;
+      writeFileSync(join(tmp, 'save.json'), `${JSON.stringify(out, null, 2)}\n`);
+      renameSync(tmp, join(spaceDir, folder));
+    } catch (e) {
+      rmSync(tmp, { recursive: true, force: true });
+      return error('write_failed', e instanceof Error ? e.message : String(e));
+    }
+    if (!this.licensed) this.recordSave();
+    return { ok: true, id: save.id, path: `spaces/${save.space}/${folder}` };
+  }
+}

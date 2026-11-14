@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Cards</title>
+    <link rel="icon" href="images/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="images/poster-1600.png" sizes="180x180" />
+    <style>
+      /* Test page only: plain colours so the test can read pixels. */
+      body { margin: 0; padding: 80px; background: rgb(250, 200, 0); font: 16px/1.4 sans-serif; }
+      .shadowed { width: 300px; height: 160px; background: rgb(255, 255, 255); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); }
+      .rounded { width: 300px; height: 160px; margin-top: 80px; background: rgb(0, 0, 255); border-radius: 24px; }
+      .edge { position: absolute; right: 8px; top: 120px; width: 200px; height: 120px; background: rgb(255, 0, 128); box-shadow: 0 0 30px rgba(0, 0, 0, 0.5); }
+      .covered { position: absolute; left: 600px; top: 80px; width: 320px; height: 200px; }
+      .covered img { display: block; width: 320px; height: 200px; }
+      .covered .cover { position: absolute; inset: 0; }
+      .big { position: absolute; left: 600px; top: 420px; width: 300px; height: 160px; background: rgb(0, 160, 0); box-shadow: 0 40px 60px rgba(0, 0, 0, 0.35); }
+    </style>
+  </head>
+  <body>
+    <div class="shadowed" id="shadowed"></div>
+    <div class="rounded" id="rounded"></div>
+    <div class="edge" id="edge"></div>
+    <div class="big" id="big"></div>
+    <div class="covered"><img id="covered-img" src="images/poster-800.png" alt="Covered poster" /><a class="cover" href="#nowhere" aria-label="Open"></a></div>
+  </body>
+</html>

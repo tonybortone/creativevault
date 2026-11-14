@@ -1,0 +1,151 @@
+// Native messaging client, the Can't capture rules and the manifest.
+
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createSave, describeHostError, MAX_REQUEST_BYTES } from '@creativevault/core';
+import { NativeHost, errorFromChrome, type Send } from '../../src/background/native';
+import { restrictedReason } from '../../src/shared/restricted';
+import { formatShortcut } from '../../src/shared/shortcut';
+
+const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../../public/manifest.json', import.meta.url)), 'utf8'));
+const save = () => createSave({ kind: 'link', title: 'Example', url: 'https://example.com', space: 'inspiration', now: new Date(0) });
+
+describe('NativeHost', () => {
+  it('sends each request to the CreativeVault host and parses the reply', async () => {
+    const calls: [string, object][] = [];
+    const send: Send = async (host, message) => {
+      calls.push([host, message]);
+      if ((message as { type: string }).type === 'ping') return { ok: true, version: '1', freeSavesLeft: 3 };
+      if ((message as { type: string }).type === 'listSpaces') return { ok: true, spaces: [{ name: 'Inspiration', folder: 'inspiration', colour: 'blue', count: 2 }] };
+      return { ok: true, id: 'X', path: 'spaces/inspiration/x' };
+    };
+    const host = new NativeHost(send);
+    expect(await host.ping()).toEqual({ ok: true, version: '1', freeSavesLeft: 3 });
+    expect(await host.listSpaces()).toMatchObject({ ok: true, spaces: [{ folder: 'inspiration', count: 2 }] });
+    expect(await host.save(save(), { html: '<p>x</p>', css: '' })).toEqual({ ok: true, id: 'X', path: 'spaces/inspiration/x' });
+    expect(calls.map(([h]) => h)).toEqual(['com.designcheer.creativevault', 'com.designcheer.creativevault', 'com.designcheer.creativevault']);
+    expect(calls[2]![1]).toMatchObject({ type: 'save', files: { html: '<p>x</p>' } });
+    expect((calls[2]![1] as { files: object }).files).not.toHaveProperty('css');
+  });
+
+  it('turns Chrome errors into contract codes', async () => {
+    const fail = (text: string): Send => async () => {
+      throw new Error(text);
+    };
+    expect(await new NativeHost(fail('Specified native messaging host not found.')).ping()).toMatchObject({ ok: false, error: { code: 'not_installed' } });
+    expect(await new NativeHost(fail('Access to the specified native messaging host is forbidden.')).ping()).toMatchObject({ ok: false, error: { code: 'not_allowed' } });
+    expect(await new NativeHost(fail('Native host has exited.')).ping()).toMatchObject({ ok: false, error: { code: 'disconnected' } });
+    expect(errorFromChrome('Error when communicating with the native messaging host.').error.code).toBe('too_big');
+  });
+
+  it('gives each Chrome error the advice from docs/messaging.md', () => {
+    const words = (text: string) => describeHostError(errorFromChrome(text).error);
+    expect(words('Specified native messaging host not found.').title).toBe('CreativeVault app not found');
+    expect(words('Access to the specified native messaging host is forbidden.').detail).toMatch(/setup/i);
+    expect(words('Native host has exited.').detail).toMatch(/try again/i);
+    expect(words('Error when communicating with the native messaging host.').detail).toMatch(/smaller part/i);
+  });
+
+  it('refuses to save when the app speaks another contract version', async () => {
+    const sent: string[] = [];
+    const host = new NativeHost(async (_h, message) => {
+      sent.push((message as { type: string }).type);
+      return (message as { type: string }).type === 'ping' ? { ok: true, version: '2' } : { ok: true, id: 'X', path: 'p' };
+    });
+    // The first save pings first, then stops: nothing is written with a mismatch.
+    expect(await host.save(save(), {})).toMatchObject({ ok: false, error: { code: 'update_extension' } });
+    expect(await host.listSpaces()).toMatchObject({ ok: false, error: { code: 'update_extension' } });
+    expect(sent).toEqual(['ping']);
+  });
+
+  it('passes app errors through', async () => {
+    const host = new NativeHost(async () => ({ ok: false, error: { code: 'trial_ended', message: 'Used up' } }));
+    expect(await host.save(save(), {})).toEqual({ ok: false, error: { code: 'trial_ended', message: 'Used up' } });
+  });
+
+  it('gives up when the app does not answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const host = new NativeHost(() => new Promise(() => {}));
+      const reply = host.ping();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await reply).toMatchObject({ ok: false, error: { code: 'timeout' } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses saves over the Chrome message limit without sending', async () => {
+    let sent = false;
+    const host = new NativeHost(async () => {
+      sent = true;
+      return {};
+    });
+    const reply = await host.save(save(), { html: 'x'.repeat(MAX_REQUEST_BYTES) });
+    expect(reply).toMatchObject({ ok: false, error: { code: 'too_big' } });
+    expect(sent).toBe(false);
+  });
+});
+
+describe('restrictedReason', () => {
+  it.each([
+    ['chrome://settings'],
+    ['chrome-extension://abc/popup.html'],
+    ['about:blank'],
+    ['view-source:https://example.com'],
+    ['https://chromewebstore.google.com/detail/x'],
+    ['https://chrome.google.com/webstore/category/extensions'],
+    ['data:text/html,hi'],
+    ['https://example.com/report.pdf'],
+    ['ftp://example.com'],
+    [undefined],
+  ])('blocks %s', (url) => {
+    expect(restrictedReason(url)).not.toBeNull();
+  });
+
+  it.each([['https://linear.app'], ['http://localhost:3000/'], ['https://example.com/pdf-guide']])('allows %s', (url) => {
+    expect(restrictedReason(url)).toBeNull();
+  });
+
+  it('asks for file access only when it is off', () => {
+    expect(restrictedReason('file:///Users/me/page.html', false)?.title).toMatch(/one more step/);
+    expect(restrictedReason('file:///Users/me/page.html', true)).toBeNull();
+  });
+
+  it('uses no dashes as punctuation in its words', () => {
+    for (const url of ['chrome://x', 'file:///a', 'https://a.com/b.pdf', undefined]) {
+      const r = restrictedReason(url)!;
+      expect(`${r.title} ${r.detail}`).not.toMatch(/\s[-–—]\s/);
+    }
+  });
+});
+
+describe('manifest', () => {
+  it('asks for the smallest set of permissions', () => {
+    expect([...manifest.permissions].sort()).toEqual(['activeTab', 'nativeMessaging', 'scripting', 'storage']);
+    expect(manifest.host_permissions).toBeUndefined();
+    expect(manifest.content_scripts).toBeUndefined();
+    expect(manifest.externally_connectable).toBeUndefined();
+  });
+
+  it('has a key that gives the fixed extension id the host allows', () => {
+    // Chrome: SHA 256 of the public key, first 16 bytes, each hex digit mapped to a..p.
+    const der = Buffer.from(manifest.key, 'base64');
+    const hex = createHash('sha256').update(der).digest('hex').slice(0, 32);
+    const id = [...hex].map((c) => String.fromCharCode('a'.charCodeAt(0) + parseInt(c, 16))).join('');
+    expect(id).toBe('mlpepodlbdlfobmbcnfmamochhhnohgg');
+  });
+
+  it('has a picker shortcut that types no character on a Mac', () => {
+    // Option shortcuts type a character on most Mac layouts (Option C is a cedilla).
+    expect(manifest.commands['start-picker'].suggested_key).toEqual({ default: 'Alt+Shift+C', mac: 'MacCtrl+Shift+C' });
+  });
+
+  it('shows the shortcut as Chrome reports it, one key at a time', () => {
+    expect(formatShortcut('⌃⇧C')).toBe('⌃ ⇧ C');
+    expect(formatShortcut('Alt+Shift+C')).toBe('Alt Shift C');
+    expect(formatShortcut('')).toBeNull();
+    expect(formatShortcut(undefined)).toBeNull();
+  });
+});

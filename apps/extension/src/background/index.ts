@@ -1,0 +1,133 @@
+// Service worker: routes messages, injects the content script on demand,
+// takes screenshots and talks to the Mac app.
+
+import { domainOf, versionMismatch } from '@creativevault/core';
+import type { PopupAction, PopupState, ToBackground, ToContent } from '../shared/messages';
+import { restrictedReason } from '../shared/restricted';
+import { PICKER_COMMAND, pickerShortcut } from '../shared/shortcut';
+import { getSettings, setSettings } from '../shared/storage';
+import { NativeHost } from './native';
+import { beginStitch, cancelStitch, endStitch, fetchFavicon, fetchImage, singleShot, stitchPart } from './screenshot';
+
+const host = new NativeHost();
+
+chrome.runtime.onInstalled.addListener(async (details) => {
+  if (details.reason === 'install') await setSettings({ firstRunDone: false });
+});
+
+async function contentReady(tabId: number): Promise<boolean> {
+  try {
+    const reply = await chrome.tabs.sendMessage(tabId, { type: 'cv:ping' } satisfies ToContent);
+    return reply?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Injects the content script once per page. Needs activeTab (popup or shortcut). */
+export async function ensureContent(tabId: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (await contentReady(tabId)) return { ok: true };
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+async function run(tabId: number, action: PopupAction) {
+  const ready = await ensureContent(tabId);
+  if (!ready.ok) return ready;
+  await chrome.tabs.sendMessage(tabId, { type: 'cv:run', ...action } satisfies ToContent);
+  if (action.action === 'howItWorks' || action.action === 'pick') await setSettings({ firstRunDone: true });
+  return { ok: true };
+}
+
+async function popupState(tabId: number): Promise<PopupState> {
+  const tab = await chrome.tabs.get(tabId);
+  const url = tab.url ?? tab.pendingUrl ?? '';
+  const fileAccess = await chrome.extension.isAllowedFileSchemeAccess();
+  const restricted = restrictedReason(url, fileAccess);
+  const [ping, settings] = await Promise.all([host.ping(), getSettings()]);
+  return {
+    tabId,
+    url,
+    domain: domainOf(url) || url,
+    favicon: tab.favIconUrl && /^(https?|data):/.test(tab.favIconUrl) ? tab.favIconUrl : null,
+    capturable: !restricted,
+    reason: restricted ? `${restricted.title}. ${restricted.detail}` : null,
+    // Tell the user to update the older side before they pick anything.
+    host: ping.ok ? (versionMismatch(ping.version) ?? ping) : ping,
+    firstRun: !settings.firstRunDone,
+  };
+}
+
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (command !== PICKER_COMMAND || !tab?.id) return;
+  if (restrictedReason(tab.url, await chrome.extension.isAllowedFileSchemeAccess())) {
+    // Show why in the popup instead of failing silently.
+    try {
+      await chrome.action.openPopup();
+    } catch {
+      // openPopup needs a focused normal window; nothing else to do.
+    }
+    return;
+  }
+  await run(tab.id, { action: 'pick', mode: 'section' });
+});
+
+function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Promise<unknown> | undefined {
+  const tab = sender.tab;
+  switch (message.type) {
+    case 'popup:state':
+      return popupState(message.tabId);
+    case 'popup:run': {
+      const { type: _t, tabId, ...action } = message;
+      return run(tabId, action as PopupAction);
+    }
+    case 'host:ping':
+      return host.ping();
+    case 'host:spaces':
+      return host.listSpaces();
+    case 'host:save':
+      return host.save(message.save, message.files);
+    case 'shot:single':
+      if (!tab?.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
+      return singleShot(tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii);
+    case 'shot:begin':
+      if (!tab?.id) return Promise.resolve({ ok: false });
+      beginStitch(tab.id, message.width, message.height, message.dpr, { radii: message.radii, previewHeight: message.previewHeight });
+      return Promise.resolve({ ok: true });
+    case 'shot:part':
+      if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
+      return stitchPart(tab.id, tab.windowId, message.clip, message.destY, message.viewportWidth);
+    case 'shot:end':
+      if (!tab?.id) return Promise.resolve({ ok: false, error: 'No tab' });
+      return endStitch(tab.id);
+    case 'shortcut:get':
+      return pickerShortcut().then((shortcut) => ({ shortcut }));
+    case 'image:fetch':
+      return fetchImage(message.url);
+    case 'favicon:fetch':
+      return fetchFavicon(message.urls);
+    case 'shot:cancel':
+      if (tab?.id) cancelStitch(tab.id);
+      return Promise.resolve({ ok: true });
+    case 'storage:firstRunDone':
+      return setSettings({ firstRunDone: true }).then(() => ({ ok: true }));
+    case 'storage:lastSpace':
+      return setSettings({ lastSpace: message.folder }).then(() => ({ ok: true }));
+    default:
+      return undefined;
+  }
+}
+
+chrome.runtime.onMessage.addListener((message: ToBackground, sender, sendResponse) => {
+  // Only our own pages and content scripts can reach this listener
+  // (no externally_connectable), but check the sender anyway.
+  if (sender.id !== chrome.runtime.id) return false;
+  const result = handle(message, sender);
+  if (!result) return false;
+  result.then(sendResponse, (e: unknown) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+  return true;
+});

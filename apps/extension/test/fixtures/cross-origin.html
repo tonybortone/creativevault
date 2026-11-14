@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Cross origin styles</title>
+    <!-- The test server swaps CROSS_ORIGIN for a second origin that sends no CORS headers,
+         so the extension cannot read these rules and falls back to computed values. -->
+    <link rel="stylesheet" href="CROSS_ORIGIN/styles/site.css" />
+  </head>
+  <body>
+    <section class="hero" id="hero">
+      <span class="badge">From another origin</span>
+      <h1>Styles we cannot read</h1>
+      <p>The sheet comes from a different origin without CORS.</p>
+      <a class="cta" href="/signup">Start building</a>
+    </section>
+  </body>
+</html>

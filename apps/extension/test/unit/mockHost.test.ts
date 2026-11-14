@@ -1,0 +1,183 @@
+// The mock native host stands in for the Mac app in the end to end tests,
+// so it gets its own tests: framing, the library it writes, and the process.
+
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createSave, saveFolderName as coreFolderName, slugify as coreSlugify } from '@creativevault/core';
+import { MessageReader, encodeMessage } from '../mock-host/framing.mjs';
+import { MockLibrary, parseSpaces, saveFolderName, slugify } from '../mock-host/library.mjs';
+import { installHost, isMockManifest, uninstallHost } from '../mock-host/install.mjs';
+
+const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+// The mock is plain JavaScript; its replies are loosely typed on purpose.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const call = (lib: MockLibrary, request: object): any => lib.handle(request);
+const temp = () => mkdtempSync(join(process.env.CV_TEST_TMP ?? tmpdir(), 'cv-unit-'));
+
+describe('framing', () => {
+  it('round trips messages split across chunks', () => {
+    const frames = Buffer.concat([encodeMessage({ type: 'ping' }), encodeMessage({ text: 'héllo ✨' })]);
+    const reader = new MessageReader();
+    const out = [...reader.push(frames.subarray(0, 3)), ...reader.push(frames.subarray(3, 20)), ...reader.push(frames.subarray(20))];
+    expect(out).toEqual([{ value: { type: 'ping' } }, { value: { text: 'héllo ✨' } }]);
+  });
+
+  it('refuses a length over the limit before reading the body', () => {
+    const reader = new MessageReader(10);
+    const value = { long: 'x'.repeat(20) };
+    expect(reader.push(encodeMessage(value))).toEqual([{ error: 'too_big', length: JSON.stringify(value).length }]);
+    expect(reader.push(Buffer.from('more'))).toEqual([]);
+  });
+});
+
+describe('mock library', () => {
+  it('names folders exactly like packages/core', () => {
+    for (const title of ['Linear hero', 'Café & Co', '', 'x'.repeat(90), 'Ünïcödé — test', 'Brand, DesignCheer']) {
+      const id = '01JD8ZQ4X8ABCDEFGHJKMNPQRS';
+      const createdAt = new Date(2026, 10, 13);
+      expect(saveFolderName({ title, id, createdAt })).toBe(coreFolderName({ title, id, createdAt }));
+      expect(slugify(title)).toBe(coreSlugify(title));
+    }
+  });
+
+  it('starts empty, like the real app before its setup flow', () => {
+    const lib = new MockLibrary(temp());
+    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 20 });
+    expect(call(lib, { type: 'listSpaces' })).toEqual({ ok: true, spaces: [] });
+    expect(parseSpaces('')).toEqual([]);
+    expect(parseSpaces(' Web:pink , Type ')).toEqual([
+      { name: 'Web', colour: 'pink' },
+      { name: 'Type', colour: 'blue' },
+    ]);
+  });
+
+  it('creates only the spaces it is given, writes saves and counts them', () => {
+    const lib = new MockLibrary(temp(), { freeSaves: 2, spaces: parseSpaces('Inspiration,Brand moodboard:pink,Landing pages:green') });
+    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 2 });
+    const spaces = call(lib, { type: 'listSpaces' });
+    expect(spaces.spaces.map((s: { folder: string }) => s.folder)).toEqual(['brand-moodboard', 'inspiration', 'landing-pages']);
+
+    const save = createSave({ kind: 'section', title: 'Hero', url: 'https://example.com', space: 'inspiration', files: { screenshot: 'screenshot.png', html: 'code/index.html', css: 'code/styles.css' } });
+    const reply = call(lib, { type: 'save', save, files: { screenshot: PNG_1PX, html: '<p>hi</p>' } });
+    expect(reply).toMatchObject({ ok: true, id: save.id });
+    const dir = join(lib.root, reply.path);
+    expect(readdirSync(dir).sort()).toEqual(['code', 'save.json', 'screenshot.png']);
+    const written = JSON.parse(readFileSync(join(dir, 'save.json'), 'utf8'));
+    // css was listed but not sent, so it is not in the files list.
+    expect(written.files).toEqual({ screenshot: 'screenshot.png', html: 'code/index.html' });
+    expect(readFileSync(join(dir, 'screenshot.png')).subarray(1, 4).toString()).toBe('PNG');
+
+    // A retry with the same id answers with the same folder.
+    expect(call(lib, { type: 'save', save, files: {} })).toEqual(reply);
+    expect(call(lib, { type: 'ping' }).freeSavesLeft).toBe(1);
+  });
+
+  it('answers with the contract error codes', () => {
+    const lib = new MockLibrary(temp(), { freeSaves: 1, spaces: [{ name: 'Inspiration' }] });
+    const save = (space = 'inspiration') => createSave({ kind: 'link', title: 'L', url: 'https://example.com', space });
+    expect(call(lib, { type: 'save', save: save('nope'), files: {} })).toMatchObject({ ok: false, error: { code: 'no_space' } });
+    expect(call(lib, { type: 'save', save: save('../escape'), files: {} })).toMatchObject({ ok: false, error: { code: 'no_space' } });
+    // 50 MB in all, as the Swift host; a 4 MB stylesheet is fine.
+    const big = 'x'.repeat(26 * 1024 * 1024);
+    expect(call(lib, { type: 'save', save: save(), files: { html: big, css: big } })).toMatchObject({ ok: false, error: { code: 'too_big' } });
+    expect(call(lib, { type: 'save', save: save(), files: {} })).toMatchObject({ ok: true });
+    expect(call(lib, { type: 'save', save: save(), files: {} })).toMatchObject({ ok: false, error: { code: 'trial_ended' } });
+    mkdirSync(lib.mockDir, { recursive: true });
+    writeFileSync(join(lib.mockDir, 'fail'), 'write_failed\n');
+    expect(call(lib, { type: 'save', save: save(), files: {} })).toMatchObject({ ok: false, error: { code: 'write_failed' } });
+    expect(call(lib, { type: 'nope' })).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    expect(call(lib, {})).toMatchObject({ ok: false, error: { code: 'bad_request', message: 'The message has no type.' } });
+  });
+
+  it('follows the Swift host: schema errors, half emoji, folder names', () => {
+    const lib = new MockLibrary(temp(), { spaces: [{ name: 'Inspiration' }] });
+    const base = createSave({ kind: 'link', title: 'Linear hero', url: 'https://linear.app', space: 'inspiration', now: new Date(2026, 10, 13, 9) });
+    expect(call(lib, { type: 'save', save: { ...base, source: { ...base.source, domain: '' } }, files: {} })).toMatchObject({ error: { code: 'bad_request' } });
+    expect(call(lib, { type: 'save', save: { ...base, title: 'x'.repeat(201) }, files: {} })).toMatchObject({ error: { code: 'bad_request' } });
+    expect(call(lib, { type: 'save', save: { ...base, title: `${'😀'.repeat(3)}\ud83d` }, files: {} })).toMatchObject({
+      error: { code: 'bad_request', message: 'The message is not a JSON object.' },
+    });
+    const reply = call(lib, { type: 'save', save: base, files: {} });
+    expect(reply.path).toBe(`spaces/inspiration/2026-11-13-linear-hero-${base.id.toUpperCase()}`);
+  });
+
+  it('counts saves ever made, and a retry with the same id counts nothing', () => {
+    const lib = new MockLibrary(temp(), { freeSaves: 2, spaces: parseSpaces('One,Two') });
+    const first = createSave({ kind: 'link', title: 'A', url: 'https://a.com', space: 'one' });
+    const reply = call(lib, { type: 'save', save: first, files: {} });
+    expect(call(lib, { type: 'save', save: first, files: {} })).toEqual(reply);
+    expect(call(lib, { type: 'ping' }).freeSavesLeft).toBe(1);
+    // Deleting the save gives nothing back.
+    rmSync(join(lib.root, reply.path), { recursive: true });
+    expect(call(lib, { type: 'ping' }).freeSavesLeft).toBe(1);
+    // The same id in another space is a new save (docs/messaging.md, open point).
+    expect(call(lib, { type: 'save', save: { ...first, space: 'two' }, files: {} })).toMatchObject({ ok: true, path: expect.stringContaining('spaces/two/') });
+    expect(call(lib, { type: 'ping' }).freeSavesLeft).toBe(0);
+    // The retry check comes before the trial check.
+    expect(call(lib, { type: 'save', save: { ...first, space: 'two' }, files: {} })).toMatchObject({ ok: true });
+    expect(call(lib, { type: 'save', save: createSave({ kind: 'link', title: 'B', url: 'https://b.com', space: 'one' }), files: {} })).toMatchObject({
+      error: { code: 'trial_ended' },
+    });
+  });
+
+  it('answers library_missing until the library folder exists, and pings anyway', () => {
+    const root = join(temp(), 'not-chosen-yet');
+    const lib = new MockLibrary(root);
+    const save = createSave({ kind: 'link', title: 'A', url: 'https://a.com', space: 'one' });
+    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 20 });
+    expect(call(lib, { type: 'listSpaces' })).toMatchObject({ ok: false, error: { code: 'library_missing' } });
+    expect(call(lib, { type: 'save', save, files: {} })).toMatchObject({ ok: false, error: { code: 'library_missing' } });
+    lib.log({ note: 'never creates the library' });
+    expect(existsSync(root)).toBe(false);
+  });
+
+  it('writes the favicon and names it in source.favicon, like the Swift host', () => {
+    const lib = new MockLibrary(temp(), { spaces: [{ name: 'One' }] });
+    const save = createSave({ kind: 'link', title: 'A', url: 'https://a.com', space: 'one' });
+    const reply = call(lib, { type: 'save', save, files: { favicon: PNG_1PX } });
+    const dir = join(lib.root, reply.path);
+    expect(readdirSync(dir).sort()).toEqual(['favicon.png', 'save.json']);
+    expect(JSON.parse(readFileSync(join(dir, 'save.json'), 'utf8')).source.favicon).toBe('favicon.png');
+  });
+
+  it('leaves out freeSavesLeft once licensed', () => {
+    expect(call(new MockLibrary(temp(), { licensed: true }), { type: 'ping' })).toEqual({ ok: true, version: '1' });
+  });
+});
+
+describe('mock host process', () => {
+  it('installs, answers one request per run like Chrome expects, and uninstalls', async () => {
+    const base = temp();
+    const dir = join(base, 'NativeMessagingHosts');
+    const { manifest, launcher } = installHost({ dir, library: join(base, 'library'), env: { CV_MOCK_SPACES: 'One,Two:pink,Three:green' } });
+    const json = JSON.parse(readFileSync(manifest, 'utf8'));
+    expect(json).toMatchObject({ name: 'com.designcheer.creativevault', type: 'stdio', path: launcher, allowed_origins: ['chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/'] });
+
+    const ask = (message: object) =>
+      new Promise<unknown[]>((resolve, reject) => {
+        const child = spawn(launcher, ['chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/']);
+        const reader = new MessageReader();
+        const replies: unknown[] = [];
+        child.stdout.on('data', (c: Buffer) => replies.push(...reader.push(c).map((m: { value?: unknown }) => m.value)));
+        child.on('error', reject);
+        child.on('exit', () => resolve(replies));
+        child.stdin.end(encodeMessage(message));
+      });
+
+    expect(await ask({ type: 'ping' })).toEqual([{ ok: true, version: '1', freeSavesLeft: 20 }]);
+    const [spaces] = (await ask({ type: 'listSpaces' })) as { spaces: unknown[] }[];
+    expect(spaces!.spaces).toHaveLength(3);
+    expect(existsSync(join(base, 'library', '.mock', 'log.jsonl'))).toBe(true);
+
+    // Never replaces a host that is not the mock.
+    writeFileSync(manifest, JSON.stringify({ name: 'com.designcheer.creativevault', description: 'The real app', path: '/Applications/x' }));
+    expect(isMockManifest(dir)).toBe(false);
+    expect(() => installHost({ dir, library: join(base, 'library') })).toThrow(/different/);
+    expect(() => uninstallHost(dir)).toThrow(/not the mock/);
+    installHost({ dir, library: join(base, 'library'), force: true });
+    uninstallHost(dir);
+    expect(existsSync(manifest)).toBe(false);
+  });
+});
