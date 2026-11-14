@@ -203,7 +203,7 @@ export function YourAi() {
             aria-labelledby={`${base}-tab-${step}`}
             tabIndex={0}
             {...stagePause}
-            className="relative flex min-h-[440px] flex-col items-center justify-center overflow-hidden rounded-[28px] border border-line bg-card px-4 py-10 md:min-h-[520px] md:rounded-[32px] md:px-12 md:py-12"
+            className="relative flex min-h-[440px] flex-col items-center justify-center overflow-hidden rounded-[28px] border border-line bg-card px-4 py-10 md:min-h-[480px] md:rounded-[32px] md:px-12 md:py-12"
           >
             <AnimatePresence mode="popLayout" initial={false}>
               <m.div

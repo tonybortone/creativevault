@@ -31,15 +31,20 @@ export function HowItWorks() {
 
       {/* Rises from 96 percent while it tips back up from 8 degrees, on the gentle spring (media reveal). */}
       <Reveal className="w-full" variant="media">
-        <div className="hidden overflow-hidden rounded-[10.5px] shadow-[0_26px_61px_rgba(0,0,0,0.2),0_1.75px_5.25px_rgba(0,0,0,0.08)] ring-[0.875px] ring-hairline md:block">
-          <Picture
+        {/* Framed like a save in the app: the bright browser shot sits on a soft panel, so it does not glare on the dark page. */}
+        <div className="hidden rounded-[28px] border border-line bg-card p-2 md:block">
+          <div className="rounded-[20px] bg-elevated/55 p-5 lg:p-8">
+            <div className="overflow-hidden rounded-[10.5px] shadow-[0_26px_61px_-12px_rgba(0,0,0,0.7),0_2px_6px_rgba(0,0,0,0.4)] ring-1 ring-line-strong">
+              <Picture
             name="shot-extension"
             alt="The CreativeVault helper open on linear.app in Chrome: pick something on the page, or save a section, motion, fonts, colours, images, the whole page or the link in one click."
             width={2240}
             height={1400}
             hasHalf
-            sizes="(min-width: 1200px) 1120px, 92vw"
-          />
+            sizes="(min-width: 1200px) 1040px, 88vw"
+              />
+            </div>
+          </div>
         </div>
         <div className="mx-auto max-w-[336px] md:hidden">
           <Picture
