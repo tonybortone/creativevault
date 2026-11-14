@@ -4,6 +4,7 @@
 import type { FontEntry, PaletteEntry } from '@creativevault/core';
 import { collectColours, collectFonts } from './collect';
 import { backdropColour, computedCss, cssHeader, loadSheets, rulesCss, type CssStats, type LoadedSheets } from './css';
+import { scrubUrl } from '@creativevault/core';
 import { ancestorsOf, buildDocument, cleanCopy } from './html';
 import { readMotion, type MotionReport } from './motion';
 
@@ -118,7 +119,8 @@ export async function captureSection(root: Element, options: { kind?: string; sh
 
   const rect = root.getBoundingClientRect();
   const title = titleFor(root, options.kind ?? 'section');
-  const source = location.href;
+  // The same scrubbing as source.url: no tokens or OAuth fragments in the code files.
+  const source = scrubUrl(location.href);
   const backdrop = `/* The page behind this part */\nbody {\n  margin: 0;\n  background-color: ${backdropColour(root)};\n}`;
 
   return {

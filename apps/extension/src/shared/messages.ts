@@ -57,6 +57,9 @@ export interface ShotResult {
 
 export type ShotReply = ShotResult | { ok: false; error: string };
 
+/** The error when the tab being saved is no longer the one in front. */
+export const TAB_LEFT = 'tab-left';
+
 /** A site icon: a 128 px PNG, or SVG text for the page to render (workers cannot decode SVG). */
 export type FaviconReply = { ok: true; png: string } | { ok: true; svg: string } | { ok: false };
 

@@ -117,6 +117,46 @@ test.describe('capture', () => {
     expect(await cta.evaluate((el) => el.matches(':hover'))).toBe(false);
   });
 
+  test('a long capture stops cleanly when the user switches tabs', async ({ page, worker, startPicker, library }) => {
+    await startPicker(page);
+    await page.locator('#tall h2').hover({ force: true });
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Landing pages');
+    // The tall part takes several captures; open another tab in the same
+    // window as soon as the stitch starts scrolling the page.
+    const startY = await page.evaluate(() => scrollY);
+    await page.waitForFunction((y) => Math.abs(scrollY - y) > 50, startY, { timeout: 20000, polling: 20 });
+    await worker.evaluate(async (url) => {
+      const tab = (await chrome.tabs.query({})).find((t) => t.url === url)!;
+      const other = await chrome.tabs.create({ windowId: tab.windowId, url: 'data:text/html,<body style="background:magenta">Another tab</body>', active: true });
+      await new Promise((r) => setTimeout(r, 2500));
+      await chrome.tabs.update(tab.id!, { active: true });
+      await chrome.tabs.remove(other.id!);
+    }, page.url());
+    const card = page.getByTestId('cv-progress');
+    await expect(card).toHaveAttribute('data-state', 'error');
+    await expect(card).toContainText('You switched tabs');
+    // Nothing was saved, so nothing from the other tab can be in a save.
+    expect(readLibrary(library)).toEqual([]);
+  });
+
+  test('a page address with a token never reaches the saved files', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/landing.html?token=s3cret&ref=mail#access_token=xyz`);
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    const files = ['save.json', 'code/index.html', 'code/styles.css'].map((f) => readFileSync(join(item!.dir, f), 'utf8'));
+    for (const [i, text] of files.entries()) {
+      expect(text, `file ${i}`).not.toContain('s3cret');
+      expect(text, `file ${i}`).not.toContain('access_token');
+    }
+    expect(files[1]).toContain('landing.html?ref=mail');
+  });
+
   test('the outline glides to a new part, and moves at once under reduced motion', async ({ page, startPicker }) => {
     await startPicker(page);
     await page.locator('#hero h1').hover({ force: true });

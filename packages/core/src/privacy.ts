@@ -6,9 +6,9 @@
 function secretParam(name: string): boolean {
   const n = name.toLowerCase();
   if (/^x-(amz|goog)-/.test(n)) return true;
-  if (/token|secret|passw|signature|session|credential/.test(n)) return true;
-  // Whole words only, so "keyword" or "codec" stay.
-  return /(^|[_.-])(key|apikey|sig|auth|code|jwt|expires|otp)$/.test(n);
+  if (/token|secret|passw|signature|session|credential|hmac/.test(n)) return true;
+  // Whole words only, so "keyword", "codec" or "statement" stay.
+  return /(^|[_.-])(key|apikey|sig|auth|code|state|jwt|expires|otp|pwd|pass|sid|ticket|nonce|email)$/.test(n);
 }
 
 /**

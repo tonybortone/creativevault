@@ -4,6 +4,34 @@
 
 import { scrubUrl, secretAttributeName, secretValue } from '@creativevault/core';
 
+/** Lazy loading attributes that hold an image or link address. */
+const LAZY_URL_ATTRS = /^(data-(src|lazy-?src|original|lazy|bg|background(-image)?|image|img|poster|href|url|full|large|hi-?res|zoom(-src)?)|longdesc)$/i;
+const LOOKS_LIKE_PATH = /^\s*((https?:)?\/\/|\/|\.\.?\/)|\.(jpe?g|png|webp|avif|gif|svg)(\?|#|$)/i;
+
+/**
+ * Hidden text the cleaner leaves out. 'page': anything that does not render
+ * (display none, visibility hidden, the hidden attribute). 'machine': only
+ * text hidden from eyes and from screen readers at once, which is there for
+ * machines (and is how instructions get planted for AI); hidden menus stay,
+ * they are part of the design.
+ */
+export type HiddenText = 'page' | 'machine';
+
+/** Hidden by the usual "visually hidden" patterns, from computed styles alone. */
+function visuallyHidden(cs: CSSStyleDeclaration): boolean {
+  if (/rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)/.test(cs.clip) || /inset\(50%\)/.test(cs.clipPath)) return true;
+  const tiny = (v: string) => parseFloat(v) <= 1;
+  return cs.position === 'absolute' && cs.overflow === 'hidden' && tiny(cs.width) && tiny(cs.height);
+}
+
+function hiddenText(el: Element, mode: HiddenText): boolean {
+  if (el === el.ownerDocument.documentElement || el === el.ownerDocument.body) return false;
+  const cs = getComputedStyle(el);
+  if (mode === 'page') return el.hasAttribute('hidden') || cs.display === 'none' || cs.visibility === 'hidden';
+  // Closed menus are often aria-hidden with display none; they stay.
+  return el.getAttribute('aria-hidden') === 'true' && visuallyHidden(cs);
+}
+
 const DROP_TAGS = new Set(['SCRIPT', 'NOSCRIPT', 'TEMPLATE', 'STYLE', 'BASE', 'META', 'OBJECT', 'EMBED', 'APPLET']);
 const URL_ATTRS = ['src', 'href', 'poster', 'action', 'formaction', 'cite', 'background', 'xlink:href', 'data'];
 const SAFE_INPUT_VALUE = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'color', 'range']);
@@ -55,9 +83,13 @@ function cleanAttributes(original: Element, clone: Element, base: string) {
       continue;
     }
     if (URL_ATTRS.includes(name)) clone.setAttribute(attr.name, absoluteUrl(attr.value, base));
-    else if (name === 'srcset' || name === 'imagesrcset') clone.setAttribute(attr.name, absoluteSrcset(attr.value, base));
+    else if (name.endsWith('srcset')) clone.setAttribute(attr.name, absoluteSrcset(attr.value, base));
     else if (name === 'style') clone.setAttribute('style', absoluteCssUrls(attr.value, base));
     else if (attr.value.trim().toLowerCase().startsWith('javascript:')) clone.setAttribute(attr.name, '#');
+    // Lazy loading and other addresses get the same scrubbing as src and href.
+    else if (name === 'ping') clone.setAttribute(attr.name, attr.value.split(/\s+/).filter(Boolean).map((u) => absoluteUrl(u, base)).join(' '));
+    else if ((LAZY_URL_ATTRS.test(name) && LOOKS_LIKE_PATH.test(attr.value)) || /^\s*(https?:)?\/\//i.test(attr.value)) clone.setAttribute(attr.name, absoluteUrl(attr.value, base));
+    else if (/url\(/i.test(attr.value)) clone.setAttribute(attr.name, absoluteCssUrls(attr.value, base));
     else if (name.startsWith('data-') && (secretAttributeName(name) || secretValue(attr.value))) clone.setAttribute(attr.name, '');
   }
 
@@ -97,7 +129,7 @@ function canvasToImage(original: HTMLCanvasElement, clone: Element): Element {
   }
 }
 
-export function cleanCopy(root: Element, base: string = document.baseURI): CleanCopy {
+export function cleanCopy(root: Element, base: string = document.baseURI, hidden: HiddenText = 'machine'): CleanCopy {
   const pairs = new Map<Element, Element>();
   let removed = 0;
 
@@ -115,6 +147,8 @@ export function cleanCopy(root: Element, base: string = document.baseURI): Clean
     if (original.tagName === 'CANVAS') clone = canvasToImage(original as HTMLCanvasElement, clone);
     pairs.set(original, clone);
     if (original.tagName === 'TEXTAREA') return clone;
+    // Hidden text stays out; the element stays, so the layout and selectors do.
+    if (hiddenText(original, hidden)) return clone;
     for (const child of original.childNodes) {
       if (child.nodeType === Node.ELEMENT_NODE) {
         const c = copy(child as Element);

@@ -2,6 +2,7 @@
 
 import { collectColours, collectFonts } from './collect';
 import { computedCss, cssHeader, loadSheets, rulesCss, type CssStats } from './css';
+import { scrubUrl } from '@creativevault/core';
 import { cleanCopy } from './html';
 import { MIN_RULE_COVERAGE } from './section';
 
@@ -16,7 +17,10 @@ export interface PageCapture {
 export async function capturePage(): Promise<PageCapture> {
   const sheets = await loadSheets();
   const root = document.documentElement;
-  const copy = cleanCopy(root);
+  // The same scrubbing as source.url: no tokens or OAuth fragments in the code files.
+  const source = scrubUrl(location.href);
+  // A whole page leaves out everything that does not render.
+  const copy = cleanCopy(root, document.baseURI, 'page');
   let css = rulesCss(root, sheets, []);
   if (sheets.unreadable.length > 0 && css.stats.coverage < MIN_RULE_COVERAGE) css = await computedCss(root, copy.pairs, sheets);
 
@@ -39,11 +43,11 @@ export async function capturePage(): Promise<PageCapture> {
     title.textContent = document.title;
     charset.after(title);
   }
-  head.append(document.createComment(` Saved with CreativeVault from ${location.href.replace(/--/g, '%2D%2D')} `), link);
+  head.append(document.createComment(` Saved with CreativeVault from ${source.replace(/--/g, '%2D%2D')} `), link);
 
   return {
     html: `<!doctype html>\n${clone.outerHTML}\n`,
-    css: `${cssHeader(location.href, css.stats)}\n\n${css.css}\n`,
+    css: `${cssHeader(source, css.stats)}\n\n${css.css}\n`,
     cssStats: css.stats,
     fonts: collectFonts(document.body ?? root),
     colours: collectColours(document.body ?? root),

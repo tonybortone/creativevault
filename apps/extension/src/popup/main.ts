@@ -37,7 +37,7 @@ function openLibrary() {
 
 const ACTIONS: { id: string; title: string; text: string; icon: IconName; tone: string; action: PopupAction }[] = [
   { id: 'section', title: 'Section', text: 'A block of the page, with its code', icon: 'layout', tone: 'blue', action: { action: 'pick', mode: 'section' } },
-  { id: 'motion', title: 'Motion', text: 'Record an animation and its timing', icon: 'play', tone: 'purple', action: { action: 'pick', mode: 'motion' } },
+  { id: 'motion', title: 'Motion', text: 'The timing of an animation', icon: 'play', tone: 'purple', action: { action: 'pick', mode: 'motion' } },
   { id: 'fonts', title: 'Fonts', text: 'Every font this page uses', icon: 'type', tone: 'indigo', action: { action: 'found', focus: 'fonts' } },
   { id: 'colours', title: 'Colours', text: 'The whole colour palette', icon: 'droplet', tone: 'pink', action: { action: 'found', focus: 'colours' } },
   { id: 'images', title: 'Images and icons', text: 'Pictures and SVG icons on the page', icon: 'image', tone: 'green', action: { action: 'pick', mode: 'image' } },

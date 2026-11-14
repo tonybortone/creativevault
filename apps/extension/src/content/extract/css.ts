@@ -10,6 +10,7 @@
 //   values that differ from the browser defaults. Exact look, no states.
 
 import { splitFontFamily } from '@creativevault/core';
+import { LIMITS, safeFetch } from '../../shared/safeFetch';
 import { absoluteCssUrls } from './html';
 import {
   INHERITED,
@@ -60,22 +61,12 @@ export interface CssResult {
   stats: CssStats;
 }
 
-const FETCH_TIMEOUT = 4000;
-
+/** A stylesheet the page links, through the guarded fetch: web only, no cookies, at most 2 MB. */
 async function fetchText(url: string): Promise<string | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
-  try {
-    const res = await fetch(url, { mode: 'cors', credentials: 'omit', signal: controller.signal });
-    if (!res.ok) return null;
-    const type = res.headers.get('content-type') ?? '';
-    if (type && !type.includes('css') && !type.includes('text/plain')) return null;
-    return await res.text();
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const file = await safeFetch(url, { pageUrl: location.href, max: LIMITS.css, mode: 'cors' });
+  if (!file) return null;
+  if (file.type && !file.type.includes('css') && !file.type.includes('text/plain')) return null;
+  return new TextDecoder().decode(file.bytes);
 }
 
 function canRead(sheet: CSSStyleSheet): boolean {

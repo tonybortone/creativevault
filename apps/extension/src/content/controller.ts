@@ -2,7 +2,7 @@
 // this page panel; whole page and link saves; the How it works dialog.
 
 import { describeHostError, sourceDomain, type HostError, type Space } from '@creativevault/core';
-import type { HostSpacesReply, PickMode, PopupAction, ShotReply, ToBackground } from '../shared/messages';
+import { TAB_LEFT, type HostSpacesReply, type PickMode, type PopupAction, type ShotReply, type ToBackground } from '../shared/messages';
 import { collectColours, collectFonts } from './extract/collect';
 import { cleanCopy } from './extract/html';
 import { watchScriptedMotion } from './extract/motion';
@@ -520,6 +520,7 @@ export class Controller {
     const isMedia = mode === 'image' || mode === 'icon';
     const title = titleFor(el, mode);
     const card = this.startCard([{ id: 'part', kind: isMedia ? 'image' : 'section', label: title }]);
+    let current = card;
     card.setSubtitle(`to ${space.name}`);
     card.setProgress(5);
 
@@ -556,6 +557,8 @@ export class Controller {
           extra.push({ id: 'motion', kind: 'motion', label: motionLabel(motion ?? capture.motion.main) });
         }
         const withParts = this.startCard([{ id: 'part', kind: 'section', label: capture.title }, ...extra]);
+        // Errors from here on show on the card that is on screen.
+        current = withParts;
         withParts.setSubtitle(`to ${space.name}`);
         withParts.setProgress(30);
         withParts.partDone('fonts');
@@ -572,7 +575,7 @@ export class Controller {
       await this.deliver(card, [built], space.name, () => this.highlight?.setState('saved', `Saved to ${space.name}`));
     } catch (e) {
       this.escapeStops();
-      card.error('Could not read this part', e instanceof Error ? e.message : 'Try a smaller part of the page.');
+      current.error('Could not read this part', e instanceof Error ? e.message : 'Try a smaller part of the page.');
     }
   }
 
@@ -606,10 +609,15 @@ export class Controller {
     const card = this.startCard([{ id: 'link', kind: 'link', label: title }]);
     card.setSubtitle(`to ${space.name}`);
     card.setProgress(20);
-    // The picture the site chose for sharing; a screenshot of the page only when none loads.
-    const shot = (await pagePictureShot(location.href, metas)) ?? (await screenshotViewport(this.shotOptions(card)));
-    card.partDone('link');
-    await this.deliver(card, [buildLinkSave(space.folder, okShot(shot), kind, title)], space.name);
+    try {
+      // The picture the site chose for sharing; a screenshot of the page only when none loads.
+      const shot = (await pagePictureShot(location.href, metas)) ?? (await screenshotViewport(this.shotOptions(card)));
+      card.partDone('link');
+      await this.deliver(card, [buildLinkSave(space.folder, okShot(shot), kind, title)], space.name);
+    } catch (e) {
+      this.escapeStops();
+      card.error('Could not save this page', e instanceof Error ? e.message : 'Try again in a moment.');
+    }
   }
 
   // Found on this page --------------------------------------------------------
@@ -699,7 +707,9 @@ function savedThumb(builds: Built[]): SavedThumb {
   return favicon ? { kind: 'favicon', src: favicon } : null;
 }
 
+/** A screenshot to save, null when there is none; stops the save when the tab left the front. */
 function okShot(shot: ShotReply): ShotReply | null {
+  if (!shot.ok && shot.error === TAB_LEFT) throw new Error('You switched tabs while it was saving. Stay on this page and try again.');
   return shot.ok ? shot : null;
 }
 
