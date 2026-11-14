@@ -4,6 +4,7 @@ import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Swap } from "@/components/motion/swap";
+import { cn } from "@/lib/cn";
 import { fade, spring } from "@/lib/motion";
 import { useRotation } from "@/lib/use-rotation";
 
@@ -37,9 +38,25 @@ function ChipSlot({ i, children }: { i: number; children: ReactNode }) {
  * Landing / Inline chip: a word with a small picture of what it means.
  * The picture is a tilted sticker; on hover it straightens and the pill brightens.
  */
-function Pill({ tilt, picture, children }: { tilt: number; picture: ReactNode; children: ReactNode }) {
+function Pill({
+  tilt,
+  picture,
+  children,
+  wide = false,
+}: {
+  tilt: number;
+  picture: ReactNode;
+  children: ReactNode;
+  /** More room on both sides, for the "your AI" pill with its large logo. */
+  wide?: boolean;
+}) {
   return (
-    <span className="group/chip inline-flex items-center gap-2.5 whitespace-nowrap rounded-pill bg-elevated py-[3px] pl-2 pr-4 leading-[1.18] transition-colors duration-500 ease-spring hover:bg-line-strong md:gap-3.5 md:py-1 md:pl-3 md:pr-7">
+    <span
+      className={cn(
+        "group/chip inline-flex items-center whitespace-nowrap rounded-pill bg-elevated py-[3px] leading-[1.18] transition-colors duration-500 ease-spring hover:bg-line-strong md:py-1",
+        wide ? "gap-3 pl-3 pr-5 md:gap-4 md:pl-4 md:pr-9" : "gap-2.5 pl-2 pr-4 md:gap-3.5 md:pl-3 md:pr-7",
+      )}
+    >
       <span
         aria-hidden="true"
         className="inline-flex shrink-0 rotate-[var(--tilt)] transition-transform duration-500 ease-spring group-hover/chip:rotate-0 motion-reduce:transition-none"
@@ -125,7 +142,8 @@ function AiStack() {
 /** One AI app at a time in a small frame. */
 function AiRotator({ index }: { index: number }) {
   return (
-    <span className="block size-6 overflow-hidden rounded-[6px] bg-white md:size-[30px] md:rounded-[8px]">
+    // About 1.5 times the old size: a little taller than the capital letters. It may overhang the pill; nothing clips it.
+    <span className="block size-8 overflow-hidden rounded-[8px] bg-white shadow-[0_4px_10px_rgba(0,0,0,0.35)] md:size-[38px] md:rounded-[10px] lg:size-[46px] lg:rounded-[12px]">
       <Swap id={AI_APPS[index]} className="size-full" distance="100%">
         <AiIcon name={AI_APPS[index]} />
       </Swap>
@@ -251,7 +269,7 @@ export function HeroSentence() {
         <span className="block">
           <Word i={5}>ready</Word> <Word i={6}>for</Word>{" "}
           <ChipSlot i={7}>
-            <Pill tilt={0} picture={<AiRotator index={ai} />}>
+            <Pill tilt={0} picture={<AiRotator index={ai} />} wide>
               your AI
             </Pill>
           </ChipSlot>
