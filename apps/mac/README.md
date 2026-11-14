@@ -52,15 +52,15 @@ The host can also do it by itself: `creativevault-host --install <id>`, or `--pr
 
 ### Contract
 
-Each message is UTF8 JSON after a 32 bit little endian length. The host reads the library path from `config.json` (or `CREATIVEVAULT_LIBRARY`) for every message.
+The full contract is `docs/messaging.md`. Each message is UTF8 JSON after a 32 bit little endian length. The host reads the library path from `config.json` (or `CREATIVEVAULT_LIBRARY`) for every message.
 
 | Request | Reply |
 | --- | --- |
-| `{"type":"ping"}` | `{"ok":true,"version":"1"}` and records the extension in `extension.json` (Settings › Capture shows Connected) |
+| `{"type":"ping"}` | `{"ok":true,"version":"1","freeSavesLeft":N}` (`freeSavesLeft` left out once licensed), and records the extension in `extension.json` (Settings › Capture shows Connected). Works before setup |
 | `{"type":"listSpaces"}` | `{"ok":true,"spaces":[{"name","folder","colour","count"}]}` |
 | `{"type":"save","save":{…},"files":{"screenshot","preview","html","css"}}` | `{"ok":true,"id","path":"spaces/<space>/<folder>"}` |
 
-`screenshot` and `preview` are data URLs (`favicon` and `video` are accepted too). Errors: `{"ok":false,"error":{"code","message"}}` with `no_space` (no library, or the space folder does not exist), `too_big` (files over 50 MB, or a message over Chrome's 64 MiB), `write_failed`, `trial_ended`, and `bad_request` for a message that is not JSON, has an unknown type or does not match `schema/save.schema.json`. Every successful save counts towards the 20 free saves.
+`screenshot` and `preview` are data URLs (`favicon` and `video` are accepted too). The save `id` is an idempotency key: when a save with that id is already in the space (top level or one folder down), the host replies `ok` with its path and writes and counts nothing, before the trial check. Errors: `{"ok":false,"error":{"code","message"}}` with `library_missing` (no library chosen, or its folder is missing), `no_space` (the space folder does not exist), `too_big` (files over 50 MB, or a message over Chrome's 64 MiB), `write_failed`, `trial_ended`, and `bad_request` for a message that is not JSON, has an unknown type or does not match `schema/save.schema.json`. Every new save counts towards the 20 free saves.
 
 ## Structure
 

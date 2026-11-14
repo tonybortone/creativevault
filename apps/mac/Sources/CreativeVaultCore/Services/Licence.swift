@@ -114,9 +114,12 @@ public struct LicenceStore: Sendable {
     /// Checks, saves and counts in one step under the file lock, so the app and the
     /// messaging host can never both use the last free save. Nothing is counted when
     /// `write` throws, and nothing is written when the free saves are used up.
+    /// When `existing` finds the save already written (a retry), it is returned before the
+    /// trial check, and nothing is written or counted.
     @discardableResult
-    public func performSave<T>(_ write: () throws -> T) throws -> T {
+    public func performSave<T>(existing: () -> T? = { nil }, _ write: () throws -> T) throws -> T {
         try withLock {
+            if let found = existing() { return found }
             var state = load()
             guard state.status.canSave else { throw LicenceError.trialEnded }
             let result = try write()

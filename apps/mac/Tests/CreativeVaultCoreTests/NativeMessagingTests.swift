@@ -77,8 +77,63 @@ struct NativeHostTests {
         let response = try send(library.host(), ["type": "ping"])
         #expect(response["ok"] as? Bool == true)
         #expect(response["version"] as? String == "1")
+        #expect(response["freeSavesLeft"] as? Int == 20)
         let status = try #require(ExtensionStatus.load(from: library.support.appendingPathComponent("extension.json")))
         #expect(status.origin == "chrome-extension://abcdefghijklmnopabcdefghijklmnop/")
+
+        try library.licence.recordSave()
+        #expect(try send(library.host(), ["type": "ping"])["freeSavesLeft"] as? Int == 19)
+    }
+
+    @Test("ping works before a library is chosen")
+    func pingWithoutLibrary() throws {
+        let library = try TempLibrary()
+        let host = NativeHost(environment: HostEnvironment(
+            libraryURL: { nil },
+            licence: library.licence,
+            extensionStatusURL: library.support.appendingPathComponent("extension.json")
+        ))
+        #expect(try send(host, ["type": "ping"])["ok"] as? Bool == true)
+    }
+
+    @Test("the same save sent twice gives one folder and one counted save")
+    func saveIsIdempotent() throws {
+        let library = try TempLibrary()
+        let request: [String: Any] = ["type": "save", "save": try Sample.saveObject(Sample.save(title: "Retried")), "files": ["html": "<section></section>"]]
+        let first = try send(library.host(), request)
+        let second = try send(library.host(), request)
+        #expect(first["ok"] as? Bool == true)
+        #expect(second["ok"] as? Bool == true)
+        #expect(second["path"] as? String == first["path"] as? String)
+        #expect(second["id"] as? String == "01JD8Y3ZQK7V4W2N6P8R0S1T2V")
+        let matches = library.store().load().items.filter { $0.id == "01JD8Y3ZQK7V4W2N6P8R0S1T2V" }
+        #expect(matches.count == 1)
+        #expect(library.licence.load().savesMade == 1)
+    }
+
+    @Test("a retry is answered before the trial check, even after the last free save")
+    func retryAfterTrialEnded() throws {
+        let library = try TempLibrary()
+        for _ in 0..<19 { try library.licence.recordSave() }
+        let request: [String: Any] = ["type": "save", "save": try Sample.saveObject(Sample.save(title: "Last one"))]
+        #expect(try send(library.host(), request)["ok"] as? Bool == true)
+        #expect(library.licence.load().status == .trialEnded)
+        let retry = try send(library.host(), request)
+        #expect(retry["ok"] as? Bool == true, "\(retry)")
+        #expect(library.licence.load().savesMade == 20)
+    }
+
+    @Test("a save moved into a folder of its space is still found by id")
+    func idempotentInsideFolder() throws {
+        let library = try TempLibrary()
+        let store = library.store()
+        let item = try store.write(Sample.save(title: "Moved"))
+        let folder = item.folderURL.deletingLastPathComponent().appendingPathComponent("heroes", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: item.folderURL, to: folder.appendingPathComponent(item.folderURL.lastPathComponent))
+        let found = try #require(store.existingSave(id: item.id, inSpace: "inspiration"))
+        #expect(found.subfolder == "heroes")
+        #expect(store.existingSave(id: item.id, inSpace: "brand") == nil)
     }
 
     @Test("listSpaces returns name, folder, colour and count")
@@ -125,19 +180,27 @@ struct NativeHostTests {
         #expect(library.store().load().items.count == 13)
     }
 
-    @Test("no_space for a missing space, or a missing library")
+    @Test("no_space for a space that is not in the library")
     func noSpace() throws {
         let library = try TempLibrary()
         let response = try send(library.host(), ["type": "save", "save": Sample.saveObject(Sample.save(space: "gone"))])
         #expect(errorCode(response) == "no_space")
         #expect(library.licence.load().savesMade == 0)
+    }
 
-        let nowhere = NativeHost(environment: HostEnvironment(
-            libraryURL: { library.base.appendingPathComponent("does-not-exist") },
-            licence: library.licence,
-            extensionStatusURL: library.support.appendingPathComponent("extension.json")
-        ))
-        #expect(errorCode(try send(nowhere, ["type": "listSpaces"])) == "no_space")
+    @Test("library_missing from listSpaces and save, before setup or when the folder is gone")
+    func libraryMissing() throws {
+        let library = try TempLibrary()
+        for url in [nil, library.base.appendingPathComponent("does-not-exist")] as [URL?] {
+            let host = NativeHost(environment: HostEnvironment(
+                libraryURL: { url },
+                licence: library.licence,
+                extensionStatusURL: library.support.appendingPathComponent("extension.json")
+            ))
+            #expect(errorCode(try send(host, ["type": "listSpaces"])) == "library_missing")
+            #expect(errorCode(try send(host, ["type": "save", "save": Sample.saveObject(Sample.save())])) == "library_missing")
+        }
+        #expect(library.licence.load().savesMade == 0)
     }
 
     @Test("too_big when the files are larger than the limit")

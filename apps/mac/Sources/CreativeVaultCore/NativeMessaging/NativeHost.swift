@@ -1,8 +1,9 @@
 import Foundation
 
-/// Error codes the host returns. The first four are the contract with the extension;
-/// `bad_request` covers messages that are not valid JSON or have an unknown type.
+/// Error codes the host returns, as listed in `docs/messaging.md`.
 public enum HostErrorCode: String, Sendable {
+    /// No library chosen yet, or its folder is missing.
+    case libraryMissing = "library_missing"
     case noSpace = "no_space"
     case tooBig = "too_big"
     case writeFailed = "write_failed"
@@ -54,7 +55,7 @@ public struct HostEnvironment: Sendable {
 
 /// Handles one native messaging request and returns the JSON response.
 ///
-/// - `{"type":"ping"}` → `{"ok":true,"version":"1"}`
+/// - `{"type":"ping"}` → `{"ok":true,"version":"1","freeSavesLeft":N}` (`freeSavesLeft` left out once licensed)
 /// - `{"type":"listSpaces"}` → `{"ok":true,"spaces":[{"name","folder","colour","count"}]}`
 /// - `{"type":"save","save":{…},"files":{"screenshot","preview","html","css"}}` → `{"ok":true,"id","path"}`
 /// - errors → `{"ok":false,"error":{"code","message"}}`
@@ -90,12 +91,16 @@ public struct NativeHost: Sendable {
     private func ping() -> Data {
         let status = ExtensionStatus(lastSeen: environment.now(), origin: environment.origin)
         try? JSONFiles.write(status, to: environment.extensionStatusURL)
-        return Self.json(["ok": true, "version": Self.protocolVersion])
+        var reply: [String: Any] = ["ok": true, "version": Self.protocolVersion]
+        if let left = environment.licence.status.freeSavesLeft { reply["freeSavesLeft"] = left }
+        return Self.json(reply)
     }
+
+    private static let libraryMissingMessage = "No library folder yet, or it was moved. Open CreativeVault to choose where it lives."
 
     private func listSpaces() -> Data {
         guard let store = openLibrary() else {
-            return Self.error(.noSpace, "No library yet. Open CreativeVault to choose where it lives.")
+            return Self.error(.libraryMissing, Self.libraryMissingMessage)
         }
         let spaces = store.load().spaces.map { space -> [String: Any] in
             ["name": space.name, "folder": space.folder, "colour": space.colour.rawValue, "count": space.saveCount]
@@ -119,10 +124,7 @@ public struct NativeHost: Sendable {
         }
 
         guard let store = openLibrary() else {
-            return Self.error(.noSpace, "No library yet. Open CreativeVault to choose where it lives.")
-        }
-        guard environment.licence.load().status.canSave else {
-            return Self.error(.trialEnded, "You've used your \(Licence.freeSaves) free saves. Unlock CreativeVault to keep saving.")
+            return Self.error(.libraryMissing, Self.libraryMissingMessage)
         }
         guard store.spaceExists(save.space) else {
             return Self.error(.noSpace, "The space \(save.space) is not in the library.")
@@ -139,7 +141,13 @@ public struct NativeHost: Sendable {
         }
 
         do {
-            let item = try environment.licence.performSave { try store.write(save, files: payload) }
+            // `id` is an idempotency key: a retry of a save that was already written gets the
+            // existing path, with nothing written or counted. Checked under the licence lock,
+            // before the trial, so a retry never ends in trial_ended.
+            let item = try environment.licence.performSave(
+                existing: { store.existingSave(id: save.id, inSpace: save.space) },
+                { try store.write(save, files: payload) }
+            )
             return Self.json(["ok": true, "id": item.save.id, "path": item.libraryPath])
         } catch LicenceError.trialEnded {
             return Self.error(.trialEnded, "You've used your \(Licence.freeSaves) free saves. Unlock CreativeVault to keep saving.")

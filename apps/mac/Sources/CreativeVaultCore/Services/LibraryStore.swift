@@ -167,6 +167,28 @@ public final class LibraryStore: @unchecked Sendable {
         return fm.fileExists(atPath: spacesURL.appendingPathComponent(folder).path, isDirectory: &isDir) && isDir.boolValue
     }
 
+    /// The save with this id in a space, at its top level or one folder down.
+    /// Folder names end in the id, so only folders whose name holds it are opened.
+    public func existingSave(id: String, inSpace folder: String) -> SavedItem? {
+        let key = FolderNames.slug(id, maxLength: 32).uppercased()
+        guard !key.isEmpty, spaceExists(folder) else { return nil }
+        let space = spacesURL.appendingPathComponent(folder, isDirectory: true)
+        var candidates: [(url: URL, subfolder: String?)] = []
+        for child in directories(in: space) {
+            if isSaveFolder(child) {
+                candidates.append((child, nil))
+            } else {
+                candidates += directories(in: child).map { ($0, child.lastPathComponent) }
+            }
+        }
+        for candidate in candidates where candidate.url.lastPathComponent.uppercased().contains(key) {
+            if let save = try? JSONFiles.read(Save.self, from: candidate.url.appendingPathComponent("save.json")), save.id == id {
+                return SavedItem(save: save, folderURL: candidate.url, spaceFolder: folder, subfolder: candidate.subfolder)
+            }
+        }
+        return nil
+    }
+
     /// Reads a text file, at most `limit` bytes. Used for code and the search index.
     public func readText(_ url: URL?, limit: Int = 512 * 1024) -> String? {
         guard let url, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
