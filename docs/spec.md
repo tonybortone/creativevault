@@ -15,12 +15,13 @@ CreativeVault/
       2026-11-13-linear-hero-01JD8.../
         save.json           the save, see schema/save.schema.json
         preview.webp        the element alone, up to 2400 px on the long side
+        image.<ext>         an image save: the original image, as the page serves it
         favicon.png         the site's icon, 128 px
         screenshot.png      full size capture
         code/
           index.html
           styles.css
-        fonts/              font files when the licence allows saving them
+        fonts/              font files the page serves and allows to load, up to 10
   .creativevault/           app cache and search index, safe to delete
 ```
 
@@ -43,7 +44,7 @@ See `schema/save.schema.json`. Main fields:
 | `space` | Space folder name |
 | `createdAt` | ISO date |
 | `starred` | true or false |
-| `files` | Paths of preview, screenshot, code, fonts |
+| `files` | Paths of preview, screenshot, code, original image, fonts |
 | `colours` | List of `{ name, hex, role, coverage }` for colour saves |
 | `fonts` | List of `{ family, weights, usage }` for font saves |
 | `motion` | 1.1: `{ video, duration, easing, delay, properties, trigger }` |
