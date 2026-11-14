@@ -128,13 +128,13 @@ Change a contract first, then every part that uses it, in one pull request.
 | `tokens` | Always | `packages/tokens/dist` matches `tokens.json` |
 | `schema` | Always | `schema/save.schema.json` is valid JSON with the required fields |
 | `docs` | Always | Links in Markdown files resolve, no em or en dashes in prose |
-| `core`, `extension`, `mcp`, `landing` | The folder has a `package.json` | Its `lint`, `typecheck`, `build` and `test` scripts, the ones it has |
-| `mac` | `apps/mac/Package.swift` exists, on macOS | `swift build`, and `swift test` when there is a test target and Xcode is installed |
+| `core`, `extension`, `mcp`, `landing` | The folder has a `package.json` with scripts | Its `lint`, `typecheck`, `build` and `test` scripts, the ones it has. `packages/core` has none: the extension typechecks and tests it |
+| `mac` | `apps/mac/Package.swift` exists, on macOS | `swift build`, and `swift test` when there is a test target |
 
 What each part needs so the check finds it:
 
 - Node parts: a `package.json` with `build` and `test` scripts, and a committed `package-lock.json` next to it. npm only, no pnpm or yarn. `test` must exit when done, not watch.
-- The Mac app: `Package.swift` directly in `apps/mac`, with a `.testTarget`. CI builds on macOS 26 with its default Xcode (26.6), so keep `swift-tools-version` at or below what that Xcode ships. With only the Command Line Tools installed, `swift test` cannot run (XCTest and Swift Testing come with Xcode), so the local check skips it with a note and CI runs it.
+- The Mac app: `Package.swift` directly in `apps/mac`, with a `.testTarget`. CI builds on macOS 26 with its default Xcode (26.6), so keep `swift-tools-version` at or below what that Xcode ships. With only the Command Line Tools installed, Swift Testing needs its macro plugin path, which `apps/mac/Package.swift` adds when the Command Line Tools are active.
 
 Each part keeps its own `package-lock.json` for now. A part joins the npm workspaces in the root `package.json` when another part needs to import it (for example `packages/core`). From then on the root lockfile replaces its own.
 

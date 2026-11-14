@@ -26,7 +26,9 @@ One folder per space, one folder per save with a `save.json` and its files (see 
 
 Every Node part (extension, landing, core, MCP server) uses npm and commits its own `package-lock.json`. The parts are built on separate branches, so separate lockfiles merge without conflicts. `npm run check` installs and checks each part on its own.
 
-Change when: one part imports another (for example the extension uses `packages/core`). Then both join the npm workspaces in the root `package.json` and one root lockfile replaces theirs.
+`packages/core` is source only, with no dependencies. The extension imports it through a path alias (`tsconfig.json` paths and the Vite alias) and runs its tests, so it needs no install of its own.
+
+Change when: `packages/core` needs npm dependencies, or a second part (the MCP server) imports it. Then those parts join the npm workspaces in the root `package.json` and one root lockfile replaces theirs.
 
 ## MCP server: TypeScript
 
