@@ -104,8 +104,35 @@ struct NativeHostTests {
         #expect(ExtensionStatus.load(from: url)?.shortcut == "⌥⇧S")
         _ = try send(library.host(), ["type": "ping"])
         #expect(ExtensionStatus.load(from: url)?.shortcut == "⌥⇧S")
-        _ = try send(library.host(), ["type": "ping", "shortcut": String(repeating: "x", count: 80)])
-        #expect(ExtensionStatus.load(from: url)?.shortcut == "⌥⇧S")
+        // Over 32 characters, or with a control character: ignored, and never an error.
+        for ignored in [String(repeating: "x", count: 33), "⌥\u{0007}S", "⌃\n⇧C", "\u{007F}"] {
+            let reply = try send(library.host(), ["type": "ping", "shortcut": ignored])
+            #expect(reply["ok"] as? Bool == true)
+            #expect(reply["error"] == nil)
+            #expect(ExtensionStatus.load(from: url)?.shortcut == "⌥⇧S")
+        }
+        #expect(try send(library.host(), ["type": "ping", "shortcut": String(repeating: "x", count: 32)])["ok"] as? Bool == true)
+        #expect(ExtensionStatus.load(from: url)?.shortcut == String(repeating: "x", count: 32))
+    }
+
+    @Test("an empty shortcut means none is set in Chrome, so the stored one is cleared")
+    func pingClearsShortcut() throws {
+        let library = try TempLibrary()
+        let url = library.support.appendingPathComponent("extension.json")
+        _ = try send(library.host(), ["type": "ping", "shortcut": "⌃⇧C"])
+        #expect(ExtensionStatus.load(from: url)?.shortcut == "⌃⇧C")
+        let reply = try send(library.host(), ["type": "ping", "shortcut": ""])
+        #expect(reply["ok"] as? Bool == true)
+        let status = try #require(ExtensionStatus.load(from: url))
+        #expect(status.shortcut == nil)
+        // Still recorded as seen, and the stored file has no shortcut key at all.
+        #expect(status.origin == "chrome-extension://abcdefghijklmnopabcdefghijklmnop/")
+        #expect(try !String(contentsOf: url, encoding: .utf8).contains("shortcut"))
+        _ = try send(library.host(), ["type": "ping"])
+        #expect(ExtensionStatus.load(from: url)?.shortcut == nil)
+        _ = try send(library.host(), ["type": "ping", "shortcut": "⌃⇧C"])
+        _ = try send(library.host(), ["type": "ping", "shortcut": "   "])
+        #expect(ExtensionStatus.load(from: url)?.shortcut == nil)
     }
 
     @Test("createSpace makes a space like the app, with the next colour, never twice")
@@ -158,8 +185,30 @@ struct NativeHostTests {
         }
         #expect(errorCode(try send(host, ["type": "open"])) == "bad_request")
         #expect(opened.values.count == 3)
-        // When the link can't be opened, bad_request lets the extension open it through Chrome.
-        #expect(errorCode(try send(library.host(), ["type": "open", "url": "creativevault://open"])) == "bad_request")
+    }
+
+    @Test("a valid link macOS does not take is write_failed; only a malformed request is bad_request")
+    func openRefused() throws {
+        let library = try TempLibrary()
+        let refused = Recorder()
+        let host = NativeHost(environment: HostEnvironment(
+            libraryURL: { library.root },
+            licence: library.licence,
+            extensionStatusURL: library.support.appendingPathComponent("extension.json"),
+            openURL: { refused.add($0.absoluteString); return false }
+        ))
+        for link in ["creativevault://open", "creativevault://settings", "creativevault://save/01JD8Z6Q4M3T9V2B7K5N1R8C0F"] {
+            let reply = try send(host, ["type": "open", "url": link])
+            #expect(reply["ok"] as? Bool == false)
+            #expect(errorCode(reply) == "write_failed")
+        }
+        #expect(refused.values.count == 3)
+        // Malformed: never handed to macOS.
+        for bad in ["creativevault://save/01jd8z6q4m3t9v2b7k5n1r8c0f", "creativevault://open?x=1", "creativevault://open#top", "https://example.com"] {
+            #expect(errorCode(try send(host, ["type": "open", "url": bad])) == "bad_request")
+        }
+        #expect(errorCode(try send(host, ["type": "open", "url": 42])) == "bad_request")
+        #expect(refused.values.count == 3)
     }
 
     @Test("the same save sent twice gives one folder and one counted save")
