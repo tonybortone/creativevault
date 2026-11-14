@@ -311,3 +311,54 @@ struct MoreMenuButton: View {
         .accessibilityLabel("More actions for \(item.title)")
     }
 }
+
+// MARK: Downloading
+
+/// Saves whose folder came from iCloud before their save.json: a plain card each, until the
+/// save is complete and takes its place.
+struct DownloadingGrid: View {
+    let pending: [PendingSave]
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 420), spacing: 30, alignment: .top)], alignment: .leading, spacing: 28) {
+            ForEach(pending) { save in
+                DownloadingCard(save: save)
+            }
+        }
+    }
+}
+
+struct DownloadingCard: View {
+    let save: PendingSave
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Color.clear
+                .aspectRatio(300.0 / 188.0, contentMode: .fit)
+                .overlay {
+                    VStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Image(systemName: "icloud.and.arrow.down")
+                            .font(.system(size: 22))
+                            .foregroundStyle(Theme.textTertiary)
+                    }
+                }
+                .background(Theme.surfaceCard)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Downloading from iCloud")
+                    .textStyle(.label)
+                    .foregroundStyle(Theme.textPrimary)
+                Text(save.folderURL.lastPathComponent)
+                    .textStyle(.caption)
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.horizontal, 2)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("A save is downloading from iCloud")
+    }
+}

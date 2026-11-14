@@ -136,6 +136,7 @@ final class AppModel {
     private(set) var extensionStatus: ExtensionStatus?
     private var watcher: FolderWatcher?
     private var reloadGeneration = 0
+    @ObservationIgnored private var codeCache = CodeTextCache()
 
     // Navigation
     var route: Route = .library(.all) {
@@ -247,6 +248,7 @@ final class AppModel {
         guard let store else { return }
         reloadGeneration += 1
         let generation = reloadGeneration
+        let codeCache = self.codeCache
         Task.detached(priority: .userInitiated) {
             guard store.exists else {
                 await MainActor.run { [weak self] in
@@ -257,11 +259,9 @@ final class AppModel {
                 return
             }
             let snapshot = store.load()
-            let index = SearchIndex(snapshot: snapshot) { item in
-                let html = store.readText(item.htmlURL, limit: 64 * 1024) ?? ""
-                let css = store.readText(item.cssURL, limit: 64 * 1024) ?? ""
-                return html + "\n" + css
-            }
+            // Only saves whose code files changed are read again.
+            let index = SearchIndex(snapshot: snapshot) { codeCache.text(for: $0, store: store) }
+            codeCache.keepOnly(snapshot.items)
             let manifest = store.loadManifest()
             let usage = store.diskUsage()
             await MainActor.run { [weak self] in

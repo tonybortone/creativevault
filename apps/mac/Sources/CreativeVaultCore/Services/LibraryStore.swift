@@ -6,6 +6,7 @@ public enum LibraryError: Error, Equatable, LocalizedError {
     case spaceExists(String)
     case invalidName(String)
     case writeFailed(String)
+    case fileTooBig(String)
 
     public var errorDescription: String? {
         switch self {
@@ -14,19 +15,45 @@ public enum LibraryError: Error, Equatable, LocalizedError {
         case .spaceExists(let name): "A space called \(name) already exists."
         case .invalidName(let name): "\(name) can't be used as a name."
         case .writeFailed(let reason): "Could not write the save: \(reason)"
+        case .fileTooBig(let name): "\(name) is larger than \(LibraryStore.maxImportBytes / 1_000_000) MB, the most that can be imported."
         }
     }
 }
 
-/// A file to write into a save folder.
+/// A file to write into a save folder: bytes in memory, or a file on disk that is copied
+/// without being read into memory (imports).
 public struct FileBlob: Sendable, Hashable {
-    public var data: Data
+    public enum Content: Sendable, Hashable {
+        case data(Data)
+        case file(URL)
+    }
+
+    public var content: Content
     /// Without the dot, for example `png` or `webp`.
     public var fileExtension: String
 
     public init(data: Data, fileExtension: String) {
-        self.data = data
+        self.content = .data(data)
         self.fileExtension = fileExtension
+    }
+
+    public init(copying url: URL, fileExtension: String) {
+        self.content = .file(url)
+        self.fileExtension = fileExtension
+    }
+
+    public var byteCount: Int {
+        switch content {
+        case .data(let data): data.count
+        case .file(let url): ((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize) ?? 0
+        }
+    }
+
+    func write(to destination: URL) throws {
+        switch content {
+        case .data(let data): try data.write(to: destination)
+        case .file(let url): try FileManager.default.copyItem(at: url, to: destination)
+        }
     }
 }
 
@@ -39,9 +66,9 @@ public struct SaveFilesPayload: Sendable {
     public var video: FileBlob?
     public var favicon: FileBlob?
     /// Font files by file name, written to `fonts/`.
-    public var fonts: [String: Data]
+    public var fonts: [String: FileBlob]
 
-    public init(preview: FileBlob? = nil, screenshot: FileBlob? = nil, html: String? = nil, css: String? = nil, video: FileBlob? = nil, favicon: FileBlob? = nil, fonts: [String: Data] = [:]) {
+    public init(preview: FileBlob? = nil, screenshot: FileBlob? = nil, html: String? = nil, css: String? = nil, video: FileBlob? = nil, favicon: FileBlob? = nil, fonts: [String: FileBlob] = [:]) {
         self.preview = preview
         self.screenshot = screenshot
         self.html = html
@@ -52,8 +79,8 @@ public struct SaveFilesPayload: Sendable {
     }
 
     public var byteCount: Int {
-        [preview?.data.count, screenshot?.data.count, video?.data.count, favicon?.data.count].compactMap { $0 }.reduce(0, +)
-            + (html?.utf8.count ?? 0) + (css?.utf8.count ?? 0) + fonts.values.reduce(0) { $0 + $1.count }
+        [preview?.byteCount, screenshot?.byteCount, video?.byteCount, favicon?.byteCount].compactMap { $0 }.reduce(0, +)
+            + (html?.utf8.count ?? 0) + (css?.utf8.count ?? 0) + fonts.values.reduce(0) { $0 + $1.byteCount }
     }
 }
 
@@ -97,13 +124,15 @@ public final class LibraryStore: @unchecked Sendable {
         return fm.fileExists(atPath: root.path, isDirectory: &isDir) && isDir.boolValue
     }
 
-    /// Creates `library.json`, `spaces/` and `.creativevault/` when missing. Never removes anything.
+    /// Creates `library.json`, `spaces/` and `.creativevault/` when missing. Removes nothing
+    /// but staging folders older than a day.
     public func prepare() throws {
         try fm.createDirectory(at: spacesURL, withIntermediateDirectories: true)
         try fm.createDirectory(at: cacheURL, withIntermediateDirectories: true)
         if !fm.fileExists(atPath: manifestURL.path) {
             try JSONFiles.write(LibraryManifest(), to: manifestURL)
         }
+        removeStaleStaging()
     }
 
     public func loadManifest() -> LibraryManifest {
@@ -121,6 +150,7 @@ public final class LibraryStore: @unchecked Sendable {
         var spaces: [Space] = []
         var items: [SavedItem] = []
         var problems: [LibraryProblem] = []
+        var pending: [PendingSave] = []
 
         for (index, spaceURL) in directories(in: spacesURL).enumerated() {
             let folder = spaceURL.lastPathComponent
@@ -137,12 +167,18 @@ public final class LibraryStore: @unchecked Sendable {
                         items.append(item)
                         count += 1
                     }
+                } else if isPendingSave(child) {
+                    pending.append(PendingSave(folderURL: child, spaceFolder: folder, subfolder: nil))
                 } else {
                     var inner = 0
-                    for grandchild in directories(in: child) where isSaveFolder(grandchild) {
-                        if let item = readItem(at: grandchild, space: folder, subfolder: child.lastPathComponent, problems: &problems) {
-                            items.append(item)
-                            inner += 1
+                    for grandchild in directories(in: child) {
+                        if isSaveFolder(grandchild) {
+                            if let item = readItem(at: grandchild, space: folder, subfolder: child.lastPathComponent, problems: &problems) {
+                                items.append(item)
+                                inner += 1
+                            }
+                        } else if isPendingSave(grandchild) {
+                            pending.append(PendingSave(folderURL: grandchild, spaceFolder: folder, subfolder: child.lastPathComponent))
                         }
                     }
                     folders.append(SpaceFolder(name: child.lastPathComponent, saveCount: inner))
@@ -158,7 +194,8 @@ public final class LibraryStore: @unchecked Sendable {
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
         items.sort { $0.createdAt > $1.createdAt }
-        return LibrarySnapshot(spaces: spaces, items: items, problems: problems)
+        for save in pending { try? fm.startDownloadingUbiquitousItem(at: save.folderURL.appendingPathComponent("save.json")) }
+        return LibrarySnapshot(spaces: spaces, items: items, problems: problems, pending: pending)
     }
 
     public func spaceExists(_ folder: String) -> Bool {
@@ -253,53 +290,54 @@ public final class LibraryStore: @unchecked Sendable {
         if let subfolder, !FolderNames.isSafeComponent(subfolder) { throw LibraryError.invalidName(subfolder) }
 
         var save = save
-        let staging = newStagingFolder()
+        let staging = makeStaging()
+        defer { staging.cleanUp() }
         do {
-            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+            try fm.createDirectory(at: staging.folder, withIntermediateDirectories: true)
             var written = Save.Files()
             if let preview = files.preview {
                 let name = "preview.\(safeExtension(preview.fileExtension, fallback: "webp"))"
-                try preview.data.write(to: staging.appendingPathComponent(name))
+                try preview.write(to: staging.folder.appendingPathComponent(name))
                 written.preview = name
             }
             if let screenshot = files.screenshot {
                 let name = "screenshot.\(safeExtension(screenshot.fileExtension, fallback: "png"))"
-                try screenshot.data.write(to: staging.appendingPathComponent(name))
+                try screenshot.write(to: staging.folder.appendingPathComponent(name))
                 written.screenshot = name
             }
             if files.html != nil || files.css != nil {
-                try fm.createDirectory(at: staging.appendingPathComponent("code"), withIntermediateDirectories: true)
+                try fm.createDirectory(at: staging.folder.appendingPathComponent("code"), withIntermediateDirectories: true)
             }
             if let html = files.html {
-                try Data(html.utf8).write(to: staging.appendingPathComponent("code/index.html"))
+                try Data(html.utf8).write(to: staging.folder.appendingPathComponent("code/index.html"))
                 written.html = "code/index.html"
             }
             if let css = files.css {
-                try Data(css.utf8).write(to: staging.appendingPathComponent("code/styles.css"))
+                try Data(css.utf8).write(to: staging.folder.appendingPathComponent("code/styles.css"))
                 written.css = "code/styles.css"
             }
             if let video = files.video {
                 let name = "motion.\(safeExtension(video.fileExtension, fallback: "mp4"))"
-                try video.data.write(to: staging.appendingPathComponent(name))
+                try video.write(to: staging.folder.appendingPathComponent(name))
                 written.video = name
                 if save.motion != nil { save.motion?.video = name }
             }
             if let favicon = files.favicon {
                 let name = "favicon.\(safeExtension(favicon.fileExtension, fallback: "png"))"
-                try favicon.data.write(to: staging.appendingPathComponent(name))
+                try favicon.write(to: staging.folder.appendingPathComponent(name))
                 save.source.favicon = name
             }
             if !files.fonts.isEmpty {
-                try fm.createDirectory(at: staging.appendingPathComponent("fonts"), withIntermediateDirectories: true)
+                try fm.createDirectory(at: staging.folder.appendingPathComponent("fonts"), withIntermediateDirectories: true)
                 var paths: [String] = []
-                for (name, data) in files.fonts.sorted(by: { $0.key < $1.key }) where FolderNames.isSafeComponent(name) {
-                    try data.write(to: staging.appendingPathComponent("fonts").appendingPathComponent(name))
+                for (name, blob) in files.fonts.sorted(by: { $0.key < $1.key }) where FolderNames.isSafeComponent(name) {
+                    try blob.write(to: staging.folder.appendingPathComponent("fonts").appendingPathComponent(name))
                     paths.append("fonts/\(name)")
                 }
                 written.fonts = paths.isEmpty ? nil : paths
             }
             save.files = written.isEmpty ? nil : written
-            try writeSaveJSON(save, in: staging)
+            try writeSaveJSON(save, in: staging.folder)
 
             var parent = spacesURL.appendingPathComponent(save.space, isDirectory: true)
             if let subfolder {
@@ -307,13 +345,11 @@ public final class LibraryStore: @unchecked Sendable {
                 try fm.createDirectory(at: parent, withIntermediateDirectories: true)
             }
             let destination = uniqueURL(in: parent, name: FolderNames.saveFolder(title: save.displayTitle, id: save.id, date: save.createdAt))
-            try fm.moveItem(at: staging, to: destination)
+            try fm.moveItem(at: staging.folder, to: destination)
             return SavedItem(save: save, folderURL: destination, spaceFolder: save.space, subfolder: subfolder)
         } catch let error as LibraryError {
-            try? fm.removeItem(at: staging)
             throw error
         } catch {
-            try? fm.removeItem(at: staging)
             throw LibraryError.writeFailed(error.localizedDescription)
         }
     }
@@ -352,17 +388,17 @@ public final class LibraryStore: @unchecked Sendable {
         save.id = ULID.make(date: now)
         save.title = String((save.displayTitle + " copy").prefix(200))
         save.createdAt = now
-        let staging = newStagingFolder()
+        let staging = makeStaging()
+        defer { staging.cleanUp() }
         do {
-            try fm.createDirectory(at: staging.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try fm.copyItem(at: item.folderURL, to: staging)
-            try writeSaveJSON(save, in: staging)
+            try fm.createDirectory(at: staging.folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: item.folderURL, to: staging.folder)
+            try writeSaveJSON(save, in: staging.folder)
             let parent = item.folderURL.deletingLastPathComponent()
             let destination = uniqueURL(in: parent, name: FolderNames.saveFolder(title: save.title, id: save.id, date: now))
-            try fm.moveItem(at: staging, to: destination)
+            try fm.moveItem(at: staging.folder, to: destination)
             return SavedItem(save: save, folderURL: destination, spaceFolder: item.spaceFolder, subfolder: item.subfolder)
         } catch {
-            try? fm.removeItem(at: staging)
             throw LibraryError.writeFailed(error.localizedDescription)
         }
     }
@@ -397,23 +433,30 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
-    /// Turns dropped files into saves (Drop files, Import files). Unknown file types are skipped.
+    /// Largest file that can be imported.
+    public static let maxImportBytes = 500 * 1024 * 1024
+
+    /// Turns dropped files into saves (Drop files, Import files). Files are copied, never read
+    /// into memory. Unknown types and files that cannot be read are skipped; a file over
+    /// `maxImportBytes` throws `fileTooBig`. Only the file name is kept, never its path.
     public func importFiles(_ urls: [URL], into space: String, now: Date = Date()) throws -> (saved: [SavedItem], skipped: [URL]) {
         var saved: [SavedItem] = []
         var skipped: [URL] = []
         for (offset, url) in urls.enumerated() {
-            guard let kind = ImportKind.of(url), let data = try? Data(contentsOf: url) else {
+            guard let kind = ImportKind.of(url), fm.isReadableFile(atPath: url.path) else {
                 skipped.append(url)
                 continue
             }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size <= Self.maxImportBytes else { throw LibraryError.fileTooBig(url.lastPathComponent) }
+            let data = FileBlob(copying: url, fileExtension: url.pathExtension.lowercased())
             let created = now.addingTimeInterval(Double(offset) / 1000)
-            let ext = url.pathExtension.lowercased()
             let title = Self.title(fromFileName: url.deletingPathExtension().lastPathComponent)
             var save = Save(
                 id: ULID.make(date: created),
                 kind: .image,
                 title: title,
-                source: Save.Source(url: url.absoluteString, domain: Self.localDomain),
+                source: Save.Source(url: Self.localSourceURL(fileName: url.lastPathComponent), domain: Self.localDomain),
                 space: space,
                 createdAt: created
             )
@@ -421,8 +464,8 @@ public final class LibraryStore: @unchecked Sendable {
             switch kind {
             case .image, .icon:
                 save.kind = kind == .icon ? .icon : .image
-                files.screenshot = FileBlob(data: data, fileExtension: ext)
-                files.preview = FileBlob(data: data, fileExtension: ext)
+                files.screenshot = data
+                files.preview = data
             case .font:
                 save.kind = .font
                 save.fonts = [Save.FontInfo(family: title)]
@@ -430,7 +473,7 @@ public final class LibraryStore: @unchecked Sendable {
             case .video:
                 save.kind = .motion
                 save.motion = Save.Motion()
-                files.video = FileBlob(data: data, fileExtension: ext)
+                files.video = data
             }
             saved.append(try write(save, files: files))
         }
@@ -439,6 +482,12 @@ public final class LibraryStore: @unchecked Sendable {
 
     /// Domain shown for files that came from this Mac instead of a website.
     public static let localDomain = "This Mac"
+
+    /// `file:` plus the file name only, so no folder or user name ends up in the save
+    /// (and from there in Copy for AI).
+    public static func localSourceURL(fileName: String) -> String {
+        "file:" + (fileName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? "file")
+    }
 
     static func title(fromFileName name: String) -> String {
         let spaced = name.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
@@ -449,10 +498,35 @@ public final class LibraryStore: @unchecked Sendable {
 
     // MARK: Helpers
 
-    /// A fresh folder path (not yet created) where a save is put together before it is moved
-    /// into place in one step.
-    private func newStagingFolder() -> URL {
-        cacheURL.appendingPathComponent("tmp", isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
+    /// Where a save is put together before it is moved into place in one step.
+    struct Staging {
+        /// Not created yet.
+        let folder: URL
+        /// A temporary folder of our own around it, removed afterwards.
+        let container: URL?
+
+        func cleanUp() {
+            try? FileManager.default.removeItem(at: container ?? folder)
+        }
+    }
+
+    /// Stages on the library's volume but outside the library, so iCloud never uploads a half
+    /// written save. Falls back to `.creativevault/tmp` when the volume has no such folder.
+    private func makeStaging() -> Staging {
+        if let container = try? fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: root, create: true) {
+            return Staging(folder: container.appendingPathComponent(UUID().uuidString, isDirectory: true), container: container)
+        }
+        return Staging(folder: stagingFallbackURL.appendingPathComponent(UUID().uuidString, isDirectory: true), container: nil)
+    }
+
+    var stagingFallbackURL: URL { cacheURL.appendingPathComponent("tmp", isDirectory: true) }
+
+    /// Removes staging folders a crash or a killed host left in the library, once they are a day old.
+    private func removeStaleStaging(now: Date = Date()) {
+        for url in (try? fm.contentsOfDirectory(at: stagingFallbackURL, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            if now.timeIntervalSince(modified) > 24 * 3600 { try? fm.removeItem(at: url) }
+        }
     }
 
     private func writeSaveJSON(_ save: Save, in folder: URL) throws {
@@ -477,11 +551,23 @@ public final class LibraryStore: @unchecked Sendable {
         fm.fileExists(atPath: url.appendingPathComponent("save.json").path)
     }
 
-    /// Visible sub folders, sorted by name.
+    /// A save folder whose save.json has not arrived yet: iCloud delivers a new save's files in
+    /// any order, and shows a file it has not downloaded as `.save.json.icloud`.
+    func isPendingSave(_ url: URL) -> Bool {
+        fm.fileExists(atPath: url.appendingPathComponent(".save.json.icloud").path)
+            || url.lastPathComponent.range(of: #"^\d{4}-\d{2}-\d{2}-.+-[0-9A-Za-z]{10,26}(-\d+)?$"#, options: .regularExpression) != nil
+    }
+
+    /// Visible sub folders, sorted by name. Symbolic links are refused, so a synced or shared
+    /// folder cannot point the app outside the library.
     private func directories(in url: URL) -> [URL] {
-        guard let children = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return [] }
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        guard let children = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]) else { return [] }
         return children
-            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            .filter {
+                let values = try? $0.resourceValues(forKeys: keys)
+                return values?.isDirectory == true && values?.isSymbolicLink != true
+            }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 

@@ -388,3 +388,107 @@ struct CountedWritesTests {
         #expect(Set(ids(store)) == before)
     }
 }
+
+/// M1, M2, M5, M7, M8.
+@Suite("Library hygiene")
+struct LibraryHygieneTests {
+    let fm = FileManager.default
+
+    @Test("a save folder without its save.json yet is a pending save, not a folder")
+    func pendingSave() throws {
+        let library = try TempLibrary()
+        let space = library.root.appendingPathComponent("spaces/inspiration", isDirectory: true)
+        try fm.createDirectory(at: space.appendingPathComponent("2026-11-13-linear-hero-01M7BTZCM2RCTG20EMRN4N5DDW"), withIntermediateDirectories: true)
+        let evicted = space.appendingPathComponent("my-moodboard", isDirectory: true)
+        try fm.createDirectory(at: evicted, withIntermediateDirectories: true)
+        try Data().write(to: evicted.appendingPathComponent(".save.json.icloud"))
+        let before = try TempLibrary().store().load().space("inspiration")?.folders.map(\.name)
+
+        let snapshot = library.store().load()
+        #expect(snapshot.pending.count == 2)
+        #expect(snapshot.pending(in: .space("inspiration")).count == 2)
+        #expect(snapshot.pending(in: .space("clients")).isEmpty)
+        #expect(snapshot.space("inspiration")?.folders.map(\.name) == before)
+    }
+
+    @Test("code is read again only for saves whose files changed")
+    func codeCache() throws {
+        let library = try TempLibrary()
+        let store = library.store()
+        let cache = CodeTextCache()
+        let withCode = store.load().items.filter { $0.htmlURL != nil || $0.cssURL != nil }
+        #expect(!withCode.isEmpty)
+        _ = SearchIndex(snapshot: store.load()) { cache.text(for: $0, store: store) }
+        let first = cache.reads
+        _ = SearchIndex(snapshot: store.load()) { cache.text(for: $0, store: store) }
+        #expect(cache.reads == first)
+
+        let item = try #require(withCode.first { $0.htmlURL != nil })
+        let html = try #require(item.htmlURL)
+        try Data("<p>changed words here</p>".utf8).write(to: html)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: html.path)
+        #expect(cache.text(for: item, store: store).contains("changed words here"))
+        #expect(cache.reads == first + 1)
+    }
+
+    @Test("a symbolic link cannot make a save read outside its folder, and linked folders are ignored")
+    func symlinks() throws {
+        let library = try TempLibrary()
+        let store = library.store()
+        let secret = library.base.appendingPathComponent("secret.txt")
+        try Data("private".utf8).write(to: secret)
+        let item = try store.write(Sample.save(title: "Linked"), files: SaveFilesPayload(html: "<p></p>"))
+        let html = item.folderURL.appendingPathComponent("code/index.html")
+        try fm.removeItem(at: html)
+        try fm.createSymbolicLink(at: html, withDestinationURL: secret)
+        #expect(item.htmlURL == nil)
+        #expect(item.fileURL("code/index.html") == nil)
+
+        let outside = library.base.appendingPathComponent("Elsewhere", isDirectory: true)
+        try fm.copyItem(at: item.folderURL, to: outside)
+        try fm.createSymbolicLink(at: library.root.appendingPathComponent("spaces/linked"), withDestinationURL: library.root.appendingPathComponent("spaces/clients"))
+        #expect(store.load().space("linked") == nil)
+    }
+
+    @Test("saves are staged outside the library, and old staging folders are removed")
+    func staging() throws {
+        let library = try TempLibrary()
+        let store = library.store()
+        try store.write(Sample.save(title: "Staged elsewhere"), files: SaveFilesPayload(html: "<p></p>"))
+        try store.duplicate(try #require(store.load().items.first))
+        let tmp = store.stagingFallbackURL
+        #expect(((try? fm.contentsOfDirectory(atPath: tmp.path)) ?? []).isEmpty)
+
+        let old = tmp.appendingPathComponent("left-by-a-crash", isDirectory: true)
+        let fresh = tmp.appendingPathComponent("in-progress", isDirectory: true)
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        try fm.createDirectory(at: fresh, withIntermediateDirectories: true)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-2 * 24 * 3600)], ofItemAtPath: old.path)
+        try store.prepare()
+        #expect(!fm.fileExists(atPath: old.path))
+        #expect(fm.fileExists(atPath: fresh.path))
+    }
+
+    @Test("imports keep only the file name, copy the file, and refuse files over the limit")
+    func imports() throws {
+        let library = try TempLibrary()
+        let store = library.store()
+        let folder = library.base.appendingPathComponent("Users/someone/Desktop", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("hero shot.png")
+        try Sample.png.write(to: file)
+        let result = try store.importFiles([file], into: "inspiration")
+        let item = try #require(result.saved.first)
+        #expect(item.save.source.url == "file:hero%20shot.png")
+        #expect(item.save.source.domain == "This Mac")
+        #expect(!item.save.source.url.contains("someone"))
+        #expect(try Data(contentsOf: try #require(item.screenshotURL)) == Sample.png)
+
+        let big = folder.appendingPathComponent("huge.mov")
+        #expect(fm.createFile(atPath: big.path, contents: nil))
+        let handle = try FileHandle(forWritingTo: big)
+        try handle.truncate(atOffset: UInt64(LibraryStore.maxImportBytes + 1))
+        try handle.close()
+        #expect(throws: LibraryError.fileTooBig("huge.mov")) { try store.importFiles([big], into: "inspiration") }
+    }
+}

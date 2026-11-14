@@ -33,9 +33,15 @@ struct LibraryPage: View {
                             FoldersSection(space: space)
                             SectionLabel(title: "Saves")
                         }
+                        let pending = model.snapshot.pending(in: filter)
+                        if !pending.isEmpty {
+                            DownloadingGrid(pending: pending)
+                        }
                         if filter == .all && model.snapshot.items.isEmpty {
-                            NothingSavedYet()
-                                .padding(.top, 60)
+                            if pending.isEmpty {
+                                NothingSavedYet()
+                                    .padding(.top, 60)
+                            }
                         } else {
                             KindsFilterBar(items: allItems)
                             if items.isEmpty {

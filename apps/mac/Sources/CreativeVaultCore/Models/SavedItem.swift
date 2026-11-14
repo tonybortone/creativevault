@@ -24,12 +24,16 @@ public struct SavedItem: Hashable, Sendable, Identifiable {
     }
 
     /// Resolves a path from `save.files` against the save folder.
-    /// Paths that try to leave the folder are ignored.
+    /// Paths that leave the folder, directly or through a symbolic link, are ignored.
     public func fileURL(_ relativePath: String?) -> URL? {
         guard let relativePath, !relativePath.isEmpty, !relativePath.hasPrefix("/") else { return nil }
         let components = relativePath.split(separator: "/")
         guard !components.contains("..") else { return nil }
-        return folderURL.appendingPathComponent(relativePath)
+        let url = folderURL.appendingPathComponent(relativePath)
+        let base = folderURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL.path
+        guard resolved.hasPrefix(base.hasSuffix("/") ? base : base + "/") else { return nil }
+        return url
     }
 
     public var previewURL: URL? { fileURL(save.files?.preview) ?? fileURL(save.files?.screenshot) }
@@ -68,11 +72,24 @@ public struct LibrarySnapshot: Sendable {
     public var items: [SavedItem]
     /// Save folders that could not be read, with the reason.
     public var problems: [LibraryProblem]
+    /// Saves still arriving from iCloud: the folder is there, save.json is not yet.
+    public var pending: [PendingSave]
 
-    public init(spaces: [Space] = [], items: [SavedItem] = [], problems: [LibraryProblem] = []) {
+    public init(spaces: [Space] = [], items: [SavedItem] = [], problems: [LibraryProblem] = [], pending: [PendingSave] = []) {
         self.spaces = spaces
         self.items = items
         self.problems = problems
+        self.pending = pending
+    }
+
+    /// Saves still downloading that belong on a page: All saves, their space or their folder.
+    public func pending(in filter: LibraryFilter) -> [PendingSave] {
+        switch filter {
+        case .all: pending
+        case .space(let folder): pending.filter { $0.spaceFolder == folder }
+        case .folder(let space, let name): pending.filter { $0.spaceFolder == space && $0.subfolder == name }
+        default: []
+        }
     }
 
     public static let empty = LibrarySnapshot()
@@ -124,6 +141,15 @@ public enum LibraryFilter: Hashable, Sendable {
     case space(String)
     case folder(space: String, name: String)
     case website(String)
+}
+
+/// A save folder whose save.json has not arrived from iCloud yet.
+public struct PendingSave: Hashable, Sendable, Identifiable {
+    public var folderURL: URL
+    public var spaceFolder: String
+    public var subfolder: String?
+
+    public var id: String { folderURL.path }
 }
 
 public struct LibraryProblem: Hashable, Sendable {
