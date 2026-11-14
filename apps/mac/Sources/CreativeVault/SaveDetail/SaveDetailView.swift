@@ -107,7 +107,7 @@ private struct SectionDetail: View {
     let item: SavedItem
     @ViewState private var tab: Tab = .preview
 
-    enum Tab { case preview, code }
+    enum Tab { case preview, live, code }
 
     private var hasCode: Bool { item.htmlURL != nil || item.cssURL != nil }
 
@@ -117,6 +117,9 @@ private struct SectionDetail: View {
             if item.kind == .section || hasCode {
                 HStack(spacing: 8) {
                     Pill(title: item.kind == .page ? "Page" : "Preview", isSelected: tab == .preview, size: .small) { withCVAnimation { tab = .preview } }
+                    Pill(title: "Live", isSelected: tab == .live, size: .small) { withCVAnimation { tab = .live } }
+                        .disabled(item.htmlURL == nil)
+                        .help(item.htmlURL == nil ? "This save has no HTML to render" : "The saved code, rendered, at any width")
                     Pill(title: "Code", isSelected: tab == .code, size: .small) { withCVAnimation { tab = .code } }
                         .disabled(!hasCode)
                 }
@@ -126,6 +129,7 @@ private struct SectionDetail: View {
             switch tab {
             case .preview where item.kind == .page: WebsitePanel(item: item)
             case .preview: PreviewCard(item: item)
+            case .live: LiveView(item: item)
             case .code: CodeView(item: item)
             }
         }
