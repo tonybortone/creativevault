@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { LoopsPause } from "@/components/motion/loops-pause";
 import { Reveal } from "@/components/motion/reveal";
 import { Favicon, type FaviconName } from "@/components/ui/favicon";
 import type { Kind } from "@/components/ui/kind-tag";
@@ -158,12 +159,16 @@ export function WhatYouCanSave() {
         }
       />
 
-      <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 md:gap-5 lg:grid-cols-3">
-        {CARDS.map((c, i) => (
-          <Reveal key={c.kind} delay={staggerDelay(i % 3)} className={cn("h-full", c.span)}>
-            <SaveCard title={c.title} body={c.body} preview={c.preview} footer={c.footer} wide={c.wide} />
-          </Reveal>
-        ))}
+      <div className="flex w-full flex-col items-end gap-3 md:gap-4">
+        <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 md:gap-5 lg:grid-cols-3">
+          {CARDS.map((c, i) => (
+            <Reveal key={c.kind} delay={staggerDelay(i % 3)} className={cn("h-full", c.span)}>
+              <SaveCard title={c.title} body={c.body} preview={c.preview} footer={c.footer} wide={c.wide} />
+            </Reveal>
+          ))}
+        </div>
+        {/* Every card plays a short loop while it is on screen; this stops them all (WCAG 2.2.2). */}
+        <LoopsPause />
       </div>
     </Section>
   );
