@@ -4,6 +4,7 @@ node_modules
 *.nosync
 node_modules.*
 dist/
+dist-test/
 test-results/
 playwright-report/
 tech-test-results/

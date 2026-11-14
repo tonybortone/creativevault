@@ -30,8 +30,8 @@ if (!window.__creativevault) {
         return false;
       }
       case 'cv:extract': {
-        // Capture without any UI. Used by the technical test and the end to
-        // end tests to look at what a save contains.
+        // Capture without any UI, for the technical test. Test build only.
+        if (!__TEST_HOOKS__) return false;
         const el = document.querySelector(message.selector);
         if (!el) {
           sendResponse({ ok: false, error: 'No element for that selector' });

@@ -14,7 +14,9 @@ import { parseSpaces, slugify } from '../mock-host/library.mjs';
 import { serveFixtures, type StaticServer } from './server';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const DIST = join(ROOT, 'dist');
+// The test build, with its hooks (see src/env.d.ts), and the production build.
+const DIST = join(ROOT, 'dist-test');
+const DIST_PRODUCTION = join(ROOT, 'dist');
 /**
  * Profiles, libraries and the extension copy live in the system temp folder,
  * not in the project: macOS does not let Chrome for Testing start a native
@@ -34,12 +36,13 @@ export const validateSchema = ajv.compile(schema);
  * toolbar button or presses the shortcut; a test cannot press those, so it
  * gets <all_urls> and tabs up front. Everything else is the shipped build.
  */
-export function prepareExtension(worker: number): string {
-  if (!existsSync(join(DIST, 'manifest.json'))) throw new Error('Run npm run build before the end to end tests.');
-  const dir = join(E2E_TMP, `extension-${worker}`);
+export function prepareExtension(worker: number, production = false): string {
+  const source = production ? DIST_PRODUCTION : DIST;
+  if (!existsSync(join(source, 'manifest.json'))) throw new Error(`Run npm run ${production ? 'build' : 'build:test'} before the end to end tests.`);
+  const dir = join(E2E_TMP, `extension-${worker}${production ? '-production' : ''}`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  cpSync(DIST, dir, { recursive: true });
+  cpSync(source, dir, { recursive: true });
   const manifestPath = join(dir, 'manifest.json');
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   manifest.host_permissions = ['<all_urls>'];
@@ -163,6 +166,8 @@ interface WorkerFixtures {
   server: StaticServer;
   crossServer: StaticServer;
   extensionPath: string;
+  /** Load the production build (dist) instead of the test build (dist-test). */
+  production: boolean;
 }
 
 export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
@@ -187,7 +192,8 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
     },
     { scope: 'worker' },
   ],
-  extensionPath: [async ({}, use, workerInfo) => use(prepareExtension(workerInfo.workerIndex)), { scope: 'worker' }],
+  production: [false, { scope: 'worker', option: true }],
+  extensionPath: [async ({ production }, use, workerInfo) => use(prepareExtension(workerInfo.workerIndex, production)), { scope: 'worker' }],
 
   runDir: async ({}, use, testInfo) => {
     const dir = join(E2E_TMP, 'run', testInfo.testId);

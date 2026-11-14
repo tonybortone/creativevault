@@ -7,6 +7,7 @@ import { restrictedReason } from '../shared/restricted';
 import { PICKER_COMMAND, pickerShortcut } from '../shared/shortcut';
 import { getSettings, setSettings } from '../shared/storage';
 import { NativeHost } from './native';
+import { checkSave, senderAllowed } from './senders';
 import { beginStitch, cancelStitch, endStitch, fetchFavicon, fetchImage, singleShot, stitchPart } from './screenshot';
 
 const host = new NativeHost();
@@ -89,8 +90,10 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return host.ping();
     case 'host:spaces':
       return host.listSpaces();
-    case 'host:save':
-      return host.save(message.save, message.files);
+    case 'host:save': {
+      const refused = checkSave(message.save, tab?.url);
+      return refused ? Promise.resolve(refused) : host.save(message.save, message.files);
+    }
     case 'shot:single':
       if (!tab?.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
       return singleShot(tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii);
@@ -123,9 +126,9 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
 }
 
 chrome.runtime.onMessage.addListener((message: ToBackground, sender, sendResponse) => {
-  // Only our own pages and content scripts can reach this listener
-  // (no externally_connectable), but check the sender anyway.
-  if (sender.id !== chrome.runtime.id) return false;
+  // Popup actions only from the popup page; capture and save only from our
+  // content script in a tab's top frame (senders.ts).
+  if (!senderAllowed(message?.type, sender, chrome.runtime.id, chrome.runtime.getURL('popup/'), __TEST_HOOKS__)) return false;
   const result = handle(message, sender);
   if (!result) return false;
   result.then(sendResponse, (e: unknown) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }));

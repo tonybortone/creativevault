@@ -16,7 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { installHost, EXTENSION_ID } from '../mock-host/install.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-const DIST = join(HERE, '../../dist');
+// The test build (npm run build:test): it keeps the popup's ?tab= hook and an open shadow root.
+const DIST = join(HERE, '../../dist-test');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const HOST = process.env.CV_REAL_HOST;
 const OUT = process.env.SHOTS_OUT;

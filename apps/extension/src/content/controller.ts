@@ -233,7 +233,7 @@ export class Controller {
   }
 
   private onMove(e: MouseEvent) {
-    if (this.state !== 'picking' || this.ownUi(e)) return;
+    if (!e.isTrusted || this.state !== 'picking' || this.ownUi(e)) return;
     const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode);
     if (el && el !== this.current) {
       this.downStack = [];

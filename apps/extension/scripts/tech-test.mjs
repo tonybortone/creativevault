@@ -30,7 +30,8 @@ const withFixtures = !args.includes('--no-fixtures');
 
 function prepareExtension(dir) {
   rmSync(dir, { recursive: true, force: true });
-  cpSync(join(ROOT, 'dist'), dir, { recursive: true });
+  // The test build: the technical test uses the cv:extract hook.
+  cpSync(join(ROOT, 'dist-test'), dir, { recursive: true });
   const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
   // Test only: the real extension gets page access from activeTab on a click.
   manifest.host_permissions = ['<all_urls>'];

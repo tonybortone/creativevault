@@ -27,7 +27,8 @@ import addFormats from 'ajv-formats';
 import { installHost, EXTENSION_ID } from '../mock-host/install.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-const DIST = join(HERE, '../../dist');
+// The test build (npm run build:test): it keeps the popup's ?tab= hook and an open shadow root.
+const DIST = join(HERE, '../../dist-test');
 const SCHEMA = JSON.parse(readFileSync(join(HERE, '../../../../schema/save.schema.json'), 'utf8'));
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const HOST = process.env.CV_REAL_HOST;

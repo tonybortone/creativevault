@@ -33,7 +33,9 @@ export class Overlay {
     ]
       .map((d) => `${d} !important`)
       .join(';');
-    this.root = this.host.attachShadow({ mode: 'open' });
+    // Closed: the page cannot read the user's spaces, counts or licence state
+    // from our UI. Only the test build keeps it open for its assertions.
+    this.root = this.host.attachShadow({ mode: __TEST_HOOKS__ ? 'open' : 'closed' });
     const style = document.createElement('style');
     style.textContent = OVERLAY_CSS;
     this.passive = h('div', { class: 'cv-passive-layer' });
@@ -65,9 +67,17 @@ export class Overlay {
     return event.composedPath().includes(this.host);
   }
 
-  /** Is this event on the shield, so really meant for the page under it? */
+  /**
+   * Is this event on the shield, so really meant for the page under it?
+   * Listeners on the window cannot see inside a closed root, so ask the root
+   * what is under the pointer.
+   */
   onShield(event: Event): boolean {
-    return event.composedPath()[0] === this.shield;
+    if (this.shield.hidden || !this.owns(event)) return false;
+    if (event.composedPath()[0] === this.shield) return true;
+    if (!('clientX' in event)) return false;
+    const e = event as MouseEvent;
+    return this.root.elementFromPoint(e.clientX, e.clientY) === this.shield;
   }
 
   showShield() {
