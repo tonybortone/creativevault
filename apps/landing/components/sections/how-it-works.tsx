@@ -1,5 +1,5 @@
 import { Reveal } from "@/components/motion/reveal";
-import { Picture } from "@/components/ui/picture";
+import { HowItWorksBrowser, HowItWorksPopup } from "./how-it-works-picture";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
 import { staggerDelay } from "@/lib/motion";
@@ -31,28 +31,16 @@ export function HowItWorks() {
 
       {/* Rises from 96 percent while it tips back up from 8 degrees, on the gentle spring (media reveal). */}
       <Reveal className="w-full" variant="media">
-        {/* Framed like a save in the app: the bright browser shot sits on a soft panel, so it does not glare on the dark page. */}
+        {/* Framed like a save in the app: the browser, drawn in HTML (how-it-works-picture), sits on a soft panel so the light site does not glare. */}
         <div className="hidden rounded-[28px] border border-line bg-card p-2 md:block">
           <div className="rounded-[20px] bg-elevated/55 p-5 lg:p-8">
             <div className="overflow-hidden rounded-[10.5px] shadow-[0_26px_61px_-12px_rgba(0,0,0,0.7),0_2px_6px_rgba(0,0,0,0.4)] ring-1 ring-line-strong">
-              <Picture
-            name="shot-extension"
-            alt="The CreativeVault helper open on linear.app in Chrome: pick something on the page, or save a section, motion, fonts, colours, images, the whole page or the link in one click."
-            width={2240}
-            height={1400}
-            hasHalf
-            sizes="(min-width: 1200px) 1040px, 88vw"
-              />
+              <HowItWorksBrowser />
             </div>
           </div>
         </div>
         <div className="mx-auto max-w-[336px] md:hidden">
-          <Picture
-            name="popup"
-            alt="The CreativeVault helper in Chrome: pick something on the page, or save a section, motion, fonts, colours, images, the whole page or the link in one click."
-            width={672}
-            height={1166}
-          />
+          <HowItWorksPopup />
         </div>
       </Reveal>
 
