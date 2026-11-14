@@ -9,7 +9,7 @@ struct EmptySpaceView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
-                FolderIcon(colour: space.colour, size: 40)
+                FolderGlyph(colour: space.colour, size: 40)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(space.name).textStyle(.title).foregroundStyle(Theme.textPrimary).accessibilityAddTraits(.isHeader)
                     Text("Empty · new space").textStyle(.callout).foregroundStyle(Theme.textTertiary)

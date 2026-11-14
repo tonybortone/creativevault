@@ -60,6 +60,8 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Space…") { Task { @MainActor in model.dialog = .newSpace } }
                 .keyboardShortcut("n", modifiers: .command)
+            Button("New Folder…") { Task { @MainActor in model.requestNewFolder() } }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("Import Files…") { Task { @MainActor in model.importWithPanel() } }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
             Button("Add a Post…") { Task { @MainActor in model.dialog = .addPost } }

@@ -108,7 +108,7 @@ struct LibraryPage: View {
 
     @ViewBuilder
     private var heading: some View {
-        PageHeading(title: title, subtitle: subtitle) {
+        PageHeading(title: title, subtitle: subtitle, glyph: space?.colour) {
             if let space, case .space = filter {
                 Menu {
                     SpaceMenuItems(space: space)
@@ -172,7 +172,7 @@ struct KindsFilterBar: View {
     }
 }
 
-/// The folders inside a space, as cards.
+/// The folders inside a space, as pocket cards on the same columns as the saves below.
 private struct FoldersSection: View {
     @Environment(AppModel.self) private var model
     let space: Space
@@ -180,42 +180,127 @@ private struct FoldersSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionLabel(title: "Folders")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 16)], alignment: .leading, spacing: 16) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: SaveGrid.minimum, maximum: 420), spacing: SaveGrid.spacing, alignment: .top)], alignment: .leading, spacing: 28) {
                 ForEach(space.folders) { folder in
-                    FolderCard(space: space, folder: folder)
+                    FolderPocketCard(space: space, folder: folder, peek: model.folderPeeks["\(space.folder)/\(folder.name)"] ?? [])
                 }
             }
         }
     }
 }
 
-private struct FolderCard: View {
+/// A folder inside a space: a folder shaped card in the space's colour, with its three newest
+/// saves peeking out of the pocket. Hover lifts and fans them; dropping saves or files on it
+/// moves them in; the name and count sit underneath, like a save card's title row.
+struct FolderPocketCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let space: Space
     let folder: SpaceFolder
+    let peek: [SavedItem]
     @ViewState private var hovering = false
+    @ViewState private var targeted = false
+
+    /// Where each sheet sits: centre, left, right (share of the width, degrees).
+    private static let slots: [(x: CGFloat, angle: Double)] = [(0, 0), (-0.2, -7), (0.2, 7)]
 
     var body: some View {
         Button {
             withCVAnimation { model.route = .library(.folder(space: space.folder, name: folder.name)) }
         } label: {
-            HStack(spacing: 12) {
-                FolderIcon(colour: space.colour, size: 22)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(folder.displayName).textStyle(.label).foregroundStyle(Theme.textPrimary)
-                    Text(Formatting.saves(folder.saveCount)).textStyle(.caption).foregroundStyle(Theme.textTertiary)
+            VStack(alignment: .leading, spacing: 12) {
+                pocket
+                    .aspectRatio(16.0 / 10.0, contentMode: .fit)
+                    .offset(y: hovering && !reduceMotion ? -2 : 0)
+                    .shadow(color: hovering && !reduceMotion ? Shadows.floatColor : .clear, radius: 10, y: 6)
+                HStack(spacing: 8) {
+                    Text(folder.displayName).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(folder.saveCount == 0 ? "Empty" : "\(folder.saveCount)")
+                        .font(CVFonts.mono(size: 12))
+                        .foregroundStyle(Theme.textTertiary)
+                        .contentTransition(.numericText(value: Double(folder.saveCount)))
                 }
-                Spacer()
+                .padding(.horizontal, 4)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(hovering ? Theme.surfaceControl : Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
-            .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
-            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle())
         .onHover { hovering = $0 }
-        .accessibilityLabel("\(folder.displayName), \(Formatting.saves(folder.saveCount))")
+        .animation(Motion.animation(reduceMotion), value: hovering)
+        .animation(Motion.animation(reduceMotion), value: targeted)
+        .onDrop(of: [.creativeVaultSave, .fileURL], isTargeted: $targeted) { providers in
+            model.drop(providers, on: space, folder: folder.name)
+            return true
+        }
+        .contextMenu { FolderMenuItems(space: space, folder: folder) }
+        .accessibilityLabel("\(folder.displayName), folder, \(Formatting.saves(folder.saveCount))")
+        .accessibilityHint("Opens the folder")
+    }
+
+    private var spread: CGFloat { reduceMotion ? 1 : targeted ? 1.25 : hovering ? 1.15 : 1 }
+    private var rise: CGFloat { reduceMotion ? 0.16 : targeted ? 0.30 : hovering ? 0.24 : 0.16 }
+
+    private var pocket: some View {
+        GeometryReader { proxy in
+            let w = proxy.size.width, h = proxy.size.height
+            let tones = space.colour.tones
+            let sheet = CGSize(width: w * 0.5, height: w * 0.375)
+            let pocketHeight = h * 0.58
+            ZStack(alignment: .bottom) {
+                FolderBackShape(tab: 0.36, lip: 0.08, radius: Radius.panel)
+                    .fill(targeted ? tones.soft : tones.tint)
+                    .overlay(FolderBackShape(tab: 0.36, lip: 0.08, radius: Radius.panel).stroke(hovering && reduceMotion ? Theme.lineStrong : Theme.lineHairline))
+                ForEach(Array(peek.prefix(3).enumerated()).reversed(), id: \.element.id) { index, item in
+                    SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 18)
+                        .frame(width: sheet.width, height: sheet.height)
+                        .background(Theme.surfacePage)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineHairline))
+                        .hairlineShadow()
+                        .rotationEffect(.degrees(reduceMotion ? 0 : Self.slots[index].angle * spread))
+                        // The sheet's top peeks `rise` of the card above the pocket.
+                        .offset(x: reduceMotion ? 0 : w * Self.slots[index].x * spread, y: sheet.height - pocketHeight - rise * h)
+                }
+                RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+                    .fill(tones.tint)
+                    .overlay(LinearGradient(colors: [tones.soft, tones.soft.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(tones.solid.opacity(0.3)).frame(height: 1).padding(.horizontal, Radius.panel)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+                    .frame(height: pocketHeight)
+            }
+            .frame(width: w, height: h)
+            .clipped()
+            .accessibilityHidden(true)
+        }
+        .contentShape(.focusEffect, FolderBackShape(tab: 0.36, lip: 0.08, radius: Radius.panel))
+    }
+}
+
+/// A gentle press: the card sinks to 0.985 while held.
+struct CardPressStyle: ButtonStyle {
+    @Environment(\.cvReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
+            .animation(Motion.animation(reduceMotion), value: configuration.isPressed)
+    }
+}
+
+/// Folder actions, on a folder row in the sidebar and on its pocket card.
+struct FolderMenuItems: View {
+    @Environment(AppModel.self) private var model
+    let space: Space
+    let folder: SpaceFolder
+
+    var body: some View {
+        Button("Rename") { model.sidebarRename = .folder(space: space.folder, name: folder.name) }
+        Button("Show in Finder") { model.showInFinder(folder, in: space) }
+        Divider()
+        Button("Move Folder to Trash\u{2026}", role: .destructive) { model.requestTrashFolder(folder, in: space) }
     }
 }
 

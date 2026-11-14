@@ -36,10 +36,17 @@ extension PanelToolbar where Trailing == EmptyView {
 struct PageHeading<Accessory: View>: View {
     let title: String
     let subtitle: String
+    /// A space or folder page shows its folder before the title, so it keeps its identity.
+    var glyph: SpaceColour? = nil
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
         HStack(alignment: .top) {
+            if let glyph {
+                FolderGlyph(colour: glyph, size: 28)
+                    .padding(.top, 6)
+                    .padding(.trailing, 4)
+            }
             VStack(alignment: .leading, spacing: 8) {
                 Text(title)
                     .textStyle(.title)
@@ -57,8 +64,8 @@ struct PageHeading<Accessory: View>: View {
 }
 
 extension PageHeading where Accessory == EmptyView {
-    init(title: String, subtitle: String) {
-        self.init(title: title, subtitle: subtitle) { EmptyView() }
+    init(title: String, subtitle: String, glyph: SpaceColour? = nil) {
+        self.init(title: title, subtitle: subtitle, glyph: glyph) { EmptyView() }
     }
 }
 

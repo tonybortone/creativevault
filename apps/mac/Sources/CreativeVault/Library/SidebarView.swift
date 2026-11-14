@@ -203,37 +203,44 @@ private struct SpaceTreeRow: View {
                 .opacity(space.folders.isEmpty ? 0.5 : 1)
                 .accessibilityLabel(expanded ? "Close \(space.name)" : "Open \(space.name)")
 
-                Button {
-                    withCVAnimation {
-                        model.openSaveID = nil
-                        model.route = .library(.space(space.folder))
-                    }
-                } label: {
+                if model.sidebarRename == .space(space.folder) {
                     HStack(spacing: 8) {
-                        FolderIcon(colour: space.colour, open: expanded)
-                        Text(space.name)
-                            .textStyle(.labelRegular)
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Spacer(minLength: 4)
-                        if dropTargeted {
-                            Text("+")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Theme.textOnInverse)
-                                .frame(width: 18, height: 18)
-                                .background(Theme.accentBlueSolid, in: Circle())
-                        } else {
+                        FolderGlyph(colour: space.colour, isOpen: expanded)
+                        InlineRenameField(initial: space.name) { model.renameSpace(space, to: $0) }
+                    }
+                } else {
+                    Button {
+                        withCVAnimation {
+                            model.openSaveID = nil
+                            model.route = .library(.space(space.folder))
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            FolderGlyph(colour: space.colour, isOpen: expanded, isTargeted: dropTargeted)
+                            Text(space.name)
+                                .textStyle(.labelRegular)
+                                .foregroundStyle(Theme.textPrimary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer(minLength: 4)
                             Text(verbatim: String(space.saveCount))
                                 .font(CVFonts.mono(size: 13))
                                 .foregroundStyle(Theme.textTertiary)
+                                .contentTransition(.numericText(value: Double(space.saveCount)))
                         }
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    // Rename in place, as in the Finder: double click, or Return on the selected row.
+                    .simultaneousGesture(TapGesture(count: 2).onEnded { model.sidebarRename = .space(space.folder) })
+                    .onKeyPress(.return) {
+                        guard isSelected else { return .ignored }
+                        model.sidebarRename = .space(space.folder)
+                        return .handled
+                    }
+                    .accessibilityLabel("\(space.name), \(space.colour.displayName.lowercased()) space, \(Formatting.saves(space.saveCount))")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(space.name), \(Formatting.saves(space.saveCount))")
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
             .padding(.horizontal, 8)
             .frame(height: 32)
@@ -275,34 +282,65 @@ private struct FolderTreeRow: View {
         model.route == .library(.folder(space: space.folder, name: folder.name)) && model.openSaveID == nil
     }
 
+    @ViewState private var dropTargeted = false
+
     var body: some View {
-        Button {
-            withCVAnimation {
-                model.openSaveID = nil
-                model.route = .library(.folder(space: space.folder, name: folder.name))
-            }
-        } label: {
-            HStack(spacing: 8) {
-                FolderIcon(colour: space.colour)
-                Text(folder.displayName).textStyle(.labelRegular).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                Spacer()
-                Text(verbatim: String(folder.saveCount)).font(CVFonts.mono(size: 13)).foregroundStyle(Theme.textTertiary)
-            }
-            .padding(.leading, 32)
-            .padding(.trailing, 8)
-            .frame(height: 32)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSelected).hairlineShadow().sidebarSelectionGeometry()
-                } else if hovering {
-                    RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceControl.opacity(0.6))
+        Group {
+            if model.sidebarRename == .folder(space: space.folder, name: folder.name) {
+                HStack(spacing: 8) {
+                    FolderGlyph(colour: space.colour)
+                    InlineRenameField(initial: folder.displayName) { model.renameFolder(folder, in: space, to: $0) }
                 }
+                .padding(.leading, 32)
+                .padding(.trailing, 8)
+                .frame(height: 32)
+            } else {
+                Button {
+                    withCVAnimation {
+                        model.openSaveID = nil
+                        model.route = .library(.folder(space: space.folder, name: folder.name))
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        FolderGlyph(colour: space.colour, isTargeted: dropTargeted)
+                        Text(folder.displayName).textStyle(.labelRegular).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                        Spacer()
+                        Text(verbatim: String(folder.saveCount))
+                            .font(CVFonts.mono(size: 13))
+                            .foregroundStyle(Theme.textTertiary)
+                            .contentTransition(.numericText(value: Double(folder.saveCount)))
+                    }
+                    .padding(.leading, 32)
+                    .padding(.trailing, 8)
+                    .frame(height: 32)
+                    .background {
+                        if dropTargeted {
+                            RoundedRectangle(cornerRadius: 8).fill(Theme.accentBlueTint)
+                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accentBlueSolid))
+                        } else if isSelected {
+                            RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSelected).hairlineShadow().sidebarSelectionGeometry()
+                        } else if hovering {
+                            RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceControl.opacity(0.6))
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .simultaneousGesture(TapGesture(count: 2).onEnded { model.sidebarRename = .folder(space: space.folder, name: folder.name) })
+                .onKeyPress(.return) {
+                    guard isSelected else { return .ignored }
+                    model.sidebarRename = .folder(space: space.folder, name: folder.name)
+                    return .handled
+                }
+                .accessibilityLabel("\(folder.displayName), folder in \(space.name), \(Formatting.saves(folder.saveCount))")
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .accessibilityLabel("\(folder.displayName), folder in \(space.name), \(Formatting.saves(folder.saveCount))")
+        .onDrop(of: [.creativeVaultSave, .fileURL], isTargeted: $dropTargeted) { providers in
+            model.drop(providers, on: space, folder: folder.name)
+            return true
+        }
+        .contextMenu { FolderMenuItems(space: space, folder: folder) }
     }
 }
 
@@ -312,23 +350,74 @@ struct SpaceMenuItems: View {
     let space: Space
 
     var body: some View {
-        Button("View gallery") {
-            model.route = .library(.space(space.folder))
-            model.viewMode = .grid
-        }
-        Button(space.info.pinned ? "Unpin space" : "Pin space") { model.togglePin(space) }
-        Button("Rename…") { model.dialog = .renameSpace(space) }
+        Button("New Folder\u{2026}") { model.requestNewFolder(in: space) }
+        Button("Rename") { model.sidebarRename = .space(space.folder) }
         Menu("Colour") {
             ForEach(SpaceColour.allCases, id: \.self) { colour in
-                Button(colour.displayName) { model.setColour(colour, for: space) }
+                Button {
+                    model.setColour(colour, for: space)
+                } label: {
+                    Label { Text(colour.displayName) } icon: { Image(nsImage: ColourDot.image(colour)) }
+                }
             }
         }
+        Button(space.info.pinned ? "Unpin" : "Pin") { model.togglePin(space) }
         Divider()
-        Button("Import files…") { model.importWithPanel(into: space) }
+        Button("Import Files\u{2026}") { model.importWithPanel(into: space) }
         Button("Show in Finder") { model.showInFinder(space) }
-        Button("Export space…") { model.exportSpace(space) }
+        Button("Export\u{2026}") { model.exportSpace(space) }
         Divider()
         Button("Move Space to Trash\u{2026}", role: .destructive) { model.requestTrashSpace(space) }
+    }
+}
+
+/// A filled circle in a space colour, for menus (menus draw images, not SwiftUI shapes).
+enum ColourDot {
+    @MainActor static func image(_ colour: SpaceColour) -> NSImage {
+        let size = NSSize(width: 12, height: 12)
+        let image = NSImage(size: size, flipped: false) { rect in
+            NSColor(colour.tones.solid).setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+            return true
+        }
+        return image
+    }
+}
+
+/// The name field for renaming a space or folder in place: Return keeps it, Escape cancels,
+/// clicking elsewhere keeps it.
+struct InlineRenameField: View {
+    @Environment(AppModel.self) private var model
+    let initial: String
+    let commit: (String) -> Void
+    @ViewState private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("Name", text: $text)
+            .textFieldStyle(.plain)
+            .font(.system(size: 14))
+            .foregroundStyle(Theme.textPrimary)
+            .focused($focused)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.lineFocus, lineWidth: 2))
+            .onAppear {
+                text = initial
+                focused = true
+            }
+            .onSubmit { finish(keep: true) }
+            .onExitCommand { finish(keep: false) }
+            .onChange(of: focused) { _, now in if !now { finish(keep: true) } }
+            .accessibilityLabel("Name")
+    }
+
+    private func finish(keep: Bool) {
+        guard model.sidebarRename != nil else { return }
+        model.sidebarRename = nil
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if keep, !trimmed.isEmpty, trimmed != initial { commit(trimmed) }
     }
 }
 

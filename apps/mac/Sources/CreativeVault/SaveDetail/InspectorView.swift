@@ -45,12 +45,41 @@ struct InspectorView: View {
                     }
 
                     InspectorField(label: "Space") {
-                        HStack(spacing: 8) {
-                            FolderIcon(colour: model.space(item.spaceFolder)?.colour ?? .neutral)
-                            Text([model.space(item.spaceFolder)?.name ?? item.spaceFolder, item.subfolder.map { SpaceFolder(name: $0, saveCount: 0).displayName }].compactMap { $0 }.joined(separator: " › "))
-                                .textStyle(.labelRegular)
-                                .foregroundStyle(Theme.textPrimary)
+                        // A menu that moves the save, to any space or one of its folders.
+                        Menu {
+                            ForEach(model.snapshot.spaces) { space in
+                                if space.folders.isEmpty {
+                                    Button(space.name) { model.move([item], to: space) }
+                                        .disabled(space.folder == item.spaceFolder && item.subfolder == nil)
+                                } else {
+                                    Menu(space.name) {
+                                        Button(space.name) { model.move([item], to: space) }
+                                            .disabled(space.folder == item.spaceFolder && item.subfolder == nil)
+                                        Divider()
+                                        ForEach(space.folders) { folder in
+                                            Button(folder.displayName) { model.move([item], to: space, folder: folder.name) }
+                                                .disabled(space.folder == item.spaceFolder && item.subfolder == folder.name)
+                                        }
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                FolderGlyph(colour: model.space(item.spaceFolder)?.colour ?? .neutral)
+                                Text([model.space(item.spaceFolder)?.name ?? item.spaceFolder, item.subfolder.map { SpaceFolder(name: $0, saveCount: 0).displayName }].compactMap { $0 }.joined(separator: " \u{203A} "))
+                                    .textStyle(.labelRegular)
+                                    .foregroundStyle(Theme.textPrimary)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(Theme.textTertiary)
+                            }
                         }
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help("Move this save to another space or folder")
+                        .accessibilityLabel("Space, \(model.space(item.spaceFolder)?.name ?? item.spaceFolder). Moves the save")
                     }
 
                     InspectorField(label: "Saved") {

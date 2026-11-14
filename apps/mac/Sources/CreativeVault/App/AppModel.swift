@@ -59,6 +59,8 @@ enum Dialog: Identifiable {
     case addPost
     case trashSpace(Space)
     case renameSave(SavedItem)
+    case newFolder(Space)
+    case trashFolder(Space, SpaceFolder)
 
     var id: String {
         switch self {
@@ -70,8 +72,16 @@ enum Dialog: Identifiable {
         case .addPost: "add-post"
         case .trashSpace(let space): "trash-space-\(space.folder)"
         case .renameSave(let item): "rename-save-\(item.id)"
+        case .newFolder(let space): "new-folder-\(space.folder)"
+        case .trashFolder(let space, let folder): "trash-folder-\(space.folder)-\(folder.name)"
         }
     }
+}
+
+/// What is being renamed in place in the sidebar.
+enum SidebarRename: Equatable {
+    case space(String)
+    case folder(space: String, name: String)
 }
 
 struct Toast: Identifiable, Equatable {
@@ -122,6 +132,22 @@ final class AppModel {
     var openSaveID: String?
     /// A save a `creativevault://save/<id>` link asked for before it was in the library.
     @ObservationIgnored private var pendingLinkID: String?
+
+    /// The three newest saves of each folder, keyed "space/folder", for the pocket cards.
+    /// Worked out with the snapshot, so a card never filters thousands of saves.
+    private(set) var folderPeeks: [String: [SavedItem]] = [:]
+
+    nonisolated static func folderPeeks(_ items: [SavedItem]) -> [String: [SavedItem]] {
+        var groups: [String: [SavedItem]] = [:]
+        for item in items {
+            guard let folder = item.subfolder else { continue }
+            groups["\(item.spaceFolder)/\(folder)", default: []].append(item)
+        }
+        return groups.mapValues { Array($0.sorted { $0.createdAt > $1.createdAt }.prefix(3)) }
+    }
+
+    /// The space or folder being renamed in place in the sidebar.
+    var sidebarRename: SidebarRename?
 
     // Selection, like the Finder: a click selects, ⌘ click toggles, ⇧ click extends from the
     // anchor, ⌘A selects all, Escape clears. Actions on a selected save apply to them all.
@@ -310,6 +336,7 @@ final class AppModel {
             let manifest = store.loadManifest()
             let usage = store.diskUsage()
             let space = DiskSpace.of(store.root)
+            let peeks = AppModel.folderPeeks(snapshot.items)
             await MainActor.run { [weak self] in
                 guard let self, generation == self.reloadGeneration else { return }
                 // Later changes animate: a new save springs in and the others make room.
@@ -319,6 +346,7 @@ final class AppModel {
                     withCVAnimation { self.snapshot = snapshot }
                 }
                 self.searchIndex = index
+                self.folderPeeks = peeks
                 self.manifest = manifest
                 self.diskUsage = usage
                 self.librarySpace = space
@@ -879,6 +907,70 @@ final class AppModel {
         var info = space.info
         info.name = trimmed
         do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(error.localizedDescription) }
+    }
+
+    // MARK: Folders
+
+    /// New Folder (⇧⌘N): in the space or folder on screen, else it says where to go first.
+    func requestNewFolder(in space: Space? = nil) {
+        if let space = space ?? currentSpace {
+            withCVAnimation { dialog = .newFolder(space) }
+        } else {
+            show(Toast(style: .info, message: "Open a space first, then make a folder in it."))
+        }
+    }
+
+    /// The space on screen: the space page, or the space of the folder page.
+    var currentSpace: Space? {
+        switch route {
+        case .library(.space(let folder)), .library(.folder(space: let folder, name: _)): space(folder)
+        default: nil
+        }
+    }
+
+    func createFolder(named name: String, in space: Space) {
+        guard let store else { return }
+        do {
+            let folder = try store.createFolder(named: name, inSpace: space.folder)
+            expandedSpaces.insert(space.folder)
+            show(Toast(style: .success, message: "Made the folder \(SpaceFolder(name: folder, saveCount: 0).displayName) in \(space.name)"))
+            reload()
+        } catch {
+            showError(error.localizedDescription)
+        }
+    }
+
+    func renameFolder(_ folder: SpaceFolder, in space: Space, to name: String) {
+        guard let store else { return }
+        do {
+            let renamed = try store.renameFolder(folder.name, inSpace: space.folder, to: name)
+            if route == .library(.folder(space: space.folder, name: folder.name)) {
+                route = .library(.folder(space: space.folder, name: renamed))
+            }
+            reload()
+        } catch {
+            showError(error.localizedDescription)
+        }
+    }
+
+    func requestTrashFolder(_ folder: SpaceFolder, in space: Space) {
+        withCVAnimation { dialog = .trashFolder(space, folder) }
+    }
+
+    func trashFolder(_ folder: SpaceFolder, in space: Space) {
+        guard let store else { return }
+        do {
+            try store.trashFolder(folder.name, inSpace: space.folder)
+            if route == .library(.folder(space: space.folder, name: folder.name)) { route = .library(.space(space.folder)) }
+            show(Toast(style: .success, message: "Moved the folder \(folder.displayName) to the Trash"))
+            reload()
+        } catch {
+            showError(error.localizedDescription)
+        }
+    }
+
+    func showInFinder(_ folder: SpaceFolder, in space: Space) {
+        NSWorkspace.shared.activateFileViewerSelecting([space.url.appendingPathComponent(folder.name, isDirectory: true)])
     }
 
     func setColour(_ colour: SpaceColour, for space: Space) {
