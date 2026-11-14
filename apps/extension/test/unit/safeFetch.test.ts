@@ -27,6 +27,7 @@ describe('addresses', () => {
     expect(fetchTarget('data:image/png;base64,AAAA', page)).toBeNull();
     expect(fetchTarget('data:image/png;base64,AAAA', page, true)).not.toBeNull();
     expect(fetchTarget('data:text/html,hi', page, true)).toBeNull();
+    expect(fetchTarget('data:font/woff2;base64,AAAA', page, true)).not.toBeNull();
   });
 });
 

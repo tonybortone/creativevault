@@ -8,7 +8,7 @@ import { PICKER_COMMAND, pickerShortcut } from '../shared/shortcut';
 import { getSettings, setSettings } from '../shared/storage';
 import { NativeHost } from './native';
 import { checkSave, senderAllowed } from './senders';
-import { beginStitch, cancelStitch, endStitch, fetchFavicon, fetchImage, singleShot, stitchPart } from './screenshot';
+import { beginStitch, cancelStitch, endStitch, fetchFavicon, fetchImage, fetchOriginal, singleShot, stitchPart } from './screenshot';
 
 const host = new NativeHost();
 
@@ -111,6 +111,8 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return pickerShortcut().then((shortcut) => ({ shortcut }));
     case 'image:fetch':
       return fetchImage(message.url, tab?.url);
+    case 'image:original':
+      return fetchOriginal(message.url, tab?.url);
     case 'favicon:fetch':
       return fetchFavicon(message.urls, tab?.url);
     case 'shot:cancel':

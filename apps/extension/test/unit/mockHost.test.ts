@@ -142,6 +142,28 @@ describe('mock library', () => {
     expect(JSON.parse(readFileSync(join(dir, 'save.json'), 'utf8')).source.favicon).toBe('favicon.png');
   });
 
+  it('writes the original image and the font files, like the Swift host', () => {
+    const lib = new MockLibrary(temp(), { spaces: [{ name: 'One' }] });
+    const font = (name: string, type = 'font/woff2') => ({ name, data: `data:${type};base64,${Buffer.from('wOF2 font bytes').toString('base64')}` });
+    const image = createSave({ kind: 'image', title: 'Poster', url: 'https://a.com', space: 'one' });
+    const reply = call(lib, { type: 'save', save: image, files: { image: PNG_1PX, preview: PNG_1PX } });
+    const dir = join(lib.root, reply.path);
+    expect(readdirSync(dir).sort()).toEqual(['image.png', 'preview.webp', 'save.json']);
+    expect(JSON.parse(readFileSync(join(dir, 'save.json'), 'utf8')).files.image).toBe('image.png');
+
+    const fonts = createSave({ kind: 'font', title: 'Fonts', url: 'https://a.com', space: 'one' });
+    const saved = call(lib, { type: 'save', save: fonts, files: { fonts: [font('Inter-Bold.woff2'), font('Inter-Regular.woff2')] } });
+    expect(readdirSync(join(lib.root, saved.path, 'fonts')).sort()).toEqual(['Inter-Bold.woff2', 'Inter-Regular.woff2']);
+    expect(JSON.parse(readFileSync(join(lib.root, saved.path, 'save.json'), 'utf8')).files.fonts).toEqual(['fonts/Inter-Bold.woff2', 'fonts/Inter-Regular.woff2']);
+
+    const again = (files: object) => call(lib, { type: 'save', save: createSave({ kind: 'font', title: 'F', url: 'https://a.com', space: 'one' }), files });
+    expect(again({ fonts: [font('../evil.woff2')] })).toMatchObject({ error: { code: 'bad_request' } });
+    expect(again({ fonts: [font('A.woff2', 'font/ttf')] })).toMatchObject({ error: { code: 'bad_request' } });
+    expect(again({ fonts: [font('A.woff2'), font('a.woff2')] })).toMatchObject({ error: { code: 'bad_request' } });
+    expect(again({ fonts: Array.from({ length: 11 }, (_, i) => font(`F${i}.woff2`)) })).toMatchObject({ error: { code: 'too_big' } });
+    expect(again({ image: 'data:text/html,hi' })).toMatchObject({ error: { code: 'bad_request' } });
+  });
+
   it('leaves out freeSavesLeft once licensed', () => {
     expect(call(new MockLibrary(temp(), { licensed: true }), { type: 'ping' })).toEqual({ ok: true, version: '1' });
   });

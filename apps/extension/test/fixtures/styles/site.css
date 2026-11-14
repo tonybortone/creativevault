@@ -1,3 +1,11 @@
+/* Test only: a display face the page serves itself (a placeholder file). */
+@font-face {
+  font-family: 'Northwind Display';
+  src: local('Northwind Display'), url('../fonts/northwind-display-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+}
+
 :root {
   --brand: #5e6ad2;
   --ink: #0a0a0a;
@@ -22,7 +30,7 @@ body {
 h1,
 h2,
 h3 {
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: 'Northwind Display', Georgia, 'Times New Roman', serif;
   font-weight: 700;
   margin: 0 0 12px;
 }

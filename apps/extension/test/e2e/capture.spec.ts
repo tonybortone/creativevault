@@ -3,8 +3,11 @@
 
 import { chmodSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { test, expect, pngSize, readLibrary, realHost, savesSent, validateSchema, webpSize } from './fixtures';
+
+const FIXTURES = fileURLToPath(new URL('../fixtures/', import.meta.url));
 
 /** Chooses a space in the open Save to picker by typing, like a keyboard user. */
 async function saveTo(page: Page, name: string) {
@@ -72,7 +75,7 @@ test.describe('capture', () => {
       files: { screenshot: 'screenshot.png', preview: 'preview.webp', html: 'code/index.html', css: 'code/styles.css' },
       box: { width: Math.round(hero!.width), height: Math.round(hero!.height) },
     });
-    expect(save.fonts.map((f: { family: string }) => f.family)).toEqual(expect.arrayContaining(['Georgia', 'Inter']));
+    expect(save.fonts.map((f: { family: string }) => f.family)).toEqual(expect.arrayContaining(['Northwind Display', 'Inter']));
     expect(save.colours.map((c: { hex: string }) => c.hex)).toEqual(expect.arrayContaining(['#5E6AD2']));
 
     // Screenshot: the hero at 2x, cropped exactly.
@@ -258,6 +261,13 @@ test.describe('capture', () => {
     expect(pngSize(join(image!.dir, 'screenshot.png'))).toEqual({ width: 960, height: 640 });
     expect(webpSize(join(image!.dir, 'preview.webp'))).toEqual({ width: 960, height: 640 });
     expect(readFileSync(join(image!.dir, 'code/index.html'), 'utf8')).toMatch(/<img[^>]+src="http:\/\/127\.0\.0\.1:\d+\/images\/mountain\.svg"/);
+
+    // Image saves also keep the original file, byte for byte; an icon does not.
+    const fixtureFile = (name: string) => readFileSync(join(FIXTURES, 'images', name));
+    expect(readFileSync(join(image!.dir, 'image.svg')).equals(fixtureFile('mountain.svg'))).toBe(true);
+    expect(image!.save.files.image).toBe('image.svg');
+    expect(readFileSync(join(poster!.dir, 'image.png')).equals(fixtureFile('poster-1600.png'))).toBe(true);
+    expect(icon!.files.some((f: string) => f.startsWith('image.'))).toBe(false);
 
     // A raster image keeps the widest file of its srcset, 1600 px, though it shows at 320.
     expect(poster!.save).toMatchObject({ kind: 'image', title: 'Blue poster', box: { width: 320, height: 200 } });
@@ -483,10 +493,8 @@ test.describe('capture', () => {
 
     const items = readLibrary(library);
     expect(items.map((i) => i.save.kind).sort()).toEqual(['colours', 'font']);
-    for (const i of items) {
-      expectValid(i.save);
-      expect(i.files).toEqual(['favicon.png', 'save.json']);
-    }
+    for (const i of items) expectValid(i.save);
+    expect(items.find((i) => i.save.kind === 'colours')!.files).toEqual(['favicon.png', 'save.json']);
     const fonts = items.find((i) => i.save.kind === 'font')!.save;
     expect(fonts.title).toBe('Fonts from 127.0.0.1');
     const colours = items.find((i) => i.save.kind === 'colours')!.save;
@@ -498,6 +506,13 @@ test.describe('capture', () => {
       expect(c.name.length).toBeGreaterThan(0);
     }
     expect(fonts.fonts.length).toBeGreaterThan(0);
+    // The font file the page serves through @font-face goes with the save, byte for byte.
+    const fontItem = items.find((i) => i.save.kind === 'font')!;
+    expect(fontItem.files).toContain('fonts/NorthwindDisplay-Bold.woff2');
+    expect(fontItem.save.files.fonts).toEqual(['fonts/NorthwindDisplay-Bold.woff2']);
+    expect(
+      readFileSync(join(fontItem.dir, 'fonts', 'NorthwindDisplay-Bold.woff2')).equals(readFileSync(join(FIXTURES, 'fonts', 'northwind-display-700.woff2'))),
+    ).toBe(true);
     for (const f of fonts.fonts) {
       expect(f).toEqual({ family: expect.any(String), weights: expect.any(Array), usage: expect.any(String) });
       expect(f.weights.length).toBeGreaterThan(0);

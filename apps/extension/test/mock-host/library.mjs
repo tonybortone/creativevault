@@ -38,8 +38,18 @@ export function parseSpaces(text) {
 }
 
 export const FREE_SAVES = 20;
-/** Largest save once its files are decoded, as NativeHost.maxSaveBytes. */
-export const MAX_SAVE_BYTES = 50 * 1024 * 1024;
+/** Limits on decoded bytes, docs/messaging.md: 1 MB is 1 000 000 bytes. */
+export const MAX_SAVE_BYTES = 50_000_000;
+export const MAX_IMAGE_BYTES = 20_000_000;
+export const MAX_FONT_BYTES = 5_000_000;
+export const MAX_FONTS = 10;
+const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/svg+xml': 'svg', 'image/x-icon': 'ico', 'image/vnd.microsoft.icon': 'ico' };
+const FONT_TYPE = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
+
+/** A font name the contract allows: plain, at most 100 characters, a font extension. */
+export function validFontName(name) {
+  return typeof name === 'string' && name.length > 0 && name.length <= 100 && !/[\\/]/.test(name) && !name.startsWith('.') && /\.(woff2|woff|ttf|otf)$/i.test(name);
+}
 const TITLE_MAX = 200;
 
 /** Same as FolderNames.slug in Swift and slugify in packages/core. */
@@ -262,10 +272,32 @@ export class MockLibrary {
     const screenshot = decodeDataUrl(files.screenshot, 'image/png');
     const preview = decodeDataUrl(files.preview, 'image/');
     const favicon = decodeDataUrl(files.favicon, 'image/');
+    // The original image, as the page served it.
+    const imageType = typeof files.image === 'string' ? files.image.slice(5).split(/[;,]/)[0] : null;
+    if (files.image !== undefined && !IMAGE_EXT[imageType]) return error('bad_request', 'The image is not a data URL of a web image type.');
+    const image = files.image ? decodeDataUrl(files.image, 'image/') : null;
+    if (image && image.length > MAX_IMAGE_BYTES) return error('too_big', 'The image is over 20 MB.');
+    // Font files: plain names, a matching type, 10 of 5 MB at most.
+    const fonts = [];
+    if (files.fonts !== undefined) {
+      if (!Array.isArray(files.fonts)) return error('bad_request', 'files.fonts is not a list.');
+      if (files.fonts.length > MAX_FONTS) return error('too_big', 'More than 10 fonts.');
+      const names = new Set();
+      for (const f of files.fonts) {
+        if (!validFontName(f?.name) || names.has(f.name.toLowerCase())) return error('bad_request', `The font name ${String(f?.name)} is not allowed.`);
+        names.add(f.name.toLowerCase());
+        const type = FONT_TYPE[f.name.split('.').pop().toLowerCase()];
+        if (typeof f.data !== 'string' || !f.data.startsWith(`data:${type};`)) return error('bad_request', `The font ${f.name} is not a ${type} data URL.`);
+        const bytes = decodeDataUrl(f.data, 'font/');
+        if (!bytes || bytes.length > MAX_FONT_BYTES) return error('too_big', `The font ${f.name} is over 5 MB.`);
+        fonts.push({ name: f.name, bytes });
+      }
+    }
     const faviconExt = { 'image/png': 'png', 'image/svg+xml': 'svg', 'image/x-icon': 'ico', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[String(files.favicon).slice(5).split(/[;,]/)[0]] ?? 'png';
     const html = typeof files.html === 'string' ? files.html : '';
     const css = typeof files.css === 'string' ? files.css : '';
-    const bytes = (screenshot?.length ?? 0) + (preview?.length ?? 0) + (favicon?.length ?? 0) + Buffer.byteLength(html) + Buffer.byteLength(css);
+    const bytes =
+      (screenshot?.length ?? 0) + (preview?.length ?? 0) + (favicon?.length ?? 0) + (image?.length ?? 0) + fonts.reduce((sum, f) => sum + f.bytes.length, 0) + Buffer.byteLength(html) + Buffer.byteLength(css);
     if (bytes > MAX_SAVE_BYTES) {
       return error('too_big', `This save is ${Math.round(bytes / 1_000_000)} MB. The limit is ${MAX_SAVE_BYTES / 1_000_000} MB.`);
     }
@@ -296,6 +328,16 @@ export class MockLibrary {
         writeFileSync(join(tmp, 'code', 'styles.css'), css);
         written.css = 'code/styles.css';
       }
+      if (image) {
+        const name = `image.${IMAGE_EXT[imageType]}`;
+        writeFileSync(join(tmp, name), image);
+        written.image = name;
+      }
+      if (fonts.length) {
+        mkdirSync(join(tmp, 'fonts'), { recursive: true });
+        for (const f of fonts) writeFileSync(join(tmp, 'fonts', f.name), f.bytes);
+        written.fonts = fonts.map((f) => `fonts/${f.name}`);
+      }
       // save.json lists only the files that were really written.
       const out = { ...save };
       // Like the Swift host: favicon.<ext> next to save.json, its name in source.favicon.
@@ -303,7 +345,7 @@ export class MockLibrary {
         writeFileSync(join(tmp, `favicon.${faviconExt}`), favicon);
         out.source = { ...save.source, favicon: `favicon.${faviconExt}` };
       }
-      if (Object.keys(written).length) out.files = { ...written, ...(save.files?.fonts ? { fonts: save.files.fonts } : {}) };
+      if (Object.keys(written).length) out.files = written;
       else delete out.files;
       writeFileSync(join(tmp, 'save.json'), `${JSON.stringify(out, null, 2)}\n`);
       renameSync(tmp, join(spaceDir, folder));
