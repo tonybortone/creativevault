@@ -133,6 +133,15 @@ describe('mock library', () => {
     expect(existsSync(root)).toBe(false);
   });
 
+  it('writes the favicon and names it in source.favicon, like the Swift host', () => {
+    const lib = new MockLibrary(temp(), { spaces: [{ name: 'One' }] });
+    const save = createSave({ kind: 'link', title: 'A', url: 'https://a.com', space: 'one' });
+    const reply = call(lib, { type: 'save', save, files: { favicon: PNG_1PX } });
+    const dir = join(lib.root, reply.path);
+    expect(readdirSync(dir).sort()).toEqual(['favicon.png', 'save.json']);
+    expect(JSON.parse(readFileSync(join(dir, 'save.json'), 'utf8')).source.favicon).toBe('favicon.png');
+  });
+
   it('leaves out freeSavesLeft once licensed', () => {
     expect(call(new MockLibrary(temp(), { licensed: true }), { type: 'ping' })).toEqual({ ok: true, version: '1' });
   });

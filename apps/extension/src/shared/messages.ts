@@ -31,6 +31,7 @@ export type ToBackground =
   | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number; radii?: Corners }
   | { type: 'shot:begin'; width: number; height: number; dpr: number; radii?: Corners; previewHeight?: number }
   | { type: 'image:fetch'; url: string }
+  | { type: 'favicon:fetch'; urls: string[] }
   | { type: 'shot:part'; clip: Rect; destY: number; viewportWidth: number }
   | { type: 'shot:end' }
   | { type: 'shot:cancel' }
@@ -55,6 +56,9 @@ export interface ShotResult {
 }
 
 export type ShotReply = ShotResult | { ok: false; error: string };
+
+/** A site icon: a 128 px PNG, or SVG text for the page to render (workers cannot decode SVG). */
+export type FaviconReply = { ok: true; png: string } | { ok: true; svg: string } | { ok: false };
 
 export interface PopupState {
   tabId: number;

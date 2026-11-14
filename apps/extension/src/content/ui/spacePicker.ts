@@ -141,9 +141,27 @@ export class SpacePicker {
     }
   }
 
-  private onKey(e: KeyboardEvent) {
+  /**
+   * A key pressed while the page holds focus, for example a site dialog
+   * with a focus trap. Typing, arrows, Enter and Escape still reach the
+   * picker. True when the key was used.
+   */
+  takeKey(e: KeyboardEvent): boolean {
+    if (!e.isTrusted || e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (e.key.length === 1 || e.key === 'Backspace') {
+      this.input.value = e.key === 'Backspace' ? this.input.value.slice(0, -1) : this.input.value + e.key;
+      this.active = 0;
+      this.render();
+    } else if (['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) {
+      this.onKey(e, true);
+    } else return false;
+    this.focus();
+    return true;
+  }
+
+  private onKey(e: KeyboardEvent, forwarded = false) {
     if (!e.isTrusted) return;
-    e.stopPropagation();
+    if (!forwarded) e.stopPropagation();
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!this.filtered.length) return;

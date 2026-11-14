@@ -9,7 +9,9 @@ import { watchScriptedMotion } from './extract/motion';
 import { capturePage } from './extract/page';
 import { captureSection, titleFor } from './extract/section';
 import { buildColoursSave, buildFontsSave, buildImageSave, buildLinkSave, buildPageSave, buildPartSave, sendSave, type Built } from './saves';
-import { originalImageShot, svgIconShot } from './media';
+import { pageFavicon } from './favicon';
+import { originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
+import { linkKind } from '../shared/pagePicture';
 import { screenshotElement, screenshotViewport } from './screenshot';
 import { CaptureBar, type BarItem } from './ui/captureBar';
 import { FoundPanel } from './ui/foundPanel';
@@ -53,6 +55,26 @@ function outermostSvg(el: Element): Element | null {
   let svg = el.closest('svg');
   while (svg?.parentElement?.closest('svg')) svg = svg.parentElement.closest('svg');
   return svg;
+}
+
+const MEDIA = new Set(['IMG', 'PICTURE', 'VIDEO', 'CANVAS']);
+
+/**
+ * The target at a point, from every element there, top first. Images and
+ * icons are often under a transparent link or overlay, so those modes look
+ * through the stack for the picture itself before anything else.
+ */
+export function targetInStack(stack: Element[], mode: PickMode): Element | null {
+  if (mode === 'image' || mode === 'icon') {
+    for (const el of stack) {
+      const media = MEDIA.has(el.tagName) || el instanceof SVGSVGElement;
+      if (media) {
+        const t = targetFor(el, mode);
+        if (t) return t;
+      }
+    }
+  }
+  return targetFor(stack[0] ?? null, mode);
 }
 
 /** The element a mode cares about at this spot, or null. */
@@ -176,7 +198,7 @@ export class Controller {
     this.listen('keydown', (e) => this.onKey(e as KeyboardEvent));
     for (const type of BLOCKING_EVENTS) this.listen(type, (e) => this.onPointer(e as MouseEvent));
 
-    const start = targetFor(this.overlay.pageElementAt(window.innerWidth / 2, window.innerHeight / 3), mode);
+    const start = targetInStack(this.overlay.pageElementsAt(window.innerWidth / 2, window.innerHeight / 3), mode);
     if (start) this.setCurrent(start);
     this.overlay.announce(
       `Picking a ${MODE_LABEL[mode].toLowerCase()}. Move the mouse or use the arrow keys. Enter saves, Escape stops, Tab goes to the capture bar.`,
@@ -212,7 +234,7 @@ export class Controller {
 
   private onMove(e: MouseEvent) {
     if (this.state !== 'picking' || this.ownUi(e)) return;
-    const el = targetFor(this.overlay.pageElementAt(e.clientX, e.clientY), this.mode);
+    const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode);
     if (el && el !== this.current) {
       this.downStack = [];
       this.setCurrent(el);
@@ -226,7 +248,7 @@ export class Controller {
     e.preventDefault();
     e.stopImmediatePropagation();
     if (this.state === 'picking' && e.type === 'click' && e.button === 0) {
-      const el = targetFor(this.overlay.pageElementAt(e.clientX, e.clientY), this.mode) ?? this.current;
+      const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode) ?? this.current;
       if (el) {
         if (el !== this.current) this.setCurrent(el);
         this.select();
@@ -347,6 +369,16 @@ export class Controller {
     }, onCancel);
     this.picker = picker;
     this.overlay.layer.append(picker.el);
+    // Some pages take focus back (a dialog with a focus trap, a video player).
+    // While the picker is open, keys pressed outside our UI still go to it.
+    this.listen('keydown', (e) => {
+      const key = e as KeyboardEvent;
+      if (this.picker !== picker || !picker.el.isConnected || this.overlay.owns(key)) return;
+      if (picker.takeKey(key)) {
+        key.preventDefault();
+        key.stopImmediatePropagation();
+      }
+    });
     const place = () => {
       if (near) picker.placeNear(near);
       else Object.assign(picker.el.style, { left: `${Math.max(8, (window.innerWidth - 300) / 2)}px`, top: `${Math.round(window.innerHeight * 0.2)}px` });
@@ -419,6 +451,15 @@ export class Controller {
 
   /** Sends saves one after another and shows the result. */
   private async deliver(card: ProgressCard, builds: Built[], spaceName: string, onSaved?: () => void) {
+    // The site icon goes with every save; the app writes favicon.png and fills source.favicon.
+    const favicon = await pageFavicon();
+    if (favicon) {
+      for (const built of builds) {
+        if (built.files.favicon) continue;
+        built.files.favicon = favicon;
+        built.bytes += Math.round((favicon.length * 3) / 4);
+      }
+    }
     let done = 0;
     for (const built of builds) {
       const reply = await sendSave(built);
@@ -554,13 +595,20 @@ export class Controller {
     }
   }
 
+  /** A link, or a video or post when the page is one, with the page's own picture as preview. */
   private async saveLink(space: Space) {
     this.state = 'saving';
-    const card = this.startCard([{ id: 'link', kind: 'link', label: document.title || location.hostname }]);
+    const metas = pageMetas();
+    const kind = linkKind(location.href, metas);
+    const ogTitle = metas.find((m) => m.key === 'og:title')?.content;
+    const title = (kind !== 'link' && ogTitle) || document.title || ogTitle || location.hostname;
+    const card = this.startCard([{ id: 'link', kind: 'link', label: title }]);
     card.setSubtitle(`to ${space.name}`);
-    const shot = await screenshotViewport(this.shotOptions(card));
+    card.setProgress(20);
+    // The picture the site chose for sharing; a screenshot of the page only when none loads.
+    const shot = (await pagePictureShot(location.href, metas)) ?? (await screenshotViewport(this.shotOptions(card)));
     card.partDone('link');
-    await this.deliver(card, [buildLinkSave(space.folder, okShot(shot))], space.name);
+    await this.deliver(card, [buildLinkSave(space.folder, okShot(shot), kind, title)], space.name);
   }
 
   // Found on this page --------------------------------------------------------

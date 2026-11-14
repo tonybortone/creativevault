@@ -99,14 +99,18 @@ The Mac app shows every save as a card: a neutral canvas with the preview inside
 
 | Kind | `screenshot.png` | `preview.webp` |
 | --- | --- | --- |
-| Section, motion | The part at the device pixel ratio, cropped to its border box plus its box shadow. Rounded corners are transparent when there is no shadow. Never the picker outline, a hover state or a fixed site header | The same, at most 2400 px on the long side, quality 0.92 |
+| Section, motion | The part at the device pixel ratio, cropped to its border box plus an even margin for its box shadow, so it sits in the centre of the file. Where the window cuts one side, the other side is cut as much. Rounded corners are transparent when there is no shadow. Never the picker outline, a hover state or a fixed site header | The same, at most 2400 px on the long side, quality 0.92 |
 | Image | The original file: the widest `srcset` candidate, at its own size up to 4096 px. An SVG file is drawn at vector size | Made from that file |
 | Icon | Rendered from its SVG at twice its size or more (512 px on the long side at least). `code/index.html` holds the SVG, with the page's colours and strokes inlined and sprites resolved | Made from that render |
 | Page | The whole page, stitched | The first screen |
 | Link | The first screen | The same |
 | Font, colours | None. The app draws these cards from the data: family, weights and usage; hex, name, role and coverage | None |
 
-When a page does not let the extension read a file (another origin without CORS, a strict CSP), the image or icon falls back to a crop of the screen. The crop and scale rules are in `src/shared/crop.ts`, with unit tests.
+Every save also sends the site icon as `files.favicon`, a 128 px PNG with the icon whole and centred. The extension tries `apple-touch-icon` (largest first), then icons with sizes of 64 px or more, then an SVG icon, then smaller icons, then `/favicon.ico`. The app writes `favicon.png` and fills `source.favicon`. When no icon loads, none is sent.
+
+When a page does not let the extension read a file (another origin without CORS, a strict CSP), the image or icon falls back to a crop of the screen. The crop and scale rules are in `src/shared/crop.ts` and the icon order in `src/shared/favicon.ts`, both with unit tests.
+
+`npm run test:sites` runs the whole flow on six real websites in Google Chrome against a built Swift host, with a temporary library and support folder, and writes a report with a small copy of every preview and favicon (see `test/sites/run.mjs`).
 
 ## Tests
 

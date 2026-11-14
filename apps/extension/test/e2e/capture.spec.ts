@@ -56,7 +56,10 @@ test.describe('capture', () => {
     const [item, ...rest] = readLibrary(library);
     expect(rest).toEqual([]);
     expect(item!.dir).toContain(join('spaces', 'inspiration'));
-    expect(item!.files).toEqual(['code/index.html', 'code/styles.css', 'preview.webp', 'save.json', 'screenshot.png']);
+    expect(item!.files).toEqual(['code/index.html', 'code/styles.css', 'favicon.png', 'preview.webp', 'save.json', 'screenshot.png']);
+    // The site icon, a 128 px PNG drawn from the page's SVG icon.
+    expect(item!.save.source.favicon).toBe('favicon.png');
+    expect(pngSize(join(item!.dir, 'favicon.png'))).toEqual({ width: 128, height: 128 });
     const save = item!.save;
     expectValid(save);
     expect(save).toMatchObject({
@@ -246,9 +249,9 @@ test.describe('capture', () => {
     }
   });
 
-  test('crops a part to its border box and shadow, with clear rounded corners', async ({ page, server, startPicker, library }) => {
+  test('crops a part to its border box and shadow, centred, with clear rounded corners', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/cards.html`);
-    for (const id of ['shadowed', 'rounded']) {
+    for (const id of ['shadowed', 'rounded', 'edge', 'big']) {
       await startPicker(page);
       await page.locator(`#${id}`).hover({ force: true });
       await page.keyboard.press('Enter');
@@ -256,15 +259,17 @@ test.describe('capture', () => {
       await waitSaved(page);
       await page.waitForTimeout(1600);
     }
-    const [shadowed, rounded] = readLibrary(library);
-    // 300 by 160, plus the shadow: 12 left and right, 8 above, 16 below. At 2x.
-    expect(pngSize(join(shadowed!.dir, 'screenshot.png'))).toEqual({ width: 648, height: 368 });
-    expect(webpSize(join(shadowed!.dir, 'preview.webp'))).toEqual({ width: 648, height: 368 });
+    const [shadowed, rounded, edge, big] = readLibrary(library);
+    // 300 by 160, plus the shadow: 12 left and right, 16 above and below (the larger of 8 and 16). At 2x.
+    expect(pngSize(join(shadowed!.dir, 'screenshot.png'))).toEqual({ width: 648, height: 384 });
+    expect(webpSize(join(shadowed!.dir, 'preview.webp'))).toEqual({ width: 648, height: 384 });
     expect(pngSize(join(rounded!.dir, 'screenshot.png'))).toEqual({ width: 600, height: 320 });
-    const pixels = async (file: string, points: [number, number][]) => {
+
+    /** Pixels at points, and the box of pixels close to a colour, in a PNG from the library. */
+    const inspect = async (file: string, points: [number, number][], rgb?: [number, number, number]) => {
       const data = readFileSync(file).toString('base64');
       return page.evaluate(
-        async ({ data, points }) => {
+        async ({ data, points, rgb }) => {
           const img = new Image();
           img.src = `data:image/png;base64,${data}`;
           await img.decode();
@@ -273,18 +278,95 @@ test.describe('capture', () => {
           canvas.height = img.height;
           const ctx = canvas.getContext('2d')!;
           ctx.drawImage(img, 0, 0);
-          return points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]);
+          const px = ctx.getImageData(0, 0, img.width, img.height).data;
+          let box = null as null | { left: number; top: number; right: number; bottom: number };
+          if (rgb) {
+            for (let y = 0; y < img.height; y++) {
+              for (let x = 0; x < img.width; x++) {
+                const k = (y * img.width + x) * 4;
+                if (Math.abs(px[k]! - rgb[0]) + Math.abs(px[k + 1]! - rgb[1]) + Math.abs(px[k + 2]! - rgb[2]) > 12) continue;
+                box = box ? { left: Math.min(box.left, x), top: Math.min(box.top, y), right: Math.max(box.right, x), bottom: Math.max(box.bottom, y) } : { left: x, top: y, right: x, bottom: y };
+              }
+            }
+          }
+          const margins = box && { left: box.left, right: img.width - 1 - box.right, top: box.top, bottom: img.height - 1 - box.bottom };
+          return { width: img.width, height: img.height, margins, at: points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]) };
         },
-        { data, points },
+        { data, points, rgb },
       );
     };
     // No yellow page in the corners of the rounded part: they are transparent.
-    const [corner, centre] = await pixels(join(rounded!.dir, 'screenshot.png'), [
+    const corners = await inspect(join(rounded!.dir, 'screenshot.png'), [
       [2, 2],
       [300, 160],
     ]);
-    expect(corner![3]).toBe(0);
-    expect(centre).toEqual([0, 0, 255, 255]);
+    expect(corners.at[0]![3]).toBe(0);
+    expect(corners.at[1]).toEqual([0, 0, 255, 255]);
+
+    // Centred: the same margin left and right, and above and below.
+    for (const [item, rgb] of [
+      [edge!, [255, 0, 128]],
+      [big!, [0, 160, 0]],
+      [shadowed!, [255, 255, 255]],
+    ] as const) {
+      const { margins } = await inspect(join(item.dir, 'screenshot.png'), [], [...rgb]);
+      expect(margins, item.save.title).not.toBeNull();
+      expect(Math.abs(margins!.left - margins!.right), `${item.save.title} left and right`).toBeLessThanOrEqual(2);
+      expect(Math.abs(margins!.top - margins!.bottom), `${item.save.title} top and bottom`).toBeLessThanOrEqual(2);
+    }
+    // 8 px from the right edge of the window: 8 px kept on each side, not 30 on the left only.
+    const edgeLook = await inspect(join(edge!.dir, 'screenshot.png'), [], [255, 0, 128]);
+    expect(edgeLook.margins!.left).toBeLessThanOrEqual(18);
+    // 0 40px 60px: 100 px above and below at 1x, so 200 at 2x.
+    expect(pngSize(join(big!.dir, 'screenshot.png'))).toEqual({ width: 840, height: 720 });
+
+    // The site icon: apple-touch-icon first, as a 128 px PNG, its name in source.favicon.
+    for (const item of [shadowed!, rounded!, edge!, big!]) {
+      expect(item.files).toContain('favicon.png');
+      expect(item.save.source.favicon).toBe('favicon.png');
+    }
+    expect(pngSize(join(big!.dir, 'favicon.png'))).toEqual({ width: 128, height: 128 });
+    const icon = await inspect(join(big!.dir, 'favicon.png'), [
+      [64, 4],
+      [20, 64],
+      [100, 64],
+    ]);
+    // The 1600 by 1000 poster, whole and centred: clear above, its two halves across the middle.
+    expect(icon.at[0]![3]).toBe(0);
+    expect(icon.at[1]!.slice(0, 3)).toEqual([30, 90, 200]);
+    expect(icon.at[2]!.slice(0, 3)).toEqual([225, 165, 55]);
+  });
+
+  test('picks an image under a transparent link', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/cards.html`);
+    await startPicker(page);
+    await page.keyboard.press('3'); // Image
+    await page.locator('#covered-img').hover({ force: true });
+    await expect(page.getByTestId('cv-label')).toContainText('Image · 320 × 200');
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    expect(item!.save).toMatchObject({ kind: 'image', title: 'Covered poster' });
+    expect(pngSize(join(item!.dir, 'screenshot.png'))).toEqual({ width: 800, height: 500 });
+  });
+
+  test('Save to still takes the keys when the page pulls focus back', async ({ page, server, openPopup, library }) => {
+    await page.goto(`${server.origin}/trap.html`);
+    const popup = await openPopup(page);
+    const closed = popup.waitForEvent('close');
+    await popup.locator('[data-action="link"]').click();
+    await closed;
+    await page.bringToFront();
+    const picker = page.getByTestId('cv-space-picker');
+    await expect(picker.getByRole('option').first()).toBeVisible();
+    // The page's focus trap has the focus, not our field.
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('trap');
+    await page.keyboard.type('Bran');
+    await expect(picker.getByRole('option')).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await waitSaved(page);
+    expect(readLibrary(library)[0]!.save.space).toBe('brand-moodboard');
   });
 
   test('the Found panel is a modal dialog that keeps Tab inside', async ({ page, openPopup }) => {
@@ -331,7 +413,7 @@ test.describe('capture', () => {
     expect(items.map((i) => i.save.kind).sort()).toEqual(['colours', 'font']);
     for (const i of items) {
       expectValid(i.save);
-      expect(i.files).toEqual(['save.json']);
+      expect(i.files).toEqual(['favicon.png', 'save.json']);
     }
     const fonts = items.find((i) => i.save.kind === 'font')!.save;
     expect(fonts.title).toBe('Fonts from 127.0.0.1');
@@ -366,7 +448,7 @@ test.describe('capture', () => {
     expectValid(link!.save);
     expectValid(whole!.save);
     expect(link!.save).toMatchObject({ kind: 'link', title: 'Northwind, plan and build products', files: { preview: 'preview.webp' } });
-    expect(link!.files).toEqual(['preview.webp', 'save.json']);
+    expect(link!.files).toEqual(['favicon.png', 'preview.webp', 'save.json']);
     expect(whole!.save.kind).toBe('page');
     const html = readFileSync(join(whole!.dir, 'code/index.html'), 'utf8');
     expect(html).toMatch(/^<!doctype html>\n<html/);
@@ -379,8 +461,8 @@ test.describe('capture', () => {
     const preview = webpSize(join(whole!.dir, 'preview.webp'));
     expect(Math.max(preview.width, preview.height)).toBeLessThanOrEqual(2400);
     expect(Math.abs(preview.width / preview.height - view.w / view.h)).toBeLessThan(0.02);
-    const linkPreview = webpSize(join(link!.dir, 'preview.webp'));
-    expect(Math.abs(linkPreview.width / linkPreview.height - view.w / view.h)).toBeLessThan(0.02);
+    // A link shows the picture the site chose for sharing (og:image), whole, not a screenshot.
+    expect(webpSize(join(link!.dir, 'preview.webp'))).toEqual({ width: 1600, height: 1000 });
   });
 
   test('shows why a save failed and saves on Try again', async ({ page, startPicker, library }) => {

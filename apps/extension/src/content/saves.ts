@@ -125,10 +125,10 @@ export function buildPageSave(input: { space: string; html: string; css: string;
   return { save, files, bytes: sizeOf(files) };
 }
 
-export function buildLinkSave(space: string, shot: ShotReply | null): Built {
+export function buildLinkSave(space: string, shot: ShotReply | null, kind: 'link' | 'post' | 'video' = 'link', title?: string): Built {
   const files: SaveFilesPayload = {};
   if (shot?.ok) files.preview = shot.preview;
-  const save = createSave({ kind: 'link', title: document.title || location.hostname, ...pageInfo(), space, files: fileList(files) });
+  const save = createSave({ kind, title: title || document.title || location.hostname, ...pageInfo(), space, files: fileList(files) });
   return { save, files, bytes: sizeOf(files) };
 }
 

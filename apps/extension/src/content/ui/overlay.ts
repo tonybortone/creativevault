@@ -80,8 +80,12 @@ export class Overlay {
 
   /** The topmost page element at a point, looking through our own UI. */
   pageElementAt(x: number, y: number): Element | null {
-    for (const el of document.elementsFromPoint(x, y)) if (el !== this.host) return el;
-    return null;
+    return this.pageElementsAt(x, y)[0] ?? null;
+  }
+
+  /** Every page element at a point, top first, without our own UI. */
+  pageElementsAt(x: number, y: number): Element[] {
+    return document.elementsFromPoint(x, y).filter((el) => el !== this.host);
   }
 
   /** Hides everything for a screenshot and waits until the page repainted. */

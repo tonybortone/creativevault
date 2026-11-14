@@ -1,7 +1,7 @@
 // Content side of screenshots: scrolls the part into view, hides our UI,
 // asks the background to capture, and stitches tall parts screen by screen.
 
-import { cornerRadii, expandRect, noInsets, shadowExtents, type Insets } from '../shared/crop';
+import { centredClip, cornerRadii, expandRect, noInsets, shadowExtents, symmetric, type Insets } from '../shared/crop';
 import type { Corners, Rect, ShotReply, ToBackground } from '../shared/messages';
 import { nextFrame, wait } from '../ui/dom';
 
@@ -18,8 +18,8 @@ async function settle() {
   await wait(SETTLE_MS);
 }
 
-function scrollToY(y: number) {
-  window.scrollTo({ left: window.scrollX, top: y, behavior: 'instant' as ScrollBehavior });
+function scrollToY(y: number, x: number = window.scrollX) {
+  window.scrollTo({ left: x, top: y, behavior: 'instant' as ScrollBehavior });
 }
 
 /**
@@ -54,7 +54,8 @@ export interface ShotOptions {
  */
 export function cropFor(el: Element): { pad: Insets; radii?: Corners } {
   const cs = getComputedStyle(el);
-  const pad = shadowExtents(cs.boxShadow);
+  // Even on opposite sides, so the element is centred in its preview.
+  const pad = symmetric(shadowExtents(cs.boxShadow));
   const r = el.getBoundingClientRect();
   if (!noInsets(pad)) return { pad };
   const radii = cornerRadii([cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius], r.width, r.height);
@@ -69,10 +70,11 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
   const wholePage = el === document.documentElement || el === document.body;
   // The element alone: its border box and its shadow, nothing of the page around.
   const { pad, radii } = wholePage ? { pad: { top: 0, right: 0, bottom: 0, left: 0 }, radii: undefined } : cropFor(el);
-  const boxOf = () => {
+  const borderBox = () => {
     const b = el.getBoundingClientRect();
-    return expandRect({ x: b.left, y: b.top, width: b.width, height: b.height }, pad);
+    return { x: b.left, y: b.top, width: b.width, height: b.height };
   };
+  const boxOf = () => expandRect(borderBox(), pad);
   const docTop = boxOf().y + window.scrollY;
   const fullHeight = boxOf().height;
   const height = Math.min(fullHeight, MAX_HEIGHT);
@@ -92,18 +94,23 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
     if (!wholePage) hideFloating();
     if (height <= vh) {
       const r0 = boxOf();
-      if (r0.y < 0 || r0.y + r0.height > vh) {
-        scrollToY(Math.max(0, docTop - Math.max(0, (vh - height) / 2)));
+      // Off to a side: bring it in, centred, when the page scrolls that way.
+      const b0 = borderBox();
+      const outX = b0.x < 0 || b0.x + b0.width > vw;
+      if (r0.y < 0 || r0.y + r0.height > vh || outX) {
+        const left = outX ? Math.max(0, window.scrollX + b0.x - Math.max(0, (vw - b0.width) / 2)) : window.scrollX;
+        scrollToY(Math.max(0, docTop - Math.max(0, (vh - height) / 2)), left);
         await settle();
       }
-      const clip = clipToViewport(boxOf(), vw, vh);
+      const clip = centredClip(borderBox(), pad, { width: vw, height: vh });
       options.onProgress?.(1);
       return await send<ShotReply>({ type: 'shot:single', clip, dpr: window.devicePixelRatio, viewportWidth: vw, radii });
     }
 
-    const rect = boxOf();
-    const left = Math.max(0, rect.x);
-    const width = Math.min(rect.x + rect.width, vw) - left;
+    // Across, the same centred cut as a part that fits; down, the stitch covers it all.
+    const across = centredClip(borderBox(), pad, { width: vw, height: vh });
+    const left = across.x;
+    const width = across.width;
     // A whole page previews its first screen, like a visitor first sees it.
     await send({ type: 'shot:begin', width, height, dpr: window.devicePixelRatio, radii, previewHeight: wholePage ? vh : undefined });
     stitching = true;
@@ -115,10 +122,9 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       const viewTop = docTop + y - window.scrollY; // where the next slice starts in the window
       const sliceHeight = Math.min(vh - viewTop, height - y);
       if (sliceHeight <= 0) break;
-      const r = boxOf();
       const part = await send<{ ok: boolean; error?: string }>({
         type: 'shot:part',
-        clip: { x: Math.max(0, r.x), y: viewTop, width, height: sliceHeight },
+        clip: { x: left, y: viewTop, width, height: sliceHeight },
         destY: y,
         viewportWidth: vw,
       });

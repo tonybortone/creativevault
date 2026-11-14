@@ -261,9 +261,11 @@ export class MockLibrary {
 
     const screenshot = decodeDataUrl(files.screenshot, 'image/png');
     const preview = decodeDataUrl(files.preview, 'image/');
+    const favicon = decodeDataUrl(files.favicon, 'image/');
+    const faviconExt = { 'image/png': 'png', 'image/svg+xml': 'svg', 'image/x-icon': 'ico', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[String(files.favicon).slice(5).split(/[;,]/)[0]] ?? 'png';
     const html = typeof files.html === 'string' ? files.html : '';
     const css = typeof files.css === 'string' ? files.css : '';
-    const bytes = (screenshot?.length ?? 0) + (preview?.length ?? 0) + Buffer.byteLength(html) + Buffer.byteLength(css);
+    const bytes = (screenshot?.length ?? 0) + (preview?.length ?? 0) + (favicon?.length ?? 0) + Buffer.byteLength(html) + Buffer.byteLength(css);
     if (bytes > MAX_SAVE_BYTES) {
       return error('too_big', `This save is ${Math.round(bytes / 1_000_000)} MB. The limit is ${MAX_SAVE_BYTES / 1_000_000} MB.`);
     }
@@ -296,6 +298,11 @@ export class MockLibrary {
       }
       // save.json lists only the files that were really written.
       const out = { ...save };
+      // Like the Swift host: favicon.<ext> next to save.json, its name in source.favicon.
+      if (favicon) {
+        writeFileSync(join(tmp, `favicon.${faviconExt}`), favicon);
+        out.source = { ...save.source, favicon: `favicon.${faviconExt}` };
+      }
       if (Object.keys(written).length) out.files = { ...written, ...(save.files?.fonts ? { fonts: save.files.fonts } : {}) };
       else delete out.files;
       writeFileSync(join(tmp, 'save.json'), `${JSON.stringify(out, null, 2)}\n`);

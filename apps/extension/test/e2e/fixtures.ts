@@ -211,7 +211,9 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
       seedSpaces(library, spaces);
       const support = supportDir(runDir, library);
       mkdirSync(support, { recursive: true });
-      if (savesMade) writeFileSync(join(support, 'licence.json'), `${JSON.stringify({ savesMade })}\n`);
+      // licence.json for the mock and older hosts, licence-test.json for debug Swift
+      // hosts that keep the real count in the Keychain.
+      if (savesMade) for (const name of ['licence.json', 'licence-test.json']) writeFileSync(join(support, name), `${JSON.stringify({ savesMade })}\n`);
       const dir = join(profile, 'NativeMessagingHosts');
       if (realHost) installHost({ dir, library, executable: REAL_HOST, env: { CREATIVEVAULT_LIBRARY: library, CREATIVEVAULT_SUPPORT_DIR: support } });
       else installHost({ dir, library });

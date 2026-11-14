@@ -72,6 +72,34 @@ export function expandRect(rect: Rect, by: Insets): Rect {
   return { x: rect.x - by.left, y: rect.y - by.top, width: rect.width + by.left + by.right, height: rect.height + by.top + by.bottom };
 }
 
+/**
+ * The same reach on opposite sides, the larger of the two, so the element
+ * sits in the middle of its preview even under an offset shadow.
+ */
+export function symmetric(i: Insets): Insets {
+  const h = Math.max(i.left, i.right);
+  const v = Math.max(i.top, i.bottom);
+  return { top: v, right: h, bottom: v, left: h };
+}
+
+/**
+ * The crop for an element in the window: its border box plus an even margin
+ * for the shadow, cut to the window, and where the window cuts one side, the
+ * opposite side is cut as much, so the element stays centred in the file.
+ */
+export function centredClip(box: Rect, pad: Insets, view: { width: number; height: number }): Rect {
+  const p = symmetric(pad);
+  const room = (start: number, size: number, limit: number, margin: number) =>
+    Math.max(0, Math.min(margin, start, limit - (start + size)));
+  const mx = room(box.x, box.width, view.width, p.left);
+  const my = room(box.y, box.height, view.height, p.top);
+  const x = Math.max(0, box.x - mx);
+  const y = Math.max(0, box.y - my);
+  const x2 = Math.min(view.width, box.x + box.width + mx);
+  const y2 = Math.min(view.height, box.y + box.height + my);
+  return { x, y, width: Math.max(1, x2 - x), height: Math.max(1, y2 - y) };
+}
+
 /** True when nothing paints outside the border box. */
 export const noInsets = (i: Insets) => i.top === 0 && i.right === 0 && i.bottom === 0 && i.left === 0;
 

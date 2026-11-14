@@ -4,6 +4,7 @@
 // us read the file, the caller falls back to a screenshot of the element.
 
 import { bestSrcsetCandidate, iconRenderSize, PREVIEW_MAX_SIDE, PREVIEW_QUALITY, previewSize } from '../shared/crop';
+import { pictureCandidates, type MetaTag } from '../shared/pagePicture';
 import type { ShotReply, ToBackground } from '../shared/messages';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -188,4 +189,24 @@ export async function svgIconShot(svg: SVGSVGElement): Promise<{ shot: ShotReply
   } catch {
     return null;
   }
+}
+
+/** The page's meta tags, keys in lower case: og:image, og:title, twitter:image. */
+export function pageMetas(doc: Document = document): MetaTag[] {
+  return [...doc.querySelectorAll<HTMLMetaElement>('meta[content]')]
+    .map((m) => ({ key: (m.getAttribute('property') ?? m.getAttribute('name') ?? '').trim().toLowerCase(), content: m.content.trim() }))
+    .filter((m) => m.key && m.content);
+}
+
+/**
+ * The picture the site chose for sharing this page, the first that loads:
+ * a YouTube thumbnail, og:image, twitter:image. Null when none loads.
+ */
+export async function pagePictureShot(href: string, metas: MetaTag[]): Promise<ShotReply | null> {
+  for (const url of pictureCandidates(href, metas).slice(0, 6)) {
+    const reply = await send<ShotReply>({ type: 'image:fetch', url }).catch(() => null);
+    // A tiny picture is a tracking pixel or a placeholder, not a preview.
+    if (reply?.ok && reply.width >= 120 && reply.height >= 60) return reply;
+  }
+  return null;
 }

@@ -8,7 +8,7 @@
 //   {"type":"listSpaces"}  -> {"ok":true,"spaces":[{"name","folder","colour","count"}]}
 //                             colour is one of the nine accent names; any other
 //                             value shows as neutral. No spaces is an empty list.
-//   {"type":"save","save":<save.json>,"files":{"screenshot","preview","html","css"}}
+//   {"type":"save","save":<save.json>,"files":{"screenshot","preview","html","css","favicon"}}
 //                          -> {"ok":true,"id":"...","path":"spaces/<space>/<folder>"}
 //                             save.id is an idempotency key within a space: the same
 //                             id again replies ok with the existing path, and is
@@ -44,6 +44,8 @@ export interface SaveFilesPayload {
   preview?: string;
   html?: string;
   css?: string;
+  /** data:image/png;base64,..., the site icon, 128 px. The app writes favicon.png and fills source.favicon. */
+  favicon?: string;
 }
 
 export type HostRequest =
@@ -65,7 +67,7 @@ export const pingRequest = (): HostRequest => ({ type: 'ping' });
 export const listSpacesRequest = (): HostRequest => ({ type: 'listSpaces' });
 export const saveRequest = (save: Save, files: SaveFilesPayload): HostRequest => {
   const clean: SaveFilesPayload = {};
-  for (const key of ['screenshot', 'preview', 'html', 'css'] as const) {
+  for (const key of ['screenshot', 'preview', 'html', 'css', 'favicon'] as const) {
     const v = files[key];
     if (typeof v === 'string' && v.length > 0) clean[key] = v;
   }

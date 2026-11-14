@@ -3,11 +3,15 @@
 // Chrome allows two captureVisibleTab calls per second, so calls are spaced.
 
 import { PREVIEW_QUALITY, previewSize } from '../shared/crop';
-import type { Corners, Rect, ShotReply } from '../shared/messages';
+import { FAVICON_SIZE, fitSquare } from '../shared/favicon';
+import type { Corners, FaviconReply, Rect, ShotReply } from '../shared/messages';
 
 const MIN_GAP_MS = 520;
 /** Canvas side limit in Chrome is 32767, area limit about 268 million pixels; stay well below. */
 const MAX_SIDE = 16000;
+/** A picture or icon that takes longer than this is skipped, so a slow server never blocks a save. */
+const FETCH_TIMEOUT_MS = 8000;
+
 /** An original image is kept at most this size, so a camera photo stays far below 50 MB as PNG. */
 const MAX_ORIGINAL_SIDE = 4096;
 
@@ -154,7 +158,7 @@ export async function endStitch(tabId: number): Promise<ShotReply> {
 export async function fetchImage(url: string): Promise<ShotReply> {
   try {
     if (!/^(https?|data):/i.test(url)) return { ok: false, error: 'Not a web image' };
-    const response = await fetch(url, { credentials: 'omit', cache: 'force-cache' });
+    const response = await fetch(url, { credentials: 'omit', cache: 'force-cache', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!response.ok) return { ok: false, error: `HTTP ${response.status}` };
     const blob = await response.blob();
     if (!blob.type.startsWith('image/') || blob.type === 'image/svg+xml') return { ok: false, error: `Cannot decode ${blob.type || 'this file'}` };
@@ -169,4 +173,33 @@ export async function fetchImage(url: string): Promise<ShotReply> {
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/**
+ * The first of these icon URLs that loads, as a 128 px PNG, the image whole
+ * and centred on a transparent square. SVG comes back as text for the page
+ * to render. None when nothing loads.
+ */
+export async function fetchFavicon(urls: string[]): Promise<FaviconReply> {
+  for (const url of urls.slice(0, 8)) {
+    try {
+      const response = await fetch(url, { credentials: 'omit', cache: 'force-cache', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      if (!response.ok) continue;
+      const blob = await response.blob();
+      if (blob.size === 0 || blob.size > 2_000_000) continue;
+      if (blob.type === 'image/svg+xml' || /\.svg(?:[?#]|$)/i.test(url)) return { ok: true, svg: await blob.text() };
+      if (blob.type && !blob.type.startsWith('image/')) continue;
+      const bitmap = await createImageBitmap(blob);
+      const canvas = new OffscreenCanvas(FAVICON_SIZE, FAVICON_SIZE);
+      const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingQuality = 'high';
+      const at = fitSquare(bitmap.width, bitmap.height);
+      ctx.drawImage(bitmap, at.x, at.y, at.width, at.height);
+      bitmap.close();
+      return { ok: true, png: await blobToDataUrl(await canvas.convertToBlob({ type: 'image/png' })) };
+    } catch {
+      // Next candidate: another origin without CORS, a format Chrome cannot decode.
+    }
+  }
+  return { ok: false };
 }

@@ -2,6 +2,8 @@
 
 import {
   bestSrcsetCandidate,
+  centredClip,
+  symmetric,
   cornerRadii,
   expandRect,
   iconRenderSize,
@@ -83,5 +85,34 @@ describe('srcset', () => {
       'https://res.cloudinary.com/x/image/upload/w_1200,h_900/a.jpg',
     ]);
     expect(bestSrcsetCandidate(set)).toBe('https://res.cloudinary.com/x/image/upload/w_1200,h_900/a.jpg');
+  });
+});
+
+describe('centred previews', () => {
+  const view = { width: 1280, height: 800 };
+
+  it('gives an offset shadow the same margin on both sides', () => {
+    // 0 40px 60px: 20 above, 100 below, 60 on each side, so 100 above and below.
+    const pad = shadowExtents('rgba(0, 0, 0, 0.35) 0px 40px 60px 0px');
+    expect(pad).toEqual({ top: 20, right: 60, bottom: 100, left: 60 });
+    expect(symmetric(pad)).toEqual({ top: 100, right: 60, bottom: 100, left: 60 });
+    const clip = centredClip({ x: 400, y: 200, width: 300, height: 160 }, pad, view);
+    expect(clip).toEqual({ x: 340, y: 100, width: 420, height: 360 });
+    expect(clip.x + clip.width / 2).toBe(400 + 150);
+    expect(clip.y + clip.height / 2).toBe(200 + 80);
+  });
+
+  it('cuts both sides alike when the window cuts one, near the right edge', () => {
+    // 8 px from the right edge, a 30 px shadow: 8 px kept on each side.
+    const clip = centredClip({ x: 1072, y: 300, width: 200, height: 120 }, { top: 30, right: 30, bottom: 30, left: 30 }, view);
+    expect(clip).toEqual({ x: 1064, y: 270, width: 216, height: 180 });
+    expect(clip.x + clip.width / 2).toBe(1072 + 100);
+  });
+
+  it('is the border box alone without a shadow, and never leaves the window', () => {
+    expect(centredClip({ x: 10, y: 20, width: 100, height: 50 }, { top: 0, right: 0, bottom: 0, left: 0 }, view)).toEqual({ x: 10, y: 20, width: 100, height: 50 });
+    const cut = centredClip({ x: -20, y: 700, width: 200, height: 200 }, { top: 10, right: 10, bottom: 10, left: 10 }, view);
+    expect(cut.x).toBe(0);
+    expect(cut.y + cut.height).toBeLessThanOrEqual(800);
   });
 });
