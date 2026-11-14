@@ -265,17 +265,12 @@ enum VideoPoster {
     private static let lock = NSLock()
 
     static func firstFrame(of url: URL) async -> NSImage? {
-        lock.lock()
-        let cached = cache[url]
-        lock.unlock()
-        if let cached { return cached }
+        if let cached = lock.withLock({ cache[url] }) { return cached }
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
         guard let frame = try? await generator.image(at: .zero).image else { return nil }
         let image = NSImage(cgImage: frame, size: NSSize(width: frame.width, height: frame.height))
-        lock.lock()
-        cache[url] = image
-        lock.unlock()
+        lock.withLock { cache[url] = image }
         return image
     }
 }

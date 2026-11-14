@@ -1,24 +1,24 @@
 import CreativeVaultCore
 import SwiftUI
 
-/// The 7 step setup flow. Black and white only.
+/// Setup in three screens, black and white: the library, the Chrome extension, a first save.
+/// The library and a first space ("Inspiration") are made on the first screen, so the first
+/// save from Chrome arrives live on the last one.
 struct SetupView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var step: Step = .welcome
+    @ViewState private var step: Step = .library
     @ViewState private var forward = true
-    @ViewState private var libraryChoice: LibraryChoice = .iCloud
     @ViewState private var customFolder: URL?
-    @ViewState private var spaceName = "Inspiration"
     @ViewState private var extensionSeen = false
     @ViewState private var error: String?
+    /// Saves in the library when the last screen opened; one more means the first save came in.
+    @ViewState private var baseline: Set<String>?
+    @ViewState private var arrived: SavedItem?
 
-    enum Step: Int, CaseIterable { case welcome, library, space, chrome, ai, firstSave, done }
-    enum LibraryChoice { case iCloud, custom }
+    enum Step: Int, CaseIterable { case library = 1, chrome, firstSave }
 
-    private var libraryURL: URL {
-        libraryChoice == .custom ? (customFolder ?? AppPaths.defaultLibrary) : AppPaths.defaultLibrary
-    }
+    private var libraryURL: URL { customFolder ?? AppPaths.defaultLibrary }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,17 +28,14 @@ struct SetupView: View {
                     .transition(transition)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if step != .welcome && step != .done {
+            if step != .library {
                 bottomBar
             }
         }
         .background(Theme.surfacePage)
         .ignoresSafeArea()
         .onAppear {
-            if let suggested = model.suggestedLibrary {
-                customFolder = suggested
-                libraryChoice = .custom
-            }
+            if let suggested = model.suggestedLibrary { customFolder = suggested }
             model.refreshExtensionStatus()
             extensionSeen = model.extensionConnected
         }
@@ -55,19 +52,15 @@ struct SetupView: View {
     @ViewBuilder
     private var stepView: some View {
         switch step {
-        case .welcome: welcome
         case .library: libraryStep
-        case .space: spaceStep
         case .chrome: chromeStep
-        case .ai: aiStep
         case .firstSave: firstSaveStep
-        case .done: doneStep
         }
     }
 
-    // MARK: Steps
+    // MARK: 1. Library
 
-    private var welcome: some View {
+    private var libraryStep: some View {
         VStack(spacing: 0) {
             AppIconView(size: 72, mono: true).padding(.bottom, 26)
             Text("Welcome to CreativeVault")
@@ -75,53 +68,41 @@ struct SetupView: View {
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 16)
-            Text("Save any part of any website, with its code and its motion. Setup takes about two minutes.")
+            (Text("Your library lives in ") + Text(AppPaths.displayName(for: libraryURL)).foregroundColor(Theme.textPrimary))
                 .textStyle(.body)
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
-                .frame(width: 400)
-                .padding(.bottom, 20)
-            Button("Get started") { go(to: .library) }
+                .frame(width: 440)
+                .padding(.bottom, 22)
+            Button("Get started", action: start)
                 .buttonStyle(PillButtonStyle(kind: .primary))
                 .keyboardShortcut(.defaultAction)
-                .padding(.bottom, 18)
-            Text("Free for your first \(Licence.freeSaves) saves")
+                .padding(.bottom, 14)
+            Button("Choose another folder", action: chooseFolder)
+                .buttonStyle(.plain)
                 .textStyle(.caption)
-                .fontWeight(.regular)
-                .foregroundStyle(Theme.textTertiary)
+                .foregroundStyle(Theme.textSecondary)
+                .underline()
+            if let error {
+                Text(error)
+                    .textStyle(.caption)
+                    .foregroundStyle(Theme.accentRedText)
+                    .multilineTextAlignment(.center)
+                    .frame(width: 440)
+                    .padding(.top, 14)
+            }
+            if !BuildInfo.isOwnerBuild {
+                Text("Free for your first \(Licence.freeSaves) saves")
+                    .textStyle(.caption)
+                    .fontWeight(.regular)
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.top, 28)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var libraryStep: some View {
-        StepPage(title: "Where should your library live?", subtitle: "Everything is kept in a normal folder on your Mac. Pick one.") {
-            VStack(alignment: .leading, spacing: 20) {
-                OptionCard(
-                    symbol: "cloud",
-                    title: "iCloud Drive › CreativeVault",
-                    subtitle: "Recommended. It syncs to your other Macs.",
-                    selected: libraryChoice == .iCloud
-                ) { libraryChoice = .iCloud }
-                OptionCard(
-                    symbol: "folder",
-                    title: customFolder.map(AppPaths.displayName(for:)) ?? "Choose another folder…",
-                    subtitle: customFolder == nil ? "Documents, Dropbox or an external drive." : "Click to pick a different folder.",
-                    selected: libraryChoice == .custom
-                ) { chooseFolder() }
-                Text("You can move it later in Settings.")
-                    .textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
-                if let error {
-                    Text(error).textStyle(.caption).foregroundStyle(Theme.textPrimary)
-                }
-            }
-        }
-    }
-
-    private var spaceStep: some View {
-        StepPage(title: "Name your first space", subtitle: "Spaces are folders for your saves. Make one now, add more later.") {
-            SpaceNameField(name: $spaceName, onSubmit: next)
-        }
-    }
+    // MARK: 2. Chrome
 
     private var chromeStep: some View {
         StepPage(title: "Add the Chrome extension", subtitle: "This is how you save things from websites.") {
@@ -163,10 +144,12 @@ struct SetupView: View {
                     .accessibilityLabel("Error: \(helperError)")
                 } else {
                     HStack(spacing: 8) {
-                        Image(systemName: extensionSeen ? "checkmark.circle" : "circle.dashed")
-                            .font(.system(size: 14))
-                            .accessibilityHidden(true)
-                        Text(extensionSeen ? "The extension is connected" : "Waiting for the extension…")
+                        if extensionSeen {
+                            Image(systemName: "checkmark.circle").font(.system(size: 14)).accessibilityHidden(true)
+                        } else {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text(extensionSeen ? "The extension is connected" : "Waiting for the extension\u{2026}")
                             .textStyle(.caption).fontWeight(.regular)
                     }
                     .foregroundStyle(extensionSeen ? Theme.textPrimary : Theme.textTertiary)
@@ -176,118 +159,59 @@ struct SetupView: View {
         }
         .task {
             model.installChromeHelper()
-            // The host writes extension.json when the extension pings it.
+            // The host writes extension.json when the extension pings it. Move on by itself.
             while !Task.isCancelled && !extensionSeen {
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: .seconds(1))
                 model.refreshExtensionStatus()
                 if model.extensionConnected { withCVAnimation { extensionSeen = true } }
             }
+            guard !Task.isCancelled, extensionSeen else { return }
+            try? await Task.sleep(for: .seconds(1.2))
+            if step == .chrome { go(to: .firstSave) }
         }
     }
 
-    private var aiStep: some View {
-        StepPage(title: "Connect your AI (optional)", subtitle: "Let your AI read your saves while you build. You can change this later.") {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(spacing: 0) {
-                    ForEach(Array([AIApp.claude, .chatgpt, .gemini, .cursor].enumerated()), id: \.element) { index, app in
-                        HStack(spacing: 12) {
-                            Text(String(app.name.prefix(1)))
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(Theme.textOnInverse)
-                                .frame(width: 26, height: 26)
-                                .background(Theme.surfaceInverse, in: RoundedRectangle(cornerRadius: 7))
-                                .accessibilityHidden(true)
-                            Text(app.name).textStyle(.callout).foregroundStyle(Theme.textPrimary)
-                            Spacer()
-                            Button("Connect") { model.dialog = .connectAI(app) }
-                                .buttonStyle(PillButtonStyle(kind: .secondary))
-                                .accessibilityLabel("Connect \(app.name)")
-                        }
-                        .padding(.vertical, 10)
-                        if index < 3 { Rectangle().fill(Theme.lineHairline).frame(height: 1) }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .overlay(RoundedRectangle(cornerRadius: Radius.panel).strokeBorder(Theme.lineStrong))
-                Text("Using Grok, Perplexity or another AI? Use Copy for AI on any save.")
-                    .textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
-            }
-        }
-        .overlay {
-            if let dialog = model.dialog {
-                ZStack {
-                    Shadows.dim.ignoresSafeArea().onTapGesture { model.dialog = nil }
-                    DialogView(dialog: dialog)
-                }
-            }
-        }
-    }
+    // MARK: 3. First save
 
     private var firstSaveStep: some View {
-        StepPage(title: "Save your first reference", subtitle: "Open any website in Chrome and try it now.") {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .top, spacing: 14) {
-                    HowTile(number: 1, label: "Press \(Kbd.chromePicker)") {
+        StepPage(title: arrived == nil ? "Try your first save" : "Your first save is in", subtitle: "") {
+            VStack(alignment: .leading, spacing: 22) {
+                if let item = arrived {
+                    FirstSaveCard(item: item)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                } else {
+                    HStack(spacing: 10) {
+                        Text("Open any website and press")
                         Kbd(keys: Kbd.chromePicker, large: true)
                     }
-                    HowTile(number: 2, label: "Click a part of the page") {
-                        RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(Theme.textPrimary, lineWidth: 2)
-                            .frame(width: 62, height: 40)
-                            .overlay(alignment: .bottomTrailing) {
-                                Image(systemName: "cursorarrow").font(.system(size: 16)).offset(x: -6, y: -2)
-                            }
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Theme.textPrimary)
+                    .accessibilityElement(children: .combine)
+                    Text("Then click any part of the page. It appears here, with its preview.")
+                        .textStyle(.body)
+                        .foregroundStyle(Theme.textSecondary)
+                    Button { model.openChrome() } label: { Label("Open Chrome", systemImage: "arrow.up.right.square") }
+                        .buttonStyle(PillButtonStyle(kind: .secondary))
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Waiting for your first save\u{2026}").textStyle(.caption).fontWeight(.regular)
                     }
-                    HowTile(number: 3, label: "Find it in your library") {
-                        VStack(alignment: .leading, spacing: 5) {
-                            RoundedRectangle(cornerRadius: 5).fill(Theme.lineStrong).frame(width: 56, height: 26)
-                            RoundedRectangle(cornerRadius: 2).fill(Theme.textPrimary).frame(width: 36, height: 4)
-                        }
-                        .padding(6)
-                        .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: 8))
-                    }
+                    .foregroundStyle(Theme.textTertiary)
+                    .accessibilityElement(children: .combine)
                 }
-                Button { model.openChrome() } label: { Label("Open Chrome", systemImage: "arrow.up.right.square") }
-                    .buttonStyle(PillButtonStyle(kind: .secondary))
             }
         }
-    }
-
-    private var doneStep: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Image(systemName: "checkmark.circle")
-                .font(.system(size: 40, weight: .light))
-                .foregroundStyle(Theme.textPrimary)
-                .padding(.bottom, 20)
-                .accessibilityHidden(true)
-            Text("You\u{2019}re all set")
-                .textStyle(.title)
-                .foregroundStyle(Theme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom, 16)
-            Text("Here is what we set up. Change any of it in Settings.")
-                .textStyle(.body)
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.bottom, 18)
-            VStack(spacing: 0) {
-                SummaryRow(label: "Library", value: AppPaths.displayName(for: libraryURL))
-                SummaryRow(label: "First space", value: spaceName.trimmingCharacters(in: .whitespaces).isEmpty ? "None yet" : spaceName)
-                SummaryRow(label: "Chrome extension", value: extensionSeen ? "Added" : "Not yet")
-                SummaryRow(label: "AI", value: "Copy for AI", divider: false)
+        .onAppear { baseline = Set(model.snapshot.items.map(\.id)) }
+        .onChange(of: model.snapshot.items.map(\.id)) { _, ids in
+            guard arrived == nil, let baseline, let newID = ids.first(where: { !baseline.contains($0) }),
+                  let item = model.item(id: newID) else { return }
+            withCVAnimation(reduceMotion) { arrived = item }
+            AccessibilityNotification.Announcement("Your first save is in: \(item.title)").post()
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(3))
+                model.finishSetup()
             }
-            .padding(.horizontal, 16)
-            .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
-            .padding(.bottom, 18)
-            if let error {
-                Text(error).textStyle(.caption).foregroundStyle(Theme.textPrimary).padding(.bottom, 10)
-            }
-            Button("Open my library", action: finish)
-                .buttonStyle(PillButtonStyle(kind: .primary))
-                .keyboardShortcut(.defaultAction)
         }
-        .frame(width: 520, alignment: .leading)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.bottom, 40)
     }
 
     // MARK: Bottom bar
@@ -296,19 +220,24 @@ struct SetupView: View {
         VStack(spacing: 0) {
             Rectangle().fill(Theme.lineHairline).frame(height: 1)
             HStack(spacing: 10) {
-                ProgressDots(current: step.rawValue, total: 6)
+                ProgressDots(current: step.rawValue, total: Step.allCases.count)
                 Spacer()
-                Button("Back") { go(to: Step(rawValue: step.rawValue - 1) ?? .welcome, forward: false) }
+                Button("Back") { go(to: Step(rawValue: step.rawValue - 1) ?? .library, forward: false) }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
                     .keyboardShortcut(.cancelAction)
-                if step == .chrome || step == .ai {
-                    Button("Skip for now", action: next)
+                if step == .chrome {
+                    Button("Skip for now") { go(to: .firstSave) }
                         .buttonStyle(PillButtonStyle(kind: .quiet))
+                    if extensionSeen {
+                        Button("Continue") { go(to: .firstSave) }
+                            .buttonStyle(PillButtonStyle(kind: .primary))
+                            .keyboardShortcut(.defaultAction)
+                    }
+                } else {
+                    Button("Open my library") { model.finishSetup() }
+                        .buttonStyle(PillButtonStyle(kind: arrived == nil ? .quiet : .primary))
+                        .keyboardShortcut(.defaultAction)
                 }
-                Button("Continue", action: next)
-                    .buttonStyle(PillButtonStyle(kind: .primary))
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(step == .space && spaceName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(.horizontal, 24)
             .frame(height: 72)
@@ -317,17 +246,14 @@ struct SetupView: View {
 
     // MARK: Actions
 
-    private func next() {
+    private func start() {
         error = nil
-        if step == .library {
-            do {
-                try LibraryStore(root: libraryURL).prepare()
-            } catch {
-                self.error = "We can\u{2019}t use this folder: \(error.localizedDescription)"
-                return
-            }
+        do {
+            try model.beginSetup(library: libraryURL)
+            go(to: .chrome)
+        } catch {
+            self.error = "We can\u{2019}t use this folder: \(error.localizedDescription)"
         }
-        go(to: Step(rawValue: step.rawValue + 1) ?? .done)
     }
 
     private func go(to target: Step, forward: Bool = true) {
@@ -344,18 +270,37 @@ struct SetupView: View {
         panel.message = "Choose where your library lives"
         if panel.runModal() == .OK, let url = panel.url {
             customFolder = url
-            libraryChoice = .custom
-        } else if customFolder != nil {
-            libraryChoice = .custom
         }
     }
+}
 
-    private func finish() {
-        do {
-            try model.completeSetup(library: libraryURL, firstSpace: spaceName)
-        } catch {
-            self.error = error.localizedDescription
+/// The first save as it arrived, in the same card the library uses.
+private struct FirstSaveCard: View {
+    let item: SavedItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(spacing: 0) {
+                SaveArtboard(item: item)
+                HStack(spacing: 8) {
+                    KindChip(kind: item.kind)
+                    Spacer(minLength: 8)
+                    SourceLabel(item: item)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 11)
+            }
+            .frame(width: 340, height: 255)
+            .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
+            Text(item.title)
+                .textStyle(.label)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .frame(width: 340, alignment: .leading)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Your first save: \(item.title), \(item.kind.displayName) from \(item.domain)")
     }
 }
 
@@ -373,81 +318,19 @@ private struct StepPage<Content: View>: View {
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 20)
-            Text(subtitle)
-                .textStyle(.body)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 20)
+            if !subtitle.isEmpty {
+                Text(subtitle)
+                    .textStyle(.body)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 20)
+            }
             content
             Spacer(minLength: 0)
         }
         .frame(width: 520, alignment: .leading)
         .padding(.top, 76)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
-}
-
-private struct OptionCard: View {
-    let symbol: String
-    let title: String
-    let subtitle: String
-    let selected: Bool
-    let action: () -> Void
-    @ViewState private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.system(size: 18))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).textStyle(.callout).foregroundStyle(Theme.textPrimary).lineLimit(1).truncationMode(.middle)
-                    Text(subtitle).textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textSecondary)
-                }
-                Spacer()
-                ZStack {
-                    Circle().strokeBorder(selected ? Theme.textPrimary : Theme.lineStrong, lineWidth: selected ? 6 : 1.5)
-                }
-                .frame(width: 20, height: 20)
-                .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 18)
-            .frame(height: 72)
-            .background(hovering && !selected ? Theme.surfaceRaised : Theme.surfacePage, in: RoundedRectangle(cornerRadius: Radius.panel))
-            .overlay(RoundedRectangle(cornerRadius: Radius.panel).strokeBorder(selected ? Theme.textPrimary : Theme.lineStrong, lineWidth: selected ? 2 : 1))
-            .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
-            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .accessibilityLabel("\(title). \(subtitle)")
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-}
-
-private struct SpaceNameField: View {
-    @Binding var name: String
-    let onSubmit: () -> Void
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Space name").textStyle(.label).foregroundStyle(Theme.textSecondary)
-            CVTextField(placeholder: "Space name", text: $name, large: true, focused: focused)
-                .focused($focused)
-                .onSubmit(onSubmit)
-            HStack(spacing: 8) {
-                Text("Ideas:").textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
-                ForEach(["Inspiration", "Brand", "Clients", "Motion"], id: \.self) { idea in
-                    Pill(title: idea, isSelected: name == idea, size: .small) { name = idea }
-                }
-            }
-            .padding(.top, 12)
-        }
-        .onAppear { focused = true }
     }
 }
 
@@ -469,48 +352,6 @@ private struct NumberedLine<Content: View>: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Step \(number)")
-    }
-}
-
-private struct HowTile<Picture: View>: View {
-    let number: Int
-    let label: String
-    @ViewBuilder var picture: Picture
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            picture
-                .frame(width: 160, height: 96)
-                .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
-                .accessibilityHidden(true)
-            HStack(alignment: .top, spacing: 6) {
-                Text(verbatim: "\(number).").foregroundStyle(Theme.textTertiary)
-                Text(label).foregroundStyle(Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
-            }
-            .font(.system(size: 14, weight: .medium))
-        }
-        .frame(width: 164, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct SummaryRow: View {
-    let label: String
-    let value: String
-    var divider = true
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textPrimary).accessibilityHidden(true)
-                Text(label).textStyle(.labelRegular).foregroundStyle(Theme.textSecondary)
-                Spacer()
-                Text(value).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1).truncationMode(.middle)
-            }
-            .padding(.vertical, 11)
-            if divider { Rectangle().fill(Theme.lineHairline).frame(height: 1) }
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 

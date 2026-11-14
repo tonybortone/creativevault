@@ -22,9 +22,11 @@ swift run CreativeVault
 
 ### The app starts empty
 
-The app opens exactly as it does for someone using it the first time: the setup flow, then an empty library. It ships no sample saves, spaces, previews or counts. Every count starts at 0, the trial card says "20 free saves left", and the only space is the one named in setup.
+The app opens exactly as it does for someone using it the first time: a three screen setup, then the library. It ships no sample saves, previews or counts. Every count starts at 0, the trial card says "20 free saves left", and the only space is "Inspiration", made in setup (rename it in the sidebar).
 
-Library, space, Recent, Starred, Content, Websites and Search all have honest empty states ("Nothing saved here yet" with Capture from a website and Import files). Every thumbnail, player, palette and font specimen comes from the files of a real save (`preview.webp`, `screenshot.png`, the video, the colours and fonts in `save.json`). A save without a preview gets a plain neutral tile with its kind icon. The Figma preview drawings are design stand ins and are not in the app.
+Setup, black and white: (1) welcome with "Your library lives in iCloud Drive › CreativeVault", Get started and a small Choose another folder; Get started makes the library and the Inspiration space and opens it. (2) Add the Chrome extension, which moves on by itself when the extension pings, or Skip for now. (3) Try your first save: the save arrives live with its real preview, then the library opens.
+
+Library, space, Recent, Starred, Content, Websites and Search all have honest empty states ("Nothing saved here yet" with Capture from a website and Import files). Cards work like a gallery: a soft panel with the save's own preview as an artboard (aspect kept, never cropped), the kind chip and the source inside, the title under it. Every preview comes from the save itself: `preview.webp` (the element alone, cropped by the extension) or `screenshot.png`, the colours as swatches, the fonts as an "Aa" specimen in the saved font file, a link's favicon and domain, an animation's video (first frame, playing on hover). "Preview missing" with the kind icon only for an unknown kind or a missing file. The Figma preview drawings are design stand ins and are not in the app.
 
 The sample library in `Tests/CreativeVaultCoreTests/Fixtures` is only for the tests. The app never bundles or loads it.
 
@@ -104,7 +106,7 @@ The library folder follows `docs/spec.md` section 1: `library.json`, `spaces/<sp
 
 ## What works
 
-- Setup flow (7 steps, black and white), library grid, list and stack, kinds filter, starred, recent, spaces tree with folders, content (written and video), websites, ⌘K search with matched letters in bold, drop files on the window or on a space, empty space, delete dialog, the save details (section with code, animation with player and recipe, fonts, colours with exports), all settings pages, licence, trial ended, folder missing, iCloud paused, light and dark, toasts.
+- Setup in three screens (black and white, first save shown live), gallery cards with previews drawn from each save, library grid, list and stack, kinds filter, starred, recent, spaces tree with folders, content (written and video), websites, ⌘K search with matched letters in bold, drop files on the window or on a space, empty space, delete dialog, the save details (section with code, animation with player and recipe, fonts, colours with exports), all settings pages, licence, trial ended, folder missing, iCloud paused, light and dark, toasts.
 - Keyboard: ⌘K search, ⌘1 to ⌘3 views, ⌘N new space, ⌘, settings, ⌘[ back, ⇧⌘C Copy for AI, ⌘D star, ⌫ delete, Esc closes dialogs. Hover actions also appear on focus. Springs at 300/30, Reduce motion swaps travel for a 120 ms fade.
 
 ## Left to do

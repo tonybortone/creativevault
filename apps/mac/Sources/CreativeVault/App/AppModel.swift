@@ -308,19 +308,22 @@ final class AppModel {
         do { try store.saveManifest(manifest) } catch { showError("Could not save the library settings: \(error.localizedDescription)") }
     }
 
-    /// Finishes the setup flow: creates the library and the first space, then opens it.
-    func completeSetup(library url: URL, firstSpace: String) throws {
+    /// Setup step 1: prepares the library, makes a first space named "Inspiration" when it has
+    /// none (renaming happens later in the sidebar), and opens it, so a first save from Chrome
+    /// lands there and shows up while setup is still on screen.
+    func beginSetup(library url: URL) throws {
         let store = LibraryStore(root: url)
         try store.prepare()
-        let name = firstSpace.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !name.isEmpty, !store.load().spaces.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
-            try store.createSpace(name: name)
+        if store.load().spaces.isEmpty {
+            try store.createSpace(name: "Inspiration")
         }
-        updateConfig {
-            $0.libraryPath = url.standardizedFileURL.path
-            $0.setupComplete = true
-        }
+        updateConfig { $0.libraryPath = url.standardizedFileURL.path }
         openLibrary(at: url)
+    }
+
+    /// Leaves setup for the library.
+    func finishSetup() {
+        updateConfig { $0.setupComplete = true }
         route = .library(.all)
     }
 
