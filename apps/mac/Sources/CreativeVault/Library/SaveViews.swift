@@ -73,7 +73,7 @@ struct SaveCard: View {
                     if item.save.starred {
                         Image(systemName: "star.fill")
                             .font(.system(size: 10))
-                            .foregroundStyle(Theme.accentYellowSolid)
+                            .foregroundStyle(Theme.accentYellowText)
                             .accessibilityLabel("Starred")
                     }
                 }
@@ -102,7 +102,8 @@ struct SaveCard: View {
     }
 
     private var accessibilityLabel: String {
-        "\(item.title), \(item.kind.displayName) from \(item.domain), saved \(Formatting.spokenAge(item.createdAt))"
+        let label = "\(item.title), \(item.kind.displayName) from \(item.domain), saved \(Formatting.spokenAge(item.createdAt))"
+        return item.save.starred ? label + ", starred" : label
     }
 }
 
@@ -169,7 +170,7 @@ struct SaveRow: View {
             }
             .buttonStyle(.plain)
             .focused($focused)
-            .accessibilityLabel("\(item.title), \(item.kind.displayName) from \(item.domain), saved \(Formatting.spokenAge(item.createdAt))")
+            .accessibilityLabel("\(item.title), \(item.kind.displayName) from \(item.domain), saved \(Formatting.spokenAge(item.createdAt))\(item.save.starred ? ", starred" : "")")
             MoreMenuButton(item: item, floating: false, highlighted: hovering || focused)
                 .frame(width: 28)
         }

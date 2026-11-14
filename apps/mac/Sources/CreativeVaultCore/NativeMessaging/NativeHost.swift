@@ -139,9 +139,10 @@ public struct NativeHost: Sendable {
         }
 
         do {
-            let item = try store.write(save, files: payload)
-            _ = try? environment.licence.recordSave()
+            let item = try environment.licence.performSave { try store.write(save, files: payload) }
             return Self.json(["ok": true, "id": item.save.id, "path": item.libraryPath])
+        } catch LicenceError.trialEnded {
+            return Self.error(.trialEnded, "You've used your \(Licence.freeSaves) free saves. Unlock CreativeVault to keep saving.")
         } catch let error as LibraryError {
             if case .spaceNotFound = error { return Self.error(.noSpace, error.localizedDescription) }
             return Self.error(.writeFailed, error.localizedDescription)

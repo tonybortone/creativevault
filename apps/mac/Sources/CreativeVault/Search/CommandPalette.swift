@@ -140,7 +140,7 @@ struct CommandPalette: View {
                 Favicon(url: site.faviconURL, domain: site.domain, size: 24)
                 highlighted(site.domain)
                 Spacer()
-                Text(Formatting.saves(site.saveCount)).textStyle(.caption).foregroundStyle(Theme.textTertiary)
+                Text(Formatting.saves(site.saveCount)).textStyle(.caption).foregroundStyle(selected ? Theme.textSecondary : Theme.textTertiary)
             case .save(let hit):
                 SavePreview(item: hit.item, colourful: model.config.colourfulPreviews, iconSize: 12)
                     .frame(width: 40, height: 26)

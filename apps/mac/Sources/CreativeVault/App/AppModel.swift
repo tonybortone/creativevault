@@ -617,11 +617,15 @@ final class AppModel {
                 dialog = .trialEnded
                 break
             }
+            guard LibraryStore.ImportKind.of(url) != nil else { skipped += 1; continue }
             do {
-                let result = try store.importFiles([url], into: target.folder)
-                if result.saved.isEmpty { skipped += 1; continue }
+                let result = try licenceStore.performSave { try store.importFiles([url], into: target.folder) }
                 saved += result.saved.count
-                licence = (try? licenceStore.recordSave()) ?? licenceStore.load()
+                licence = licenceStore.load()
+            } catch LicenceError.trialEnded {
+                licence = licenceStore.load()
+                dialog = .trialEnded
+                break
             } catch {
                 showError("Could not save \(url.lastPathComponent): \(error.localizedDescription)")
             }
@@ -655,11 +659,15 @@ final class AppModel {
         let kind: SaveKind = Platform(domain: domain)?.isVideo == true ? .video : .post
         let save = Save(id: ULID.make(), kind: kind, title: url.absoluteString, source: .init(url: url.absoluteString, domain: domain), space: target.folder, createdAt: Date())
         do {
-            try store.write(save)
-            licence = (try? licenceStore.recordSave()) ?? licenceStore.load()
+            try licenceStore.performSave { try store.write(save) }
+            licence = licenceStore.load()
             show(Toast(style: .success, message: "Saved to \(target.name)"))
             reload()
             return true
+        } catch LicenceError.trialEnded {
+            licence = licenceStore.load()
+            dialog = .trialEnded
+            return false
         } catch {
             showError(error.localizedDescription)
             return false

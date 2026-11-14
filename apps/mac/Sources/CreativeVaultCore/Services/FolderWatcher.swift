@@ -16,6 +16,7 @@ public final class FolderWatcher: @unchecked Sendable {
     public init(url: URL, latency: TimeInterval = 0.3) {
         self.url = url
         self.latency = latency
+        queue.setSpecific(key: Self.queueKey, value: true)
     }
 
     deinit { stop() }
@@ -27,9 +28,13 @@ public final class FolderWatcher: @unchecked Sendable {
         self.handler = handler
         var context = FSEventStreamContext(
             version: 0,
-            info: Unmanaged.passUnretained(self).toOpaque(),
+            // The stream keeps the watcher alive until stop() releases the stream.
+            info: Unmanaged.passRetained(self).toOpaque(),
             retain: nil,
-            release: nil,
+            release: { info in
+                guard let info else { return }
+                Unmanaged<FolderWatcher>.fromOpaque(info).release()
+            },
             copyDescription: nil
         )
         let callback: FSEventStreamCallback = { _, info, count, paths, _, _ in
@@ -48,19 +53,35 @@ public final class FolderWatcher: @unchecked Sendable {
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
             0.05,
             flags
-        ) else { return }
+        ) else {
+            Unmanaged.passUnretained(self).release()
+            return
+        }
         self.stream = stream
         FSEventStreamSetDispatchQueue(stream, queue)
         FSEventStreamStart(stream)
     }
 
+    /// Stops on the watcher's queue, so no FSEvents callback that uses the
+    /// unretained `self` can still be running when this returns.
     public func stop() {
-        guard let stream else { return }
-        FSEventStreamStop(stream)
-        FSEventStreamInvalidate(stream)
-        FSEventStreamRelease(stream)
-        self.stream = nil
+        let teardown = {
+            guard let stream = self.stream else { return }
+            self.stream = nil
+            self.handler = nil
+            self.pending = []
+            FSEventStreamStop(stream)
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+        }
+        if DispatchQueue.getSpecific(key: Self.queueKey) != nil {
+            teardown()
+        } else {
+            queue.sync(execute: teardown)
+        }
     }
+
+    private static let queueKey = DispatchSpecificKey<Bool>()
 
     /// Runs on `queue`.
     private func receive(_ paths: [String]) {

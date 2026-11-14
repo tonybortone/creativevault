@@ -67,12 +67,14 @@ public enum LicenceError: Error, Equatable, LocalizedError {
     case trialEnded
     case invalidKey
     case activationUnavailable
+    case lockUnavailable
 
     public var errorDescription: String? {
         switch self {
         case .trialEnded: "You've used your \(Licence.freeSaves) free saves."
         case .invalidKey: "That licence key doesn't look right."
         case .activationUnavailable: "Licence keys can be activated once payments open with version 1."
+        case .lockUnavailable: "CreativeVault could not open its licence file."
         }
     }
 }
@@ -109,6 +111,21 @@ public struct LicenceStore: Sendable {
         guard load().status.canSave else { throw LicenceError.trialEnded }
     }
 
+    /// Checks, saves and counts in one step under the file lock, so the app and the
+    /// messaging host can never both use the last free save. Nothing is counted when
+    /// `write` throws, and nothing is written when the free saves are used up.
+    @discardableResult
+    public func performSave<T>(_ write: () throws -> T) throws -> T {
+        try withLock {
+            var state = load()
+            guard state.status.canSave else { throw LicenceError.trialEnded }
+            let result = try write()
+            state.savesMade += 1
+            try JSONFiles.write(state, to: url)
+            return result
+        }
+    }
+
     /// Stores a key that an activator already verified.
     public func storeActivatedKey(_ key: String, at date: Date = Date()) throws {
         try withLock {
@@ -123,7 +140,7 @@ public struct LicenceStore: Sendable {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let lockPath = url.path + ".lock"
         let fd = open(lockPath, O_CREAT | O_RDWR, 0o644)
-        guard fd >= 0 else { return try body() }
+        guard fd >= 0 else { throw LicenceError.lockUnavailable }
         defer { close(fd) }
         flock(fd, LOCK_EX)
         defer { flock(fd, LOCK_UN) }

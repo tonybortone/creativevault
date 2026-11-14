@@ -257,7 +257,7 @@ struct ToastView: View {
                 .lineLimit(2)
             if let title = toast.actionTitle, let action = toast.action {
                 Button(title) { action(); onClose() }
-                    .buttonStyle(LinkButtonStyle(color: Theme.accentBlueSoft))
+                    .buttonStyle(LinkButtonStyle(color: Theme.toastLink))
             }
             Button(action: onClose) {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textOnToast.opacity(0.7))

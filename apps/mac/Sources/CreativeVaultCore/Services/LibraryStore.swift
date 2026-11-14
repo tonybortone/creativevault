@@ -235,7 +235,6 @@ public final class LibraryStore: @unchecked Sendable {
         do {
             try fm.createDirectory(at: staging, withIntermediateDirectories: true)
             var written = Save.Files()
-            written.video = save.files?.video
             if let preview = files.preview {
                 let name = "preview.\(safeExtension(preview.fileExtension, fallback: "webp"))"
                 try preview.data.write(to: staging.appendingPathComponent(name))
@@ -277,7 +276,6 @@ public final class LibraryStore: @unchecked Sendable {
                 }
                 written.fonts = paths.isEmpty ? nil : paths
             }
-            if written.fonts == nil { written.fonts = save.files?.fonts }
             save.files = written.isEmpty ? nil : written
             try writeSaveJSON(save, in: staging)
 

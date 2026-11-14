@@ -4,6 +4,7 @@ import SwiftUI
 /// 25 Trial ended: the library stays readable, saving needs a licence.
 struct TrialEndedDialog: View {
     @Environment(AppModel.self) private var model
+    @FocusState private var focus: Bool
 
     var body: some View {
         DialogCard(width: 414) {
@@ -33,6 +34,7 @@ struct TrialEndedDialog: View {
                 Button("Unlock for \(Licence.price)") { model.dialog = .licenceKey }
                     .buttonStyle(PillButtonStyle(kind: .primary))
                     .keyboardShortcut(.defaultAction)
+                    .focused($focus)
             }
             .padding(.bottom, 14)
             Text("One payment, no subscription")
@@ -40,6 +42,7 @@ struct TrialEndedDialog: View {
                 .fontWeight(.regular)
                 .foregroundStyle(Theme.textTertiary)
         }
+        .onAppear { focus = true }
     }
 }
 

@@ -149,6 +149,8 @@ private struct CVTransitionModifier: ViewModifier {
 extension Theme {
     /// Text on `surfaceToast`: `textOnInverse` (light) and `textPrimary` (dark).
     static let textOnToast = Color(light: (1.0000, 1.0000, 1.0000), dark: (0.9608, 0.9608, 0.9608))
+    /// Links on `surfaceToast`: `accentBlueSoft` (light) in both modes, since the toast stays dark.
+    static let toastLink = Color(light: (0.6980, 0.8431, 1.0000), dark: (0.6980, 0.8431, 1.0000))
     /// The white of the app icon and avatar, the same in both modes.
     static let markWhite = Color(light: (1.0000, 1.0000, 1.0000), dark: (1.0000, 1.0000, 1.0000))
     /// Text on a light colour swatch, the same in both modes.

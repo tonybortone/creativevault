@@ -72,6 +72,7 @@ struct DeleteSaveDialog: View {
 
 struct DeleteAllDialog: View {
     @Environment(AppModel.self) private var model
+    @FocusState private var focus: Bool
 
     var body: some View {
         DialogCard {
@@ -92,8 +93,10 @@ struct DeleteAllDialog: View {
                     model.deleteAllSaves()
                 }
                 .buttonStyle(PillButtonStyle(kind: .danger))
+                .focused($focus)
             }
         }
+        .onAppear { focus = true }
     }
 }
 

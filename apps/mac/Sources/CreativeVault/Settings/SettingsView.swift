@@ -406,6 +406,7 @@ struct AIAppRow: View {
 struct ConnectAIDialog: View {
     @Environment(AppModel.self) private var model
     let highlighted: AIApp?
+    @FocusState private var focus: Bool
 
     var body: some View {
         DialogCard(width: 504) {
@@ -452,7 +453,9 @@ struct ConnectAIDialog: View {
                 Button("Done") { withCVAnimation { model.dialog = nil } }
                     .buttonStyle(PillButtonStyle(kind: .primary))
                     .keyboardShortcut(.defaultAction)
+                    .focused($focus)
             }
         }
+        .onAppear { focus = true }
     }
 }

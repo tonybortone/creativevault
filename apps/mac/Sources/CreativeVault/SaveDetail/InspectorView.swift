@@ -257,6 +257,7 @@ struct MotionPlayer: View {
         player.replaceCurrentItem(with: item)
         player.isMuted = true
         if let time = try? await asset.load(.duration) { duration = time.seconds.isFinite ? time.seconds : 0 }
+        guard !Task.isCancelled else { return }
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.05, preferredTimescale: 600), queue: .main) { time in
             MainActor.assumeIsolated { current = time.seconds }
         }

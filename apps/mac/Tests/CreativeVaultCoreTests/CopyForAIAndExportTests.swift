@@ -161,6 +161,34 @@ struct LicenceTests {
         #expect(licence.load().savesMade == 20)
     }
 
+    @Test("a save counts only when it was written, and nothing is written after the trial")
+    func performSave() throws {
+        let licence = try TempLibrary(copyFixture: false).licence
+        struct WriteFailed: Error {}
+        #expect(throws: WriteFailed.self) { try licence.performSave { throw WriteFailed() } }
+        #expect(licence.load().savesMade == 0)
+        for _ in 0..<20 { try licence.performSave {} }
+        var wrote = false
+        #expect(throws: LicenceError.trialEnded) { try licence.performSave { wrote = true } }
+        #expect(!wrote)
+        #expect(licence.load().savesMade == 20)
+    }
+
+    @Test("saves racing for the last free slots never go over 20")
+    func concurrentSaves() throws {
+        let licence = try TempLibrary(copyFixture: false).licence
+        for _ in 0..<15 { try licence.recordSave() }
+        let lock = NSLock()
+        var succeeded = 0
+        DispatchQueue.concurrentPerform(iterations: 12) { _ in
+            if (try? licence.performSave { Thread.sleep(forTimeInterval: 0.005) }) != nil {
+                lock.lock(); succeeded += 1; lock.unlock()
+            }
+        }
+        #expect(succeeded == 5)
+        #expect(licence.load().savesMade == 20)
+    }
+
     @Test("an activated key unlocks saving")
     func licensed() throws {
         let licence = try TempLibrary(copyFixture: false).licence
