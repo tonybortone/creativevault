@@ -189,8 +189,19 @@ describe('mock library', () => {
     for (const url of ['https://example.com', 'creativevault://save/x', 'file:///etc/passwd', 'creativevault://open/../x']) expect(call(lib, { type: 'open', url }).error.code).toBe('bad_request');
     const opened = readFileSync(join(root, '.mock', 'opened.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).url);
     expect(opened).toEqual(['creativevault://open', 'creativevault://settings', 'creativevault://save/01JD8ZQ4X8ABCDEFGHJKMNPQRS']);
+    const status = () => JSON.parse(readFileSync(join(root, '.mock', 'extension.json'), 'utf8'));
     call(lib, { type: 'ping', shortcut: '⌃⇧C' });
-    expect(JSON.parse(readFileSync(join(root, '.mock', 'extension.json'), 'utf8'))).toMatchObject({ shortcut: '⌃⇧C' });
+    expect(status()).toMatchObject({ shortcut: '⌃⇧C' });
+    // A ping that does not say keeps it; one over 32 characters is ignored; "" clears it.
+    call(lib, { type: 'ping' });
+    expect(status()).toMatchObject({ shortcut: '⌃⇧C' });
+    call(lib, { type: 'ping', shortcut: 'x'.repeat(33) });
+    expect(status()).toMatchObject({ shortcut: '⌃⇧C' });
+    call(lib, { type: 'ping', shortcut: '⌥⇧P' });
+    expect(status()).toMatchObject({ shortcut: '⌥⇧P' });
+    call(lib, { type: 'ping', shortcut: '' });
+    expect(status().shortcut).toBeUndefined();
+    expect(status().lastSeen).toMatch(/^\d{4}-/);
     rmSync(root, { recursive: true, force: true });
   });
 

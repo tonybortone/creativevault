@@ -218,12 +218,22 @@ export class MockLibrary {
     return { ok: true };
   }
 
-  /** Like the app's extension.json: when the extension last said hello, and its shortcut. */
+  /**
+   * Like the app's extension.json: when the extension last said hello, and
+   * its shortcut. A ping without a shortcut keeps the stored one, "" clears
+   * it, and one over 32 characters is ignored, as the Swift host does.
+   */
   recordPing(request) {
     if (!existsSync(this.mockDir) && !this.exists()) return;
     mkdirSync(this.mockDir, { recursive: true });
-    const status = { lastSeen: this.now().toISOString(), ...(typeof request.shortcut === 'string' ? { shortcut: request.shortcut.slice(0, 40) } : {}) };
-    writeFileSync(join(this.mockDir, 'extension.json'), `${JSON.stringify(status)}\n`);
+    const file = join(this.mockDir, 'extension.json');
+    let shortcut = readJson(file)?.shortcut;
+    if (typeof request.shortcut === 'string') {
+      if (request.shortcut === '') shortcut = undefined;
+      else if ([...request.shortcut].length <= 32) shortcut = request.shortcut;
+    }
+    const status = { lastSeen: this.now().toISOString(), ...(typeof shortcut === 'string' ? { shortcut } : {}) };
+    writeFileSync(file, `${JSON.stringify(status)}\n`);
   }
 
   /** A failure the tests switch on by writing an error code to .mock/fail. */
