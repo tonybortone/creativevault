@@ -86,3 +86,13 @@ test("CSS spring easings match the motion system in lib/motion.ts", () => {
     assert.equal(inCss, inTs, `${name} differs between globals.css and lib/motion.ts`);
   }
 });
+
+test("hero pills loop on one clock and never pause for hover or focus", () => {
+  const state = readFileSync(path.join(root, "components/hero/hero-state.tsx"), "utf8");
+  const sentence = readFileSync(path.join(root, "components/hero/hero-sentence.tsx"), "utf8");
+  assert.match(state, /export const HERO_STEP_SECONDS = \d+(\.\d+)?;/, "one named constant for the step");
+  assert.match(state, /interval: HERO_STEP_SECONDS \* 1000/, "the clock uses the constant");
+  for (const source of [state, sentence]) {
+    assert.doesNotMatch(source, /useHoverFocusPause|focusin|onPointerEnter|paused:/);
+  }
+});

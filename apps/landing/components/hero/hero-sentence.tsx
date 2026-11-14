@@ -1,18 +1,18 @@
 "use client";
 
-import { AnimatePresence, type Variants } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import type { CSSProperties, Key, ReactNode } from "react";
 import { FlipGroup } from "@/components/motion/flip";
 import { cn } from "@/lib/cn";
-import { blur, cssSprings, duration, ease, prefersReducedMotion, springs, staggers } from "@/lib/motion";
+import { springs, staggers } from "@/lib/motion";
 import { useLagged } from "@/lib/use-rotation";
 import { useHero } from "./hero-state";
 
 /** Delay for the n-th word or chip of the sentence: starts at 0.08 s, 40 ms apart. */
 const at = (i: number) => ({ "--d": `${(0.08 + i * staggers.word).toFixed(3)}s` }) as CSSProperties;
 
-/** The AI app follows the kind change by 180 ms, so the change ripples along the sentence. */
+/** The AI app scrolls 180 ms after the kind, so each step ripples along the sentence. */
 const AI_LAG_MS = 180;
 
 function Word({ i, children }: { i: number; children: ReactNode }) {
@@ -47,54 +47,66 @@ function PillShape({ className }: { className: string }) {
 }
 
 /**
- * The pill behind a chip, in three parts so its width can morph with transforms only: the right end slides
- * and the bar scales, the round ends never stretch (see FlipGroup). The brighter hover pill from Figma is a
- * second shape on top that fades in, so hover is an opacity change only.
+ * Landing / Inline chip. The pill is drawn in three parts so its width can follow the word with transforms
+ * only: the right end slides and the bar scales, the round ends never stretch (see FlipGroup). The brighter
+ * hover pill from Figma is a second shape on top that fades in.
  */
-function PillBackground() {
-  return (
-    <>
-      <PillShape className="bg-elevated" />
-      <span className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-[380ms] ease-snappy group-hover/chip:opacity-100">
-        <PillShape className="bg-line-strong" />
-      </span>
-    </>
-  );
-}
-
-/**
- * Landing / Inline chip: a word with a small picture of what it means.
- * The picture is a tilted sticker; on hover it straightens and the pill brightens.
- */
-function Pill({
-  tilt,
-  picture,
-  children,
-  wide = false,
-}: {
-  tilt: number;
-  picture: ReactNode;
-  children: ReactNode;
-  /** More room on both sides, for the "your AI" pill with its large logo. */
-  wide?: boolean;
-}) {
+function Pill({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   return (
     <span
       data-pill=""
       className={cn(
         "group/chip relative inline-flex items-center whitespace-nowrap py-[3px] leading-[1.18] md:py-1",
-        wide ? "gap-3 pl-3 pr-5 md:gap-4 md:pl-4 md:pr-9" : "gap-2.5 pl-2 pr-4 md:gap-3.5 md:pl-3 md:pr-7",
+        wide ? "pl-3 pr-5 md:pl-4 md:pr-9" : "pl-2 pr-4 md:pl-3 md:pr-7",
       )}
     >
-      <PillBackground />
+      <PillShape className="bg-elevated" />
+      <span className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-[380ms] ease-snappy group-hover/chip:opacity-100">
+        <PillShape className="bg-line-strong" />
+      </span>
+      {children}
+    </span>
+  );
+}
+
+/** A word with its small picture, the content of a pill. The picture is a tilted sticker that straightens on hover. */
+function PillItem({ tilt, picture, label, wide = false }: { tilt: number; picture: ReactNode; label: string; wide?: boolean }) {
+  return (
+    <span className={cn("relative inline-flex items-center", wide ? "gap-3 md:gap-4" : "gap-2.5 md:gap-3.5")}>
       <span
         aria-hidden="true"
-        className="relative inline-flex shrink-0 rotate-[var(--tilt)] transition-transform duration-[550ms] ease-pop group-hover/chip:rotate-0 motion-reduce:transition-none"
+        className="inline-flex shrink-0 rotate-[var(--tilt)] transition-transform duration-[550ms] ease-pop group-hover/chip:rotate-0 motion-reduce:transition-none"
         style={{ "--tilt": `${tilt}deg` } as CSSProperties}
       >
         {picture}
       </span>
-      <span className="relative">{children}</span>
+      <span>{label}</span>
+    </span>
+  );
+}
+
+/**
+ * The scroll: a vertical strip that moves up one item at a time on the gentle spring. The current item leaves
+ * through the top while the next one comes up from below, touching, as one strip; after the last item the first
+ * comes up again, so the loop never rewinds. The window fades at its top and bottom edges. It reaches 2.5 em to
+ * the right (and gives the room back with a negative margin), so a wider word leaving is never cut off while
+ * the pill narrows around the new one.
+ */
+function ScrollWindow({ id, children }: { id: Key; children: ReactNode }) {
+  return (
+    <span className="relative -mr-[2.5em] inline-flex pr-[2.5em] [mask-image:linear-gradient(to_bottom,transparent,black_18%,black_82%,transparent)]">
+      <AnimatePresence initial={false} mode="popLayout">
+        <m.span
+          key={id}
+          className="inline-flex"
+          initial={{ y: "100%" }}
+          animate={{ y: 0 }}
+          exit={{ y: "-100%" }}
+          transition={springs.gentle}
+        >
+          {children}
+        </m.span>
+      </AnimatePresence>
     </span>
   );
 }
@@ -137,103 +149,6 @@ const KINDS = [
   { label: "colours", tilt: 4, picture: <PaletteSticker /> },
 ];
 
-/**
- * The sticker swap: the old one tips away and blurs out quickly, the new one drops in a little turned
- * and lands on the pop spring, so it overshoots and settles like something set down.
- */
-function StickerSwap({ kind }: { kind: number }) {
-  return (
-    <span className="relative block h-[23px] w-9 md:h-[38px] md:w-[60px]">
-      <AnimatePresence initial={false}>
-        <m.span
-          key={kind}
-          className="absolute inset-0"
-          initial={{ opacity: 0, scale: 0.6, rotate: 14, y: "35%", filter: `blur(${blur.small}px)` }}
-          animate={{
-            opacity: 1,
-            scale: 1,
-            rotate: 0,
-            y: 0,
-            filter: "blur(0px)",
-            transition: {
-              ...springs.pop,
-              delay: 0.05,
-              opacity: { duration: 0.2, ease: ease.out, delay: 0.05 },
-              filter: { duration: 0.24, ease: ease.out, delay: 0.05 },
-            },
-          }}
-          exit={{
-            opacity: 0,
-            scale: 0.8,
-            rotate: -12,
-            y: "-30%",
-            filter: `blur(${blur.small}px)`,
-            transition: { duration: duration.fast, ease: ease.in },
-          }}
-        >
-          {KINDS[kind].picture}
-        </m.span>
-      </AnimatePresence>
-    </span>
-  );
-}
-
-const word: Variants = {
-  shown: { transition: { staggerChildren: staggers.letter, delayChildren: 0.1 } },
-  // Leaving letters go from the end, the side the pill closes on.
-  gone: { transition: { staggerChildren: 0.006, staggerDirection: -1 } },
-};
-
-const letter: Variants = {
-  hidden: { opacity: 0, y: "0.32em", filter: "blur(6px)" },
-  shown: {
-    opacity: 1,
-    y: 0,
-    filter: "blur(0px)",
-    transition: {
-      y: springs.smooth,
-      opacity: { duration: duration.base, ease: ease.out },
-      filter: { duration: duration.base, ease: ease.out },
-    },
-  },
-  // The old word clears fast (its letters fade in 110 ms), so the pill can close around the new one cleanly.
-  gone: {
-    opacity: 0,
-    y: "-0.2em",
-    filter: "blur(6px)",
-    transition: { opacity: { duration: 0.11, ease: ease.out }, default: { duration: duration.fast, ease: ease.in } },
-  },
-};
-
-/**
- * The word swap: letters of the old word lift and blur away, letters of the new one rise out of a blur
- * 18 ms apart. The leaving word steps out of the flow at once, so the pill morphs to the new width while it fades.
- */
-function LabelSwap({ label }: { label: string }) {
-  return (
-    <span className="relative inline-block">
-      <AnimatePresence initial={false} mode="popLayout">
-        <m.span key={label} className="inline-block" variants={word} initial="hidden" animate="shown" exit="gone">
-          {Array.from(label).map((ch, i) => (
-            <m.span key={i} className="inline-block" variants={letter}>
-              {ch}
-            </m.span>
-          ))}
-        </m.span>
-      </AnimatePresence>
-    </span>
-  );
-}
-
-function KindChip({ kind }: { kind: number }) {
-  const k = KINDS[kind];
-  return (
-    <Pill tilt={k.tilt} picture={<StickerSwap kind={kind} />}>
-      <LabelSwap label={k.label} />
-    </Pill>
-  );
-}
-
 const AI_APPS = ["claude", "chatgpt", "gemini", "cursor"] as const;
 
 function AiIcon({ name }: { name: string }) {
@@ -266,52 +181,20 @@ function AiStack() {
   );
 }
 
-/**
- * One AI app at a time in a small frame. The new logo grows out of a blur while the old one swells and
- * dissolves through the frame, and the frame gives a small squeeze as it takes the new app.
- */
-function AiRotator({ index }: { index: number }) {
-  const tile = useRef<HTMLSpanElement>(null);
-  const first = useRef(true);
-
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    if (prefersReducedMotion()) return;
-    const { easing, duration: ms } = cssSprings.pop;
-    tile.current?.animate([{ scale: "0.88" }, { scale: "1" }], { duration: ms, easing });
-  }, [index]);
-
+/** The AI app logos as a vertical strip inside their small frame, scrolling up one app per step. */
+function AiScroller({ index }: { index: number }) {
   const name = AI_APPS[index];
   return (
-    // About 1.5 times the old size: a little taller than the capital letters. It may overhang the pill; nothing clips it.
-    <span
-      ref={tile}
-      className="relative block size-8 overflow-hidden rounded-[8px] bg-white shadow-[0_4px_10px_rgba(0,0,0,0.35)] md:size-[38px] md:rounded-[10px] lg:size-[46px] lg:rounded-[12px]"
-    >
+    // About 1.5 times the old size: a little taller than the capital letters.
+    <span className="relative block size-8 overflow-hidden rounded-[8px] bg-white shadow-[0_4px_10px_rgba(0,0,0,0.35)] md:size-[38px] md:rounded-[10px] lg:size-[46px] lg:rounded-[12px]">
       <AnimatePresence initial={false}>
         <m.span
           key={name}
           className="absolute inset-0"
-          initial={{ opacity: 0, scale: 0.5, filter: `blur(${blur.small}px)` }}
-          animate={{
-            opacity: 1,
-            scale: 1,
-            filter: "blur(0px)",
-            transition: {
-              scale: springs.pop,
-              opacity: { duration: 0.24, ease: ease.out },
-              filter: { duration: 0.28, ease: ease.out },
-            },
-          }}
-          exit={{
-            opacity: 0,
-            scale: 1.3,
-            filter: `blur(${blur.small}px)`,
-            transition: { duration: duration.fast, ease: ease.in },
-          }}
+          initial={{ y: "100%" }}
+          animate={{ y: 0 }}
+          exit={{ y: "-100%" }}
+          transition={springs.gentle}
         >
           <AiIcon name={name} />
         </m.span>
@@ -323,33 +206,36 @@ function AiRotator({ index }: { index: number }) {
 /**
  * The hero sentence.
  *
- * Moving: "Save [one kind] from any website, ready for [your AI]". The kind (sections, animations, colours)
- * changes every 2.8 s and the AI app follows 180 ms later. The line re-centres with transforms (FlipGroup).
- * The kind also follows the app window below: pointing at a save there switches the sentence to its kind.
- * It pauses while the mouse is over the sentence, while keyboard focus is in the hero, and off screen.
+ * Moving: "Save [one kind] from any website, ready for [your AI]". Both pills scroll like small vertical strips
+ * on one clock (HERO_STEP_SECONDS in hero-state): the kind scrolls up to the next one, the AI app follows 180 ms
+ * later, then they hold. The loop never rewinds and never pauses for hover or focus; it stops only off screen
+ * or in a hidden tab. The pill width follows the word and the line re-centres with transforms (FlipGroup).
  * Reduced motion: the full still sentence from Figma with every chip.
  * Screen readers always get the full sentence once, from the visually hidden copy.
  */
 export function HeroSentence() {
-  const { titleRef, kind, ai, setTitleHover } = useHero();
+  const { titleRef, kind, ai } = useHero();
   const aiShown = useLagged(ai, AI_LAG_MS);
+  const k = KINDS[kind];
 
   return (
     <h1
       ref={titleRef}
       id="hero-title"
-      onPointerEnter={(e) => e.pointerType === "mouse" && setTitleHover(true)}
-      onPointerLeave={() => setTitleHover(false)}
       className="type-hero mx-auto text-center text-fg leading-[48px] [--overlap:-7px] md:leading-[76px] md:[--overlap:-12px] lg:leading-[86px]"
     >
       <span className="sr-only">Save sections, animations and colours from any website, ready for your AI.</span>
 
       <span aria-hidden="true" className="block motion-reduce:hidden">
-        <FlipGroup className="relative block">
+        <FlipGroup className="block" spring="gentle">
           <span className="block lg:inline">
             <Word i={0}>Save</Word>{" "}
             <ChipSlot i={1}>
-              <KindChip kind={kind} />
+              <Pill>
+                <ScrollWindow id={k.label}>
+                  <PillItem tilt={k.tilt} picture={k.picture} label={k.label} />
+                </ScrollWindow>
+              </Pill>
             </ChipSlot>
           </span>{" "}
           <span className="block lg:inline">
@@ -358,8 +244,8 @@ export function HeroSentence() {
           <span className="block">
             <Word i={5}>ready</Word> <Word i={6}>for</Word>{" "}
             <ChipSlot i={7}>
-              <Pill tilt={0} picture={<AiRotator index={aiShown} />} wide>
-                your AI
+              <Pill wide>
+                <PillItem tilt={0} picture={<AiScroller index={aiShown} />} label="your AI" wide />
               </Pill>
             </ChipSlot>
           </span>
@@ -371,8 +257,8 @@ export function HeroSentence() {
         {/* The comma stays on the line of its chip, as in Figma. */}
         <span className="whitespace-nowrap">
           <ChipSlot i={1}>
-            <Pill tilt={KINDS[0].tilt} picture={KINDS[0].picture}>
-              sections
+            <Pill>
+              <PillItem tilt={KINDS[0].tilt} picture={KINDS[0].picture} label="sections" />
             </Pill>
           </ChipSlot>
           <span className="intro-word ml-1.5 md:ml-3.5" style={at(2)}>
@@ -380,21 +266,21 @@ export function HeroSentence() {
           </span>
         </span>{" "}
         <ChipSlot i={3}>
-          <Pill tilt={KINDS[1].tilt} picture={KINDS[1].picture}>
-            animations
+          <Pill>
+            <PillItem tilt={KINDS[1].tilt} picture={KINDS[1].picture} label="animations" />
           </Pill>
         </ChipSlot>{" "}
         <Word i={4}>and</Word>{" "}
         <ChipSlot i={5}>
-          <Pill tilt={KINDS[2].tilt} picture={KINDS[2].picture}>
-            colours
+          <Pill>
+            <PillItem tilt={KINDS[2].tilt} picture={KINDS[2].picture} label="colours" />
           </Pill>
         </ChipSlot>{" "}
         <Word i={6}>from</Word> <Word i={7}>any</Word> <Word i={8}>website,</Word> <Word i={9}>ready</Word>{" "}
         <Word i={10}>for</Word>{" "}
         <ChipSlot i={11}>
-          <Pill tilt={0} picture={<AiStack />}>
-            your AI
+          <Pill>
+            <PillItem tilt={0} picture={<AiStack />} label="your AI" />
           </Pill>
         </ChipSlot>
       </span>

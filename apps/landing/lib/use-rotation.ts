@@ -55,7 +55,10 @@ export function useLagged<T>(value: T, delay: number) {
   return lagged;
 }
 
-/** Pauses while a mouse is over the element or keyboard focus is inside it. Touch does not pause. */
+/**
+ * Pauses while a mouse is over the element or keyboard focus is inside it. Touch does not pause.
+ * Used by the Your AI stage. The hero pills do not use it: they never pause (see components/hero/hero-state.tsx).
+ */
 export function useHoverFocusPause() {
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);

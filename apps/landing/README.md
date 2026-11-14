@@ -41,8 +41,8 @@ Set `NEXT_PUBLIC_SITE_URL` at build time once the domain is known. It feeds the 
 
 * Colours come from `packages/tokens/dist/tokens.css` (Theme, Dark mode) plus the five Landing colours from Figma, declared once in `globals.css`. Raw colours appear only in brand art (the app icon gradient) and sample content (the palettes shown in pictures). `npm test` checks this.
 * System font stack, no self hosted SF Pro.
-* One spring for everything (stiffness 300, damping 30). CSS transitions use the same spring through `--ease-spring`, a `linear()` curve sampled from it. The hero intro is pure CSS so it starts with the first paint.
-* Rotating items: the hero kind and AI app change every 2.8 s, the Your AI apps every 1.5 s. They pause on mouse hover and on keyboard focus, and stop off screen. Screen readers get the full list once, never the changes.
+* Motion system in `lib/motion.ts`: named springs (smooth is the brand 300 / 30, plus snappy, pop, gentle and float), easings, durations and stagger rules. CSS uses the same springs through `--ease-*` `linear()` curves; `npm test` keeps both in sync. The hero intro is pure CSS so it starts with the first paint.
+* Hero pills: the kind and the AI app scroll up like small vertical strips in a seamless loop, one item every `HERO_STEP_SECONDS` (2.5 s, in `components/hero/hero-state.tsx`), the AI app 180 ms after the kind. They never pause for hover or focus; they stop only off screen or in a hidden tab. The Your AI apps change every 1.5 s and pause on mouse hover and keyboard focus. Screen readers get the full list once, never the changes.
 * Reduced motion: no marquee, no rotation (the full still sentence and the full app grid show instead), no tilt, no travel or blur, everything fades in over 150 ms, the Your AI tabs stop advancing and work on click.
 * Keyboard: skip link, focus ring on every control, menu traps focus and closes on Escape, tabs move with the arrow keys, Home and End, the marquee pauses on focus.
 * Tap targets are 44 px or more on mobile. No text under 12 px.
