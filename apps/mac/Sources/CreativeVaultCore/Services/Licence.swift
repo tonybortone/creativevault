@@ -96,6 +96,8 @@ public enum BuildInfo {
 }
 
 public enum Licence {
+    /// What the price does not include yet, said plainly wherever the price is shown.
+    public static let comingNext = "Coming in 1.1: motion capture and AI connections."
     public static let freeSaves = 20
     public static let price = "49 €"
     public static let maxMacs = 3

@@ -19,8 +19,10 @@ struct TrialEndedDialog: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 16)
             VStack(alignment: .leading, spacing: 12) {
-                CheckLine(text: "Unlimited saves and motion capture")
-                CheckLine(text: "Connect Claude, ChatGPT and more")
+                CheckLine(text: "Unlimited saves")
+                CheckLine(text: "All 1.x updates, on up to \(Licence.maxMacs) Macs")
+                Text(Licence.comingNext)
+                    .textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
