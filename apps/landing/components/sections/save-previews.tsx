@@ -2,24 +2,22 @@
 
 import { Bell, Bookmark, Camera, Check, Folder, Globe, Heart, ImageIcon, MousePointer2, Play, Plus, Search, Sparkles, Star } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import { colourDemo, fontDemo, iconDemo, linkDemo, motionDemo, postDemo, sectionDemo } from "@/components/motion/save-demos";
-import { useDemo, type DemoStep } from "@/components/motion/use-demo";
+import { colourLoop, fontLoop, iconLoop, linkLoop, motionLoop, postLoop, sectionLoop } from "@/components/motion/save-loops";
+import { useLoop, type Loop } from "@/components/motion/use-loop";
 import { Favicon, type FaviconName } from "@/components/ui/favicon";
 import { KindChip, SourceChip, type Kind } from "@/components/ui/kind-tag";
 import { cn } from "@/lib/cn";
 
 /*
- * Previews for the What you can save cards. Each one is a small, static piece of the app drawn with tokens,
- * so it reads right in light and dark and can be animated later.
+ * Previews for the What you can save cards. Each one is a small piece of the app drawn with tokens, so it reads
+ * right in light and dark.
  *
- * Live demos: every stage has data-demo="<kind>" and the parts that move carry data-demo-part. The timelines are in
- * components/motion/save-demos.ts and play through useDemo: once when the card comes into view, and rewound and
- * played again when a mouse enters the card. The HTML is the final frame, so without JavaScript or with reduced
- * motion the previews are still and complete.
+ * Every artboard plays a short loop that explains its kind (components/motion/save-loops.ts, run by useLoop): the
+ * parts that move carry data-demo-part. The HTML is drawn as the loop's final frame, so without JavaScript, with
+ * reduced motion or after Pause, each box shows a clear still of the result.
+ * Each artboard fits its story in 300 x 224 px, the phone size, so nothing is cut off.
  * The stages are decorative (aria-hidden); the card text says the same thing in words.
  */
-
-const noDemo = (): DemoStep[] => [];
 
 /** Where the sample save came from: a site favicon when we have one, a globe otherwise. */
 type Source = { domain: string; icon?: FaviconName };
@@ -28,14 +26,12 @@ type Source = { domain: string; icon?: FaviconName };
  * A save as the app's library shows it (Collect UI style): the saved thing sits as a framed artboard on a soft
  * neutral panel, with its kind chip (uppercase mono) and its source at the bottom. The artboard has concentric
  * 12 px corners, a hairline and a soft shadow, and rises 4 px when the card is hovered.
- * The artboard carries data-demo and plays the demo (useDemo); it is decorative (aria-hidden), the card text
- * says the same thing in words.
  */
 function Stage({
   demo,
   kind,
   source,
-  run = noDemo,
+  run,
   className,
   style,
   children,
@@ -43,12 +39,12 @@ function Stage({
   demo: string;
   kind: Kind;
   source: Source;
-  run?: (root: HTMLDivElement) => DemoStep[];
+  run: (root: HTMLDivElement) => Loop | null;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
 }) {
-  const ref = useDemo<HTMLDivElement>(run);
+  const ref = useLoop<HTMLDivElement>(run);
   return (
     <div aria-hidden="true" className="flex flex-col rounded-[20px] bg-elevated/55">
       <div className="p-4 md:p-5">
@@ -57,7 +53,7 @@ function Stage({
           data-demo={demo}
           style={style}
           className={cn(
-            "@container relative h-48 overflow-hidden rounded-[12px] bg-canvas ring-1 ring-line-strong md:h-56 lg:h-60",
+            "@container relative h-56 overflow-hidden rounded-[12px] bg-canvas ring-1 ring-line-strong lg:h-60",
             "shadow-[0_18px_36px_-14px_rgba(0,0,0,0.75),0_2px_6px_-2px_rgba(0,0,0,0.45)]",
             "transition-[translate] duration-[510ms] ease-spring group-hover/save:-translate-y-1 motion-reduce:transition-none motion-reduce:group-hover/save:translate-y-0",
             className,
@@ -101,10 +97,10 @@ const GHOSTS = [
 
 export function MotionPreview() {
   return (
-    <Stage demo="animation" kind="animation" source={{ domain: "framer.com", icon: "framer" }} run={motionDemo} className="grid grid-rows-[1fr_auto]">
+    <Stage demo="animation" kind="animation" source={{ domain: "framer.com", icon: "framer" }} run={motionLoop} className="grid grid-rows-[1fr_auto]">
       <div className="flex min-h-0">
         <div className="relative flex-1" style={DOT_GRID}>
-          <svg data-demo-part="path" className="absolute inset-0 size-full" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">
+          <svg className="absolute inset-0 size-full" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">
             <path
               d={MOTION_PATH}
               className="stroke-purple"
@@ -198,7 +194,7 @@ export function MotionPreview() {
             </div>
           </div>
         ))}
-        {/* The playhead rests at the end of the 720 ms take; the demo sweeps it across the track in real time. */}
+        {/* The playhead rests at the end of the 720 ms take; the loop sweeps it across the track in real time. */}
         <span className="pointer-events-none absolute inset-y-1 left-[calc(52px+1rem)] right-4 overflow-hidden">
           <span data-demo-part="playhead" className="absolute inset-0 block">
             <span className="absolute inset-y-0 right-0 w-px bg-fg" />
@@ -219,21 +215,16 @@ const PALETTE = [
   { name: "sky", hex: "#4D8DFF" },
 ];
 const FORMATS = ["CSS", "Tailwind", "JSON", "Figma"];
+/** The lines the code shows: three on phones and tablets, four where the artboard is taller. The swatches show all six. */
+const CODE_LINES: Record<string, string> = { ink: "flex", coral: "flex", sea: "flex", sky: "hidden lg:flex" };
 
 export function ColoursPreview() {
   return (
-    <Stage demo="colour" kind="colour" source={{ domain: "arc.net", icon: "arc" }} run={colourDemo} className="flex flex-col gap-3 p-4">
+    <Stage demo="colour" kind="colour" source={{ domain: "arc.net", icon: "arc" }} run={colourLoop} className="flex flex-col gap-3 p-4">
       <div className="flex items-center justify-between">
         <div className="inline-flex rounded-[10px] bg-elevated p-1">
           {FORMATS.map((f, i) => (
-            <span
-              key={f}
-              data-demo-part="tab"
-              className={cn(
-                "rounded-[8px] px-2 py-1 text-[12px] font-medium leading-4",
-                i === 0 ? "bg-line-strong text-fg" : "text-fg-3",
-              )}
-            >
+            <span key={f} className={cn("rounded-[8px] px-2 py-1 text-[12px] font-medium leading-4", i === 0 ? "bg-line-strong text-fg" : "text-fg-3")}>
               {f}
             </span>
           ))}
@@ -255,17 +246,9 @@ export function ColoursPreview() {
         ))}
       </div>
 
-      <pre
-        data-demo-part="code"
-        className="rounded-[12px] border border-line bg-card p-3 font-mono text-[12px] leading-5 text-fg-2"
-      >
-        {PALETTE.map((c) => (
-          <span
-            key={c.name}
-            data-demo-part="line"
-            /* The artboard shows the four lines that matter most; the swatches above show all six. */
-            className={cn("items-center gap-2", c.name === "paper" || c.name === "sun" ? "hidden" : "flex")}
-          >
+      <pre className="rounded-[12px] border border-line bg-card p-3 font-mono text-[12px] leading-5 text-fg-2">
+        {PALETTE.filter((c) => CODE_LINES[c.name]).map((c) => (
+          <span key={c.name} data-demo-part="line" className={cn("items-center gap-2", CODE_LINES[c.name])}>
             <span className="text-fg-3">--{c.name}:</span>
             <span className="size-3 rounded-[4px] border border-line" style={{ background: c.hex }} />
             <span className="text-fg">{c.hex};</span>
@@ -276,10 +259,13 @@ export function ColoursPreview() {
   );
 }
 
-/* Section. A page in a small browser window, with the hero picked and ready to save. */
+/*
+ * Section. A page in a small browser window, its hero picked and saved. The pointer rides a layer the size of
+ * the hero block (cursor-track), so the loop can move it in percent of that block at any width.
+ */
 export function SectionsPreview() {
   return (
-    <Stage demo="section" kind="section" source={{ domain: "atlas.studio" }} run={sectionDemo}>
+    <Stage demo="section" kind="section" source={{ domain: "atlas.studio" }} run={sectionLoop}>
       <div className="absolute inset-x-4 bottom-0 top-4 flex flex-col overflow-hidden rounded-t-[12px] border border-b-0 border-line bg-card">
         <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line px-3">
           {[0, 1, 2].map((i) => (
@@ -289,7 +275,8 @@ export function SectionsPreview() {
         </div>
 
         <div className="flex flex-col gap-3 p-3">
-          <div className="flex items-center justify-between px-1">
+          {/* 8 px more under the nav, so the selection label never covers it. */}
+          <div className="mb-2 flex items-center justify-between px-1">
             <span className="h-2 w-10 rounded-full bg-fg-3" />
             <span className="flex gap-2">
               {[0, 1, 2].map((i) => (
@@ -298,17 +285,17 @@ export function SectionsPreview() {
             </span>
           </div>
 
-          <div className="relative isolate mt-2 flex flex-col gap-2 rounded-[8px] p-4">
+          <div className="relative isolate flex flex-col gap-2 rounded-[8px] p-3">
             {/* The part the pointer is over lights up in blue. */}
             <span data-demo-part="hover" className="absolute inset-0 -z-10 rounded-[8px] bg-blue-tint/40" />
-            <span className="h-3 w-3/4 rounded-full bg-fg-2" />
-            <span className="h-3 w-1/2 rounded-full bg-fg-2" />
+            <span className="h-2.5 w-3/4 rounded-full bg-fg-2" />
+            <span className="h-2.5 w-1/2 rounded-full bg-fg-2" />
             <span className="mt-1 h-2 w-2/3 rounded-full bg-line-strong" />
-            <span className="mt-2 h-5 w-16 rounded-full bg-fg-3" />
+            <span className="mt-2 h-4 w-14 rounded-full bg-fg-3" />
 
             <span data-demo-part="selection" className="absolute -inset-1 rounded-[10px] border-2 border-blue">
               {["-left-1 -top-1", "-right-1 -top-1", "-bottom-1 -left-1", "-bottom-1 -right-1"].map((pos) => (
-                <span key={pos} data-demo-part="handle" className={cn("absolute size-2 rounded-[2px] border-2 border-blue bg-canvas", pos)} />
+                <span key={pos} className={cn("absolute size-2 rounded-[2px] border-2 border-blue bg-canvas", pos)} />
               ))}
               {/* The label sits on the top edge, like an element label in a design tool. */}
               <span data-demo-part="label" className="absolute left-2 top-0 flex h-6 -translate-y-1/2 items-center gap-2 rounded-[6px] bg-blue-tint px-2 text-[12px] font-medium leading-4 text-blue-text">
@@ -316,23 +303,34 @@ export function SectionsPreview() {
                 <span className="hidden text-fg-3 @2xs:inline">1440 × 640</span>
               </span>
             </span>
+
+            {/* Save section, then Saved once clicked. Both labels share one pill, so its size never changes. */}
             <span
-              data-demo-part="save"
-              className="absolute -bottom-4 right-3 flex h-7 items-center gap-1 rounded-full bg-inverse px-3 text-[12px] font-medium leading-4 text-on-inverse shadow-[0_8px_20px_-8px_rgba(0,0,0,0.5)]"
+              data-demo-part="button"
+              className="absolute bottom-2 right-2 grid h-7 place-items-center rounded-full bg-inverse px-3 text-[12px] font-medium leading-4 text-on-inverse shadow-[0_8px_20px_-8px_rgba(0,0,0,0.5)]"
             >
-              <Plus size={12} strokeWidth={2.5} />
-              Save section
+              <span data-demo-part="save-label" className="col-start-1 row-start-1 flex items-center gap-1 opacity-0">
+                <Plus size={12} strokeWidth={2.5} />
+                Save section
+              </span>
+              <span data-demo-part="saved-label" className="col-start-1 row-start-1 flex items-center gap-1">
+                <Check size={12} strokeWidth={2.5} />
+                Saved
+              </span>
             </span>
-            {/* The pointer that picked it. */}
-            <MousePointer2
-              data-demo-part="cursor"
-              size={20}
-              strokeWidth={1.5}
-              className="absolute bottom-1 right-36 origin-top-left fill-fg text-canvas drop-shadow-[0_4px_6px_rgba(0,0,0,0.4)]"
-            />
+
+            <span data-demo-part="cursor-track" className="pointer-events-none absolute inset-0">
+              <MousePointer2
+                data-demo-part="cursor"
+                size={20}
+                strokeWidth={1.5}
+                className="absolute origin-top-left fill-fg text-canvas drop-shadow-[0_4px_6px_rgba(0,0,0,0.4)]"
+                style={{ left: "84%", top: "84%" }}
+              />
+            </span>
           </div>
 
-          <div className="mt-2 grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {[0, 1, 2].map((i) => (
               <div key={i} className="flex h-16 flex-col gap-2 rounded-[8px] border border-line p-2">
                 <span className="h-6 rounded-[4px] bg-elevated" />
@@ -354,11 +352,13 @@ const WEIGHTS = [
   { name: "Bold", weight: 700 },
 ];
 const SPECIMEN_FONT = '"Geist", var(--font-sans)';
+/** The weight the page uses, where the selection rests. */
+const USED_WEIGHT = 600;
 
 export function FontsPreview() {
   return (
-    <Stage demo="font" kind="font" source={{ domain: "vercel.com", icon: "vercel" }} run={fontDemo} className="flex items-center gap-6 p-5" style={{ fontFamily: SPECIMEN_FONT }}>
-      {/* The specimen in the weight the page uses, with Regular and Medium copies on top for the demo to cross fade. */}
+    <Stage demo="font" kind="font" source={{ domain: "vercel.com", icon: "vercel" }} run={fontLoop} className="flex items-center gap-6 p-5" style={{ fontFamily: SPECIMEN_FONT }}>
+      {/* The specimen in the weight the page uses, with Regular and Medium copies on top for the loop to cross fade. */}
       <span className="relative text-[88px] leading-none tracking-[-0.04em] text-fg @xs:text-[104px]">
         <span data-demo-part="glyph" className="font-semibold">
           Aa
@@ -378,19 +378,34 @@ export function FontsPreview() {
         <ul className="relative isolate flex flex-col gap-1">
           {/* The selection, a layer of its own so it can step from row to row. Rests on Semibold (third row). */}
           <span data-demo-part="highlight" className="absolute inset-x-0 top-16 -z-10 h-7 rounded-[8px] bg-indigo-tint" />
-          {WEIGHTS.map((w) => (
-            <li
-              key={w.weight}
-              data-demo-part="weight"
-              className={cn(
-                "flex h-7 items-center justify-between rounded-[8px] px-2 text-[13px]",
-                w.weight === 600 ? "text-indigo-text" : "text-fg-2",
-              )}
-            >
-              <span style={{ fontWeight: w.weight }}>{w.name}</span>
-              <span className={cn("font-mono text-[12px]", w.weight === 600 ? "text-indigo-text" : "text-fg-3")}>{w.weight}</span>
-            </li>
-          ))}
+          {WEIGHTS.map((w) => {
+            const steps = w.weight < 700;
+            const row = (selected: boolean) => (
+              <>
+                <span style={{ fontWeight: w.weight }}>{w.name}</span>
+                <span className={cn("font-mono text-[12px]", selected ? "text-indigo-text" : "text-fg-3")}>{w.weight}</span>
+              </>
+            );
+            return (
+              <li key={w.weight} className="grid h-7 text-[13px]">
+                {/* The plain row, and the selected (indigo) row on top: the loop cross fades them as the selection passes. */}
+                <span
+                  data-demo-part={steps ? `off-${w.weight}` : undefined}
+                  className={cn("col-start-1 row-start-1 flex items-center justify-between px-2 text-fg-2", w.weight === USED_WEIGHT && "opacity-0")}
+                >
+                  {row(false)}
+                </span>
+                {steps ? (
+                  <span
+                    data-demo-part={`on-${w.weight}`}
+                    className={cn("col-start-1 row-start-1 flex items-center justify-between px-2 text-indigo-text", w.weight !== USED_WEIGHT && "opacity-0")}
+                  >
+                    {row(true)}
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       </div>
     </Stage>
@@ -399,26 +414,25 @@ export function FontsPreview() {
 
 /* Icon. A set picked from a page, one selected and ready to copy as SVG. */
 const ICONS = [Star, Heart, Search, Bell, Sparkles, Camera, Folder, ImageIcon];
+const PICKED = 4;
 
 export function IconsPreview() {
   return (
-    <Stage demo="icon" kind="icon" source={{ domain: "raycast.com", icon: "raycast" }} run={iconDemo} className="flex flex-col justify-center gap-4 p-5">
+    <Stage demo="icon" kind="icon" source={{ domain: "raycast.com", icon: "raycast" }} run={iconLoop} className="flex flex-col justify-center gap-4 p-5">
       <div className="grid grid-cols-4 gap-2">
-        {ICONS.map((Icon, i) => {
-          const selected = i === 4;
-          return (
-            <span
-              key={i}
-              data-demo-part={selected ? "picked" : "tile"}
-              className={cn(
-                "flex h-12 items-center justify-center rounded-[12px] border",
-                selected ? "border-orange bg-orange-tint text-orange-text" : "border-line bg-card text-fg-2",
-              )}
-            >
-              <Icon size={20} strokeWidth={1.75} />
-            </span>
-          );
-        })}
+        {ICONS.map((Icon, i) => (
+          <span key={i} className="relative flex h-12 items-center justify-center rounded-[12px] border border-line bg-card text-fg-2">
+            <Icon size={20} strokeWidth={1.75} />
+            {i === PICKED ? (
+              // The pick: an opaque layer over the tile, so the loop only fades it in and out.
+              <span data-demo-part="picked" className="absolute -inset-px rounded-[12px] bg-card">
+                <span className="absolute inset-0 flex items-center justify-center rounded-[12px] border border-orange bg-orange-tint text-orange-text">
+                  <Icon size={20} strokeWidth={1.75} />
+                </span>
+              </span>
+            ) : null}
+          </span>
+        ))}
       </div>
       <div data-demo-part="file" className="flex items-center gap-3 rounded-[12px] border border-line bg-card p-2 pr-2">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-[8px] bg-orange-tint text-orange-text">
@@ -428,8 +442,15 @@ export function IconsPreview() {
           <span className="truncate text-[13px] font-medium leading-4 text-fg">sparkles.svg</span>
           <span className="truncate text-[12px] leading-4 text-fg-3">24 × 24, 1 KB</span>
         </span>
-        <span data-demo-part="copy" className="flex h-7 shrink-0 items-center rounded-[8px] bg-elevated px-3 text-[12px] font-medium leading-4 text-fg">
-          Copy SVG
+        {/* Copy SVG, then Copied. Both labels share one button, so its size never changes. */}
+        <span data-demo-part="copy" className="grid h-7 shrink-0 place-items-center rounded-[8px] bg-elevated px-3 text-[12px] font-medium leading-4 text-fg">
+          <span data-demo-part="copy-label" className="col-start-1 row-start-1 opacity-0">
+            Copy SVG
+          </span>
+          <span data-demo-part="copied-label" className="col-start-1 row-start-1 flex items-center gap-1">
+            <Check size={12} strokeWidth={2.5} className="text-orange-text" />
+            Copied
+          </span>
         </span>
       </div>
     </Stage>
@@ -445,8 +466,8 @@ const LINKS = [
 
 export function LinksPreview() {
   return (
-    <Stage demo="link" kind="link" source={{ domain: "fieldnotes.studio" }} run={linkDemo} className="flex flex-col gap-3 p-5">
-      <div data-demo-part="url" className="flex h-10 shrink-0 items-center gap-2 rounded-[12px] border border-line bg-card pl-3 pr-1">
+    <Stage demo="link" kind="link" source={{ domain: "fieldnotes.studio" }} run={linkLoop} className="flex flex-col justify-center gap-2.5 p-4">
+      <div className="flex h-10 shrink-0 items-center gap-2 rounded-[12px] border border-line bg-card pl-3 pr-1">
         <Globe size={14} strokeWidth={1.75} className="shrink-0 text-fg-3" />
         <span className="min-w-0 flex-1 truncate font-mono text-[12px] leading-4 text-fg-2">fieldnotes.studio/spacing</span>
         <span data-demo-part="button" className="flex h-8 shrink-0 items-center rounded-[8px] bg-teal-tint px-3 text-[12px] font-medium leading-4 text-teal-text">
@@ -458,10 +479,7 @@ export function LinksPreview() {
           <li
             key={l.domain}
             data-demo-part={l.fresh ? "new-row" : "old-row"}
-            className={cn(
-              "flex items-center gap-3 rounded-[12px] border p-2",
-              l.fresh ? "border-line bg-card" : "border-transparent",
-            )}
+            className={cn("flex items-center gap-3 rounded-[12px] border px-2 py-1", l.fresh ? "border-line bg-card" : "border-transparent")}
           >
             <span
               className={cn(
@@ -490,13 +508,28 @@ export function LinksPreview() {
   );
 }
 
-/* Post. A post and a video, each kept as an idea with its link. Side by side on wide cards; on narrow ones they stack like a feed. */
+/* The video, drawn twice: a compact row under the post on narrow boxes, a card beside it on wide ones. */
+function VideoWave({ className }: { className?: string }) {
+  return (
+    <svg className={cn("absolute inset-0 size-full", className)} viewBox="0 0 100 50" preserveAspectRatio="none" fill="none">
+      <path
+        d="M 0 40 C 10 4, 18 4, 26 30 S 40 44, 48 24 S 60 18, 68 27 S 82 28, 100 25"
+        className="stroke-yellow"
+        strokeWidth={2}
+        vectorEffect="non-scaling-stroke"
+        opacity={0.5}
+      />
+    </svg>
+  );
+}
+
+/* Post. A post and a video, each kept as an idea with its link. Side by side on wide boxes; stacked on narrow ones. */
 export function PostsPreview() {
   return (
-    <Stage demo="post" kind="post" source={{ domain: "x.com", icon: "x" }} run={postDemo}>
+    <Stage demo="post" kind="post" source={{ domain: "x.com", icon: "x" }} run={postLoop}>
       {/* Container queries only reach children, so the layout lives on this inner box. */}
-      <div className="flex h-full flex-col items-center gap-4 px-5 pt-5 @xl:flex-row @xl:justify-center @xl:pt-0">
-        <article data-demo-part="post" className="flex w-full max-w-72 shrink-0 flex-col gap-3 rounded-[16px] border border-line bg-card p-4 @xl:w-72">
+      <div className="flex h-full flex-col items-center gap-2 px-4 pt-4 @xl:flex-row @xl:justify-center @xl:gap-4 @xl:px-5 @xl:pt-0">
+        <article data-demo-part="post" className="flex w-full max-w-72 shrink-0 flex-col gap-2.5 rounded-[16px] border border-line bg-card p-3.5 @xl:w-72 @xl:gap-3 @xl:p-4">
           <div className="flex items-center gap-2">
             <span className="flex size-8 items-center justify-center rounded-full bg-yellow-tint text-[12px] font-semibold text-yellow-text">
               MO
@@ -508,23 +541,31 @@ export function PostsPreview() {
             <Favicon name="x" size={16} radius={4} />
           </div>
           <p className="text-[13px] leading-5 text-fg">Motion should feel like it was always there, not added later.</p>
-          <span className="flex items-center gap-1 text-[12px] leading-4 text-fg-3">
-            <Bookmark data-demo-part="bookmark" size={12} strokeWidth={2} className="text-yellow-text" />
+          <span data-demo-part="post-link" className="flex items-center gap-1 text-[12px] leading-4 text-fg-3">
+            <Bookmark size={12} strokeWidth={2} className="text-yellow-text" />
             Saved from x.com
           </span>
         </article>
 
-        <article data-demo-part="video" className="flex w-full max-w-72 shrink-0 flex-col gap-2 rounded-[16px] border border-line bg-card p-2 @xl:w-72">
-          <div className="relative flex h-28 items-center justify-center overflow-hidden rounded-[10px] bg-elevated @xl:h-32">
-            <svg data-demo-part="wave" className="absolute inset-0 size-full" viewBox="0 0 100 50" preserveAspectRatio="none" fill="none">
-              <path
-                d="M 0 40 C 10 4, 18 4, 26 30 S 40 44, 48 24 S 60 18, 68 27 S 82 28, 100 25"
-                className="stroke-yellow"
-                strokeWidth={2}
-                vectorEffect="non-scaling-stroke"
-                opacity={0.5}
-              />
-            </svg>
+        <div data-demo-part="video" className="flex w-full max-w-72 shrink-0 items-center gap-3 rounded-[14px] border border-line bg-card p-2 @xl:hidden">
+          <span className="relative flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[8px] bg-elevated">
+            <VideoWave />
+            <span data-demo-part="play" className="relative flex size-6 items-center justify-center rounded-full bg-inverse text-on-inverse">
+              <Play size={10} strokeWidth={2} fill="currentColor" className="translate-x-px" />
+            </span>
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-[13px] font-medium leading-4 text-fg">Springs, not curves</span>
+            <span className="flex items-center gap-1 text-[12px] leading-4 text-fg-3">
+              <Favicon name="youtube" size={14} radius={4} />
+              Studio Mono, 0:42
+            </span>
+          </span>
+        </div>
+
+        <article data-demo-part="video" className="hidden w-72 shrink-0 flex-col gap-2 rounded-[16px] border border-line bg-card p-2 @xl:flex">
+          <div className="relative flex h-32 items-center justify-center overflow-hidden rounded-[10px] bg-elevated">
+            <VideoWave />
             <span data-demo-part="play" className="relative flex size-10 items-center justify-center rounded-full bg-inverse text-on-inverse">
               <Play size={16} strokeWidth={2} fill="currentColor" className="translate-x-px" />
             </span>

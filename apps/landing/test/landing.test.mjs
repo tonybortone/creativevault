@@ -149,3 +149,17 @@ test("exported page loads nothing from other origins, so the CSP fits it", { ski
   const built = readFileSync(path.join(root, "out/_headers"), "utf8");
   assert.match(built, /script-src 'self' 'sha256-/, "out/_headers carries the inline script hashes (npm run build)");
 });
+
+test("save card loops stay calm: 4 to 6 s, a rest before the reset, no bouncy springs, a page wide Pause", () => {
+  const loops = readFileSync(path.join(root, "components/motion/save-loops.ts"), "utf8");
+  const engine = readFileSync(path.join(root, "components/motion/use-loop.ts"), "utf8");
+  const lengths = [...loops.matchAll(/length: (\d+),/g)].map((m) => Number(m[1]));
+  assert.equal(lengths.length, 7, "one loop per save card");
+  for (const length of lengths) assert.ok(length >= 4000 && length <= 6000, `loop of ${length} ms`);
+  assert.doesNotMatch(loops, /\.pop\b|cssSprings\.pop|S\.pop/, "no overshooting springs in the loops");
+  assert.doesNotMatch(loops, /\b(?:width|height|top|left|margin)\s*:\s*["`\d]/, "loops animate transform and opacity only");
+  assert.match(engine, /const START_GAP = \d+;/, "cards start one after another");
+  assert.match(engine, /amount = 0\.6/, "a card plays only when mostly on screen");
+  const pause = readFileSync(path.join(root, "components/motion/loops-pause.tsx"), "utf8");
+  assert.match(pause, /"Play the card animations" : "Pause the card animations"/);
+});
