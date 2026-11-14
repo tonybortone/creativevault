@@ -47,16 +47,34 @@ struct FileImage<Placeholder: View>: View {
     }
 }
 
-/// Thumbnail of a save: its own preview.webp (or screenshot). A save without one
-/// gets a plain neutral tile with its kind icon. Nothing is drawn in its place.
+/// Small thumbnail of a save (list rows, stacks, websites, search): its own preview, or a
+/// preview drawn from its data (swatches, "Aa", favicon). The kind icon only when there is
+/// nothing to show.
 struct SavePreview: View {
     let item: SavedItem
     var colourful = true
     var iconSize: CGFloat = 28
 
     var body: some View {
-        FileImage(url: item.previewURL) {
-            KindPlaceholder(kind: item.kind, colourful: colourful, iconSize: iconSize)
+        Group {
+            switch item.kind {
+            case .colours where !(item.save.colours ?? []).isEmpty && item.previewURL == nil:
+                SwatchesPreview(colours: item.save.colours ?? [], showsHex: false)
+            case .font where item.previewURL == nil:
+                Theme.surfacePage.overlay {
+                    Text("Aa")
+                        .font(SavedFonts.font(files: item.fontURLs, family: item.save.fonts?.first?.family ?? item.title, size: iconSize))
+                        .foregroundStyle(Theme.textPrimary)
+                }
+            default:
+                FileImage(url: item.previewURL) {
+                    if [.link, .post, .video, .page].contains(item.kind) {
+                        Theme.surfacePage.overlay { Favicon(url: item.faviconURL, domain: item.domain, size: iconSize) }
+                    } else {
+                        KindPlaceholder(kind: item.kind, colourful: colourful, iconSize: iconSize)
+                    }
+                }
+            }
         }
         .accessibilityHidden(true)
     }

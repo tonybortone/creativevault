@@ -51,7 +51,9 @@ func isKeyboardFocusChange() -> Bool {
     NSApp.currentEvent?.type == .keyDown
 }
 
-/// A save in the grid. Hover (or keyboard focus) lifts it and shows Copy for AI and ….
+/// A save in the grid, like a gallery card: a soft panel with the saved preview as an
+/// artboard, the kind and the source inside at the bottom, the title underneath. Hover or
+/// keyboard focus lifts it and shows Star, Copy for AI and ….
 struct SaveCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -60,7 +62,7 @@ struct SaveCard: View {
     @ViewState private var keyboardFocus = false
     @FocusState private var focus: Part?
 
-    enum Part { case card, copy, more }
+    enum Part { case card, star, copy, more }
 
     private var active: Bool { hovering || keyboardFocus }
 
@@ -68,52 +70,52 @@ struct SaveCard: View {
         VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .topTrailing) {
                 Button { model.open(item) } label: {
-                    preview
+                    card
                 }
                 .buttonStyle(.plain)
                 .focused($focus, equals: .card)
                 .accessibilityLabel(accessibilityLabel)
                 .accessibilityHint("Opens the save")
 
-                // Always in the keyboard order, shown on hover or focus.
+                // Always in the keyboard order, shown on hover or keyboard focus.
                 HStack(spacing: 6) {
-                        Button { model.copyForAI(item) } label: {
-                            Label("Copy for AI", systemImage: "chevron.left.forwardslash.chevron.right")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(Theme.textPrimary)
-                                .padding(.leading, 10)
-                                .padding(.trailing, 12)
-                                .padding(.vertical, 6)
-                                .background(Theme.surfacePage, in: Capsule())
-                                .floatShadow()
-                        }
-                        .buttonStyle(.plain)
-                        .focused($focus, equals: .copy)
-                        MoreMenuButton(item: item, floating: true)
-                            .focused($focus, equals: .more)
+                    IconButton(symbol: item.save.starred ? "star.fill" : "star", label: item.save.starred ? "Unstar" : "Star", size: 28, bordered: false, floating: true, tint: item.save.starred ? Theme.accentYellowText : Theme.textPrimary) {
+                        model.toggleStar(item)
                     }
-                    .padding(10)
-                    .opacity(active ? 1 : 0)
-                    .allowsHitTesting(active)
+                    .focused($focus, equals: .star)
+                    Button { model.copyForAI(item) } label: {
+                        Label("Copy for AI", systemImage: "chevron.left.forwardslash.chevron.right")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.textPrimary)
+                            .padding(.leading, 10)
+                            .padding(.trailing, 12)
+                            .padding(.vertical, 6)
+                            .background(Theme.surfacePage, in: Capsule())
+                            .floatShadow()
+                    }
+                    .buttonStyle(.plain)
+                    .focused($focus, equals: .copy)
+                    MoreMenuButton(item: item, floating: true)
+                        .focused($focus, equals: .more)
+                }
+                .padding(10)
+                .opacity(active ? 1 : 0)
+                .allowsHitTesting(active)
             }
-            VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
                 Text(item.title)
                     .textStyle(.label)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                HStack(spacing: 7) {
-                    Favicon(url: item.faviconURL, domain: item.domain)
-                    Text("\(item.domain) · \(Formatting.age(item.createdAt))")
-                        .textStyle(.caption)
-                        .foregroundStyle(Theme.textTertiary)
-                        .lineLimit(1)
-                    if item.save.starred {
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.accentYellowText)
-                            .accessibilityLabel("Starred")
-                    }
+                Spacer(minLength: 8)
+                if item.save.starred {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.accentYellowText)
                 }
+                Text(Formatting.age(item.createdAt))
+                    .font(CVFonts.mono(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
             }
             .padding(.horizontal, 2)
             .accessibilityHidden(true)
@@ -126,17 +128,25 @@ struct SaveCard: View {
         .draggable(item.folderURL)
     }
 
-    private var preview: some View {
-        Color.clear
-            .aspectRatio(300.0 / 188.0, contentMode: .fit)
-            .overlay { SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 30) }
-            .background(Theme.surfaceCard)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(active ? Theme.lineStrong : Theme.lineHairline))
-            .shadow(color: active ? Shadows.floatColor : .clear, radius: 10, y: 6)
-            .offset(y: active && !reduceMotion ? -2 : 0)
-            .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
-            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
+    private var card: some View {
+        VStack(spacing: 0) {
+            SaveArtboard(item: item, playing: active && !reduceMotion)
+            HStack(spacing: 8) {
+                KindChip(kind: item.kind)
+                Spacer(minLength: 8)
+                SourceLabel(item: item)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 11)
+        }
+        .aspectRatio(4.0 / 3.0, contentMode: .fit)
+        .background(Theme.surfaceCard)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(active ? Theme.lineStrong : Theme.lineHairline))
+        .shadow(color: active ? Shadows.floatColor : .clear, radius: 10, y: 6)
+        .offset(y: active && !reduceMotion ? -2 : 0)
+        .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
+        .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
     }
 
     private var accessibilityLabel: String {
@@ -367,28 +377,42 @@ struct DownloadingCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Color.clear
-                .aspectRatio(300.0 / 188.0, contentMode: .fit)
-                .overlay {
-                    VStack(spacing: 10) {
-                        ProgressView().controlSize(.small)
-                        Image(systemName: "icloud.and.arrow.down")
-                            .font(.system(size: 22))
-                            .foregroundStyle(Theme.textTertiary)
-                    }
+            VStack(spacing: 0) {
+                VStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Image(systemName: "icloud.and.arrow.down")
+                        .font(.system(size: 22))
+                        .foregroundStyle(Theme.textTertiary)
                 }
-                .background(Theme.surfaceCard)
-                .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
-            VStack(alignment: .leading, spacing: 4) {
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                HStack {
+                    Text("DOWNLOADING")
+                        .font(CVFonts.mono(size: 10, weight: .semibold))
+                        .tracking(0.6)
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(Theme.surfacePage, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Theme.lineHairline))
+                    Spacer()
+                    Text("iCloud").textStyle(.caption).foregroundStyle(Theme.textSecondary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 11)
+            }
+            .aspectRatio(4.0 / 3.0, contentMode: .fit)
+            .background(Theme.surfaceCard)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
+            HStack(spacing: 8) {
                 Text(save.title)
                     .textStyle(.label)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                Text("Downloading from iCloud")
-                    .textStyle(.caption)
+                Spacer(minLength: 8)
+                Text("Downloading")
+                    .font(CVFonts.mono(size: 12))
                     .foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1)
             }
             .padding(.horizontal, 2)
         }
