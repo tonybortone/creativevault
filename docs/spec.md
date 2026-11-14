@@ -14,7 +14,8 @@ CreativeVault/
       space.json            name, colour, created
       2026-11-13-linear-hero-01JD8.../
         save.json           the save, see schema/save.schema.json
-        preview.webp        thumbnail, 600 px wide
+        preview.webp        the element alone, up to 2400 px on the long side
+        favicon.png         the site's icon, 128 px
         screenshot.png      full size capture
         code/
           index.html

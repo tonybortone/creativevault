@@ -119,15 +119,15 @@ Rules
 - `source.domain` is never empty. A page opened from a file (`file:` URL) uses `This Mac`, the same text as imports.
 - `save.id` is an idempotency key. When a save with the same `id` already exists in the same space, the app replies `ok` with the existing `path`, writes nothing and counts nothing. This check comes before the trial check, so retrying a save whose reply was lost never ends in `trial_ended`.
 - Every entry in `files` is optional. Send only what the kind has: a link save sends none, a section sends the first four.
-- The app writes the files to their standard names and fills `save.files` itself:
+- The app writes the files to their standard names and fills `save.files` itself. When it writes a favicon, it also sets `source.favicon` to that file's relative path:
 
 | `files` key | Written to | Format |
 | --- | --- | --- |
 | `screenshot` | `screenshot.png` | PNG data URL |
-| `preview` | `preview.webp` | WebP data URL, 600 px wide |
+| `preview` | `preview.webp` | WebP data URL of the element alone: cropped tightly to its border box plus its shadow, centred, captured at the device pixel ratio (2x minimum), up to 2400 px on the long side |
 | `html` | `code/index.html` | Plain text |
 | `css` | `code/styles.css` | Plain text |
-| `favicon` | `favicon.<ext>` | Image data URL |
+| `favicon` | `favicon.png` | PNG data URL: the site's best icon, rendered to 128 px |
 | `video` | `motion.<ext>` | Video data URL (WebM, MP4 or QuickTime), motion saves in version 1.1 |
 
 - `path` in the reply is relative to the library folder. The folder name follows `docs/spec.md`, section 1: date, slug, short id.
