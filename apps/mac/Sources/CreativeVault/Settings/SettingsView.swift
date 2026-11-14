@@ -349,7 +349,7 @@ private struct CopyForAISettingsPage: View {
         }
     }
 
-    /// The real output for the newest section, or the example from the spec.
+    /// The real output for the newest section, or the format with blanks while the library is empty.
     private var previewText: String {
         let sample = model.snapshot.items.first { $0.kind == .section } ?? model.snapshot.items.first
         if let sample {
@@ -357,8 +357,8 @@ private struct CopyForAISettingsPage: View {
             let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
             return lines.count > 14 ? lines.prefix(14).joined(separator: "\n") + "\n…" : text
         }
-        let save = Save(id: "example", kind: .section, title: "Linear hero", source: .init(url: "https://linear.app", domain: "linear.app"), space: "inspiration", createdAt: Date(), colours: [.init(hex: "#0A0A0A"), .init(hex: "#5E6AD2"), .init(hex: "#F7F8F8")], fonts: [.init(family: "Inter", weights: [600, 400])])
-        return CopyForAI.build(.init(save: save, html: "<section class=\"hero\">…</section>", hasScreenshot: true), settings: model.settings.copyForAI)
+        let save = Save(id: "format", kind: .section, title: "Title of the save", source: .init(url: "https://…", domain: "…"), space: "…", createdAt: Date(), colours: [.init(hex: "#RRGGBB")], fonts: [.init(family: "Font", weights: [400])])
+        return CopyForAI.build(.init(save: save, html: "<section>…</section>", hasScreenshot: true), settings: model.settings.copyForAI)
     }
 }
 

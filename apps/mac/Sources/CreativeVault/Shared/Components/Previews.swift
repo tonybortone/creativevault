@@ -47,7 +47,8 @@ struct FileImage<Placeholder: View>: View {
     }
 }
 
-/// Thumbnail of a save. Falls back to a soft tile with the kind icon.
+/// Thumbnail of a save: its own preview.webp (or screenshot). A save without one
+/// gets a plain neutral tile with its kind icon. Nothing is drawn in its place.
 struct SavePreview: View {
     let item: SavedItem
     var colourful = true
@@ -55,38 +56,24 @@ struct SavePreview: View {
 
     var body: some View {
         FileImage(url: item.previewURL) {
-            KindPlaceholder(kind: item.kind, colourful: colourful, iconSize: iconSize, title: placeholderTitle)
+            KindPlaceholder(kind: item.kind, colourful: colourful, iconSize: iconSize)
         }
         .accessibilityHidden(true)
     }
-
-    private var placeholderTitle: String? {
-        item.kind == .post || item.kind == .link ? item.title : nil
-    }
 }
 
+/// Neutral tile with the kind icon. "Colourful previews" only tints the icon.
 struct KindPlaceholder: View {
     let kind: SaveKind
     var colourful = true
     var iconSize: CGFloat = 28
-    var title: String? = nil
 
     var body: some View {
         ZStack {
-            (colourful ? kind.tones.tint : Theme.surfaceCard)
-            VStack(spacing: 10) {
-                Image(systemName: kind.symbol)
-                    .font(.system(size: iconSize, weight: .regular))
-                    .foregroundStyle(colourful ? kind.tones.solid : Theme.textTertiary)
-                if let title, iconSize >= 24 {
-                    Text(title)
-                        .textStyle(.label)
-                        .foregroundStyle(Theme.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                        .padding(.horizontal, 24)
-                }
-            }
+            Theme.surfaceCard
+            Image(systemName: kind.symbol)
+                .font(.system(size: iconSize, weight: .regular))
+                .foregroundStyle(colourful ? kind.tones.solid : Theme.textTertiary)
         }
     }
 }
@@ -111,13 +98,3 @@ struct Favicon: View {
     }
 }
 
-/// Bundled sample pictures (Resources/Previews), used in empty states.
-enum BundledPreview: String {
-    case section, colour, font
-
-    var image: NSImage? {
-        guard let url = Bundle.module.url(forResource: rawValue, withExtension: "png", subdirectory: "Previews")
-            ?? Bundle.module.url(forResource: rawValue, withExtension: "png") else { return nil }
-        return NSImage(contentsOf: url)
-    }
-}

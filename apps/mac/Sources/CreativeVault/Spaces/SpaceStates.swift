@@ -19,51 +19,62 @@ struct EmptySpaceView: View {
             .padding(.top, 6)
 
             Spacer()
-            VStack(spacing: 14) {
-                SampleCardsIllustration()
-                    .padding(.bottom, 26)
-                Text("Nothing saved here yet")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text("Capture a section, an animation, a font or a palette\nfrom any website, or drop files on this window.")
-                    .textStyle(.callout)
-                    .fontWeight(.regular)
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-                HStack(spacing: 10) {
-                    Button { model.startCapture() } label: { Label("Capture from a website", systemImage: "scope") }
-                        .buttonStyle(PillButtonStyle(kind: .primary))
-                    Button { model.importWithPanel(into: space) } label: { Label("Import files", systemImage: "square.and.arrow.down") }
-                        .buttonStyle(PillButtonStyle(kind: .secondary))
-                }
-                .padding(.top, 4)
-                HStack(spacing: 8) {
-                    Text("Tip: press")
-                    Kbd(keys: "⌥ C", large: false)
-                    Text("on any page to start capturing")
-                }
-                .textStyle(.caption)
-                .fontWeight(.regular)
-                .foregroundStyle(Theme.textTertiary)
-                .padding(.top, 18)
-            }
-            .frame(maxWidth: .infinity)
+            NothingSavedYet(space: space)
             Spacer()
             Spacer()
         }
     }
 }
 
-/// Three sample captures fanned out, from the bundled previews.
-struct SampleCardsIllustration: View {
+/// "Nothing saved here yet" with Capture from a website, Import files and the ⌥ C tip.
+struct NothingSavedYet: View {
+    @Environment(AppModel.self) private var model
+    var space: Space?
+
+    var body: some View {
+        VStack(spacing: 14) {
+            EmptyTilesIllustration()
+                .padding(.bottom, 26)
+            Text("Nothing saved here yet")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text("Capture a section, an animation, a font or a palette\nfrom any website, or drop files on this window.")
+                .textStyle(.callout)
+                .fontWeight(.regular)
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 10) {
+                Button { model.startCapture() } label: { Label("Capture from a website", systemImage: "scope") }
+                    .buttonStyle(PillButtonStyle(kind: .primary))
+                Button { model.importWithPanel(into: space) } label: { Label("Import files", systemImage: "square.and.arrow.down") }
+                    .buttonStyle(PillButtonStyle(kind: .secondary))
+            }
+            .padding(.top, 4)
+            HStack(spacing: 8) {
+                Text("Tip: press")
+                Kbd(keys: "⌥ C", large: false)
+                Text("on any page to start capturing")
+            }
+            .textStyle(.caption)
+            .fontWeight(.regular)
+            .foregroundStyle(Theme.textTertiary)
+            .padding(.top, 18)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Three blank tiles with kind icons. No pictures that could pass for saves.
+struct EmptyTilesIllustration: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var appeared = false
 
     var body: some View {
         ZStack {
-            card(.colour, width: 110, rotation: -12, x: -62, y: 10)
-            card(.font, width: 120, rotation: 10, x: 70, y: -8)
-            card(.section, width: 136, rotation: 0, x: 0, y: 0)
+            tile(.colours, width: 110, rotation: -12, x: -62, y: 10)
+            tile(.font, width: 120, rotation: 10, x: 70, y: -8)
+            tile(.section, width: 136, rotation: 0, x: 0, y: 0)
                 .shadow(color: Shadows.floatColor, radius: 14, y: 8)
         }
         .frame(width: 280, height: 120)
@@ -73,13 +84,12 @@ struct SampleCardsIllustration: View {
         .accessibilityHidden(true)
     }
 
-    private func card(_ preview: BundledPreview, width: CGFloat, rotation: Double, x: CGFloat, y: CGFloat) -> some View {
-        Group {
-            if let image = preview.image {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Theme.surfaceCard
-            }
+    private func tile(_ kind: SaveKind, width: CGFloat, rotation: Double, x: CGFloat, y: CGFloat) -> some View {
+        ZStack {
+            Theme.surfacePage
+            Image(systemName: kind.symbol)
+                .font(.system(size: width * 0.18))
+                .foregroundStyle(Theme.textTertiary)
         }
         .frame(width: width, height: width * 188 / 300)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

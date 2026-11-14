@@ -37,8 +37,7 @@ let package = Package(
         .executableTarget(
             name: "CreativeVault",
             dependencies: ["CreativeVaultCore"],
-            path: "Sources/CreativeVault",
-            resources: [.process("Resources")]
+            path: "Sources/CreativeVault"
         ),
         // Chrome native messaging host: com.designcheer.creativevault.
         .executableTarget(

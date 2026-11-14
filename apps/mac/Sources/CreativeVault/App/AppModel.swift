@@ -152,7 +152,7 @@ final class AppModel {
     var toasts: [Toast] = []
     var dropTarget: String?
 
-    /// Library chosen on the command line (`--library <path>` or `--sample-library`), offered in setup.
+    /// Folder chosen on the command line with `--library <path>`, offered in setup.
     let suggestedLibrary: URL?
 
     init(configStore: AppConfigStore = AppConfigStore(), licenceStore: LicenceStore = LicenceStore(), launch: LaunchOptions = .current) {
@@ -597,12 +597,17 @@ final class AppModel {
         }
     }
 
-    /// The space new imports go to when the page is not a space: the first one, created if needed.
-    func defaultSpace() -> Space? {
+    /// The space new imports go to when the page is not a space: the first one.
+    /// Spaces are only ever made by the user, so with none yet this asks for one.
+    func defaultSpace(askIfNone: Bool = true) -> Space? {
         if case .library(.space(let folder)) = route, let space = space(folder) { return space }
         if case .library(.folder(let folder, _)) = route, let space = space(folder) { return space }
         if let first = snapshot.spaces.first { return first }
-        return createSpace(named: "Inspiration")
+        if askIfNone {
+            show(Toast(style: .info, message: "Make a space first, then add your files to it"))
+            dialog = .newSpace
+        }
+        return nil
     }
 
     // MARK: Importing
@@ -745,7 +750,8 @@ final class AppModel {
     }
 }
 
-/// Command line options, for development and the sample library.
+/// Command line options for development: `--library <path>` preselects a folder in setup,
+/// `--reset-setup` shows the setup flow again. The app never ships or loads sample content.
 struct LaunchOptions {
     var library: URL?
     var resetSetup = false
@@ -756,36 +762,7 @@ struct LaunchOptions {
         if let index = args.firstIndex(of: "--library"), index + 1 < args.count {
             options.library = URL(fileURLWithPath: (args[index + 1] as NSString).expandingTildeInPath, isDirectory: true)
         }
-        if args.contains("--sample-library") {
-            options.library = SampleLibrary.installCopy()
-        }
         options.resetSetup = args.contains("--reset-setup")
         return options
-    }
-}
-
-/// The sample library from the test fixtures, copied so the app never writes into the repository.
-enum SampleLibrary {
-    static var fixtureURL: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent() // App
-            .deletingLastPathComponent() // CreativeVault
-            .deletingLastPathComponent() // Sources
-            .deletingLastPathComponent() // apps/mac
-            .appendingPathComponent("Tests/CreativeVaultCoreTests/Fixtures/SampleLibrary", isDirectory: true)
-    }
-
-    static func installCopy() -> URL? {
-        let fm = FileManager.default
-        let destination = AppPaths.supportDirectory.appendingPathComponent("SampleLibrary", isDirectory: true)
-        if fm.fileExists(atPath: destination.path) { return destination }
-        guard fm.fileExists(atPath: fixtureURL.path) else { return nil }
-        do {
-            try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try fm.copyItem(at: fixtureURL, to: destination)
-            return destination
-        } catch {
-            return nil
-        }
     }
 }

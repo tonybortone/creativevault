@@ -33,14 +33,19 @@ struct LibraryPage: View {
                             FoldersSection(space: space)
                             SectionLabel(title: "Saves")
                         }
-                        KindsFilterBar(items: allItems)
-                        if items.isEmpty {
-                            NoMatchesView(filter: filter, hasAny: !allItems.isEmpty)
+                        if filter == .all && model.snapshot.items.isEmpty {
+                            NothingSavedYet()
+                                .padding(.top, 60)
                         } else {
-                            switch model.viewMode {
-                            case .grid: SaveGrid(items: items)
-                            case .list: SaveList(items: items)
-                            case .stack: SaveStacks(items: items)
+                            KindsFilterBar(items: allItems)
+                            if items.isEmpty {
+                                NoMatchesView(filter: filter, hasAny: !allItems.isEmpty)
+                            } else {
+                                switch model.viewMode {
+                                case .grid: SaveGrid(items: items)
+                                case .list: SaveList(items: items)
+                                case .stack: SaveStacks(items: items)
+                                }
                             }
                         }
                     }

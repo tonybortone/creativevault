@@ -20,13 +20,15 @@ swift test
 swift run CreativeVault
 ```
 
-The first launch shows the setup flow. To try it with the sample library (a copy of the test fixture, so the repository is never written to):
+### The app starts empty
 
-```bash
-swift run CreativeVault --sample-library --reset-setup
-```
+The app opens exactly as it does for someone using it the first time: the setup flow, then an empty library. It ships no sample saves, spaces, previews or counts. Every count starts at 0, the trial card says "20 free saves left", and the only space is the one named in setup.
 
-In step 1 of setup the sample folder is preselected as "another folder". Other options: `--library <path>` preselects any folder, `--reset-setup` shows the setup flow again.
+Library, space, Recent, Starred, Content, Websites and Search all have honest empty states ("Nothing saved here yet" with Capture from a website and Import files). Every thumbnail, player, palette and font specimen comes from the files of a real save (`preview.webp`, `screenshot.png`, the video, the colours and fonts in `save.json`). A save without a preview gets a plain neutral tile with its kind icon. The Figma preview drawings are design stand ins and are not in the app.
+
+The sample library in `Tests/CreativeVaultCoreTests/Fixtures` is only for the tests. The app never bundles or loads it.
+
+Options for development: `--library <path>` preselects a folder in step 1 of setup (handy to keep test runs out of iCloud Drive), `--reset-setup` shows the setup flow again.
 
 Per Mac files live in `~/Library/Application Support/CreativeVault` (`config.json`, `licence.json`, `extension.json`). Set `CREATIVEVAULT_SUPPORT_DIR=<folder>` to use another folder, for example while testing.
 
@@ -73,9 +75,8 @@ Sources/
     App/  Library/  Spaces/  SaveDetail/  Search/  Content/  Websites/  Settings/  Setup/  Licence/
     Shared/DesignSystem/      Theme (tokens), Tokens (type, radius, shadow, motion), kind and space colours
     Shared/Components/        buttons, pills, banners, settings rows, previews, toolbar
-    Resources/Previews/       sample pictures for empty states
 Tests/CreativeVaultCoreTests/ swift-testing suites
-  Fixtures/SampleLibrary/     a real library folder: 5 spaces, 13 saves, a subfolder, code, colours, fonts, a motion video
+  Fixtures/SampleLibrary/     tests only: a real library folder with 5 spaces, 13 saves, a subfolder, code, colours, fonts and a motion video
 scripts/                      make-app.sh, install-host.sh
 ```
 

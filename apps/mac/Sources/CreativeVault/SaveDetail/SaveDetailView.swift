@@ -63,7 +63,7 @@ struct PreviewCard: View {
         ZStack {
             Theme.surfaceCard
             FileImage(url: item.screenshotURL, contentMode: .fit) {
-                KindPlaceholder(kind: item.kind, colourful: model.config.colourfulPreviews, iconSize: 44, title: item.kind == .post || item.kind == .link || item.kind == .video ? item.title : nil)
+                KindPlaceholder(kind: item.kind, colourful: model.config.colourfulPreviews, iconSize: 44)
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
             .shadow(color: Shadows.floatColor, radius: 18, y: 10)

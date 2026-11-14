@@ -190,12 +190,14 @@ private struct VideoTile: View {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack {
                     SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 22)
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(width: 36, height: 36)
-                        .background(Theme.surfacePage, in: Circle())
-                        .floatShadow()
+                    if item.previewURL != nil {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.textPrimary)
+                            .frame(width: 36, height: 36)
+                            .background(Theme.surfacePage, in: Circle())
+                            .floatShadow()
+                    }
                 }
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
@@ -265,7 +267,7 @@ struct AddPostDialog: View {
             }
         }
         .onAppear {
-            spaceFolder = model.defaultSpace()?.folder ?? ""
+            spaceFolder = model.defaultSpace(askIfNone: false)?.folder ?? ""
             focus = true
             if let clip = NSPasteboard.general.string(forType: .string), clip.hasPrefix("http") { link = clip }
         }
