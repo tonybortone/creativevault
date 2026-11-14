@@ -23,7 +23,8 @@ export function howItWorks(onTry: () => void, onSkip: () => void): HTMLDivElemen
   const click = h(
     'div',
     { class: 'cv-illus', 'aria-hidden': 'true' },
-    h('div', { class: 'cv-mini-space' }, svg(folderIcon('blue')), 'Inspiration'),
+    // A drawing of the step, not a real space: no made up space names.
+    h('div', { class: 'cv-mini-space' }, svg(folderIcon('blue')), 'Choose a space'),
     h('div', { class: 'cv-mini-bar' }, h('span', {}, 'Section'), h('span', {}, 'Motion'), h('span', {}, 'Fonts')),
   );
   const stripes = ['--cv-surface-inverse', '--cv-accent-indigo-solid', '--cv-accent-pink-solid', '--cv-accent-yellow-solid', '--cv-surface-raised'];

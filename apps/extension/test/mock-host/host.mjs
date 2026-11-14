@@ -7,10 +7,11 @@
 //   CV_MOCK_LIBRARY     library folder (required, the install script sets it)
 //   CV_MOCK_FREE_SAVES  free saves before trial_ended (default 20)
 //   CV_MOCK_FAIL        force an error code for saves, or "disconnected"
+//   CV_MOCK_SPACES      spaces for a new library, "Name:colour,Name" (default none)
 // A file <library>/.mock/fail with an error code does the same as CV_MOCK_FAIL,
 // so tests can switch errors on without restarting Chrome.
 
-import { MockLibrary } from './library.mjs';
+import { MockLibrary, parseSpaces } from './library.mjs';
 import { MessageReader, encodeMessage, MAX_REPLY_BYTES } from './framing.mjs';
 
 const root = process.env.CV_MOCK_LIBRARY;
@@ -19,7 +20,10 @@ if (!root) {
   process.exit(2);
 }
 
-const library = new MockLibrary(root, { freeSaves: Number(process.env.CV_MOCK_FREE_SAVES) || undefined });
+const library = new MockLibrary(root, {
+  freeSaves: Number(process.env.CV_MOCK_FREE_SAVES) || undefined,
+  spaces: parseSpaces(process.env.CV_MOCK_SPACES),
+});
 const reader = new MessageReader();
 const origin = process.argv[2] ?? '';
 

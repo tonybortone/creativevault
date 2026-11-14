@@ -4,7 +4,7 @@
 import type { PopupAction, PopupState, ToBackground } from '../shared/messages';
 import { DERIVED_TOKENS } from '../ui/tokens';
 import { appIconSvg, icon, type IconName } from '../ui/icons';
-import { h, svg } from '../ui/dom';
+import { h, plural, svg } from '../ui/dom';
 
 /** The Mac app registers this scheme to open the library. */
 export const LIBRARY_URL = 'creativevault://open';
@@ -119,7 +119,8 @@ function renderReady(state: PopupState, shortcut: string | null) {
     'Pick something on this page',
   );
 
-  const freeLeft = state.host.ok && typeof state.host.freeSavesLeft === 'number' ? `${state.host.freeSavesLeft} free saves left` : '';
+  // Only what the app reports: nothing when it is licensed or not connected.
+  const freeLeft = state.host.ok && typeof state.host.freeSavesLeft === 'number' ? `${plural(state.host.freeSavesLeft, 'free save', 'free saves')} left` : '';
 
   app.replaceChildren(
     head(),

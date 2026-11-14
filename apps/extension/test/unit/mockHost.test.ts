@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSave, saveFolderName as coreFolderName, slugify as coreSlugify } from '@creativevault/core';
 import { MessageReader, encodeMessage } from '../mock-host/framing.mjs';
-import { MockLibrary, saveFolderName, slugify } from '../mock-host/library.mjs';
+import { MockLibrary, parseSpaces, saveFolderName, slugify } from '../mock-host/library.mjs';
 import { installHost, isMockManifest, uninstallHost } from '../mock-host/install.mjs';
 
 const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -42,8 +42,19 @@ describe('mock library', () => {
     }
   });
 
-  it('creates three spaces, writes saves and counts them', () => {
-    const lib = new MockLibrary(temp(), { freeSaves: 2 });
+  it('starts empty, like the real app before its setup flow', () => {
+    const lib = new MockLibrary(temp());
+    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 20 });
+    expect(call(lib, { type: 'listSpaces' })).toEqual({ ok: true, spaces: [] });
+    expect(parseSpaces('')).toEqual([]);
+    expect(parseSpaces(' Web:pink , Type ')).toEqual([
+      { name: 'Web', colour: 'pink' },
+      { name: 'Type', colour: 'blue' },
+    ]);
+  });
+
+  it('creates only the spaces it is given, writes saves and counts them', () => {
+    const lib = new MockLibrary(temp(), { freeSaves: 2, spaces: parseSpaces('Inspiration,Brand moodboard:pink,Landing pages:green') });
     expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 2 });
     const spaces = call(lib, { type: 'listSpaces' });
     expect(spaces.spaces.map((s: { folder: string }) => s.folder)).toEqual(['brand-moodboard', 'inspiration', 'landing-pages']);
@@ -64,7 +75,7 @@ describe('mock library', () => {
   });
 
   it('answers with the contract error codes', () => {
-    const lib = new MockLibrary(temp(), { freeSaves: 1 });
+    const lib = new MockLibrary(temp(), { freeSaves: 1, spaces: [{ name: 'Inspiration' }] });
     const save = (space = 'inspiration') => createSave({ kind: 'link', title: 'L', url: 'https://example.com', space });
     expect(call(lib, { type: 'save', save: save('nope'), files: {} })).toMatchObject({ ok: false, error: { code: 'no_space' } });
     expect(call(lib, { type: 'save', save: save('../escape'), files: {} })).toMatchObject({ ok: false, error: { code: 'no_space' } });
@@ -82,7 +93,7 @@ describe('mock host process', () => {
   it('installs, answers one request per run like Chrome expects, and uninstalls', async () => {
     const base = temp();
     const dir = join(base, 'NativeMessagingHosts');
-    const { manifest, launcher } = installHost({ dir, library: join(base, 'library') });
+    const { manifest, launcher } = installHost({ dir, library: join(base, 'library'), env: { CV_MOCK_SPACES: 'One,Two:pink,Three:green' } });
     const json = JSON.parse(readFileSync(manifest, 'utf8'));
     expect(json).toMatchObject({ name: 'com.designcheer.creativevault', type: 'stdio', path: launcher, allowed_origins: ['chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/'] });
 

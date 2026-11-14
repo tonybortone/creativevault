@@ -36,7 +36,7 @@ export function saveFolderName(input: { title: string; id: string; createdAt: Da
   return `${localDate(input.createdAt)}-${slug}-${input.id.slice(-SHORT_ID).toLowerCase()}`;
 }
 
-/** Space folder name from a space name, for example "Brand moodboard" to "brand-moodboard". */
+/** Space folder name from a space name, for example "Web pages" to "web-pages". */
 export function spaceFolderName(name: string): string {
   return slugify(name) || 'space';
 }

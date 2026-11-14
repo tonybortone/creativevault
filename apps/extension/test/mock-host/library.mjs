@@ -8,11 +8,22 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const DEFAULT_SPACES = [
-  { name: 'Inspiration', colour: 'blue' },
-  { name: 'Brand moodboard', colour: 'pink' },
-  { name: 'Landing pages', colour: 'green' },
-];
+/**
+ * Reads "Name:colour,Other name" (the CV_MOCK_SPACES format) into a list.
+ * The mock never invents spaces: a library starts empty, like the real app
+ * before its setup flow, unless a test or `host:install --space` names some.
+ * @param {string | undefined} text
+ * @returns {{ name: string, colour: string }[]}
+ */
+export function parseSpaces(text) {
+  return String(text ?? '')
+    .split(',')
+    .map((part) => {
+      const [name = '', colour = ''] = part.split(':').map((s) => s.trim());
+      return { name, colour: colour || 'blue' };
+    })
+    .filter((space) => space.name !== '');
+}
 
 export const FREE_SAVES = 20;
 const MAX_TEXT_FILE = 4 * 1024 * 1024;
@@ -63,11 +74,13 @@ export function decodeDataUrl(value, mimePrefix) {
 export class MockLibrary {
   /**
    * @param {string} root library folder
-   * @param {{ freeSaves?: number, now?: () => Date }} [options]
+   * @param {{ freeSaves?: number, now?: () => Date, spaces?: { name: string, colour?: string }[] }} [options]
+   *   spaces: created when the library folder is new. Empty by default.
    */
   constructor(root, options = {}) {
     this.root = root;
     this.freeSaves = options.freeSaves ?? FREE_SAVES;
+    this.seedSpaces = options.spaces ?? [];
     this.now = options.now ?? (() => new Date());
     this.mockDir = join(root, '.mock');
   }
@@ -76,12 +89,12 @@ export class MockLibrary {
     return join(this.root, 'spaces');
   }
 
-  /** Creates the library with three spaces the first time. */
+  /** Creates the library folder the first time, with only the spaces it was given. */
   ensure() {
     if (existsSync(this.spacesDir)) return;
     mkdirSync(this.spacesDir, { recursive: true });
     writeFileSync(join(this.root, 'library.json'), `${JSON.stringify({ version: 1, createdBy: 'creativevault-mock-host' }, null, 2)}\n`);
-    for (const space of DEFAULT_SPACES) this.createSpace(space.name, space.colour);
+    for (const space of this.seedSpaces) this.createSpace(space.name, space.colour);
   }
 
   createSpace(name, colour = 'blue') {

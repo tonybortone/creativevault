@@ -131,7 +131,7 @@ export function describeHostError(error: HostError): { title: string; detail: st
     case 'write_failed':
       return { title: 'Could not write to your library', detail: 'Check that the library folder exists and has free space.' };
     case 'trial_ended':
-      return { title: 'Your 20 free saves are used', detail: 'Unlock CreativeVault in the app to keep saving. Your library stays yours.' };
+      return { title: 'Your free saves are used', detail: 'Unlock CreativeVault in the app to keep saving. Your library stays yours.' };
     default:
       return { title: 'Something went wrong', detail: error.message || 'Try again in a moment.' };
   }

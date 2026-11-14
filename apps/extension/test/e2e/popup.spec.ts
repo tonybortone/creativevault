@@ -1,6 +1,6 @@
 // The toolbar popup: ready, app missing, Can't capture, and the first run.
 
-import { test, expect } from './fixtures';
+import { test, expect, readLibrary } from './fixtures';
 
 test.describe('popup', () => {
   test('is ready when the app answers, and lists the one click saves', async ({ page, server, openPopup }) => {
@@ -72,3 +72,46 @@ test.describe('first run', () => {
     expect(await worker.evaluate(() => chrome.storage.local.get('firstRunDone'))).toEqual({ firstRunDone: true });
   });
 });
+
+test.describe('first use with an empty library', () => {
+  // Like the real app before its setup flow: no spaces, no saves.
+  test.use({ spaces: '' });
+
+  test('shows only what the app reports: 20 free saves and no spaces', async ({ page, server, openPopup, startPicker, library }) => {
+    await page.goto(`${server.origin}/landing.html`);
+    const popup = await openPopup(page);
+    await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
+    await expect(popup.getByTestId('free-saves')).toHaveText('20 free saves left');
+    await popup.close();
+
+    await startPicker(page);
+    await page.locator('#hero h1').hover();
+    await page.keyboard.press('Enter');
+    const picker = page.getByTestId('cv-space-picker');
+    await expect(picker).toContainText('No spaces yet. Create one in the app.');
+    await expect(picker.getByRole('option')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // Found on this page cannot save anywhere either, and says so.
+    await page.keyboard.press('Escape');
+    const again = await openPopup(page);
+    const closed = again.waitForEvent('close');
+    await again.locator('[data-action="colours"]').click();
+    await closed;
+    await page.bringToFront();
+    await expect(page.getByTestId('cv-found').locator('.cv-space-button')).toHaveText('No spaces');
+    await expect(page.getByTestId('cv-found-save')).toBeDisabled();
+    expect(readLibrary(library)).toEqual([]);
+  });
+
+  test.describe('with one free save left', () => {
+    test.use({ freeSaves: 1 });
+
+    test('says 1 free save', async ({ page, server, openPopup }) => {
+      await page.goto(`${server.origin}/landing.html`);
+      const popup = await openPopup(page);
+      await expect(popup.getByTestId('free-saves')).toHaveText('1 free save left');
+    });
+  });
+});
+

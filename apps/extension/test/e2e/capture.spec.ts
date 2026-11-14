@@ -248,7 +248,7 @@ test.describe('capture', () => {
     await page.keyboard.press('Enter');
     await saveTo(page, 'Inspiration');
     const card = page.getByTestId('cv-progress');
-    await expect(card).toContainText('Your 20 free saves are used');
+    await expect(card).toContainText('Your free saves are used');
     await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   });
 

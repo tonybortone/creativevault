@@ -81,9 +81,16 @@ export function pngSize(path: string): { width: number; height: number } {
   return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
 }
 
+/** Spaces the test library starts with. Test data only, never in the build. */
+export const TEST_SPACES = 'Inspiration:blue,Brand moodboard:pink,Landing pages:green';
+
 interface Options {
   /** Install the mock host. Off to test the "app not found" state. */
   withHost: boolean;
+  /** Spaces of the test library, CV_MOCK_SPACES format. Empty for a first use. */
+  spaces: string;
+  /** Free saves the mock app allows before trial_ended. */
+  freeSaves: number;
   /** Mark How it works as seen, as after the first use. */
   firstRunDone: boolean;
 }
@@ -112,6 +119,8 @@ interface WorkerFixtures {
 
 export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
   withHost: [true, { option: true }],
+  spaces: [TEST_SPACES, { option: true }],
+  freeSaves: [20, { option: true }],
   firstRunDone: [true, { option: true }],
 
   crossServer: [
@@ -148,9 +157,11 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
     await use(dir);
   },
 
-  context: async ({ extensionPath, library, withHost, runDir }, use) => {
+  context: async ({ extensionPath, library, withHost, spaces, freeSaves, runDir }, use) => {
     const profile = join(runDir, 'profile');
-    if (withHost) installHost({ dir: join(profile, 'NativeMessagingHosts'), library });
+    if (withHost) {
+      installHost({ dir: join(profile, 'NativeMessagingHosts'), library, env: { CV_MOCK_SPACES: spaces, CV_MOCK_FREE_SAVES: String(freeSaves) } });
+    }
     const context = await chromium.launchPersistentContext(profile, {
       channel: 'chromium',
       headless: !process.env.HEADED,
