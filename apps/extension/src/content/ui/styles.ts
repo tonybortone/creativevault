@@ -112,9 +112,10 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 }
 .cv-search input::placeholder { color: var(--cv-text-tertiary); }
 .cv-clear {
-  width: 20px; height: 20px; border-radius: 10px;
+  /* A 24 px target (WCAG 2.5.8) around the 20 px circle. */
+  width: 24px; height: 24px; padding: 2px; margin: 0 -2px; border-radius: 12px;
   display: inline-flex; align-items: center; justify-content: center;
-  background: var(--cv-surface-control); color: var(--cv-text-secondary);
+  background: var(--cv-surface-control); background-clip: content-box; color: var(--cv-text-secondary);
 }
 .cv-list {
   display: flex; flex-direction: column; gap: 2px;

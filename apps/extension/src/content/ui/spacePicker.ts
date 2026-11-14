@@ -22,13 +22,14 @@ export class SpacePicker {
     private readonly onPick: (space: Space) => void,
     private readonly onCancel: () => void,
   ) {
+    const inputId = `${this.id}-input`;
     this.input = h('input', {
+      id: inputId,
       type: 'text',
       role: 'combobox',
       'aria-expanded': 'true',
       'aria-controls': this.id,
       'aria-autocomplete': 'list',
-      'aria-label': 'Save to space',
       placeholder: 'Save to…',
       autocomplete: 'off',
       spellcheck: 'false',
@@ -54,6 +55,8 @@ export class SpacePicker {
     this.el = h(
       'div',
       { class: 'cv-picker', 'data-testid': 'cv-space-picker' },
+      // A real label, not only the placeholder (WCAG 3.3.2).
+      h('label', { class: 'cv-visually-hidden', for: inputId }, 'Save to space'),
       h('div', { class: 'cv-search' }, svg(icon('search', 16)), this.input, clear),
       this.listBox,
     );

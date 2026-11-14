@@ -113,6 +113,11 @@ test.describe('capture', () => {
     await page.keyboard.press('Enter');
     const picker = page.getByTestId('cv-space-picker');
     await expect(picker.getByRole('combobox')).toBeFocused();
+    // A real label, and a clear button with a 24 px target.
+    await expect(picker.getByLabel('Save to space')).toBeFocused();
+    const clear = await picker.getByRole('button', { name: 'Clear search' }).boundingBox();
+    expect(clear!.width).toBeGreaterThanOrEqual(24);
+    expect(clear!.height).toBeGreaterThanOrEqual(24);
     const ring = () => picker.locator('.cv-search').evaluate((el) => getComputedStyle(el).boxShadow);
     expect(await ring()).toContain('0px 0px 0px 2px');
     await picker.getByRole('button', { name: 'Clear search' }).focus();
@@ -222,6 +227,28 @@ test.describe('capture', () => {
       }, png);
       expect(pixel).toEqual([...rgb]);
     }
+  });
+
+  test('the Found panel is a modal dialog that keeps Tab inside', async ({ page, openPopup }) => {
+    const popup = await openPopup(page);
+    const closed = popup.waitForEvent('close');
+    await popup.locator('[data-action="fonts"]').click();
+    await closed;
+    await page.bringToFront();
+    const panel = page.getByTestId('cv-found');
+    await expect(panel).toHaveAttribute('aria-modal', 'true');
+    await expect(page.getByTestId('cv-found-save')).toBeEnabled();
+    const inside = () =>
+      page.evaluate(() => {
+        const host = document.querySelector('[data-creativevault]');
+        return Boolean(host?.shadowRoot?.activeElement?.closest('[data-testid="cv-found"]'));
+      });
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.press(i % 7 === 6 ? 'Shift+Tab' : 'Tab');
+      expect(await inside(), `after ${i + 1} presses`).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
   });
 
   test('saves the fonts and colours found on the page', async ({ page, server, openPopup, library }) => {
