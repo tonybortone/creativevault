@@ -373,24 +373,32 @@ private struct LibraryOption: View {
 }
 
 /// The first save as it arrived, in the same card the library uses.
+/// The first save, as wide as the step column so it sits in the middle of the window with the
+/// same room on both sides. The setup window is a fixed 880 by 600, so the card is 16:9
+/// rather than the grid's 4:3, which would push the receipt under the bottom bar. The
+/// preview stays in the middle of the card (`SaveArtboard`).
 private struct FirstSaveCard: View {
     let item: SavedItem
+    static let size = CGSize(width: StepPage<EmptyView>.width, height: (StepPage<EmptyView>.width * 9 / 16).rounded())
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SaveArtboard(item: item)
                 .overlay(alignment: .bottom) { CardBottomRow(item: item) }
-            .frame(width: 340, height: 255)
-            .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
-            Text(item.title)
-                .textStyle(.label)
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-                .frame(width: 340, alignment: .leading)
-            Text("\(item.kind.displayName) from \(item.domain)")
-                .textStyle(.caption).fontWeight(.regular)
-                .foregroundStyle(Theme.textSecondary)
+                .frame(width: Self.size.width, height: Self.size.height)
+                .background(Theme.surfaceCard)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title)
+                    .textStyle(.label)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                Text("\(item.kind.displayName) from \(item.domain)")
+                    .textStyle(.caption).fontWeight(.regular)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .frame(width: Self.size.width, alignment: .leading)
             if !item.receipt.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(item.receipt, id: \.self) { part in
@@ -402,7 +410,6 @@ private struct FirstSaveCard: View {
                             .background(Theme.surfaceCard, in: Capsule())
                     }
                 }
-                .padding(.top, 4)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -413,6 +420,8 @@ private struct FirstSaveCard: View {
 // MARK: Pieces
 
 private struct StepPage<Content: View>: View {
+    /// The column every step's content sits in, in the middle of the window.
+    static var width: CGFloat { 520 }
     let title: String
     let subtitle: String
     @ViewBuilder var content: Content
@@ -434,7 +443,7 @@ private struct StepPage<Content: View>: View {
             content
             Spacer(minLength: 0)
         }
-        .frame(width: 520, alignment: .leading)
+        .frame(width: Self.width, alignment: .leading)
         .padding(.top, 76)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
