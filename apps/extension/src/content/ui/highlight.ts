@@ -1,10 +1,41 @@
 // Blue box around the element under the cursor, its label ("Section ·
 // 300 × 220") and the key hint next to it.
+//
+// Motion: when the target changes, the box glides to it on a soft spring
+// instead of jumping, and the label and hint ride along. Once it has settled
+// it tracks the element exactly, so scrolling never lags. Under reduced
+// motion it moves at once.
 
-import { h } from '../../ui/dom';
+import { h, prefersReducedMotion } from '../../ui/dom';
 
-const OUTSET = 6;
-const LABEL_GAP = 30;
+const OUTSET = 4;
+const LABEL_GAP = 28;
+/** Spring: stiff enough to feel direct, damped just under critical, so it settles without a wobble. */
+const STIFFNESS = 520;
+const DAMPING = 42;
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** One step of a damped spring for each side of the box. Exported for tests. */
+export function springStep(current: Box, velocity: Box, target: Box, dt: number): { current: Box; velocity: Box } {
+  const next = { ...current };
+  const vel = { ...velocity };
+  for (const k of ['x', 'y', 'w', 'h'] as const) {
+    const accel = STIFFNESS * (target[k] - current[k]) - DAMPING * velocity[k];
+    vel[k] = velocity[k] + accel * dt;
+    next[k] = current[k] + vel[k] * dt;
+  }
+  return { current: next, velocity: vel };
+}
+
+/** Close enough to stop animating: under half a pixel and nearly still. */
+export const settled = (a: Box, b: Box, v: Box) =>
+  (['x', 'y', 'w', 'h'] as const).every((k) => Math.abs(a[k] - b[k]) < 0.5 && Math.abs(v[k]) < 8);
 
 export class Highlight {
   readonly box = h('div', { class: 'cv-hl', 'data-testid': 'cv-highlight' });
@@ -21,19 +52,33 @@ export class Highlight {
   );
   private target: Element | null = null;
   private frame = 0;
+  private current: Box | null = null;
+  private velocity: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private gliding = false;
+  private last = 0;
 
   constructor(private readonly parent: HTMLElement) {}
 
   show(target: Element, text: string, options: { hint?: boolean } = {}) {
+    const changed = target !== this.target;
     this.target = target;
     this.label.textContent = text;
     this.box.removeAttribute('data-state');
     this.label.removeAttribute('data-state');
-    if (!this.box.isConnected) this.parent.append(this.box, this.label);
+    const fresh = !this.box.isConnected;
+    if (fresh) {
+      this.parent.append(this.box, this.label);
+      this.current = null;
+    }
     if (options.hint !== false) {
       if (!this.hint.isConnected) this.parent.append(this.hint);
     } else this.hint.remove();
-    this.place();
+    // A new target glides from where the box is; the first one appears in place.
+    if (changed && !fresh && this.current && !prefersReducedMotion()) {
+      this.gliding = true;
+      this.last = performance.now();
+    }
+    this.place(performance.now());
     this.follow();
   }
 
@@ -52,6 +97,8 @@ export class Highlight {
   hide() {
     cancelAnimationFrame(this.frame);
     this.target = null;
+    this.current = null;
+    this.gliding = false;
     this.box.remove();
     this.label.remove();
     this.hint.remove();
@@ -60,9 +107,9 @@ export class Highlight {
   /** Keeps the box on the element while the page scrolls or animates. */
   private follow() {
     cancelAnimationFrame(this.frame);
-    const tick = () => {
+    const tick = (now: number) => {
       if (!this.target) return;
-      this.place();
+      this.place(now);
       this.frame = requestAnimationFrame(tick);
     };
     this.frame = requestAnimationFrame(tick);
@@ -72,30 +119,46 @@ export class Highlight {
     return this.target?.getBoundingClientRect() ?? null;
   }
 
-  private place() {
+  private place(now: number) {
     if (!this.target) return;
     const r = this.target.getBoundingClientRect();
+    const goal: Box = { x: r.left - OUTSET, y: r.top - OUTSET, w: r.width + OUTSET * 2, h: r.height + OUTSET * 2 };
+    if (this.gliding && this.current) {
+      // Fixed steps of at most 1/60 s keep the spring stable after a slow frame.
+      let dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
+      while (dt > 0) {
+        const step = Math.min(dt, 1 / 60);
+        ({ current: this.current, velocity: this.velocity } = springStep(this.current, this.velocity, goal, step));
+        dt -= step;
+      }
+      if (settled(this.current, goal, this.velocity)) this.gliding = false;
+    }
+    if (!this.gliding) {
+      this.current = goal;
+      this.velocity = { x: 0, y: 0, w: 0, h: 0 };
+    }
+    this.last = now;
+    const b = this.current!;
     const radius = parseFloat(getComputedStyle(this.target).borderTopLeftRadius) || 0;
-    Object.assign(this.box.style, {
-      left: `${r.left - OUTSET}px`,
-      top: `${r.top - OUTSET}px`,
-      width: `${r.width + OUTSET * 2}px`,
-      height: `${r.height + OUTSET * 2}px`,
-      borderRadius: `${Math.min(radius + OUTSET, 28)}px`,
-    });
+    // Position by transform; the size is set on a box with nothing inside it.
+    this.box.style.transform = `translate3d(${b.x}px, ${b.y}px, 0)`;
+    this.box.style.width = `${Math.max(0, b.w)}px`;
+    this.box.style.height = `${Math.max(0, b.h)}px`;
+    this.box.style.borderRadius = `${Math.min(radius + OUTSET, 28)}px`;
+
     // Label above the box, or inside it when there is no room above.
-    const above = r.top - OUTSET - LABEL_GAP >= 4;
-    const top = above ? r.top - OUTSET - LABEL_GAP : r.top - OUTSET + 8;
-    const left = Math.max(4, Math.min(r.left - OUTSET + (above ? 0 : 8), window.innerWidth - 160));
-    Object.assign(this.label.style, { left: `${left}px`, top: `${top}px` });
+    const labelWidth = this.label.offsetWidth || 140;
+    const labelHeight = this.label.offsetHeight || 24;
+    const above = b.y - LABEL_GAP >= 4;
+    const top = above ? b.y - LABEL_GAP : b.y + 8;
+    const left = Math.max(4, Math.min(b.x + (above ? 0 : 8), window.innerWidth - labelWidth - 4));
+    this.label.style.transform = `translate3d(${left}px, ${top}px, 0)`;
     if (this.hint.isConnected) {
-      const labelWidth = this.label.offsetWidth || 140;
       const hintLeft = left + labelWidth + 8;
+      const hintHeight = this.hint.offsetHeight || 32;
       const fits = hintLeft + (this.hint.offsetWidth || 334) < window.innerWidth - 4;
-      Object.assign(this.hint.style, {
-        left: `${fits ? hintLeft : left}px`,
-        top: `${fits ? top - 5.5 : top + 32}px`,
-      });
+      const hintTop = fits ? top - (hintHeight - labelHeight) / 2 : top + labelHeight + 8;
+      this.hint.style.transform = `translate3d(${fits ? hintLeft : left}px, ${hintTop}px, 0)`;
     }
   }
 }

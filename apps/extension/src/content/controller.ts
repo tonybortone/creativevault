@@ -18,7 +18,7 @@ import { FoundPanel } from './ui/foundPanel';
 import { Highlight } from './ui/highlight';
 import { howItWorks } from './ui/howItWorks';
 import { Overlay } from './ui/overlay';
-import { ProgressCard, noticeCard, type Part } from './ui/progress';
+import { ProgressCard, noticeCard, type Part, type SavedThumb } from './ui/progress';
 import { SpacePicker } from './ui/spacePicker';
 import { plural } from '../ui/dom';
 
@@ -233,7 +233,7 @@ export class Controller {
   }
 
   private onMove(e: MouseEvent) {
-    if (this.state !== 'picking' || this.ownUi(e)) return;
+    if (!e.isTrusted || this.state !== 'picking' || this.ownUi(e)) return;
     const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode);
     if (el && el !== this.current) {
       this.downStack = [];
@@ -481,11 +481,12 @@ export class Controller {
     }
     const bytes = builds.reduce((sum, b) => sum + b.bytes + JSON.stringify(b.save).length, 0);
     const parts = card.el.querySelectorAll('.cv-part').length || builds.length;
-    card.saved({ space: spaceName, parts, bytes });
+    card.saved({ space: spaceName, parts, bytes, thumb: savedThumb(builds) });
     this.overlay.announce(`Saved to ${spaceName}.`);
     onSaved?.();
     this.state = 'idle';
-    await card.leave(1200);
+    // Long enough to read the toast and see the thumbnail, then it fades.
+    await card.leave(2400);
     // A new flow may have started while the card was leaving; leave it alone.
     if (this.card === card.el) this.stop();
   }
@@ -684,6 +685,18 @@ export class Controller {
     );
     this.overlay.layer.append(dialog);
   }
+}
+
+/** The toast's thumbnail: the real preview, else the colours, the font or the site icon. */
+function savedThumb(builds: Built[]): SavedThumb {
+  const withPreview = builds.find((b) => b.files.preview);
+  if (withPreview) return { kind: withPreview.save.kind === 'icon' ? 'icon' : 'image', src: withPreview.files.preview! };
+  const colours = builds.find((b) => b.save.colours?.length && b.save.kind === 'colours')?.save.colours;
+  if (colours?.length) return { kind: 'colours', hexes: colours.map((c) => c.hex) };
+  const font = builds.find((b) => b.save.kind === 'font')?.save.fonts?.[0];
+  if (font) return { kind: 'font', family: font.family };
+  const favicon = builds.find((b) => b.files.favicon)?.files.favicon;
+  return favicon ? { kind: 'favicon', src: favicon } : null;
 }
 
 function okShot(shot: ShotReply): ShotReply | null {

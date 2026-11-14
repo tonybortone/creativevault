@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config';
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export default defineConfig({
+  define: { __TEST_HOOKS__: 'true' },
   resolve: {
     alias: { '@creativevault/core': here('../../packages/core/src/index.ts') },
   },

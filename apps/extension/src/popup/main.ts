@@ -20,10 +20,12 @@ function send<T>(message: ToBackground): Promise<T> {
   return chrome.runtime.sendMessage(message) as Promise<T>;
 }
 
-/** The tab the popup acts on. A ?tab= parameter lets tests open the popup as a page. */
+/** The tab the popup acts on. In the test build, ?tab= lets tests open the popup as a page. */
 async function targetTabId(): Promise<number | null> {
-  const fromQuery = Number(new URLSearchParams(location.search).get('tab'));
-  if (Number.isInteger(fromQuery) && fromQuery > 0) return fromQuery;
+  if (__TEST_HOOKS__) {
+    const fromQuery = Number(new URLSearchParams(location.search).get('tab'));
+    if (Number.isInteger(fromQuery) && fromQuery > 0) return fromQuery;
+  }
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab?.id ?? null;
 }

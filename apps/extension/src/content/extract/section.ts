@@ -37,16 +37,49 @@ const NAMED_PARTS: [RegExp, string][] = [
   [/\b(cta|call-to-action)\b/i, 'Call to action'],
 ];
 
+/**
+ * A file name as words, or null when it is not words: "hero-image@2x.png" is
+ * "hero image", while "1960x1044sr.jpg" or a hash such as "Eu34w3qmcwIM.jpg" is null.
+ */
+export function readableFileName(file: string): string | null {
+  let name = file;
+  try {
+    name = decodeURIComponent(file);
+  } catch {
+    // keep it as it is
+  }
+  const kept = name
+    .replace(/\.[a-z0-9]{2,5}$/i, '')
+    .split(/[\s\-_+.@,()]+/)
+    .filter((t) => /^[a-z]{3,}$/i.test(t) && /[aeiouy]/i.test(t) && !/^(jpe?g|png|webp|avif|gif|svg|img|image|photo|file|copy|final|retina|large|small|medium|thumb)$/i.test(t));
+  return kept.length ? kept.join(' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()) : null;
+}
+
+const siteName = () => location.hostname.replace(/^www\./, '') || 'this page';
+
 /** A short, human title for a captured part. */
 export function titleFor(el: Element, kind: string): string {
   const label = el.getAttribute('aria-label') ?? el.getAttribute('title');
   if (label?.trim()) return words(label, 8);
+  if (kind === 'icon' || el.tagName.toLowerCase() === 'svg') {
+    const own = el.querySelector('title')?.textContent?.trim();
+    if (own) return words(own, 8);
+    // An icon inside a link or button is named by it.
+    const control = el.parentElement?.closest('a, button');
+    const named = control?.getAttribute('aria-label') ?? control?.getAttribute('title') ?? (control as HTMLElement | null)?.innerText;
+    if (named?.trim()) return words(named, 6);
+    if (kind === 'icon') return `Icon from ${siteName()}`;
+  }
   if (kind === 'image' || el.tagName === 'IMG') {
-    const alt = el.getAttribute('alt') ?? el.querySelector('img')?.getAttribute('alt');
+    const img = el.tagName === 'IMG' ? el : el.querySelector('img');
+    const alt = el.getAttribute('alt') ?? img?.getAttribute('alt');
     if (alt?.trim()) return words(alt, 8);
-    const src = (el as HTMLImageElement).currentSrc || el.getAttribute('src') || '';
-    const file = src.split('/').pop()?.split('?')[0];
-    if (file) return decodeURIComponent(file).replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ');
+    const src = (img as HTMLImageElement | null)?.currentSrc || img?.getAttribute('src') || '';
+    const file = /^data:/i.test(src) ? null : readableFileName(src.split('/').pop()?.split('?')[0] ?? '');
+    if (file) return words(file, 8);
+    const caption = el.closest('figure')?.querySelector('figcaption')?.textContent?.trim();
+    if (caption) return words(caption, 8);
+    return `Image from ${siteName()}`;
   }
   const heading = el.matches('h1,h2,h3,h4') ? el : el.querySelector('h1,h2,h3,h4');
   const headingText = heading?.textContent?.trim();

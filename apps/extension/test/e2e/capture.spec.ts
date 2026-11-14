@@ -49,7 +49,9 @@ test.describe('capture', () => {
     await page.keyboard.press('Enter');
     await saveTo(page, 'Inspiration');
     const card = await waitSaved(page);
-    await expect(card).toContainText('to Inspiration');
+    await expect(card).toContainText('Saved to Inspiration');
+    // The toast shows the real preview of what was saved.
+    await expect(card.locator('.cv-saved-thumb img')).toHaveAttribute('src', /^data:image\/webp;base64,/);
     // The overlay goes away after the save.
     await expect(page.locator('[data-creativevault]')).toHaveCount(0, { timeout: 5000 });
 
@@ -115,21 +117,51 @@ test.describe('capture', () => {
     expect(await cta.evaluate((el) => el.matches(':hover'))).toBe(false);
   });
 
+  test('the outline glides to a new part, and moves at once under reduced motion', async ({ page, startPicker }) => {
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.waitForTimeout(700);
+    /** The outline's box and the part's box grown by the 4 px outset, one frame after a key. */
+    const measure = (selector: string) =>
+      page.evaluate(async (selector) => {
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const box = document.querySelector('[data-creativevault]')!.shadowRoot!.querySelector('[data-testid="cv-highlight"]')!.getBoundingClientRect();
+        const part = document.querySelector(selector)!.getBoundingClientRect();
+        return { box: { x: box.x, w: box.width }, part: { x: part.x - 4, w: part.width + 8 } };
+      }, selector);
+
+    await page.keyboard.press('ArrowUp');
+    const during = await measure('#hero');
+    // On its way: wider than the heading was, not yet as wide as the hero.
+    expect(during.box.w).toBeLessThan(during.part.w - 4);
+    await page.waitForTimeout(700);
+    const after = await measure('#hero');
+    expect(Math.abs(after.box.w - after.part.w)).toBeLessThan(1);
+    expect(Math.abs(after.box.x - after.part.x)).toBeLessThan(1);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.keyboard.press('ArrowDown');
+    const reduced = await measure('#hero h1');
+    expect(Math.abs(reduced.box.w - reduced.part.w)).toBeLessThan(1);
+  });
+
   test('the Save to field shows where focus is', async ({ page, startPicker }) => {
     await startPicker(page);
     await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
     const picker = page.getByTestId('cv-space-picker');
     await expect(picker.getByRole('combobox')).toBeFocused();
-    // A real label, and a clear button with a 24 px target.
+    // A real label, and a clear button with a 24 px target, measured once the picker has risen in.
     await expect(picker.getByLabel('Save to space')).toBeFocused();
+    await picker.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
     const clear = await picker.getByRole('button', { name: 'Clear search' }).boundingBox();
     expect(clear!.width).toBeGreaterThanOrEqual(24);
     expect(clear!.height).toBeGreaterThanOrEqual(24);
     const ring = () => picker.locator('.cv-search').evaluate((el) => getComputedStyle(el).boxShadow);
-    expect(await ring()).toContain('0px 0px 0px 2px');
+    // The ring eases in and out, so read it once it has settled.
+    await expect.poll(ring).toContain('0px 0px 0px 2px');
     await picker.getByRole('button', { name: 'Clear search' }).focus();
-    expect(await ring()).not.toContain('0px 0px 0px 2px');
+    await expect.poll(ring).not.toContain('0px 0px 0px 2px');
   });
 
   test('clicks while picking never reach the page', async ({ page, startPicker }) => {

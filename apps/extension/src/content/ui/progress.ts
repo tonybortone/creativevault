@@ -1,5 +1,6 @@
 // Capture progress card: parts tick off as they land, 34 ticks fill left to
-// right (blue while saving, green at 100), then the title turns into Saved.
+// right (blue while saving, green at 100). When the save lands the card
+// settles into a small toast: the real preview and "Saved to <space>".
 // Errors replace the body with a banner that says what to do.
 
 import { formatBytes, h, prefersReducedMotion, svg, wait } from '../../ui/dom';
@@ -19,6 +20,28 @@ const PART_ICON: Record<PartKind, IconName> = {
   link: 'link',
 };
 
+/** What the saved toast shows: the real preview, else what the save holds. */
+export type SavedThumb =
+  | { kind: 'image' | 'icon' | 'favicon'; src: string }
+  | { kind: 'colours'; hexes: string[] }
+  | { kind: 'font'; family: string }
+  | null;
+
+function thumbFor(thumb: SavedThumb): HTMLElement | null {
+  if (!thumb) return null;
+  const box = h('span', { class: 'cv-saved-thumb', 'data-kind': thumb.kind, 'aria-hidden': 'true' });
+  if (thumb.kind === 'colours') {
+    box.append(h('span', { class: 'cv-chips' }, ...thumb.hexes.slice(0, 4).map((hex) => h('span', { style: `background:${hex}` }))));
+  } else if (thumb.kind === 'font') {
+    box.append(h('span', { class: 'cv-aa-tile', style: `font-family: "${thumb.family.replace(/["\\]/g, '')}", system-ui` }, 'Aa'));
+  } else {
+    // Our own data URL, made from the capture or the site icon.
+    if (!/^data:image\//.test(thumb.src)) return null;
+    box.append(h('img', { src: thumb.src, alt: '' }));
+  }
+  return box;
+}
+
 export interface Part {
   id: string;
   kind: PartKind;
@@ -33,6 +56,7 @@ export class ProgressCard {
   private readonly ticks: HTMLDivElement[];
   private readonly parts = new Map<string, HTMLLIElement>();
   private readonly partList = h('ul', { class: 'cv-parts' });
+  private readonly titleRow: HTMLDivElement;
   private readonly body: HTMLDivElement;
   private value = 0;
 
@@ -64,7 +88,7 @@ export class ProgressCard {
         'aria-live': 'polite',
         'data-testid': 'cv-progress',
       },
-      h('div', { class: 'cv-title-row' }, h('div', { class: 'cv-title-text' }, this.headline, this.sub)),
+      (this.titleRow = h('div', { class: 'cv-title-row' }, h('div', { class: 'cv-title-text' }, this.headline, this.sub))),
       this.body,
     );
   }
@@ -93,12 +117,14 @@ export class ProgressCard {
     this.parts.delete(id);
   }
 
-  saved(input: { space: string; parts: number; bytes: number }) {
+  saved(input: { space: string; parts: number; bytes: number; thumb?: SavedThumb }) {
     this.setProgress(100);
     for (const id of this.parts.keys()) this.partDone(id);
     this.el.setAttribute('data-state', 'saved');
-    this.headline.textContent = 'Saved';
-    this.sub.textContent = `to ${input.space} · ${input.parts} ${input.parts === 1 ? 'part' : 'parts'} · ${formatBytes(input.bytes)}`;
+    this.headline.textContent = `Saved to ${input.space}`;
+    this.sub.textContent = `${input.parts} ${input.parts === 1 ? 'part' : 'parts'} · ${formatBytes(input.bytes)}`;
+    const thumb = thumbFor(input.thumb ?? null);
+    if (thumb) this.titleRow.prepend(thumb);
   }
 
   error(title: string, detail: string, retry?: () => void) {

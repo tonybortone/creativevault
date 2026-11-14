@@ -5,17 +5,19 @@
   "description": "CreativeVault for Chrome: save any part of any website, with its code, into your library on the Mac.",
   "type": "module",
   "scripts": {
-    "build": "npm run typecheck && vite build && vite build --config vite.content.config.ts",
+    "build": "npm run typecheck && vite build && vite build --config vite.content.config.ts && node scripts/check-dist.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test",
+    "build:test": "CV_TEST_HOOKS=1 vite build && CV_TEST_HOOKS=1 vite build --config vite.content.config.ts",
+    "test:e2e": "npm run build && npm run build:test && playwright test",
     "test:all": "npm run build && npm test && npm run test:e2e",
     "e2e:setup": "playwright install chromium",
     "host:install": "node scripts/install-mock-host.mjs",
     "host:uninstall": "node scripts/install-mock-host.mjs --uninstall",
-    "techtest": "node scripts/tech-test.mjs",
-    "test:sites": "node test/sites/run.mjs"
+    "techtest": "npm run build:test && node scripts/tech-test.mjs",
+    "test:sites": "npm run build:test && node test/sites/run.mjs",
+    "test:shots": "npm run build:test && node test/sites/shots.mjs"
   },
   "engines": {
     "node": ">=20"

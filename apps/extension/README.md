@@ -112,10 +112,21 @@ When a page does not let the extension read a file (another origin without CORS,
 
 `npm run test:sites` runs the whole flow on six real websites in Google Chrome against a built Swift host, with a temporary library and support folder, and writes a report with a small copy of every preview and favicon (see `test/sites/run.mjs`).
 
+## Motion and layout
+
+One motion language for everything the extension draws: one curve (`--cv-ease`) and three lengths, 160 ms for small state changes, 220 ms for things that rise in, 280 ms for the side panel. Only `transform` and `opacity` move, except the outline's size.
+
+- The picker outline glides to a new part on a soft spring (`src/content/ui/highlight.ts`, damped just under critical: 89 % of the way in 150 ms, settled in under half a second, no overshoot). Once settled it tracks the part exactly, so scrolling never lags. The size label and the key hint ride along.
+- The capture bar, Save to, cards and How it works rise in and settle; the Found panel slides in a short way and fades.
+- After a save the card settles into a small toast with the real preview (or the colours, the font or the site icon) and "Saved to <space>", then fades after 2.4 s.
+- Reduced motion: things fade, nothing moves or scales, and the outline jumps.
+
+Layout: tokens only, spacing on a 4 px grid (2 px only inside keycaps), every control at least 24 px, no text under 12 px, a 2 px focus ring on every control, and hover styles also on focus. The popup fits Chrome's 600 px limit without scrolling. `npm run test:shots` takes screenshots of every state on a light, a dark and a busy real site.
+
 ## Tests
 
-- Unit (Vitest, 125 tests): crop and scale rules for previews, no sample content in the shipped source, keeping tokens out of saved URLs and attributes, emoji titles, the contract version check, core types against the JSON schema (checked with ajv), ULID, folder names, colour parsing (rgb, hsl, oklch, lab, display p3), palettes, fonts, Copy for AI, native messaging client and its errors and timeout, restricted pages, manifest and extension ID, CSS text helpers, HTML cleaning, titles, and the mock host process.
-- End to end (Playwright, 27 tests): the built extension in Chrome for Testing with the mock host installed in a fresh profile per test. Popup states (ready, app not answering, app not found, Can't capture, first run, before setup, first use with an empty library, one free save left), focus in Save to and the Found panel, no hover state while picking, no fixed header over a saved part, a new space after `no_space` with the same id, Escape on a failed save, section with code and exact 2x screenshot, keyboard picking, clicks blocked, motion timing, image and icon, stitching, Found on this page, link and whole page, write errors with Try again, trial ended, and the computed CSS fallback for blocked stylesheets. Every save.json is checked against `schema/save.schema.json`.
+- Unit (Vitest, 141 tests): the outline spring, crop and scale rules for previews, no sample content in the shipped source, keeping tokens out of saved URLs and attributes, emoji titles, the contract version check, core types against the JSON schema (checked with ajv), ULID, folder names, colour parsing (rgb, hsl, oklch, lab, display p3), palettes, fonts, Copy for AI, native messaging client and its errors and timeout, restricted pages, manifest and extension ID, CSS text helpers, HTML cleaning, titles, and the mock host process.
+- End to end (Playwright, 31 tests): the built extension in Chrome for Testing with the mock host installed in a fresh profile per test. Popup states (ready, app not answering, app not found, Can't capture, first run, before setup, first use with an empty library, one free save left), focus in Save to and the Found panel, no hover state while picking, no fixed header over a saved part, a new space after `no_space` with the same id, Escape on a failed save, section with code and exact 2x screenshot, keyboard picking, clicks blocked, motion timing, image and icon, stitching, Found on this page, link and whole page, write errors with Try again, trial ended, and the computed CSS fallback for blocked stylesheets. Every save.json is checked against `schema/save.schema.json`.
 
 The end to end copy of the extension gets two test only permissions (`<all_urls>` and `tabs`), because a test cannot click the toolbar button to grant `activeTab`. Profiles and libraries live in the system temp folder; a failed test keeps its library and prints the path.
 

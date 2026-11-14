@@ -1,0 +1,47 @@
+// Who may ask the background for what, and which saves it passes on.
+
+import { createSave } from '@creativevault/core';
+import { checkSave, senderAllowed } from '../../src/background/senders';
+
+const ID = 'mlpepodlbdlfobmbcnfmamochhhnohgg';
+const POPUP = `chrome-extension://${ID}/popup/`;
+const popup = { id: ID, url: `${POPUP}index.html` };
+const content = { id: ID, url: 'https://linear.app/', frameId: 0, tab: { id: 7, url: 'https://linear.app/' } };
+
+describe('message senders', () => {
+  it('takes popup actions only from the popup page', () => {
+    expect(senderAllowed('popup:run', popup, ID, POPUP)).toBe(true);
+    expect(senderAllowed('popup:run', content, ID, POPUP)).toBe(false);
+    // The test build opens the popup as a tab page.
+    expect(senderAllowed('popup:state', { ...popup, tab: { id: 3 } }, ID, POPUP)).toBe(false);
+    expect(senderAllowed('popup:state', { ...popup, tab: { id: 3 } }, ID, POPUP, true)).toBe(true);
+  });
+
+  it('takes capture and save only from our content script in a top frame', () => {
+    for (const type of ['host:save', 'host:spaces', 'shot:single', 'image:fetch', 'favicon:fetch', 'storage:lastSpace']) {
+      expect(senderAllowed(type, content, ID, POPUP), type).toBe(true);
+      expect(senderAllowed(type, popup, ID, POPUP), `${type} from the popup`).toBe(false);
+      expect(senderAllowed(type, { ...content, frameId: 3 }, ID, POPUP), `${type} from a frame`).toBe(false);
+    }
+  });
+
+  it('refuses anything from another extension', () => {
+    expect(senderAllowed('host:save', { ...content, id: 'other' }, ID, POPUP)).toBe(false);
+    expect(senderAllowed('popup:run', { ...popup, id: 'other' }, ID, POPUP)).toBe(false);
+  });
+});
+
+describe('saves from the content script', () => {
+  const save = () => createSave({ kind: 'link', title: 'Linear', url: 'https://linear.app/plan', space: 'inspiration', now: new Date(0) });
+
+  it('passes a valid save from the page in the tab', () => {
+    expect(checkSave(save(), 'https://linear.app/plan')).toBeNull();
+  });
+
+  it('refuses a save from another site or one that breaks the schema', () => {
+    expect(checkSave(save(), 'https://evil.example/')).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    expect(checkSave(save(), undefined)).toMatchObject({ ok: false });
+    const broken = { ...save(), title: 'x'.repeat(300) };
+    expect(checkSave(broken, 'https://linear.app/')).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+  });
+});
