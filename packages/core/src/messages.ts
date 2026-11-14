@@ -37,7 +37,14 @@ export const HOST_ERROR_CODES = ['library_missing', 'no_space', 'too_big', 'writ
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];
 
 /** Errors the extension raises itself, never sent by the host. */
-export type ClientErrorCode = 'not_installed' | 'not_allowed' | 'disconnected' | 'bad_reply' | 'timeout' | 'update_app' | 'update_extension';
+export type ClientErrorCode = 'not_installed' | 'not_allowed' | 'other_copy' | 'disconnected' | 'bad_reply' | 'timeout' | 'update_app' | 'update_extension';
+
+/**
+ * The extension id the Mac app lets in (its host manifest's allowed_origins),
+ * fixed by the "key" in the extension's manifest. A copy with another id, such
+ * as an old copy loaded from another folder, is refused by Chrome.
+ */
+export const EXTENSION_ID = 'mlpepodlbdlfobmbcnfmamochhhnohgg';
 
 export interface SaveFilesPayload {
   /** data:image/png;base64,... */
@@ -243,23 +250,32 @@ export function parseSaveReply(reply: unknown): SaveReply | ErrorReply {
 /** Words for the user, per error code. Short, says what to do. */
 export function describeHostError(error: HostError): { title: string; detail: string } {
   switch (error.code) {
+    // Chrome says the same "host not found" whether the app is missing, was
+    // never opened, or was moved: opening it once fixes the last two.
     case 'not_installed':
       return {
-        title: 'CreativeVault app not found',
-        detail: 'Install the Mac app and open it once. It connects Chrome to your library.',
+        title: 'Open the CreativeVault app once',
+        detail: 'Opening it connects Chrome to your library. Not installed yet? Install CreativeVault on your Mac first, then open it.',
       };
     case 'update_app':
       return { title: 'Update CreativeVault', detail: 'The Mac app is older than this extension. Update the app, then save again.' };
     case 'update_extension':
       return { title: 'Update the extension', detail: 'CreativeVault on your Mac is newer than this extension. Update it in Chrome, then save again.' };
+    // This extension, but the host manifest on the Mac does not list it: the app adds it again on launch.
     case 'not_allowed':
       return {
         title: 'Chrome is not allowed to reach the app',
-        detail: 'Open CreativeVault and run the Chrome step of setup again.',
+        detail: 'Open CreativeVault on your Mac once. It lets this extension in again.',
+      };
+    // Another copy of the extension, with another id: the app only lets in its own.
+    case 'other_copy':
+      return {
+        title: 'This copy of the extension can’t reach the app',
+        detail: 'It has a different id from CreativeVault’s own. Remove this copy in chrome://extensions, then click Add to Chrome in the app’s setup.',
       };
     case 'disconnected':
     case 'timeout':
-      return { title: 'The app did not answer', detail: 'Open CreativeVault on your Mac and try again.' };
+      return { title: 'The app did not answer', detail: 'Open CreativeVault on your Mac, then try again.' };
     case 'library_missing':
       return { title: 'Finish setup in the CreativeVault app', detail: 'Open the app and choose where your library lives. Then save again.' };
     case 'no_space':

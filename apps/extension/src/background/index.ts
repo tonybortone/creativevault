@@ -50,6 +50,9 @@ async function popupState(tabId: number): Promise<PopupState> {
   const fileAccess = await chrome.extension.isAllowedFileSchemeAccess();
   const restricted = restrictedReason(url, fileAccess);
   const [ping, settings] = await Promise.all([host.ping(), getSettings()]);
+  // ping answers before setup is finished; Save to would then fail. Say so here already.
+  const library = ping.ok && !versionMismatch(ping.version) ? await host.listSpaces() : null;
+  const setupLeft = library && !library.ok && library.error.code === 'library_missing' ? library : null;
   return {
     tabId,
     url,
@@ -58,7 +61,7 @@ async function popupState(tabId: number): Promise<PopupState> {
     capturable: !restricted,
     reason: restricted ? `${restricted.title}. ${restricted.detail}` : null,
     // Tell the user to update the older side before they pick anything.
-    host: ping.ok ? (versionMismatch(ping.version) ?? ping) : ping,
+    host: ping.ok ? (versionMismatch(ping.version) ?? setupLeft ?? ping) : ping,
     firstRun: !settings.firstRunDone,
   };
 }

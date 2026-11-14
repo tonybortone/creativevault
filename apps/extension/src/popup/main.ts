@@ -57,17 +57,27 @@ function head(): HTMLElement {
 
 function hostStatus(state: PopupState): { tone: 'ok' | 'warn'; text: string } {
   if (state.host.ok) return { tone: 'ok', text: 'Ready to capture' };
-  if (state.host.error.code === 'not_installed') return { tone: 'warn', text: 'App not found' };
-  if (state.host.error.code === 'not_allowed') return { tone: 'warn', text: 'App not connected' };
-  if (state.host.error.code.startsWith('update_')) return { tone: 'warn', text: 'Update needed' };
+  const code = state.host.error.code;
+  if (code === 'not_installed') return { tone: 'warn', text: 'App not found' };
+  if (code === 'not_allowed' || code === 'other_copy') return { tone: 'warn', text: 'App not connected' };
+  if (code === 'library_missing') return { tone: 'warn', text: 'Setup not finished' };
+  if (code.startsWith('update_')) return { tone: 'warn', text: 'Update needed' };
   return { tone: 'warn', text: 'App not answering' };
 }
 
-function hostWarning(code: string): string {
-  if (code === 'not_installed') return 'Install the Mac app to save';
-  if (code === 'not_allowed') return 'Run the Chrome step of setup again in the app';
-  if (code.startsWith('update_')) return describeHostError({ code, message: '' }).title;
-  return 'Open CreativeVault on your Mac';
+/** The banner when saving cannot work yet: what is wrong, and the one next step that fixes it. */
+function hostWarning(code: string): HTMLElement {
+  const words = describeHostError({ code, message: '' });
+  const extensions =
+    code === 'other_copy'
+      ? h('button', { type: 'button', class: 'link', onclick: () => chrome.tabs.create({ url: 'chrome://extensions' }) }, 'Open Chrome extensions')
+      : null;
+  return h(
+    'div',
+    { class: 'banner', 'data-tone': 'warn', role: 'status', 'data-testid': 'host-warning' },
+    svg(icon('info', 20)),
+    h('div', { class: 'text' }, h('strong', {}, words.title), h('span', {}, words.detail), extensions ?? ''),
+  );
 }
 
 function renderCannotCapture(state: PopupState, shortcut: string | null) {
@@ -173,22 +183,7 @@ function renderReady(state: PopupState, shortcut: string | null) {
       h('button', { type: 'button', class: 'link', onclick: openLibrary }, 'Open library ↗'),
     ),
   );
-  if (!state.host.ok) {
-    app.insertBefore(
-      h(
-        'div',
-        { class: 'banner', 'data-tone': 'warn', role: 'status', 'data-testid': 'host-warning' },
-        svg(icon('info', 20)),
-        h(
-          'div',
-          { class: 'text' },
-          h('strong', {}, hostWarning(state.host.error.code)),
-          h('span', {}, 'You can pick things now. Saving needs the app, it writes to your library folder.'),
-        ),
-      ),
-      pick,
-    );
-  }
+  if (!state.host.ok) app.insertBefore(hostWarning(state.host.error.code), pick);
   pick.focus();
 }
 

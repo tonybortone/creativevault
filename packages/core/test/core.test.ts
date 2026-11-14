@@ -348,7 +348,7 @@ describe('messages', () => {
     expect(HOST_ERROR_CODES).toEqual(['library_missing', 'no_space', 'too_big', 'write_failed', 'trial_ended', 'bad_request']);
     expect(describeHostError({ code: 'library_missing', message: '' }).title).toBe('Finish setup in the CreativeVault app');
     expect(describeHostError({ code: 'bad_request', message: 'x' }).title).not.toBe(describeHostError({ code: 'other', message: 'x' }).title);
-    for (const code of [...HOST_ERROR_CODES, 'not_installed', 'not_allowed', 'disconnected', 'timeout', 'update_app', 'update_extension', 'other']) {
+    for (const code of [...HOST_ERROR_CODES, 'not_installed', 'not_allowed', 'other_copy', 'disconnected', 'timeout', 'update_app', 'update_extension', 'other']) {
       const words = describeHostError({ code, message: '' });
       expect(words.title.length).toBeGreaterThan(5);
       expect(words.detail.length).toBeGreaterThan(5);

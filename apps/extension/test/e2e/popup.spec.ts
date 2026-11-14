@@ -33,7 +33,7 @@ test.describe('popup', () => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     await expect(popup.getByTestId('status')).toHaveText('App not answering');
-    await expect(popup.getByTestId('host-warning')).toContainText('Open CreativeVault on your Mac');
+    await expect(popup.getByTestId('host-warning')).toContainText('Open CreativeVault on your Mac, then try again');
   });
 
   test('shows the Can’t capture state on pages Chrome keeps to itself', async ({ context, openPopup }) => {
@@ -53,7 +53,9 @@ test.describe('popup without the app', () => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     await expect(popup.getByTestId('status')).toHaveText('App not found');
-    await expect(popup.getByTestId('host-warning')).toContainText('Install the Mac app to save');
+    // Not installed and installed but never opened look the same to Chrome: opening the app comes first.
+    await expect(popup.getByTestId('host-warning')).toContainText('Open the CreativeVault app once');
+    await expect(popup.getByTestId('host-warning')).toContainText('Not installed yet? Install CreativeVault on your Mac first');
     await expect(popup.getByTestId('pick')).toBeEnabled();
   });
 
@@ -62,7 +64,7 @@ test.describe('popup without the app', () => {
     await startPicker(page);
     await page.locator('#hero h1').hover({ force: true });
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('cv-notice')).toContainText('CreativeVault app not found');
+    await expect(page.getByTestId('cv-notice')).toContainText('Open the CreativeVault app once');
   });
 });
 
@@ -88,8 +90,9 @@ test.describe('before setup chose a library', () => {
     rmSync(library, { recursive: true, force: true });
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
-    // ping answers even before a library is chosen.
-    await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
+    // ping answers before a library is chosen; the popup asks for the spaces too, so it already says so.
+    await expect(popup.getByTestId('status')).toHaveText('Setup not finished');
+    await expect(popup.getByTestId('host-warning')).toContainText('Finish setup in the CreativeVault app');
     await popup.close();
     await startPicker(page);
     await page.locator('#hero h1').hover({ force: true });
