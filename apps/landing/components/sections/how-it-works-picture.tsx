@@ -31,10 +31,13 @@ const SHORTCUT = "⌃ ⇧ C";
 
 type IconType = ComponentType<{ style?: CSSProperties; strokeWidth?: number; className?: string }>;
 
-/** The one click actions, as the popup lists them (apps/extension/src/popup/main.ts). */
+/**
+ * The one click actions, as the popup lists them (apps/extension/src/popup/main.ts). Motion is worded as 1.0
+ * works: it reads the timing and records no video (the popup still says "Record an animation and its timing").
+ */
 const ACTIONS: Array<{ title: string; text: string; Icon: IconType; tint: string }> = [
   { title: "Section", text: "A block of the page, with its code", Icon: PanelsTopLeft, tint: "bg-blue-tint text-blue-text" },
-  { title: "Motion", text: "Record an animation and its timing", Icon: Play, tint: "bg-purple-tint text-purple-text" },
+  { title: "Motion", text: "The timing of an animation", Icon: Play, tint: "bg-purple-tint text-purple-text" },
   { title: "Fonts", text: "Every font this page uses", Icon: Type, tint: "bg-indigo-tint text-indigo-text" },
   { title: "Colours", text: "The whole colour palette", Icon: Droplet, tint: "bg-pink-tint text-pink-text" },
   { title: "Images and icons", text: "Pictures and SVG icons on the page", Icon: ImageIcon, tint: "bg-green-tint text-green-text" },

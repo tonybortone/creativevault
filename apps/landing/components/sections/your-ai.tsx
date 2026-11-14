@@ -8,25 +8,30 @@ import { Reveal } from "@/components/motion/reveal";
 import { Swap } from "@/components/motion/swap";
 import { Favicon, type FaviconName } from "@/components/ui/favicon";
 import { Picture } from "@/components/ui/picture";
+import { ComingTag } from "@/components/ui/coming-tag";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
 import { cn } from "@/lib/cn";
+import { comingLabel, type FeatureId } from "@/lib/features";
 import { blur, duration, ease, springs, staggerDelay, staggers } from "@/lib/motion";
 import { useHoverFocusPause, useRotation } from "@/lib/use-rotation";
 
 /** Each step plays for 6 s (spec section 4). The bar's CSS animation is the timer, so pausing it pauses both. */
 const STEP_SECONDS = 6;
 
-const STEPS: Array<{ tab: string; sentence: string; picture: (paused: boolean) => ReactNode }> = [
+/** `feature` links a step to the feature status list: a step whose feature is not out yet wears a "Coming in" tag. */
+const STEPS: Array<{ tab: string; sentence: string; picture: (paused: boolean) => ReactNode; feature?: FeatureId }> = [
   {
     tab: "Copy for AI",
     sentence: "Click Copy for AI on any save. Paste it into any chat, code included.",
     picture: () => <CopyForAiPicture />,
+    feature: "copyForAi",
   },
   {
     tab: "Connect your AI",
     sentence: "Or connect Claude, ChatGPT, Gemini or Cursor once. They open your library by themselves.",
     picture: (paused) => <ConnectPicture paused={paused} />,
+    feature: "connectAi",
   },
   {
     tab: "Build in your style",
@@ -174,6 +179,7 @@ export function YourAi() {
                       )}
                     >
                       {s.tab}
+                      {s.feature && comingLabel(s.feature) ? <span className="sr-only">, {comingLabel(s.feature)}</span> : null}
                     </span>
                   </span>
                 </button>
@@ -236,7 +242,10 @@ export function YourAi() {
                 >
                   {current.picture(stagePaused || paused)}
                 </m.div>
-                <p className="type-lead max-w-[620px] text-pretty text-center text-fg-2">{current.sentence}</p>
+                <div className="flex flex-col items-center gap-3">
+                  <ComingTag feature={current.feature} />
+                  <p className="type-lead max-w-[620px] text-pretty text-center text-fg-2">{current.sentence}</p>
+                </div>
               </m.div>
             </AnimatePresence>
           </div>

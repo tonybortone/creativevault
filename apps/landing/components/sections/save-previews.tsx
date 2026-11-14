@@ -131,14 +131,14 @@ export function MotionPreview() {
               style={{ left: "86%", top: "24%" }}
             />
           </span>
-          {/* Recording while the take plays, then Saved. */}
+          {/* Reading the timing while the take plays, then Saved. 1.0 reads CSS timing, it records no video. */}
           <span className="absolute left-3 top-3 grid text-[12px] font-medium leading-4">
             <span
               data-demo-part="recording"
               className="col-start-1 row-start-1 flex items-center gap-1.5 rounded-full bg-purple-tint py-1 pl-2 pr-2.5 text-purple-text opacity-0"
             >
               <span className="size-1.5 rounded-full bg-purple" />
-              Recording
+              Reading timing
             </span>
             <span
               data-demo-part="saved"

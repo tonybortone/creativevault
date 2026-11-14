@@ -96,7 +96,7 @@ const CARDS: Array<{
   {
     kind: "animation",
     title: "Motion, with its timing",
-    body: "Record any animation. Duration, delay and easing come with it.",
+    body: "Reads the timing of CSS animations and transitions: duration, delay and easing.",
     preview: <MotionPreview />,
     span: "md:col-span-2",
     wide: true,
@@ -153,7 +153,7 @@ export function WhatYouCanSave() {
         lead={
           <>
             Point at anything on a page. It comes into your library
-            <br className="hidden md:block" /> with its code, its motion and the place you found it.
+            <br className="hidden md:block" /> with its code, its motion timing and the place you found it.
           </>
         }
       />

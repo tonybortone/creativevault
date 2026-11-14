@@ -13,7 +13,7 @@ import { duration, ease, reducedFade, springs, staggerDelay } from "@/lib/motion
 
 const POINTS: Array<{ tint: Tint; icon: ReactNode; title: string; body: string }> = [
   { tint: "blue", icon: <HardDrive size={20} strokeWidth={2} />, title: "A folder on your Mac", body: "Every save is a file in a folder you choose." },
-  { tint: "teal", icon: <Cloud size={20} strokeWidth={2} />, title: "Synced with iCloud", body: "Your library follows you to your other Macs." },
+  { tint: "teal", icon: <Cloud size={20} strokeWidth={2} />, title: "iCloud Drive, if you like", body: "Optional. Keep the folder there and Apple syncs it to your other Macs." },
   { tint: "orange", icon: <User size={20} strokeWidth={2} />, title: "No account", body: "Nothing to sign up for. Open it and save." },
   { tint: "green", icon: <Lock size={20} strokeWidth={2} />, title: "No cloud of ours", body: "We have no server for your saves, so we never see them." },
 ];
@@ -43,7 +43,7 @@ export function PrivateByDesign() {
               on your Mac.
             </>
           }
-          lead="No account and no cloud of ours. Your saves are files in a folder you own."
+          lead="We never receive your saves. No account, no analytics. Your library is a folder of files you own."
         />
         <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-center">
           <FolderWindow />
