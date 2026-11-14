@@ -23,6 +23,17 @@ public enum ULID {
         return String(chars)
     }
 
+    /// The moment an id was made, from its first 10 characters.
+    public static func date(of string: String) -> Date? {
+        guard isValid(string) else { return nil }
+        var ms: UInt64 = 0
+        for char in string.uppercased().prefix(10) {
+            guard let value = alphabet.firstIndex(of: char) else { return nil }
+            ms = ms << 5 | UInt64(value)
+        }
+        return Date(timeIntervalSince1970: Double(ms) / 1000)
+    }
+
     public static func isValid(_ string: String) -> Bool {
         string.count == 26 && string.uppercased().allSatisfy { alphabet.contains($0) }
     }

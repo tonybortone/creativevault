@@ -492,3 +492,20 @@ struct LibraryHygieneTests {
         #expect(throws: LibraryError.fileTooBig("huge.mov")) { try store.importFiles([big], into: "inspiration") }
     }
 }
+
+@Suite("Pending saves")
+struct PendingSaveTests {
+    @Test("title and date come from the folder name and its id")
+    func parse() throws {
+        let id = ULID.make(date: Date(timeIntervalSince1970: 1_794_600_000))
+        let save = PendingSave(folderURL: URL(fileURLWithPath: "/l/spaces/inspiration/2026-11-14-linear-hero-\(id)"), spaceFolder: "inspiration")
+        #expect(save.title == "Linear hero")
+        #expect(abs(save.createdAt.timeIntervalSince1970 - 1_794_600_000) < 1)
+        let second = PendingSave(folderURL: URL(fileURLWithPath: "/l/2026-11-14-linear-hero-\(id)-2"), spaceFolder: "inspiration")
+        #expect(second.title == "Linear hero")
+        let plain = PendingSave(folderURL: URL(fileURLWithPath: "/l/my-moodboard"), spaceFolder: "inspiration", fallbackDate: Sample.date)
+        #expect(plain.title == "My moodboard")
+        #expect(plain.createdAt == Sample.date)
+        #expect(ULID.date(of: "not an id") == nil)
+    }
+}

@@ -25,8 +25,11 @@ struct RootView: View {
         }
         .onChange(of: window) { _, window in
             resize(window, forLibrary: model.config.setupComplete)
+            focusClearer.attach(to: window)
         }
     }
+
+    @ViewState private var focusClearer = InitialFocusClearer()
 
     private func resize(_ window: NSWindow?, forLibrary: Bool) {
         guard let window else { return }
@@ -43,6 +46,34 @@ struct RootView: View {
         let fitted = NSSize(width: min(size.width, screen.width), height: min(size.height, screen.height))
         let origin = NSPoint(x: screen.midX - fitted.width / 2, y: screen.midY - fitted.height / 2)
         window.setFrame(NSRect(origin: origin, size: fitted), display: true, animate: window.isVisible)
+    }
+}
+
+/// Nothing has keyboard focus when the window first opens: AppKit would otherwise put it on
+/// the first control (the Search field) and draw a focus ring nobody asked for. Tab still
+/// starts from the first control. Runs once, the first time the window becomes key.
+@MainActor
+final class InitialFocusClearer {
+    private var observer: NSObjectProtocol?
+    private var done = false
+
+    func attach(to window: NSWindow?) {
+        guard let window, !done, observer == nil else { return }
+        if window.isKeyWindow {
+            clear(window)
+            return
+        }
+        observer = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.clear(window) }
+        }
+    }
+
+    private func clear(_ window: NSWindow) {
+        done = true
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        // After SwiftUI has placed its own first responder for this pass.
+        DispatchQueue.main.async { window.makeFirstResponder(nil) }
     }
 }
 

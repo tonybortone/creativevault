@@ -148,17 +148,29 @@ struct SetupView: View {
                     Label("Add to Chrome", systemImage: "puzzlepiece.extension")
                 }
                 .buttonStyle(PillButtonStyle(kind: .primary))
-                HStack(spacing: 8) {
-                    Image(systemName: extensionSeen ? "checkmark.circle" : "circle.dashed")
-                        .font(.system(size: 14))
-                        .accessibilityHidden(true)
-                    Text(extensionSeen ? "The extension is connected" : "Waiting for the extension…")
-                        .textStyle(.caption).fontWeight(.regular)
-                }
-                .foregroundStyle(extensionSeen ? Theme.textPrimary : Theme.textTertiary)
-                .accessibilityElement(children: .combine)
                 if let helperError = model.chromeHelperError {
-                    Text(helperError).textStyle(.caption).foregroundStyle(Theme.textPrimary)
+                    // The extension can never connect while this lasts, so no waiting line.
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 13))
+                            .accessibilityHidden(true)
+                        Text(helperError)
+                            .textStyle(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(Theme.accentRedText)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Error: \(helperError)")
+                } else {
+                    HStack(spacing: 8) {
+                        Image(systemName: extensionSeen ? "checkmark.circle" : "circle.dashed")
+                            .font(.system(size: 14))
+                            .accessibilityHidden(true)
+                        Text(extensionSeen ? "The extension is connected" : "Waiting for the extension…")
+                            .textStyle(.caption).fontWeight(.regular)
+                    }
+                    .foregroundStyle(extensionSeen ? Theme.textPrimary : Theme.textTertiary)
+                    .accessibilityElement(children: .combine)
                 }
             }
         }

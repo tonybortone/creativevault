@@ -143,13 +143,44 @@ public enum LibraryFilter: Hashable, Sendable {
     case website(String)
 }
 
-/// A save folder whose save.json has not arrived from iCloud yet.
+/// A save folder whose save.json has not arrived from iCloud yet. Only its folder name is
+/// known, so the title and date come from it: `2026-11-13-linear-hero-01JD8…` is
+/// "Linear hero", made when its id says.
 public struct PendingSave: Hashable, Sendable, Identifiable {
     public var folderURL: URL
     public var spaceFolder: String
     public var subfolder: String?
+    public var title: String
+    public var createdAt: Date
 
     public var id: String { folderURL.path }
+
+    public init(folderURL: URL, spaceFolder: String, subfolder: String? = nil, fallbackDate: Date = Date(timeIntervalSince1970: 0)) {
+        self.folderURL = folderURL
+        self.spaceFolder = spaceFolder
+        self.subfolder = subfolder
+        let parsed = Self.parse(folderURL.lastPathComponent)
+        title = parsed.title
+        createdAt = parsed.date ?? fallbackDate
+    }
+
+    /// Title and date from a save folder name: `<date>-<slug>-<id>`, maybe with `-2` added.
+    static func parse(_ name: String) -> (title: String, date: Date?) {
+        var parts = name.split(separator: "-").map(String.init)
+        if parts.count > 1, let last = parts.last, Int(last) != nil, last.count < 4 { parts.removeLast() }
+        var date: Date?
+        if let id = parts.last, (10...26).contains(id.count), id.allSatisfy({ $0.isLetter || $0.isNumber }), parts.count >= 5 {
+            date = ULID.date(of: id)
+            parts.removeLast()
+        }
+        if parts.count >= 3, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]), parts[0].count == 4 {
+            if date == nil { date = DateComponents(calendar: Calendar(identifier: .gregorian), year: year, month: month, day: day).date }
+            parts.removeFirst(3)
+        }
+        let words = parts.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        guard let first = words.first else { return ("A save", date) }
+        return (first.uppercased() + words.dropFirst(), date)
+    }
 }
 
 public struct LibraryProblem: Hashable, Sendable {

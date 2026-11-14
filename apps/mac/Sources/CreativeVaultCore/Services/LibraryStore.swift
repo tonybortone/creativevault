@@ -168,7 +168,7 @@ public final class LibraryStore: @unchecked Sendable {
                         count += 1
                     }
                 } else if isPendingSave(child) {
-                    pending.append(PendingSave(folderURL: child, spaceFolder: folder, subfolder: nil))
+                    pending.append(PendingSave(folderURL: child, spaceFolder: folder, fallbackDate: creationDate(of: child)))
                 } else {
                     var inner = 0
                     for grandchild in directories(in: child) {
@@ -178,7 +178,7 @@ public final class LibraryStore: @unchecked Sendable {
                                 inner += 1
                             }
                         } else if isPendingSave(grandchild) {
-                            pending.append(PendingSave(folderURL: grandchild, spaceFolder: folder, subfolder: child.lastPathComponent))
+                            pending.append(PendingSave(folderURL: grandchild, spaceFolder: folder, subfolder: child.lastPathComponent, fallbackDate: creationDate(of: grandchild)))
                         }
                     }
                     folders.append(SpaceFolder(name: child.lastPathComponent, saveCount: inner))

@@ -8,6 +8,10 @@ struct LibraryPage: View {
 
     private var allItems: [SavedItem] { model.items(for: filter) }
     private var items: [SavedItem] { allItems.filter { model.kindFilter.matches($0.kind) } }
+    /// Saves still arriving from iCloud on this page. Their kind is not known yet, so a
+    /// kinds filter other than All hides them.
+    private var allPending: [PendingSave] { model.snapshot.pending(in: filter) }
+    private var pending: [PendingSave] { model.kindFilter == .all ? allPending : [] }
 
     private var space: Space? {
         switch filter {
@@ -22,7 +26,7 @@ struct LibraryPage: View {
                 ViewModeSwitch()
                 CaptureButton()
             }
-            if case .space = filter, let space, allItems.isEmpty, space.folders.isEmpty {
+            if case .space = filter, let space, allItems.isEmpty, allPending.isEmpty, space.folders.isEmpty {
                 EmptySpaceView(space: space)
             } else {
                 ScrollView {
@@ -33,23 +37,17 @@ struct LibraryPage: View {
                             FoldersSection(space: space)
                             SectionLabel(title: "Saves")
                         }
-                        let pending = model.snapshot.pending(in: filter)
-                        if !pending.isEmpty {
-                            DownloadingGrid(pending: pending)
-                        }
-                        if filter == .all && model.snapshot.items.isEmpty {
-                            if pending.isEmpty {
-                                NothingSavedYet()
-                                    .padding(.top, 60)
-                            }
+                        if filter == .all && model.snapshot.items.isEmpty && allPending.isEmpty {
+                            NothingSavedYet()
+                                .padding(.top, 60)
                         } else {
                             KindsFilterBar(items: allItems)
-                            if items.isEmpty {
-                                NoMatchesView(filter: filter, hasAny: !allItems.isEmpty)
+                            if items.isEmpty && pending.isEmpty {
+                                NoMatchesView(filter: filter, hasAny: !allItems.isEmpty || !allPending.isEmpty)
                             } else {
                                 switch model.viewMode {
-                                case .grid: SaveGrid(items: items)
-                                case .list: SaveList(items: items)
+                                case .grid: SaveGrid(items: items, pending: pending)
+                                case .list: SaveList(items: items, pending: pending)
                                 case .stack: SaveStacks(items: items)
                                 }
                             }

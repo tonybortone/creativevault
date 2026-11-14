@@ -5,14 +5,50 @@ import SwiftUI
 
 struct SaveGrid: View {
     let items: [SavedItem]
+    /// Saves still arriving from iCloud, placed by date among the others.
+    var pending: [PendingSave] = []
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 420), spacing: 30, alignment: .top)], alignment: .leading, spacing: 28) {
-            ForEach(items) { item in
-                SaveCard(item: item)
+            ForEach(LibraryEntry.merge(items, pending)) { entry in
+                switch entry {
+                case .save(let item): SaveCard(item: item)
+                case .pending(let save): DownloadingCard(save: save)
+                }
             }
         }
     }
+}
+
+/// A save, or a save still arriving from iCloud, in one list sorted newest first.
+enum LibraryEntry: Identifiable {
+    case save(SavedItem)
+    case pending(PendingSave)
+
+    var id: String {
+        switch self {
+        case .save(let item): "save-\(item.id)"
+        case .pending(let save): "pending-\(save.id)"
+        }
+    }
+
+    var date: Date {
+        switch self {
+        case .save(let item): item.createdAt
+        case .pending(let save): save.createdAt
+        }
+    }
+
+    static func merge(_ items: [SavedItem], _ pending: [PendingSave]) -> [LibraryEntry] {
+        guard !pending.isEmpty else { return items.map(LibraryEntry.save) }
+        return (items.map(LibraryEntry.save) + pending.map(LibraryEntry.pending)).sorted { $0.date > $1.date }
+    }
+}
+
+/// True only while focus arrived from the keyboard (Tab), not from a click or from code,
+/// so hover actions never show on their own (CLAUDE.md: hover actions also on focus).
+func isKeyboardFocusChange() -> Bool {
+    NSApp.currentEvent?.type == .keyDown
 }
 
 /// A save in the grid. Hover (or keyboard focus) lifts it and shows Copy for AI and ….
@@ -21,11 +57,12 @@ struct SaveCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: SavedItem
     @ViewState private var hovering = false
+    @ViewState private var keyboardFocus = false
     @FocusState private var focus: Part?
 
     enum Part { case card, copy, more }
 
-    private var active: Bool { hovering || focus != nil }
+    private var active: Bool { hovering || keyboardFocus }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -82,6 +119,7 @@ struct SaveCard: View {
             .accessibilityHidden(true)
         }
         .onHover { hovering = $0 }
+        .onChange(of: focus) { _, part in keyboardFocus = part != nil && (keyboardFocus || isKeyboardFocusChange()) }
         .animation(Motion.animation(reduceMotion), value: active)
         .contextMenu { ItemMenuItems(item: item) }
         .onDeleteCommand { model.requestDelete(item) }
@@ -111,6 +149,7 @@ struct SaveCard: View {
 
 struct SaveList: View {
     let items: [SavedItem]
+    var pending: [PendingSave] = []
 
     var body: some View {
         VStack(spacing: 2) {
@@ -126,8 +165,11 @@ struct SaveList: View {
             .padding(.bottom, 8)
             .accessibilityHidden(true)
             LazyVStack(spacing: 2) {
-                ForEach(items) { item in
-                    SaveRow(item: item)
+                ForEach(LibraryEntry.merge(items, pending)) { entry in
+                    switch entry {
+                    case .save(let item): SaveRow(item: item)
+                    case .pending(let save): DownloadingRow(save: save)
+                    }
                 }
             }
         }
@@ -138,7 +180,10 @@ struct SaveRow: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
     @ViewState private var hovering = false
+    @ViewState private var keyboardFocus = false
     @FocusState private var focused: Bool
+
+    private var active: Bool { hovering || keyboardFocus }
 
     var body: some View {
         HStack(spacing: 16) {
@@ -171,13 +216,14 @@ struct SaveRow: View {
             .buttonStyle(.plain)
             .focused($focused)
             .accessibilityLabel("\(item.title), \(item.kind.displayName) from \(item.domain), saved \(Formatting.spokenAge(item.createdAt))\(item.save.starred ? ", starred" : "")")
-            MoreMenuButton(item: item, floating: false, highlighted: hovering || focused)
+            MoreMenuButton(item: item, floating: false, highlighted: active)
                 .frame(width: 28)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(hovering || focused ? Theme.surfaceRaised : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
+        .background(active ? Theme.surfaceRaised : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
         .onHover { hovering = $0 }
+        .onChange(of: focused) { _, isFocused in keyboardFocus = isFocused && isKeyboardFocusChange() }
         .contextMenu { ItemMenuItems(item: item) }
         .onDeleteCommand { model.requestDelete(item) }
         .draggable(item.folderURL)
@@ -314,20 +360,8 @@ struct MoreMenuButton: View {
 
 // MARK: Downloading
 
-/// Saves whose folder came from iCloud before their save.json: a plain card each, until the
-/// save is complete and takes its place.
-struct DownloadingGrid: View {
-    let pending: [PendingSave]
-
-    var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 420), spacing: 30, alignment: .top)], alignment: .leading, spacing: 28) {
-            ForEach(pending) { save in
-                DownloadingCard(save: save)
-            }
-        }
-    }
-}
-
+/// A save whose folder came from iCloud before its save.json. Only the folder name is known,
+/// so it shows the title from it, until the save is complete and takes its place.
 struct DownloadingCard: View {
     let save: PendingSave
 
@@ -347,18 +381,44 @@ struct DownloadingCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
             VStack(alignment: .leading, spacing: 4) {
-                Text("Downloading from iCloud")
+                Text(save.title)
                     .textStyle(.label)
                     .foregroundStyle(Theme.textPrimary)
-                Text(save.folderURL.lastPathComponent)
+                    .lineLimit(1)
+                Text("Downloading from iCloud")
                     .textStyle(.caption)
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
-                    .truncationMode(.middle)
             }
             .padding(.horizontal, 2)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("A save is downloading from iCloud")
+        .accessibilityLabel("\(save.title), downloading from iCloud")
+    }
+}
+
+struct DownloadingRow: View {
+    let save: PendingSave
+
+    var body: some View {
+        HStack(spacing: 16) {
+            HStack(spacing: 14) {
+                ProgressView().controlSize(.small)
+                    .frame(width: 64, height: 40)
+                    .background(Theme.surfaceCard)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineHairline))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(save.title).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                    Text("Downloading from iCloud").textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(width: 130 + 84 + 28 + 32, height: 1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(save.title), downloading from iCloud")
     }
 }
