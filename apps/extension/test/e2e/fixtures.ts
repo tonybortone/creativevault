@@ -154,9 +154,15 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
     const context = await chromium.launchPersistentContext(profile, {
       channel: 'chromium',
       headless: !process.env.HEADED,
-      viewport: { width: 1280, height: 800 },
-      deviceScaleFactor: 2,
-      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+      // A real window instead of viewport emulation: captureVisibleTab reads
+      // the window surface, which emulation does not resize.
+      viewport: null,
+      args: [
+        `--disable-extensions-except=${extensionPath}`,
+        `--load-extension=${extensionPath}`,
+        '--window-size=1280,800',
+        '--force-device-scale-factor=2',
+      ],
     });
     await use(context);
     await context.close();

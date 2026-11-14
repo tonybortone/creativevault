@@ -35,6 +35,11 @@ export class CaptureBar {
           onclick: (e: Event) => {
             if (!e.isTrusted) return;
             this.onChoose(item.id);
+            // A mouse click on a pick mode hands the keys back to the page, so
+            // ↑ ↓ and Enter pick right away. Enter or Space on the bar keeps
+            // focus here. Fonts, Colours and Page open their own focused UI.
+            const pickMode = item.id === 'section' || item.id === 'motion' || item.id === 'image' || item.id === 'icon';
+            if (pickMode && (e as MouseEvent).detail > 0) this.onLeave();
           },
         },
         item.label,

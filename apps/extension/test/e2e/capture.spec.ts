@@ -1,0 +1,268 @@
+// The capture flows on a real page, end to end: pick, Save to, native
+// messaging to the mock host, and what lands in the library folder.
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { test, expect, pngSize, readLibrary, validateSchema } from './fixtures';
+
+/** Chooses a space in the open Save to picker by typing, like a keyboard user. */
+async function saveTo(page: Page, name: string) {
+  const picker = page.getByTestId('cv-space-picker');
+  await expect(picker.getByRole('option').first()).toBeVisible();
+  await page.keyboard.type(name.slice(0, 4));
+  await expect(picker.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+}
+
+async function waitSaved(page: Page) {
+  const card = page.getByTestId('cv-progress');
+  await expect(card).toHaveAttribute('data-state', 'saved');
+  return card;
+}
+
+function expectValid(save: object) {
+  const ok = validateSchema(save);
+  expect(validateSchema.errors ?? [], 'save.json follows schema/save.schema.json').toEqual([]);
+  expect(ok).toBe(true);
+}
+
+test.describe('capture', () => {
+  test.beforeEach(async ({ page, server }) => {
+    await page.goto(`${server.origin}/landing.html`);
+  });
+
+  test('picks a section with the mouse and keys, and saves its code and screenshot', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.locator('#hero h1').hover();
+    const label = page.getByTestId('cv-label');
+    await expect(label).toContainText('Section ·');
+    // ↑ goes to the parent: the whole hero.
+    await page.keyboard.press('ArrowUp');
+    const hero = await page.locator('#hero').boundingBox();
+    await expect(label).toContainText(`${Math.round(hero!.width)} × ${Math.round(hero!.height)}`);
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    const card = await waitSaved(page);
+    await expect(card).toContainText('to Inspiration');
+    // The overlay goes away after the save.
+    await expect(page.locator('[data-creativevault]')).toHaveCount(0, { timeout: 5000 });
+
+    const [item, ...rest] = readLibrary(library);
+    expect(rest).toEqual([]);
+    expect(item!.dir).toContain(join('spaces', 'inspiration'));
+    expect(item!.files).toEqual(['code/index.html', 'code/styles.css', 'preview.webp', 'save.json', 'screenshot.png']);
+    const save = item!.save;
+    expectValid(save);
+    expect(save).toMatchObject({
+      kind: 'section',
+      title: 'Hero: Plan and build products',
+      space: 'inspiration',
+      source: { domain: '127.0.0.1', pageTitle: 'Northwind, plan and build products' },
+      files: { screenshot: 'screenshot.png', preview: 'preview.webp', html: 'code/index.html', css: 'code/styles.css' },
+      box: { width: Math.round(hero!.width), height: Math.round(hero!.height) },
+    });
+    expect(save.fonts.map((f: { family: string }) => f.family)).toEqual(expect.arrayContaining(['Georgia', 'Inter']));
+    expect(save.colours.map((c: { hex: string }) => c.hex)).toEqual(expect.arrayContaining(['#5E6AD2']));
+
+    // Screenshot: the hero at 2x, cropped exactly.
+    const png = pngSize(join(item!.dir, 'screenshot.png'));
+    expect(Math.abs(png.width - Math.round(hero!.width * 2))).toBeLessThanOrEqual(2);
+    expect(Math.abs(png.height - Math.round(hero!.height * 2))).toBeLessThanOrEqual(2);
+    expect(readFileSync(join(item!.dir, 'preview.webp')).subarray(8, 12).toString()).toBe('WEBP');
+
+    const html = readFileSync(join(item!.dir, 'code/index.html'), 'utf8');
+    expect(html).toContain('<h1>Plan and build products</h1>');
+    expect(html).toContain('<html lang="en" data-theme="light">');
+    expect(html).not.toMatch(/<script|onclick|secret-token|csrf/);
+
+    const css = readFileSync(join(item!.dir, 'code/styles.css'), 'utf8');
+    expect(css).toContain('.hero h1');
+    expect(css).toMatch(/\.cta:hover/);
+    expect(css).toContain('@keyframes float');
+    expect(css).toContain('--brand');
+    expect(css).toContain('@media (max-width: 720px)');
+    expect(css).not.toContain('.unused-banner');
+    expect(css).not.toContain('.footer');
+  });
+
+  test('Escape stops picking and leaves the page as it was', async ({ page, startPicker }) => {
+    await startPicker(page);
+    await page.locator('#hero h1').hover();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-creativevault]')).toHaveCount(0);
+    // Clicks reach the page again.
+    await page.evaluate(() => document.getElementById('cta')!.addEventListener('click', (e) => e.preventDefault()));
+    await page.locator('#cta').click();
+  });
+
+  test('clicks while picking never reach the page', async ({ page, startPicker }) => {
+    await page.evaluate(() => {
+      (window as unknown as { clicks: number }).clicks = 0;
+      document.addEventListener('click', () => (window as unknown as { clicks: number }).clicks++);
+    });
+    await startPicker(page);
+    await page.locator('.card').first().click();
+    await expect(page.getByTestId('cv-space-picker')).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { clicks: number }).clicks)).toBe(0);
+    expect(page.url()).toContain('/landing.html');
+  });
+
+  test('saves a hover animation with its timing', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await page.locator('#cta').hover();
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    expectValid(item!.save);
+    expect(item!.save.kind).toBe('motion');
+    expect(item!.save.motion).toMatchObject({
+      duration: 240,
+      easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+      trigger: 'hover',
+      properties: expect.arrayContaining(['transform', 'box-shadow']),
+    });
+  });
+
+  test('saves an image and an SVG icon', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.keyboard.press('3'); // Image
+    await page.locator('#photo').hover();
+    await expect(page.getByTestId('cv-label')).toContainText('Image · 480 × 320');
+    await page.locator('#photo').click();
+    await saveTo(page, 'Brand moodboard');
+    await waitSaved(page);
+
+    await page.waitForTimeout(1600);
+    await startPicker(page);
+    await page.keyboard.press('4'); // Icon
+    await page.locator('#icon-bolt').hover();
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Brand moodboard');
+    await waitSaved(page);
+
+    const [image, icon] = readLibrary(library);
+    expectValid(image!.save);
+    expectValid(icon!.save);
+    expect(image!.save).toMatchObject({ kind: 'image', title: 'Mountain lake at dawn', space: 'brand-moodboard', box: { width: 480, height: 320 } });
+    expect(pngSize(join(image!.dir, 'screenshot.png'))).toEqual({ width: 960, height: 640 });
+    expect(readFileSync(join(image!.dir, 'code/index.html'), 'utf8')).toMatch(/<img[^>]+src="http:\/\/127\.0\.0\.1:\d+\/images\/mountain\.svg"/);
+    expect(icon!.save).toMatchObject({ kind: 'icon', box: { width: 24, height: 24 } });
+    expect(readFileSync(join(icon!.dir, 'code/index.html'), 'utf8')).toMatch(/^<svg[^>]*class="icon"/);
+  });
+
+  test('stitches a part taller than the window', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.locator('#tall h2').hover();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Landing pages');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    const box = await page.locator('#tall').boundingBox();
+    const png = pngSize(join(item!.dir, 'screenshot.png'));
+    // 2600 px is more than three windows, so this took several captures.
+    expect(Math.abs(png.height - Math.round(box!.height * 2))).toBeLessThanOrEqual(4);
+    expect(Math.abs(png.width - Math.round(box!.width * 2))).toBeLessThanOrEqual(4);
+    expect(item!.save.box.height).toBe(Math.round(box!.height));
+  });
+
+  test('saves the fonts and colours found on the page', async ({ page, server, openPopup, library }) => {
+    const popup = await openPopup(page);
+    const closed = popup.waitForEvent('close');
+    await popup.locator('[data-action="fonts"]').click();
+    await closed;
+    await page.bringToFront();
+    const panel = page.getByTestId('cv-found');
+    await expect(panel).toContainText('Found on 127.0.0.1');
+    const save = page.getByTestId('cv-found-save');
+    await expect(save).toBeEnabled();
+    await expect(save).toHaveText(/^Save \d+ fonts? and \d+ colours?$/);
+    // Turn off the first font with the keyboard.
+    await panel.locator('.cv-font-row').first().focus();
+    await page.keyboard.press('Space');
+    await expect(panel.locator('.cv-font-row').first()).toHaveAttribute('aria-checked', 'false');
+    await save.click();
+    await waitSaved(page);
+
+    const items = readLibrary(library);
+    expect(items.map((i) => i.save.kind).sort()).toEqual(['colours', 'font']);
+    for (const i of items) {
+      expectValid(i.save);
+      expect(i.files).toEqual(['save.json']);
+    }
+    const fonts = items.find((i) => i.save.kind === 'font')!.save;
+    expect(fonts.title).toBe('Fonts from 127.0.0.1');
+    const colours = items.find((i) => i.save.kind === 'colours')!.save;
+    expect(colours.colours.map((c: { hex: string }) => c.hex)).toEqual(expect.arrayContaining(['#FFFFFF', '#5E6AD2']));
+    expect(server.origin).toContain('127.0.0.1');
+  });
+
+  test('saves the link and the whole page from the popup', async ({ page, openPopup, library }) => {
+    for (const action of ['link', 'page']) {
+      const popup = await openPopup(page);
+      const closed = popup.waitForEvent('close');
+      await popup.locator(`[data-action="${action}"]`).click();
+      await closed;
+      await page.bringToFront();
+      await saveTo(page, 'Landing pages');
+      await waitSaved(page);
+      await expect(page.locator('[data-creativevault]')).toHaveCount(0, { timeout: 5000 });
+    }
+    const [link, whole] = readLibrary(library);
+    expectValid(link!.save);
+    expectValid(whole!.save);
+    expect(link!.save).toMatchObject({ kind: 'link', title: 'Northwind, plan and build products', files: { preview: 'preview.webp' } });
+    expect(link!.files).toEqual(['preview.webp', 'save.json']);
+    expect(whole!.save.kind).toBe('page');
+    const html = readFileSync(join(whole!.dir, 'code/index.html'), 'utf8');
+    expect(html).toMatch(/^<!doctype html>\n<html/);
+    expect(html).toContain('<link rel="stylesheet" href="styles.css">');
+    expect(html).not.toMatch(/<script|data-creativevault|secret-token|hidden-secret|person@example\.com/);
+    const png = pngSize(join(whole!.dir, 'screenshot.png'));
+    expect(png.height).toBeGreaterThan(png.width);
+  });
+
+  test('shows why a save failed and saves on Try again', async ({ page, startPicker, failSaves, library }) => {
+    failSaves('write_failed');
+    await startPicker(page);
+    await page.locator('#hero h1').hover();
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    const card = page.getByTestId('cv-progress');
+    await expect(card).toHaveAttribute('data-state', 'error');
+    await expect(card).toContainText('Could not write to your library');
+    expect(readLibrary(library)).toEqual([]);
+    failSaves(null);
+    await card.getByRole('button', { name: 'Try again' }).click();
+    await waitSaved(page);
+    expect(readLibrary(library)).toHaveLength(1);
+  });
+
+  test('offers no Try again when the free saves are used', async ({ page, startPicker, failSaves }) => {
+    failSaves('trial_ended');
+    await startPicker(page);
+    await page.locator('#hero h1').hover();
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    const card = page.getByTestId('cv-progress');
+    await expect(card).toContainText('Your 20 free saves are used');
+    await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  });
+
+  test('reads computed styles when the page CSS is on another origin', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/cross-origin.html`);
+    await startPicker(page);
+    await page.locator('#hero h1').hover();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    const css = readFileSync(join(item!.dir, 'code/styles.css'), 'utf8');
+    expect(css).toMatch(/mode: computed|computed/i);
+    expect(css).toMatch(/font-size: 56px/);
+  });
+});
