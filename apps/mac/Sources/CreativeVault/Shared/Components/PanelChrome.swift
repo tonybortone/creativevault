@@ -19,7 +19,7 @@ struct PanelToolbar<Trailing: View>: View {
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 12)
-            HStack(spacing: 10) { trailing }
+            HStack(spacing: 12) { trailing }
         }
         .padding(.horizontal, 20)
         .frame(height: 60)
@@ -40,7 +40,7 @@ struct PageHeading<Accessory: View>: View {
 
     var body: some View {
         HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(title)
                     .textStyle(.title)
                     .foregroundStyle(Theme.textPrimary)

@@ -50,7 +50,7 @@ struct DeleteSaveDialog: View {
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 20)
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Spacer()
                 Button("Cancel") { withCVAnimation { model.dialog = nil } }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
@@ -83,7 +83,7 @@ struct DeleteAllDialog: View {
                 .textStyle(.labelRegular).foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 20)
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Spacer()
                 Button("Cancel") { withCVAnimation { model.dialog = nil } }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
@@ -117,7 +117,7 @@ struct SpaceNameDialog: View {
                 .focused($focus)
                 .onSubmit(submit)
                 .padding(.bottom, 20)
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Spacer()
                 Button("Cancel") { withCVAnimation { model.dialog = nil } }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
@@ -155,7 +155,7 @@ struct CVTextField: View {
             .textFieldStyle(.plain)
             .font(.system(size: large ? 17 : 15))
             .foregroundStyle(Theme.textPrimary)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .frame(height: large ? 52 : 40)
             .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: Radius.control))
             .overlay(

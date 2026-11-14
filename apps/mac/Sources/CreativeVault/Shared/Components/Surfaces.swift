@@ -34,7 +34,7 @@ struct Banner: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(tones.text)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary)
                 Text(message).textStyle(.caption).foregroundStyle(Theme.textSecondary)
             }
@@ -62,7 +62,7 @@ struct SettingsCard<Content: View>: View {
         VStack(spacing: 0) {
             content
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 16)
         .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
     }
 }
@@ -77,7 +77,7 @@ struct SettingsRow<Trailing: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(title).textStyle(.labelRegular).foregroundStyle(titleColor)
                     if let subtitle {
                         Text(subtitle).textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)

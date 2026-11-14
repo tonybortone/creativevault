@@ -30,7 +30,7 @@ struct LibraryPage: View {
                 EmptySpaceView(space: space)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 24) {
                         heading
                         notices
                         if case .space = filter, let space, !space.folders.isEmpty {
@@ -54,7 +54,7 @@ struct LibraryPage: View {
                         }
                     }
                     .padding(.horizontal, 32)
-                    .padding(.top, 6)
+                    .padding(.top, 8)
                     .padding(.bottom, 32)
                 }
                 .scrollIndicators(.automatic)
@@ -178,7 +178,7 @@ private struct FoldersSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionLabel(title: "Folders")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 14)], alignment: .leading, spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 16)], alignment: .leading, spacing: 16) {
                 ForEach(space.folders) { folder in
                     FolderCard(space: space, folder: folder)
                 }
@@ -199,13 +199,13 @@ private struct FolderCard: View {
         } label: {
             HStack(spacing: 12) {
                 FolderIcon(colour: space.colour, size: 22)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(folder.displayName).textStyle(.label).foregroundStyle(Theme.textPrimary)
                     Text(Formatting.saves(folder.saveCount)).textStyle(.caption).foregroundStyle(Theme.textTertiary)
                 }
                 Spacer()
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .background(hovering ? Theme.surfaceControl : Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
             .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
@@ -224,7 +224,7 @@ private struct NoMatchesView: View {
     let hasAny: Bool
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Text(hasAny ? "No \(model.kindFilter.title.lowercased()) here" : emptyTitle)
                 .textStyle(.headline)
                 .foregroundStyle(Theme.textPrimary)
@@ -237,7 +237,7 @@ private struct NoMatchesView: View {
                 Button("Show all") { withCVAnimation { model.kindFilter = .all } }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
             } else if filter == .all {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Button { model.startCapture() } label: { Label("Capture from a website", systemImage: "scope") }
                         .buttonStyle(PillButtonStyle(kind: .primary))
                     Button { model.importWithPanel() } label: { Label("Import files", systemImage: "square.and.arrow.down") }

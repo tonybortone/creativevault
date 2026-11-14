@@ -104,16 +104,96 @@ extension View {
 }
 
 /// Springs at stiffness 300, damping 30. Reduced motion swaps travel for a 120 ms fade.
+/// Every animation in the app comes from here.
 enum Motion {
     static let spring = Animation.interpolatingSpring(mass: 1, stiffness: 300, damping: 30)
     static let fade = Animation.easeOut(duration: 0.12)
 
+    /// Set by `--reduce-motion`, so the reduced path can be checked without changing macOS.
+    nonisolated(unsafe) static var forcedReduce = false
+
+    /// Reduce motion from macOS, or forced for testing.
+    static var reduceMotion: Bool { forcedReduce || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
     static func animation(_ reduceMotion: Bool) -> Animation { reduceMotion ? fade : spring }
+
+    /// How a new save arrives in the grid: a small spring up from 92 percent, or a fade.
+    static func arrival(_ reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .scale(scale: 0.92).combined(with: .opacity)
+    }
 }
 
 /// Animates with the app spring, or a short fade when Reduce motion is on.
-func withCVAnimation<Result>(_ reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, _ body: () throws -> Result) rethrows -> Result {
+func withCVAnimation<Result>(_ reduceMotion: Bool = Motion.reduceMotion, _ body: () throws -> Result) rethrows -> Result {
     try withAnimation(Motion.animation(reduceMotion), body)
+}
+
+private struct CVReduceMotionKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct HeroNamespaceKey: EnvironmentKey {
+    static let defaultValue: Namespace.ID? = nil
+}
+
+private struct SidebarNamespaceKey: EnvironmentKey {
+    static let defaultValue: Namespace.ID? = nil
+}
+
+extension EnvironmentValues {
+    /// Reduce motion as the app applies it: macOS, or `--reduce-motion`. Set once at the root.
+    var cvReduceMotion: Bool {
+        get { self[CVReduceMotionKey.self] }
+        set { self[CVReduceMotionKey.self] = newValue }
+    }
+
+    /// Shared by a save's card and its detail view, so opening grows from the card.
+    var heroNamespace: Namespace.ID? {
+        get { self[HeroNamespaceKey.self] }
+        set { self[HeroNamespaceKey.self] = newValue }
+    }
+
+    /// Shared by the sidebar rows, so the selection slides from row to row.
+    var sidebarNamespace: Namespace.ID? {
+        get { self[SidebarNamespaceKey.self] }
+        set { self[SidebarNamespaceKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Links a save's card and its detail view for the open and close animation.
+    func heroGeometry(_ id: String) -> some View {
+        modifier(HeroGeometryModifier(id: id))
+    }
+
+    /// The sidebar's selected row background, which slides between rows.
+    func sidebarSelectionGeometry() -> some View {
+        modifier(SidebarSelectionModifier())
+    }
+}
+
+private struct HeroGeometryModifier: ViewModifier {
+    @Environment(\.heroNamespace) private var namespace
+    @Environment(\.cvReduceMotion) private var reduceMotion
+    let id: String
+    func body(content: Content) -> some View {
+        if let namespace, !reduceMotion {
+            content.matchedGeometryEffect(id: "hero-\(id)", in: namespace)
+        } else {
+            content
+        }
+    }
+}
+
+private struct SidebarSelectionModifier: ViewModifier {
+    @Environment(\.sidebarNamespace) private var namespace
+    func body(content: Content) -> some View {
+        if let namespace {
+            content.matchedGeometryEffect(id: "sidebar-selection", in: namespace)
+        } else {
+            content
+        }
+    }
 }
 
 extension View {
@@ -128,7 +208,7 @@ extension View {
 }
 
 private struct CVAnimationModifier<V: Equatable>: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let value: V
     func body(content: Content) -> some View {
         content.animation(Motion.animation(reduceMotion), value: value)
@@ -136,7 +216,7 @@ private struct CVAnimationModifier<V: Equatable>: ViewModifier {
 }
 
 private struct CVTransitionModifier: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let edge: Edge
     func body(content: Content) -> some View {
         content.transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: edge)).combined(with: .scale(scale: 0.98)))

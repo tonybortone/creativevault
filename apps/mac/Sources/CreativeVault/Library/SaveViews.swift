@@ -4,16 +4,17 @@ import SwiftUI
 // MARK: Grid
 
 struct SaveGrid: View {
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let items: [SavedItem]
     /// Saves still arriving from iCloud, placed by date among the others.
     var pending: [PendingSave] = []
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 420), spacing: 30, alignment: .top)], alignment: .leading, spacing: 28) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 420), spacing: 32, alignment: .top)], alignment: .leading, spacing: 28) {
             ForEach(LibraryEntry.merge(items, pending)) { entry in
                 switch entry {
-                case .save(let item): SaveCard(item: item)
-                case .pending(let save): DownloadingCard(save: save)
+                case .save(let item): SaveCard(item: item).transition(Motion.arrival(reduceMotion))
+                case .pending(let save): DownloadingCard(save: save).transition(Motion.arrival(reduceMotion))
                 }
             }
         }
@@ -56,7 +57,7 @@ func isKeyboardFocusChange() -> Bool {
 /// keyboard focus lifts it and shows Star, Copy for AI and ….
 struct SaveCard: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let item: SavedItem
     @ViewState private var hovering = false
     @ViewState private var keyboardFocus = false
@@ -67,7 +68,7 @@ struct SaveCard: View {
     private var active: Bool { hovering || keyboardFocus }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             ZStack(alignment: .topTrailing) {
                 Button { model.open(item) } label: {
                     card
@@ -78,7 +79,7 @@ struct SaveCard: View {
                 .accessibilityHint("Opens the save")
 
                 // Always in the keyboard order, shown on hover or keyboard focus.
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     IconButton(symbol: item.save.starred ? "star.fill" : "star", label: item.save.starred ? "Unstar" : "Star", size: 28, bordered: false, floating: true, tint: item.save.starred ? Theme.accentYellowText : Theme.textPrimary) {
                         model.toggleStar(item)
                     }
@@ -87,9 +88,9 @@ struct SaveCard: View {
                         Label("Copy for AI", systemImage: "chevron.left.forwardslash.chevron.right")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Theme.textPrimary)
-                            .padding(.leading, 10)
+                            .padding(.leading, 12)
                             .padding(.trailing, 12)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 8)
                             .background(Theme.surfacePage, in: Capsule())
                             .floatShadow()
                     }
@@ -98,7 +99,7 @@ struct SaveCard: View {
                     MoreMenuButton(item: item, floating: true)
                         .focused($focus, equals: .more)
                 }
-                .padding(10)
+                .padding(12)
                 .opacity(active ? 1 : 0)
                 .allowsHitTesting(active)
             }
@@ -117,7 +118,7 @@ struct SaveCard: View {
                     .font(CVFonts.mono(size: 12))
                     .foregroundStyle(Theme.textTertiary)
             }
-            .padding(.horizontal, 2)
+            .padding(.horizontal, 4)
             .accessibilityHidden(true)
         }
         .onHover { hovering = $0 }
@@ -130,6 +131,7 @@ struct SaveCard: View {
 
     private var card: some View {
         SaveArtboard(item: item, playing: active && !reduceMotion)
+            .scaleEffect(active && !reduceMotion ? 1.02 : 1)
             .overlay(alignment: .bottom) { CardBottomRow(item: item) }
         .aspectRatio(4.0 / 3.0, contentMode: .fit)
         .background(Theme.surfaceCard)
@@ -139,6 +141,7 @@ struct SaveCard: View {
         .offset(y: active && !reduceMotion ? -2 : 0)
         .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
         .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
+        .heroGeometry(item.id)
     }
 
     private var accessibilityLabel: String {
@@ -154,7 +157,7 @@ struct SaveList: View {
     var pending: [PendingSave] = []
 
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 4) {
             HStack(spacing: 16) {
                 Text("Name").frame(maxWidth: .infinity, alignment: .leading)
                 Text("Type").frame(width: 130, alignment: .leading)
@@ -166,7 +169,7 @@ struct SaveList: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .accessibilityHidden(true)
-            LazyVStack(spacing: 2) {
+            LazyVStack(spacing: 4) {
                 ForEach(LibraryEntry.merge(items, pending)) { entry in
                     switch entry {
                     case .save(let item): SaveRow(item: item)
@@ -191,15 +194,15 @@ struct SaveRow: View {
         HStack(spacing: 16) {
             Button { model.open(item) } label: {
                 HStack(spacing: 16) {
-                    HStack(spacing: 14) {
+                    HStack(spacing: 16) {
                         SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 14)
                             .frame(width: 64, height: 40)
                             .background(Theme.surfaceCard)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineHairline))
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(item.title).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 Favicon(url: item.faviconURL, domain: item.domain)
                                 Text(item.domain).textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
                             }
@@ -252,7 +255,7 @@ struct SaveStacks: View {
     }
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 300), spacing: 30, alignment: .top)], alignment: .leading, spacing: 36) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 300), spacing: 32, alignment: .top)], alignment: .leading, spacing: 36) {
             ForEach(piles, id: \.0) { filter, pile in
                 Pile(title: filter == .all ? "Links and posts" : filter.title, items: pile) {
                     withCVAnimation {
@@ -268,7 +271,7 @@ struct SaveStacks: View {
 
 private struct Pile: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let title: String
     let items: [SavedItem]
     let action: () -> Void
@@ -276,7 +279,7 @@ private struct Pile: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 14) {
+            VStack(spacing: 16) {
                 ZStack {
                     ForEach(Array(items.prefix(4).enumerated().reversed()), id: \.element.id) { index, item in
                         SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 22)
@@ -290,7 +293,7 @@ private struct Pile: View {
                     }
                 }
                 .frame(height: 150)
-                VStack(spacing: 2) {
+                VStack(spacing: 4) {
                     Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary)
                     Text(Formatting.saves(items.count)).textStyle(.caption).foregroundStyle(Theme.textTertiary)
                 }
@@ -368,9 +371,9 @@ struct DownloadingCard: View {
     let save: PendingSave
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(spacing: 0) {
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     ProgressView().controlSize(.small)
                     Image(systemName: "icloud.and.arrow.down")
                         .font(.system(size: 22))
@@ -379,10 +382,10 @@ struct DownloadingCard: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 HStack {
                     Text("DOWNLOADING")
-                        .font(CVFonts.mono(size: 10, weight: .semibold))
-                        .tracking(0.6)
+                        .font(CVFonts.mono(size: 12, weight: .semibold))
+                        .tracking(0.4)
                         .foregroundStyle(Theme.textSecondary)
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(Theme.surfacePage, in: Capsule())
                         .overlay(Capsule().strokeBorder(Theme.lineHairline))
@@ -390,10 +393,11 @@ struct DownloadingCard: View {
                     Text("iCloud").textStyle(.caption).foregroundStyle(Theme.textSecondary)
                 }
                 .padding(.horizontal, 12)
-                .padding(.bottom, 11)
+                .padding(.bottom, 12)
             }
             .aspectRatio(4.0 / 3.0, contentMode: .fit)
             .background(Theme.surfaceCard)
+            .overlay { Shimmer() }
             .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
             HStack(spacing: 8) {
@@ -406,7 +410,7 @@ struct DownloadingCard: View {
                     .font(CVFonts.mono(size: 12))
                     .foregroundStyle(Theme.textTertiary)
             }
-            .padding(.horizontal, 2)
+            .padding(.horizontal, 4)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(save.title), downloading from iCloud")
@@ -418,13 +422,13 @@ struct DownloadingRow: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            HStack(spacing: 14) {
+            HStack(spacing: 16) {
                 ProgressView().controlSize(.small)
                     .frame(width: 64, height: 40)
                     .background(Theme.surfaceCard)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineHairline))
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(save.title).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
                     Text("Downloading from iCloud").textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
                 }
@@ -436,5 +440,27 @@ struct DownloadingRow: View {
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(save.title), downloading from iCloud")
+    }
+}
+
+/// A quiet light band that passes over a card while its save is still downloading.
+/// Status, not decoration; none with reduced motion.
+struct Shimmer: View {
+    @Environment(\.cvReduceMotion) private var reduceMotion
+    @ViewState private var phase: CGFloat = 0
+
+    var body: some View {
+        if !reduceMotion {
+            GeometryReader { proxy in
+                LinearGradient(colors: [.clear, Theme.surfacePage.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: proxy.size.width * 0.6)
+                    .offset(x: -proxy.size.width * 0.6 + phase * proxy.size.width * 1.6)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { phase = 1 }
+            }
+        }
     }
 }

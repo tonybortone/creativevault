@@ -91,19 +91,31 @@ public enum HostInstaller {
     public enum InstallError: Error, Equatable, LocalizedError {
         case helperMissing(String)
         case writeFailed(String)
+        case temporaryLocation(String)
 
         public var errorDescription: String? {
             switch self {
             case .helperMissing: "The Chrome helper is missing from CreativeVault. Install the app again."
             case .writeFailed(let reason): "CreativeVault could not connect to Chrome: \(reason)"
+            case .temporaryLocation: "Move CreativeVault to your Applications folder, then open it again. Chrome can\u{2019}t reach it while it runs from a disk image or a temporary copy."
             }
         }
+    }
+
+    /// True when the app runs from somewhere that will not last: a translocated copy (opened
+    /// from Downloads without moving it, under `/AppTranslocation/`) or a read only volume such
+    /// as a disk image. Nothing is pointed at such a path.
+    public static func isTemporaryLocation(_ appExecutable: URL) -> Bool {
+        let path = appExecutable.resolvingSymlinksInPath().path
+        if path.contains("/AppTranslocation/") { return true }
+        let readOnly = (try? appExecutable.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly
+        return readOnly == true
     }
 
     /// The home folder whose browser folders get the manifest. `CREATIVEVAULT_HOME` points it
     /// elsewhere, so test runs of the app never change the real Chrome setup.
     public static var home: URL {
-        if let override = ProcessInfo.processInfo.environment["CREATIVEVAULT_HOME"], !override.isEmpty {
+        if let override = DevEnvironment.value("CREATIVEVAULT_HOME") {
             return URL(fileURLWithPath: override, isDirectory: true)
         }
         return URL(fileURLWithPath: NSHomeDirectory())
@@ -122,6 +134,7 @@ public enum HostInstaller {
         home: URL = HostInstaller.home,
         extensionIDs: [String] = HostInstaller.extensionIDs
     ) throws -> Outcome {
+        guard !isTemporaryLocation(appExecutable) else { throw InstallError.temporaryLocation(appExecutable.path) }
         let helper = helperURL(appExecutable: appExecutable)
         guard FileManager.default.isExecutableFile(atPath: helper.path) else { throw InstallError.helperMissing(helper.path) }
         var manifest = HostManifest(executable: helper, extensionIDs: extensionIDs)

@@ -30,19 +30,21 @@ Library, space, Recent, Starred, Content, Websites and Search all have honest em
 
 The sample library in `Tests/CreativeVaultCoreTests/Fixtures` is only for the tests. The app never bundles or loads it.
 
-Options for development: `--library <path>` preselects a folder in step 1 of setup (handy to keep test runs out of iCloud Drive), `--reset-setup` shows the setup flow again.
+Options for development: `--library <path>` preselects a folder in step 1 of setup (handy to keep test runs out of iCloud Drive), `--reset-setup` shows the setup flow again, `--window-size 1040x680` opens the library window at that size (1040 by 680 is the smallest), and `--reduce-motion` applies the reduced motion path (120 ms fades, no shimmer, no card growth) as if macOS asked for it.
 
-Per Mac files live in `~/Library/Application Support/CreativeVault` (`config.json`, `extension.json`, `licence.lock`). Set `CREATIVEVAULT_SUPPORT_DIR=<folder>` to use another folder, for example while testing, and `CREATIVEVAULT_HOME=<folder>` so the Chrome host manifest the app writes goes under that folder instead of your real Chrome setup.
+Motion all comes from `Motion` in `Shared/DesignSystem/Tokens.swift`: one spring (stiffness 300, damping 30) and a 120 ms fade for reduced motion. New saves spring into the grid while the others make room, a card grows into its detail view and back (Escape closes), cards lift and scale their artboard a little on hover or keyboard focus, the sidebar selection and the List, Grid, Stack highlight slide, toasts slide in and out, a downloading save has a quiet shimmer, and setup moves with a short push and lands the first save with a small settle. Spacing and padding are on the 4 px grid, and no text is under 12 pt.
 
-The licence record (the save counter and the activation) lives in the login Keychain, item `com.designcheer.creativevault.licence`, not synchronised, readable by the app and its host. A count left in an old `licence.json` is carried over once. Only an activation that a `LicenceVerifier` accepts unlocks the app; the payment provider is not chosen yet, so today nothing unlocks. Debug builds started with `CREATIVEVAULT_SUPPORT_DIR` keep the record in `licence-test.json` in that folder instead, so tests never touch the real count; release builds with it use a separate Keychain entry. `CREATIVEVAULT_KEYCHAIN_TESTS=1 swift test` also runs the test against the real Keychain.
+Per Mac files live in `~/Library/Application Support/CreativeVault` (`config.json`, `extension.json`, `licence.lock`). In debug builds, `CREATIVEVAULT_SUPPORT_DIR=<folder>` uses another folder, for example while testing, and `CREATIVEVAULT_HOME=<folder>` puts the Chrome host manifest the app writes under that folder instead of your real Chrome setup (`CREATIVEVAULT_LIBRARY` does the same for the host's library). Release builds ignore all three.
 
-To get a double clickable `build/CreativeVault.app` (unsigned, until Xcode takes over signing):
+The licence record (the save counter and the activation) lives in the login Keychain, item `com.designcheer.creativevault.licence`, not synchronised, readable by the app and its host. A count left in an old `licence.json` is carried over once. Only an activation that a `LicenceVerifier` accepts unlocks the app; the payment provider is not chosen yet, so today nothing unlocks. Debug builds started with `CREATIVEVAULT_SUPPORT_DIR` keep the record in `licence-test.json` in that folder instead, so tests never touch the real count; release builds ignore the variable. `CREATIVEVAULT_KEYCHAIN_TESTS=1 swift test` also runs the test against the real Keychain.
+
+To get the distribution `build/CreativeVault.app` (unsigned, until Xcode takes over signing): release, universal (arm64 and x86_64, since macOS 14 includes Intel Macs), with the Chrome host inside:
 
 ```bash
 scripts/make-app.sh
 ```
 
-`make-app.sh` is the distribution build and refuses to package an owner build (`scripts/check-not-owner.sh`).
+It ends with `scripts/check-distribution.sh`, which fails when the app or the host is an owner build (`CreativeVault --build-info`, `creativevault-host --version`) or either is not universal. CI runs the same two steps. For a quick local build of one architecture: `ARCHS=arm64 scripts/make-app.sh debug`.
 
 ### Owner build (free, on your own Mac)
 
@@ -50,7 +52,7 @@ scripts/make-app.sh
 scripts/install-owner.sh
 ```
 
-Builds release with `-D CREATIVEVAULT_OWNER` in its own build folder (`.build/owner`), packages `CreativeVault.app` with the Chrome host inside, signs it ad hoc, replaces `/Applications/CreativeVault.app` and opens it once, so it writes the Chrome host manifest. The owner build is licensed with no save limit, in the app and in the host (`creativevault-host --version` says "owner build"). Only this compile flag makes it; no file can, and it is never distributed. Settings › General › Open at login starts it when you log in (off by default).
+Builds release with `-D CREATIVEVAULT_OWNER` in its own build folder (`.build/owner`), packages `CreativeVault.app` with the Chrome host inside, signs it ad hoc, replaces `/Applications/CreativeVault.app` and opens it once, so it writes the Chrome host manifest. The owner build is licensed with no save limit, in the app and in the host, but only on this Mac: the script compiles in a fingerprint of this Mac's hardware UUID (a hash, never the UUID itself, in a git ignored file it removes afterwards), and on any other Mac the binary behaves like the standard build. `creativevault-host --version` says "owner build, this Mac". Only this compile flag makes it; no file can, and it is never distributed. Settings › General › Open at login starts it when you log in (off by default).
 
 ## Install the messaging host
 

@@ -120,20 +120,24 @@ struct SwatchesPreview: View {
     var showsHex = true
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(colours.prefix(6).enumerated()), id: \.offset) { _, colour in
-                let colorValue = Color(hex: colour.hex)
-                colorValue
-                    .overlay(alignment: .bottomLeading) {
-                        if showsHex {
-                        Text(colour.hex.uppercased())
-                            .font(CVFonts.mono(size: 10))
-                            .foregroundStyle(HexColour.luminance(colour.hex) > 0.5 ? Color.black.opacity(0.7) : Color.white.opacity(0.85))
-                            .padding(6)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+        GeometryReader { proxy in
+            let shown = Array(colours.prefix(6))
+            // Hex labels only when every swatch has room for the whole value at 12 pt.
+            let roomy = showsHex && proxy.size.width / CGFloat(max(shown.count, 1)) >= 76
+            HStack(spacing: 0) {
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, colour in
+                    Color(hex: colour.hex)
+                        .overlay(alignment: .bottomLeading) {
+                            if roomy {
+                                Text(colour.hex.uppercased())
+                                    .font(CVFonts.mono(size: 12))
+                                    .foregroundStyle(HexColour.luminance(colour.hex) > 0.5 ? Color.black.opacity(0.7) : Color.white.opacity(0.85))
+                                    .padding(8)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
                         }
-                    }
+                }
             }
         }
     }
@@ -162,13 +166,13 @@ struct FontSpecimenPreview: View {
                     .lineLimit(1)
                 if let weights = info?.weights, !weights.isEmpty {
                     Text(weights.map(String.init).joined(separator: " · "))
-                        .font(CVFonts.mono(size: 10))
+                        .font(CVFonts.mono(size: 12))
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
         }
     }
 }
@@ -178,14 +182,14 @@ struct SitePreview: View {
     let item: SavedItem
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Favicon(url: item.faviconURL, domain: item.domain, size: 40)
             Text(item.domain)
                 .textStyle(.label)
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
         }
-        .padding(10)
+        .padding(12)
     }
 }
 
@@ -349,16 +353,16 @@ struct KindChip: View {
     }
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Image(systemName: kind.symbol)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(kind.tones.solid)
             Text(label)
-                .font(CVFonts.mono(size: 10, weight: .semibold))
-                .tracking(0.6)
+                .font(CVFonts.mono(size: 12, weight: .semibold))
+                .tracking(0.4)
                 .foregroundStyle(Theme.textSecondary)
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(Theme.surfacePage, in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.lineHairline))
@@ -372,8 +376,8 @@ struct SourceLabel: View {
     let item: SavedItem
 
     var body: some View {
-        HStack(spacing: 6) {
-            Favicon(url: item.faviconURL, domain: item.domain, size: 14)
+        HStack(spacing: 8) {
+            Favicon(url: item.faviconURL, domain: item.domain, size: 16)
             Text(item.domain)
                 .textStyle(.caption)
                 .foregroundStyle(Theme.textSecondary)
@@ -389,7 +393,7 @@ struct SourceLabel: View {
 struct CardBottomRow: View {
     let item: SavedItem
     /// Space the artboard keeps free above and below so the row never covers the preview.
-    static let clearance: CGFloat = 42
+    static let clearance: CGFloat = 44
 
     var body: some View {
         HStack(spacing: 8) {
@@ -398,6 +402,6 @@ struct CardBottomRow: View {
             SourceLabel(item: item)
         }
         .padding(.horizontal, 12)
-        .padding(.bottom, 11)
+        .padding(.bottom, 12)
     }
 }

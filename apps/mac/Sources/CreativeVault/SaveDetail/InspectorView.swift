@@ -15,7 +15,7 @@ struct InspectorView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 20) {
                     TextField("Title", text: $title, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(.system(size: 20, weight: .semibold))
@@ -73,7 +73,7 @@ struct InspectorView: View {
                             .font(.system(size: 14))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(2...6)
-                            .padding(10)
+                            .padding(12)
                             .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: 10))
                             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(focus == .note ? Theme.lineFocus : .clear, lineWidth: 2))
                             .focused($focus, equals: .note)
@@ -81,7 +81,7 @@ struct InspectorView: View {
                             .accessibilityLabel("Note")
                     }
                 }
-                .padding(.top, 2)
+                .padding(.top, 4)
                 .padding(.bottom, 16)
             }
             .scrollIndicators(.never)
@@ -135,7 +135,7 @@ struct InspectorField<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(label).textStyle(.caption).foregroundStyle(Theme.textSecondary)
             content
         }
@@ -160,7 +160,7 @@ private struct RecipeView: View {
     var body: some View {
         if !rows.isEmpty {
             InspectorField(label: "Motion recipe") {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(rows, id: \.0) { name, value in
                         HStack(alignment: .firstTextBaseline) {
                             Text(name).textStyle(.caption).fontWeight(.regular).foregroundStyle(Theme.textTertiary)
@@ -184,7 +184,7 @@ private struct RecipeView: View {
 /// 13 Save / Animation: the recorded motion with a pause button, a purple scrubber and the time.
 struct MotionPlayer: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let url: URL
     let item: SavedItem
     @ViewState private var player = AVPlayer()
@@ -220,10 +220,10 @@ struct MotionPlayer: View {
             .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             .overlay(alignment: .topTrailing) {
                 IconButton(symbol: "arrow.up.right.square", label: "Open on \(item.domain)", floating: true) { model.openSource(item) }
-                    .padding(14)
+                    .padding(16)
             }
 
-            HStack(spacing: 14) {
+            HStack(spacing: 16) {
                 Button(action: toggle) {
                     Image(systemName: playing ? "pause.fill" : "play.fill")
                         .font(.system(size: 12, weight: .bold))

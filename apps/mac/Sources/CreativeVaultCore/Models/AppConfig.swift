@@ -1,10 +1,24 @@
 import Foundation
 
+/// Environment overrides for development and tests: `CREATIVEVAULT_SUPPORT_DIR`,
+/// `CREATIVEVAULT_HOME`, `CREATIVEVAULT_LIBRARY`. Only debug builds read them; a release build
+/// ignores them all, so they can never move the licence or the library of a shipped app.
+public enum DevEnvironment {
+    public static func value(_ name: String) -> String? {
+        #if DEBUG
+        guard let value = ProcessInfo.processInfo.environment[name], !value.isEmpty else { return nil }
+        return value
+        #else
+        return nil
+        #endif
+    }
+}
+
 /// Where per Mac files live: `~/Library/Application Support/CreativeVault`.
-/// Set `CREATIVEVAULT_SUPPORT_DIR` to use another folder (tests, development).
+/// Debug builds can use another folder with `CREATIVEVAULT_SUPPORT_DIR` (tests, development).
 public enum AppPaths {
     public static var supportDirectory: URL {
-        if let override = ProcessInfo.processInfo.environment["CREATIVEVAULT_SUPPORT_DIR"], !override.isEmpty {
+        if let override = DevEnvironment.value("CREATIVEVAULT_SUPPORT_DIR") {
             return URL(fileURLWithPath: override, isDirectory: true)
         }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
