@@ -8,7 +8,9 @@
 //   {"type":"listSpaces"}  -> {"ok":true,"spaces":[{"name","folder","colour","count"}]}
 //                             colour is one of the nine accent names; any other
 //                             value shows as neutral. No spaces is an empty list.
-//   {"type":"save","save":<save.json>,"files":{"screenshot","preview","html","css","favicon"}}
+//   {"type":"save","save":<save.json>,"files":{"screenshot","preview","html","css","favicon","image","fonts"}}
+//                             image: the original image (20 MB), fonts: [{name, data}] (10 of 5 MB),
+//                             50 MB in all (MB = 1 000 000 bytes); fitFiles keeps a save within them.
 //                          -> {"ok":true,"id":"...","path":"spaces/<space>/<folder>"}
 //                             save.id is an idempotency key within a space: the same
 //                             id again replies ok with the existing path, and is
@@ -46,6 +48,89 @@ export interface SaveFilesPayload {
   css?: string;
   /** data:image/png;base64,..., the site icon, 128 px. The app writes favicon.png and fills source.favicon. */
   favicon?: string;
+  /** Image saves: the original image file as the page serves it, up to 20 MB. Written as image.<ext>. */
+  image?: string;
+  /** Font saves: the font files the page serves, at most 10 of 5 MB. Written as fonts/<name>. */
+  fonts?: FontFile[];
+}
+
+export interface FontFile {
+  /** A plain file name such as Inter-SemiBold.woff2. */
+  name: string;
+  /** data:font/woff2;base64,... matching the name's extension. */
+  data: string;
+}
+
+/** Limits on decoded bytes, docs/messaging.md. Here 1 MB is 1 000 000 bytes. */
+export const FILE_LIMITS = { total: 50_000_000, image: 20_000_000, font: 5_000_000, fonts: 10 } as const;
+
+const FONT_TYPES: Record<string, string> = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
+
+/** A font file name the app accepts: plain, unique in the save, at most 100 characters, a font extension. */
+export function validFontName(name: string): boolean {
+  return name.length > 0 && name.length <= 100 && !/[\\/]/.test(name) && !name.startsWith('.') && /\.(woff2|woff|ttf|otf)$/i.test(name);
+}
+
+/** The data URL type a font name needs. */
+export function fontType(name: string): string | null {
+  return FONT_TYPES[name.split('.').pop()?.toLowerCase() ?? ''] ?? null;
+}
+
+/** Bytes a data URL holds once decoded, or the UTF 8 length of plain text. */
+export function decodedBytes(value: string): number {
+  const comma = value.startsWith('data:') ? value.indexOf(',') : -1;
+  if (comma < 0) return new TextEncoder().encode(value).length;
+  const body = value.length - comma - 1;
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  return /;base64,/.test(value.slice(0, comma + 1)) ? Math.floor((body * 3) / 4) - padding : body;
+}
+
+/** All decoded bytes of a save's files. */
+export function filesBytes(files: SaveFilesPayload): number {
+  let total = 0;
+  for (const [key, v] of Object.entries(files)) {
+    if (key === 'fonts' && Array.isArray(v)) total += v.reduce((sum, f: FontFile) => sum + decodedBytes(f.data), 0);
+    else if (typeof v === 'string') total += decodedBytes(v);
+  }
+  return total;
+}
+
+/**
+ * Keeps a save within the limits: files over their own limit are left out,
+ * then, while the total is over 50 MB, the screenshot goes first, then the
+ * largest fonts, then the original image. Returns what was left out.
+ */
+export function fitFiles(input: SaveFilesPayload): { files: SaveFilesPayload; dropped: string[] } {
+  const files: SaveFilesPayload = { ...input, fonts: input.fonts ? [...input.fonts] : undefined };
+  const dropped: string[] = [];
+  if (files.image && decodedBytes(files.image) > FILE_LIMITS.image) {
+    delete files.image;
+    dropped.push('image');
+  }
+  if (files.fonts) {
+    const seen = new Set<string>();
+    files.fonts = files.fonts.filter((f) => {
+      const ok = validFontName(f.name) && !seen.has(f.name.toLowerCase()) && f.data.startsWith(`data:${fontType(f.name)};`) && decodedBytes(f.data) <= FILE_LIMITS.font;
+      seen.add(f.name.toLowerCase());
+      if (!ok) dropped.push(`fonts/${f.name}`);
+      return ok;
+    });
+    for (const f of files.fonts.splice(FILE_LIMITS.fonts)) dropped.push(`fonts/${f.name}`);
+  }
+  if (filesBytes(files) > FILE_LIMITS.total && files.screenshot) {
+    delete files.screenshot;
+    dropped.push('screenshot');
+  }
+  while (filesBytes(files) > FILE_LIMITS.total && files.fonts?.length) {
+    files.fonts.sort((a, b) => decodedBytes(b.data) - decodedBytes(a.data));
+    dropped.push(`fonts/${files.fonts.shift()!.name}`);
+  }
+  if (filesBytes(files) > FILE_LIMITS.total && files.image) {
+    delete files.image;
+    dropped.push('image');
+  }
+  if (!files.fonts?.length) delete files.fonts;
+  return { files, dropped };
 }
 
 export type HostRequest =
@@ -67,10 +152,12 @@ export const pingRequest = (): HostRequest => ({ type: 'ping' });
 export const listSpacesRequest = (): HostRequest => ({ type: 'listSpaces' });
 export const saveRequest = (save: Save, files: SaveFilesPayload): HostRequest => {
   const clean: SaveFilesPayload = {};
-  for (const key of ['screenshot', 'preview', 'html', 'css', 'favicon'] as const) {
-    const v = files[key];
+  const fitted = fitFiles(files).files;
+  for (const key of ['screenshot', 'preview', 'html', 'css', 'favicon', 'image'] as const) {
+    const v = fitted[key];
     if (typeof v === 'string' && v.length > 0) clean[key] = v;
   }
+  if (fitted.fonts?.length) clean.fonts = fitted.fonts;
   return { type: 'save', save, files: clean };
 };
 

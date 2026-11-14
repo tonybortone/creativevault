@@ -32,7 +32,8 @@
         "html": { "type": "string" },
         "css": { "type": "string" },
         "video": { "type": "string" },
-        "fonts": { "type": "array", "items": { "type": "string" } }
+        "image": { "type": "string", "description": "Relative path to the original image, image.<ext>" },
+        "fonts": { "type": "array", "maxItems": 10, "items": { "type": "string" }, "description": "Relative paths to the font files, fonts/<name>" }
       }
     },
     "box": {

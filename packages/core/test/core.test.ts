@@ -21,6 +21,9 @@ import {
   parseColour,
   parseListSpacesReply,
   parsePingReply,
+  fitFiles,
+  validFontName,
+  decodedBytes,
   versionMismatch,
   parseSaveReply,
   parseWeight,
@@ -299,6 +302,28 @@ describe('messages', () => {
       ],
     });
     expect(parseListSpacesReply({ ok: true, spaces: [] })).toEqual({ ok: true, spaces: [] });
+  });
+
+  it('keeps the original image and font files within the contract limits', () => {
+    const b64 = (bytes: number) => 'A'.repeat(Math.ceil(bytes / 3) * 4);
+    const font = (name: string, bytes = 1000, type = 'font/woff2') => ({ name, data: `data:${type};base64,${b64(bytes)}` });
+    expect(validFontName('Inter-SemiBold.woff2')).toBe(true);
+    for (const bad of ['../x.woff2', 'a/b.woff', '.hidden.ttf', 'font.exe', `${'x'.repeat(100)}.otf`, '']) expect(validFontName(bad), bad).toBe(false);
+    expect(decodedBytes(`data:image/png;base64,${b64(3000)}`)).toBe(3000);
+    const { files, dropped } = fitFiles({
+      image: `data:image/png;base64,${b64(1000)}`,
+      fonts: [font('A.woff2'), font('a.woff2'), font('../B.woff2'), font('C.ttf', 1000, 'font/woff2'), font('D.woff2', 6_000_000)],
+    });
+    expect(files.image).toBeDefined();
+    expect(files.fonts!.map((f) => f.name)).toEqual(['A.woff2']);
+    expect(dropped).toEqual(['fonts/a.woff2', 'fonts/../B.woff2', 'fonts/C.ttf', 'fonts/D.woff2']);
+    const many = fitFiles({ fonts: Array.from({ length: 12 }, (_, i) => font(`F${i}.woff2`)) });
+    expect(many.files.fonts).toHaveLength(10);
+    // Over 50 MB: the screenshot goes first.
+    const big = fitFiles({ screenshot: `data:image/png;base64,${b64(30_000_000)}`, image: `data:image/jpeg;base64,${b64(19_000_000)}`, preview: `data:image/webp;base64,${b64(2_000_000)}` });
+    expect(big.dropped).toEqual(['screenshot']);
+    expect(big.files.image).toBeDefined();
+    expect(fitFiles({ image: `data:image/png;base64,${b64(21_000_000)}` }).dropped).toEqual(['image']);
   });
 
   it('drops empty files from a save request and measures its size', () => {
