@@ -29,6 +29,20 @@ export function formatShortcut(raw: string | null | undefined): string | null {
 }
 
 /** Reads the shortcut. Works in the popup and the service worker, not in content scripts. */
+/**
+ * The picker shortcut for the app's ping, as Chrome holds it (for example
+ * ⌃⇧C): '' when the user removed it, which tells the app there is none, and
+ * undefined when Chrome could not say, so the app keeps what it has.
+ */
+export async function shortcutForApp(): Promise<string | undefined> {
+  try {
+    const command = (await chrome.commands.getAll()).find((c) => c.name === PICKER_COMMAND);
+    return command ? (command.shortcut ?? '').trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function pickerShortcut(): Promise<string | null> {
   try {
     const commands = await chrome.commands.getAll();

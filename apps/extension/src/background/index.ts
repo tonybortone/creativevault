@@ -4,7 +4,7 @@
 import { appLink, domainOf, versionMismatch, type AppTarget } from '@creativevault/core';
 import type { AppOpenReply, PopupAction, PopupState, ToBackground, ToContent } from '../shared/messages';
 import { restrictedReason } from '../shared/restricted';
-import { PICKER_COMMAND, pickerShortcut } from '../shared/shortcut';
+import { PICKER_COMMAND, pickerShortcut, shortcutForApp } from '../shared/shortcut';
 import { getSettings, setSettings } from '../shared/storage';
 import { NativeHost } from './native';
 import { checkSave, senderAllowed } from './senders';
@@ -17,7 +17,7 @@ const host = new NativeHost();
  * time, so its setup sees the extension at once, without a click on the icon.
  */
 async function greetApp() {
-  await host.ping(await pickerShortcut().catch(() => null));
+  await host.ping(await shortcutForApp());
 }
 
 chrome.runtime.onInstalled.addListener(async (details) => {

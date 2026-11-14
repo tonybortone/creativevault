@@ -7,8 +7,11 @@
 //                             freeSavesLeft is an optional integer, left out once
 //                             licensed. ping succeeds even before a library is chosen.
 //                             shortcut is optional: the picker shortcut set in Chrome,
-//                             for the app to show. The extension pings on install,
-//                             update and Chrome start, so setup sees it at once.
+//                             for the app to show; "" means the user removed it, and
+//                             a ping without it leaves the stored one alone. The app
+//                             ignores a shortcut over 32 characters. The extension
+//                             pings on install, update and Chrome start, so setup
+//                             sees it at once.
 //   {"type":"listSpaces"}  -> {"ok":true,"spaces":[{"name","folder","colour","count"}]}
 //                             colour is one of the nine accent names; any other
 //                             value shows as neutral. No spaces is an empty list.
@@ -182,7 +185,12 @@ export type CreateSpaceReply = { ok: true; created: boolean; space: Space };
 export type OpenReply = { ok: true };
 export type ErrorReply = { ok: false; error: HostError };
 
-export const pingRequest = (shortcut?: string | null): HostRequest => (shortcut ? { type: 'ping', shortcut } : { type: 'ping' });
+/**
+ * shortcut: the picker shortcut set in Chrome; '' means the user removed it.
+ * Left out (undefined or null) when this ping does not say, so the app keeps
+ * the one it has. The app ignores one over 32 characters.
+ */
+export const pingRequest = (shortcut?: string | null): HostRequest => (typeof shortcut === 'string' ? { type: 'ping', shortcut } : { type: 'ping' });
 export const listSpacesRequest = (): HostRequest => ({ type: 'listSpaces' });
 export const createSpaceRequest = (name: string): HostRequest => ({ type: 'createSpace', name: name.trim() });
 export const openRequest = (url: string): HostRequest => ({ type: 'open', url });

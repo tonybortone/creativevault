@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createSave, describeHostError, EXTENSION_ID, MAX_REQUEST_BYTES } from '@creativevault/core';
 import { NativeHost, errorFromChrome, type Send } from '../../src/background/native';
 import { restrictedReason } from '../../src/shared/restricted';
-import { formatShortcut } from '../../src/shared/shortcut';
+import { PICKER_COMMAND, formatShortcut, shortcutForApp } from '../../src/shared/shortcut';
 
 const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../../public/manifest.json', import.meta.url)), 'utf8'));
 const save = () => createSave({ kind: 'link', title: 'Example', url: 'https://example.com', space: 'inspiration', now: new Date(0) });
@@ -56,7 +56,29 @@ describe('NativeHost', () => {
     sent.length = 0;
     await new NativeHost(reply({})).ping('⌃⇧C');
     await new NativeHost(reply({})).ping(null);
-    expect(sent).toEqual([{ type: 'ping', shortcut: '⌃⇧C' }, { type: 'ping' }]);
+    await new NativeHost(reply({})).ping(undefined);
+    // Removed in Chrome: an empty string tells the app there is none.
+    await new NativeHost(reply({})).ping('');
+    expect(sent).toEqual([{ type: 'ping', shortcut: '⌃⇧C' }, { type: 'ping' }, { type: 'ping' }, { type: 'ping', shortcut: '' }]);
+  });
+
+  it('tells the app the shortcut as Chrome holds it, "" once removed, and nothing when Chrome cannot say', async () => {
+    const real = (globalThis as { chrome?: unknown }).chrome;
+    const withCommands = (getAll: () => Promise<unknown>) => ((globalThis as { chrome?: unknown }).chrome = { commands: { getAll } });
+    try {
+      withCommands(async () => [{ name: PICKER_COMMAND, shortcut: '⌃⇧C' }]);
+      expect(await shortcutForApp()).toBe('⌃⇧C');
+      withCommands(async () => [{ name: PICKER_COMMAND, shortcut: '' }]);
+      expect(await shortcutForApp()).toBe('');
+      withCommands(async () => []);
+      expect(await shortcutForApp()).toBeUndefined();
+      withCommands(async () => {
+        throw new Error('no commands');
+      });
+      expect(await shortcutForApp()).toBeUndefined();
+    } finally {
+      (globalThis as { chrome?: unknown }).chrome = real;
+    }
   });
 
   it('tells another copy of the extension apart from a manifest that lost our id', async () => {
