@@ -96,6 +96,18 @@ test.describe('capture', () => {
     await page.locator('#cta').click();
   });
 
+  test('the Save to field shows where focus is', async ({ page, startPicker }) => {
+    await startPicker(page);
+    await page.locator('#hero h1').hover();
+    await page.keyboard.press('Enter');
+    const picker = page.getByTestId('cv-space-picker');
+    await expect(picker.getByRole('combobox')).toBeFocused();
+    const ring = () => picker.locator('.cv-search').evaluate((el) => getComputedStyle(el).boxShadow);
+    expect(await ring()).toContain('0px 0px 0px 2px');
+    await picker.getByRole('button', { name: 'Clear search' }).focus();
+    expect(await ring()).not.toContain('0px 0px 0px 2px');
+  });
+
   test('clicks while picking never reach the page', async ({ page, startPicker }) => {
     await page.evaluate(() => {
       (window as unknown as { clicks: number }).clicks = 0;

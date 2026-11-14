@@ -92,13 +92,19 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   display: flex; align-items: center; gap: 8px;
   height: 40px; padding: 0 14px;
   border-radius: 20px;
-  border: 1px solid var(--cv-accent-blue-solid);
+  border: 1px solid var(--cv-line-hairline);
   background: var(--cv-surface-page);
   box-shadow: var(--cv-shadow-hairline);
 }
+/* The pill shows focus for its field (WCAG 2.4.7): a 2 px ring and a blue border. */
+.cv-search:has(input:focus) {
+  border-color: var(--cv-accent-blue-solid);
+  box-shadow: 0 0 0 2px var(--cv-accent-blue-solid), var(--cv-shadow-hairline);
+}
 .cv-search .cv-icon { color: var(--cv-text-tertiary); }
+.cv-search input:focus-visible { outline: none; }
 .cv-search input {
-  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+  flex: 1; min-width: 0; border: 0; background: transparent;
   font: var(--cv-text-labelRegular); color: var(--cv-text-primary);
   caret-color: var(--cv-accent-blue-solid);
 }
