@@ -10,7 +10,8 @@ import { capturePage } from './extract/page';
 import { captureSection, titleFor } from './extract/section';
 import { buildColoursSave, buildFontsSave, buildImageSave, buildLinkSave, buildPageSave, buildPartSave, sendSave, type Built } from './saves';
 import { pageFavicon } from './favicon';
-import { originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
+import { collectFontFiles } from './fontFiles';
+import { originalImageFile, originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
 import { linkKind } from '../shared/pagePicture';
 import { screenshotElement, screenshotViewport } from './screenshot';
 import { CaptureBar, type BarItem } from './ui/captureBar';
@@ -542,7 +543,9 @@ export class Controller {
           shot = await originalImageShot(el);
         }
         shot ??= await screenshotElement(el, this.shotOptions(card));
-        built = buildImageSave({ kind: mode, space: space.folder, title, shot: okShot(shot), html, box: { width: r.width, height: r.height } });
+        // An image save also keeps the original file, as the page serves it.
+        const image = mode === 'image' ? await originalImageFile(el) : null;
+        built = buildImageSave({ kind: mode, space: space.folder, title, shot: okShot(shot), html, image, box: { width: r.width, height: r.height } });
       } else {
         const scripted = mode === 'motion' ? watchScriptedMotion(el) : Promise.resolve(0);
         const capture = await captureSection(el, { kind: mode });
@@ -659,9 +662,11 @@ export class Controller {
     this.panel = null;
     const parts: Part[] = [];
     const builds: Built[] = [];
+    // The font files the page serves, fetched before the card starts.
+    const fontFiles = selection.fonts.length ? await collectFontFiles(selection.fonts.map((f) => f.family)).catch(() => []) : [];
     if (selection.fonts.length) {
       parts.push({ id: 'fonts', kind: 'fonts', label: `Fonts · ${plural(selection.fonts.length, 'family', 'families')}` });
-      builds.push(buildFontsSave(selection.space.folder, selection.fonts, domain));
+      builds.push(buildFontsSave(selection.space.folder, selection.fonts, domain, fontFiles));
     }
     if (selection.colours.length) {
       parts.push({ id: 'colours', kind: 'colours', label: `Colours · ${selection.colours.length}` });

@@ -34,7 +34,8 @@ export function fetchTarget(href: string, pageUrl?: string, allowData = false): 
   } catch {
     return null;
   }
-  if (url.protocol === 'data:') return allowData && /^data:image\//i.test(href) ? url : null;
+  // Inline images and fonts need no network; nothing else inline is fetched.
+  if (url.protocol === 'data:') return allowData && /^data:(image|font)\//i.test(href) ? url : null;
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
   if (url.username || url.password) return null;
   let pageOrigin: string | null = null;
@@ -110,6 +111,26 @@ export function imageSize(b: Uint8Array): { width: number; height: number } | nu
   }
   return null;
 }
+
+/** The image type from the first bytes, for servers that send none or a wrong one. */
+export function sniffImageType(b: Uint8Array): string | null {
+  const ascii = (i: number, n: number) => String.fromCharCode(...b.subarray(i, i + n));
+  if (b[0] === 0x89 && ascii(1, 3) === 'PNG') return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+  if (ascii(0, 3) === 'GIF') return 'image/gif';
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') return 'image/webp';
+  // An ftyp box listing avif or avis among its brands.
+  if (ascii(4, 4) === 'ftyp' && /avif|avis/.test(ascii(8, Math.min(56, b.length - 8)))) return 'image/avif';
+  if (b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0) return 'image/x-icon';
+  // SVG: starts as the app requires (<?xml, a comment, a doctype or <svg)
+  // and really is SVG, not an HTML page with a doctype.
+  const text = new TextDecoder().decode(b.subarray(0, 1024));
+  if (/^\s*(<\?xml|<!--|<!doctype|<svg)/i.test(text) && /<svg[\s>/]/i.test(text) && !/<html[\s>]/i.test(text)) return 'image/svg+xml';
+  return null;
+}
+
+/** Image types files.image may carry (docs/messaging.md). */
+export const ORIGINAL_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/svg+xml', 'image/x-icon', 'image/vnd.microsoft.icon']);
 
 /** True when the header says the image is over the pixel limit. Unknown sizes pass to the decoder's own check. */
 export function tooManyPixels(bytes: Uint8Array): boolean {

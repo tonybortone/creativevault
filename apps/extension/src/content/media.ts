@@ -5,7 +5,7 @@
 
 import { bestSrcsetCandidate, iconRenderSize, PREVIEW_MAX_SIDE, PREVIEW_QUALITY, previewSize } from '../shared/crop';
 import { pictureCandidates, type MetaTag } from '../shared/pagePicture';
-import type { ShotReply, ToBackground } from '../shared/messages';
+import type { OriginalReply, ShotReply, ToBackground } from '../shared/messages';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /**
@@ -64,6 +64,14 @@ export function originalImageUrl(el: Element): string | null {
 }
 
 /** The original image, as screenshot.png at its own size and a preview made from it. */
+/** The original image file for files.image (data URL), or null when the page does not let us read it. */
+export async function originalImageFile(el: Element): Promise<string | null> {
+  const url = originalImageUrl(el);
+  if (!url) return null;
+  const reply = await send<OriginalReply>({ type: 'image:original', url }).catch(() => null);
+  return reply?.ok ? reply.data : null;
+}
+
 export async function originalImageShot(el: Element): Promise<ShotReply | null> {
   const url = originalImageUrl(el);
   if (!url) return null;

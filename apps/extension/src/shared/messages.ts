@@ -31,6 +31,7 @@ export type ToBackground =
   | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number; radii?: Corners }
   | { type: 'shot:begin'; width: number; height: number; dpr: number; radii?: Corners; previewHeight?: number }
   | { type: 'image:fetch'; url: string }
+  | { type: 'image:original'; url: string }
   | { type: 'favicon:fetch'; urls: string[] }
   | { type: 'shot:part'; clip: Rect; destY: number; viewportWidth: number }
   | { type: 'shot:end' }
@@ -56,6 +57,9 @@ export interface ShotResult {
 }
 
 export type ShotReply = ShotResult | { ok: false; error: string };
+
+/** The original file of an image, as a data URL for files.image. */
+export type OriginalReply = { ok: true; data: string } | { ok: false };
 
 /** The error when the tab being saved is no longer the one in front. */
 export const TAB_LEFT = 'tab-left';

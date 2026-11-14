@@ -4,8 +4,9 @@
 
 import { PREVIEW_QUALITY, previewSize } from '../shared/crop';
 import { FAVICON_SIZE, fitSquare } from '../shared/favicon';
-import { TAB_LEFT, type Corners, type FaviconReply, type Rect, type ShotReply } from '../shared/messages';
-import { LIMITS, MAX_PIXELS, safeFetch, tooManyPixels } from '../shared/safeFetch';
+import { TAB_LEFT, type Corners, type FaviconReply, type OriginalReply, type Rect, type ShotReply } from '../shared/messages';
+import { FILE_LIMITS } from '@creativevault/core';
+import { LIMITS, MAX_PIXELS, ORIGINAL_IMAGE_TYPES, safeFetch, sniffImageType, tooManyPixels } from '../shared/safeFetch';
 
 const MIN_GAP_MS = 520;
 /** Canvas side limit in Chrome is 32767, area limit about 268 million pixels; stay well below. */
@@ -223,4 +224,19 @@ export async function fetchFavicon(urls: string[], pageUrl?: string): Promise<Fa
     }
   }
   return { ok: false };
+}
+
+/**
+ * The original image file, as the page serves it, for files.image: through
+ * the guarded fetch, up to 20 MB, and only the image types the contract
+ * names, with the type read from the file's first bytes.
+ */
+export async function fetchOriginal(url: string, pageUrl?: string): Promise<OriginalReply> {
+  const file = await safeFetch(url, { pageUrl, max: FILE_LIMITS.image, allowData: true });
+  if (!file || file.bytes.length === 0) return { ok: false };
+  // The type comes from the bytes, as the app checks them: a server that
+  // sends an error page as image/png must not make the whole save fail.
+  const type = sniffImageType(file.bytes);
+  if (!type || !ORIGINAL_IMAGE_TYPES.has(type)) return { ok: false };
+  return { ok: true, data: await blobToDataUrl(new Blob([file.bytes], { type })) };
 }

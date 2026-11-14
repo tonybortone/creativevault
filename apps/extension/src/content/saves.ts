@@ -4,6 +4,8 @@
 import {
   LIBRARY_FILES,
   createSave,
+  filesBytes,
+  type FontFile,
   type FontEntry,
   type PaletteEntry,
   type Save,
@@ -33,16 +35,8 @@ function fileList(files: SaveFilesPayload) {
   };
 }
 
-function sizeOf(files: SaveFilesPayload): number {
-  let total = 0;
-  for (const v of Object.values(files)) {
-    if (typeof v !== 'string') continue;
-    // Data URLs carry base64, which is 4/3 of the bytes written to disk.
-    const comma = v.startsWith('data:') ? v.indexOf(',') : -1;
-    total += comma >= 0 ? Math.round(((v.length - comma - 1) * 3) / 4) : new TextEncoder().encode(v).length;
-  }
-  return total;
-}
+/** Decoded bytes, as the app counts them: data URLs, text and font lists. */
+const sizeOf = (files: SaveFilesPayload): number => filesBytes(files);
 
 const toFonts = (fonts: FontEntry[]) => fonts.map((f) => ({ family: f.family, weights: f.weights, usage: f.usage }));
 const toColours = (colours: PaletteEntry[]) => colours.map((c) => ({ name: c.name, hex: c.hex, role: c.role, coverage: c.coverage }));
@@ -73,8 +67,18 @@ export function buildPartSave(input: {
   return { save, files, bytes: sizeOf(files) };
 }
 
-export function buildImageSave(input: { kind: 'image' | 'icon'; space: string; title: string; shot: ShotReply | null; html?: string; box: { width: number; height: number } }): Built {
+export function buildImageSave(input: {
+  kind: 'image' | 'icon';
+  space: string;
+  title: string;
+  shot: ShotReply | null;
+  html?: string;
+  /** The original file (data URL), for image saves. The app writes image.<ext>. */
+  image?: string | null;
+  box: { width: number; height: number };
+}): Built {
   const files: SaveFilesPayload = {};
+  if (input.kind === 'image' && input.image) files.image = input.image;
   if (input.shot?.ok) {
     files.screenshot = input.shot.screenshot;
     files.preview = input.shot.preview;
@@ -84,7 +88,7 @@ export function buildImageSave(input: { kind: 'image' | 'icon'; space: string; t
   return { save, files, bytes: sizeOf(files) };
 }
 
-export function buildFontsSave(space: string, fonts: FontEntry[], domain: string): Built {
+export function buildFontsSave(space: string, fonts: FontEntry[], domain: string, fontFiles: FontFile[] = []): Built {
   const save = createSave({
     kind: 'font',
     title: `Fonts from ${domain}`,
@@ -92,7 +96,9 @@ export function buildFontsSave(space: string, fonts: FontEntry[], domain: string
     space,
     fonts: toFonts(fonts),
   });
-  return { save, files: {}, bytes: 0 };
+  // The font files the page serves; the app writes them to fonts/<name>.
+  const files: SaveFilesPayload = fontFiles.length ? { fonts: fontFiles } : {};
+  return { save, files, bytes: sizeOf(files) };
 }
 
 export function buildColoursSave(space: string, colours: PaletteEntry[], domain: string): Built {
