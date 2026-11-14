@@ -710,11 +710,11 @@ final class AppModel {
 
     // MARK: Capture
 
-    /// Opens Chrome, where ⌥ C starts capturing.
+    /// Opens Chrome, where ⌃ ⇧ C (or the key set in Chrome) starts capturing.
     func startCapture() {
         guard licenceStatus.canSave else { dialog = .trialEnded; return }
         openChrome()
-        show(Toast(style: .info, message: "In Chrome, press ⌥ C on any page to start capturing"))
+        show(Toast(style: .info, message: "In Chrome, press \(Kbd.chromePicker) on any page to start capturing, or the key you set in Chrome"))
     }
 
     func openChrome(url: URL? = nil) {

@@ -100,6 +100,15 @@ public enum HostInstaller {
         }
     }
 
+    /// The home folder whose browser folders get the manifest. `CREATIVEVAULT_HOME` points it
+    /// elsewhere, so test runs of the app never change the real Chrome setup.
+    public static var home: URL {
+        if let override = ProcessInfo.processInfo.environment["CREATIVEVAULT_HOME"], !override.isEmpty {
+            return URL(fileURLWithPath: override, isDirectory: true)
+        }
+        return URL(fileURLWithPath: NSHomeDirectory())
+    }
+
     /// The host sits next to the app's executable, in `CreativeVault.app/Contents/MacOS`.
     public static func helperURL(appExecutable: URL) -> URL {
         appExecutable.resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("creativevault-host")
@@ -110,7 +119,7 @@ public enum HostInstaller {
     @discardableResult
     public static func ensureInstalled(
         appExecutable: URL,
-        home: URL = URL(fileURLWithPath: NSHomeDirectory()),
+        home: URL = HostInstaller.home,
         extensionIDs: [String] = HostInstaller.extensionIDs
     ) throws -> Outcome {
         let helper = helperURL(appExecutable: appExecutable)

@@ -110,8 +110,12 @@ struct LinkButtonStyle: ButtonStyle {
     }
 }
 
-/// A keyboard key, for example ⌘K or ⌥ C.
+/// A keyboard key, for example ⌘K or ⌃ ⇧ C.
 struct Kbd: View {
+    /// The extension's default shortcut for the Chrome picker on a Mac (`MacCtrl+Shift+C`).
+    /// People can change it in Chrome, so texts add "or the key you set in Chrome" where they can.
+    static let chromePicker = "⌃ ⇧ C"
+
     let keys: String
     var large = false
 
@@ -128,6 +132,7 @@ struct Kbd: View {
 
     static func spoken(_ keys: String) -> String {
         keys.replacingOccurrences(of: "⌘", with: "Command ")
+            .replacingOccurrences(of: "⌃", with: "Control ")
             .replacingOccurrences(of: "⌥", with: "Option ")
             .replacingOccurrences(of: "⇧", with: "Shift ")
             .replacingOccurrences(of: "↵", with: "Return")

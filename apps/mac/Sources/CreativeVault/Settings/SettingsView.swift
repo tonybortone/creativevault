@@ -115,7 +115,7 @@ private struct GeneralSettings: View {
                 StorageRow(showsDivider: false)
             }
             SettingsGroup(title: "Capture") {
-                SettingsRow(title: "Start capturing", subtitle: "Works on any page in Chrome") { Kbd(keys: "⌥ C") }
+                SettingsRow(title: "Start capturing", subtitle: "Works on any page in Chrome, or press the key you set in Chrome") { Kbd(keys: Kbd.chromePicker) }
                 MotionFPSRow()
                 SettingsRow(title: "Ask where to save", subtitle: "Otherwise they go straight to All saves", showsDivider: false) {
                     CVToggle(label: "Ask where to save", isOn: Binding(
@@ -268,7 +268,7 @@ private struct CaptureSettingsPage: View {
                 }
             }
             SettingsGroup(title: "Capture") {
-                SettingsRow(title: "Start capturing", subtitle: "On any page in Chrome") { Kbd(keys: "⌥ C") }
+                SettingsRow(title: "Start capturing", subtitle: "On any page in Chrome, or press the key you set in Chrome") { Kbd(keys: Kbd.chromePicker) }
                 SettingsRow(title: "Where new saves go", subtitle: "You can always move them later") {
                     PillPicker(options: [(CaptureSettings.Destination.ask, "Ask every time"), (.allSaves, "All saves")], selection: Binding(
                         get: { model.settings.capture.destination },

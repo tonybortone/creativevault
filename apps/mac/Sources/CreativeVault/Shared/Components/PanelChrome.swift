@@ -74,7 +74,7 @@ struct CaptureButton: View {
                 .labelStyle(.titleAndIcon)
         }
         .buttonStyle(PillButtonStyle(kind: .primary))
-        .help("Open Chrome and capture with ⌥ C")
+        .help("Open Chrome and capture with \(Kbd.chromePicker)")
     }
 }
 

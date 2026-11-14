@@ -137,7 +137,8 @@ struct SetupView: View {
                     NumberedLine(number: 3) {
                         HStack(spacing: 10) {
                             Text("On any page, press")
-                            Kbd(keys: "⌥ C")
+                            Kbd(keys: Kbd.chromePicker)
+                            Text("or the key you set in Chrome").foregroundStyle(Theme.textTertiary)
                         }
                     }
                 }
@@ -214,8 +215,8 @@ struct SetupView: View {
         StepPage(title: "Save your first reference", subtitle: "Open any website in Chrome and try it now.") {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(alignment: .top, spacing: 14) {
-                    HowTile(number: 1, label: "Press ⌥ C") {
-                        Kbd(keys: "⌥ C", large: true)
+                    HowTile(number: 1, label: "Press \(Kbd.chromePicker)") {
+                        Kbd(keys: Kbd.chromePicker, large: true)
                     }
                     HowTile(number: 2, label: "Click a part of the page") {
                         RoundedRectangle(cornerRadius: 8)

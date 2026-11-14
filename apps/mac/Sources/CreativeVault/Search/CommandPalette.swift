@@ -169,7 +169,8 @@ struct CommandPalette: View {
                 Image(systemName: "scope").frame(width: 24).foregroundStyle(Theme.textSecondary)
                 Text("Capture in Chrome").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
                 Spacer()
-                Kbd(keys: "⌥ C")
+                // The app's own shortcut for this command (Library › Capture in Chrome).
+                Kbd(keys: "⌥⌘C")
             }
         }
         .padding(.horizontal, 10)

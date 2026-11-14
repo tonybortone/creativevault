@@ -26,7 +26,7 @@ struct EmptySpaceView: View {
     }
 }
 
-/// "Nothing saved here yet" with Capture from a website, Import files and the ⌥ C tip.
+/// "Nothing saved here yet" with Capture from a website, Import files and the ⌃ ⇧ C tip.
 struct NothingSavedYet: View {
     @Environment(AppModel.self) private var model
     var space: Space?
@@ -53,7 +53,7 @@ struct NothingSavedYet: View {
             .padding(.top, 4)
             HStack(spacing: 8) {
                 Text("Tip: press")
-                Kbd(keys: "⌥ C", large: false)
+                Kbd(keys: Kbd.chromePicker, large: false)
                 Text("on any page to start capturing")
             }
             .textStyle(.caption)
