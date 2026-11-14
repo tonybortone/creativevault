@@ -2,6 +2,7 @@
 // strokes are fixed colours in the export; here they follow the text colour
 // so tokens decide the colour in light and dark mode.
 
+import { SPACE_COLOURS } from '@creativevault/core';
 import appIcon from './icons/app-icon.svg?raw';
 import arrowUpRight from './icons/arrow-up-right.svg?raw';
 import check from './icons/check.svg?raw';
@@ -75,12 +76,16 @@ export function icon(name: IconName, size?: number): string {
   return svg;
 }
 
-/** Space folder in its colour: stroke from accent solid, body from accent soft. */
+/**
+ * Space folder in its colour: stroke from accent solid, body from accent soft.
+ * A colour the tokens do not have shows as neutral, never as a guessed accent.
+ */
 export function folderIcon(colour: string, size = 16): string {
-  const safe = /^[a-z]+$/.test(colour) ? colour : 'blue';
+  const safe = (SPACE_COLOURS as readonly string[]).includes(colour) ? colour : 'neutral';
+  const body = safe === 'neutral' ? 'var(--cv-surface-control)' : `var(--cv-accent-${safe}-soft)`;
   return folder
     .replace(/\sstroke="[^"]*"/, ' stroke="currentColor"')
-    .replace(/\sfill="[^"]*"/, ' style="fill: var(--cv-accent-' + safe + '-soft)"')
+    .replace(/\sfill="[^"]*"/, ` style="fill: ${body}"`)
     .replace(/\sstyle="display: block;"/, '')
     .replace(/\spreserveAspectRatio="none"/, '')
     .replace(/\swidth="16"/, ` width="${size}"`)

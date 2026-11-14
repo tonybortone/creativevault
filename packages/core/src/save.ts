@@ -33,6 +33,15 @@ export interface NewSave {
   motion?: SaveMotion;
 }
 
+/** Domain shown for pages opened from a file, the same text the app uses for imports. */
+export const LOCAL_DOMAIN = 'This Mac';
+
+/** source.domain for a save: never empty, "This Mac" for file: pages. */
+export function sourceDomain(url: string): string {
+  if (/^file:/i.test(url)) return LOCAL_DOMAIN;
+  return domainOf(url) || LOCAL_DOMAIN;
+}
+
 export function domainOf(url: string): string {
   try {
     const host = new URL(url).hostname;
@@ -95,7 +104,7 @@ export function createSave(input: NewSave): Save {
     title: cleanTitle(input.title, domainOf(input.url) || 'Untitled'),
     source: compact({
       url: input.url,
-      domain: domainOf(input.url),
+      domain: sourceDomain(input.url),
       pageTitle: input.pageTitle ? input.pageTitle.replace(/\s+/g, ' ').trim() || undefined : undefined,
     }),
     space: input.space,
@@ -199,6 +208,7 @@ export function validateSave(value: unknown): ValidationError[] {
     else {
       if (!isString(s.url) || !isUri(s.url)) err('source.url', 'must be a URL');
       if (!isString(s.domain)) err('source.domain', 'must be a string');
+      else if (s.domain.length === 0) err('source.domain', 'must not be empty');
       for (const k of ['pageTitle', 'favicon'] as const) if (k in s && !isString(s[k])) err(`source.${k}`, 'must be a string');
     }
   }

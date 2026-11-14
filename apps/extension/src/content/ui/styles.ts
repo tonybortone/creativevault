@@ -143,6 +143,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-folder[data-colour="teal"] { color: var(--cv-accent-teal-solid); }
 .cv-folder[data-colour="yellow"] { color: var(--cv-accent-yellow-solid); }
 .cv-folder[data-colour="indigo"] { color: var(--cv-accent-indigo-solid); }
+.cv-folder[data-colour="neutral"] { color: var(--cv-text-secondary); }
 .cv-list-footer {
   display: flex; gap: 8px; padding: 8px 10px;
   border-top: 1px solid var(--cv-line-hairline);

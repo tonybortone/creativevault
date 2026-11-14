@@ -5,6 +5,7 @@ import {
   aggregateFonts,
   buildPalette,
   cleanTitle,
+  sourceDomain,
   colourDistance,
   copyForAI,
   createSave,
@@ -215,6 +216,14 @@ describe('save', () => {
     expect(cleanTitle('👩‍👩‍👧‍👦'.repeat(80)).replace('…', '')).toMatch(/^(👩‍👩‍👧‍👦)+$/u);
   });
 
+  it('gives file pages the domain This Mac, never an empty one', () => {
+    const save = createSave({ kind: 'section', title: 'Local', url: 'file:///Users/me/page.html', space: 'a', now: new Date(0) });
+    expect(save.source.domain).toBe('This Mac');
+    expect(validateSave(save)).toEqual([]);
+    expect(sourceDomain('https://www.stripe.com/x')).toBe('stripe.com');
+    expect(validateSave({ ...save, source: { ...save.source, domain: '' } })).toEqual([{ path: 'source.domain', message: 'must not be empty' }]);
+  });
+
   it('reads domains', () => {
     expect(domainOf('https://www.stripe.com/pricing')).toBe('stripe.com');
     expect(domainOf('not a url')).toBe('');
@@ -232,6 +241,10 @@ describe('messages', () => {
   it('parses good and bad replies', () => {
     expect(parsePingReply({ ok: true, version: '1', freeSavesLeft: 12 })).toEqual({ ok: true, version: '1', freeSavesLeft: 12 });
     expect(parsePingReply({ ok: true })).toMatchObject({ ok: false, error: { code: 'bad_reply' } });
+    // freeSavesLeft is an optional integer, left out once licensed.
+    expect(parsePingReply({ ok: true, version: '1' })).toEqual({ ok: true, version: '1' });
+    expect(parsePingReply({ ok: true, version: '1', freeSavesLeft: 2.5 })).toEqual({ ok: true, version: '1' });
+    expect(parsePingReply({ ok: true, version: '1', freeSavesLeft: -1 })).toEqual({ ok: true, version: '1' });
     expect(parsePingReply('x')).toMatchObject({ ok: false });
     expect(parseSaveReply({ ok: false, error: { code: 'no_space', message: 'gone' } })).toEqual({ ok: false, error: { code: 'no_space', message: 'gone' } });
     expect(parseSaveReply({ ok: false })).toMatchObject({ ok: false, error: { code: 'bad_reply' } });
@@ -239,14 +252,20 @@ describe('messages', () => {
   });
 
   it('keeps only well formed spaces', () => {
-    const reply = parseListSpacesReply({ ok: true, spaces: [{ name: 'A', folder: 'a' }, { name: 3 }, 'x', { name: 'B', folder: 'b', colour: 'pink', count: 4 }] });
+    const reply = parseListSpacesReply({
+      ok: true,
+      spaces: [{ name: 'A', folder: 'a' }, { name: 3 }, 'x', { name: 'B', folder: 'b', colour: 'pink', count: 4 }, { name: 'C', folder: 'c', colour: 'grey' }],
+    });
+    // Only the nine accent names; anything else shows as neutral, not as blue.
     expect(reply).toEqual({
       ok: true,
       spaces: [
-        { name: 'A', folder: 'a', colour: 'blue', count: 0 },
+        { name: 'A', folder: 'a', colour: 'neutral', count: 0 },
         { name: 'B', folder: 'b', colour: 'pink', count: 4 },
+        { name: 'C', folder: 'c', colour: 'neutral', count: 0 },
       ],
     });
+    expect(parseListSpacesReply({ ok: true, spaces: [] })).toEqual({ ok: true, spaces: [] });
   });
 
   it('drops empty files from a save request and measures its size', () => {
@@ -257,7 +276,10 @@ describe('messages', () => {
   });
 
   it('has words for every error code', () => {
-    for (const code of [...HOST_ERROR_CODES, 'not_installed', 'disconnected', 'timeout', 'other']) {
+    expect(HOST_ERROR_CODES).toEqual(['library_missing', 'no_space', 'too_big', 'write_failed', 'trial_ended', 'bad_request']);
+    expect(describeHostError({ code: 'library_missing', message: '' }).title).toBe('Finish setup in the CreativeVault app');
+    expect(describeHostError({ code: 'bad_request', message: 'x' }).title).not.toBe(describeHostError({ code: 'other', message: 'x' }).title);
+    for (const code of [...HOST_ERROR_CODES, 'not_installed', 'not_allowed', 'disconnected', 'timeout', 'other']) {
       const words = describeHostError({ code, message: '' });
       expect(words.title.length).toBeGreaterThan(5);
       expect(words.detail.length).toBeGreaterThan(5);

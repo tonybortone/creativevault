@@ -1,7 +1,7 @@
 // The flows on the page: pick a part, choose a space, save; the Found on
 // this page panel; whole page and link saves; the How it works dialog.
 
-import { describeHostError, domainOf, type HostError, type Space } from '@creativevault/core';
+import { describeHostError, sourceDomain, type HostError, type Space } from '@creativevault/core';
 import type { HostSpacesReply, PickMode, PopupAction, ShotReply, ToBackground } from '../shared/messages';
 import { collectColours, collectFonts } from './extract/collect';
 import { cleanCopy } from './extract/html';
@@ -528,7 +528,7 @@ export class Controller {
     this.listen('keydown', (e) => this.onKey(e as KeyboardEvent));
     const fonts = collectFonts(document.body ?? document.documentElement);
     const colours = collectColours(document.body ?? document.documentElement, 12);
-    const domain = domainOf(location.href) || location.hostname;
+    const domain = sourceDomain(location.href);
     const iconLink = document.querySelector<HTMLLinkElement>('link[rel~="icon"]')?.href;
     const favicon = iconLink && /^https?:/.test(iconLink) ? iconLink : /^https?:/.test(location.origin) ? `${location.origin}/favicon.ico` : null;
     const panel = new FoundPanel(

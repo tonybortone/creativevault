@@ -36,6 +36,7 @@ const mutations: Mutation[] = [
   ['unknown top level field', (s) => (s.extra = 1)],
   ['wrong schema version', (s) => (s.schemaVersion = 2)],
   ['unknown kind', (s) => (s.kind = 'gif')],
+  ['empty source domain', (s) => ((s.source as Record<string, unknown>).domain = '')],
   ['title too long', (s) => (s.title = 'x'.repeat(201))],
   ['title at the limit', (s) => (s.title = 'x'.repeat(200))],
   ['bad date', (s) => (s.createdAt = '13 November 2026')],

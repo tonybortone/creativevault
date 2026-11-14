@@ -15,7 +15,7 @@
       "required": ["url", "domain"],
       "properties": {
         "url": { "type": "string", "format": "uri" },
-        "domain": { "type": "string" },
+        "domain": { "type": "string", "minLength": 1, "description": "Never empty. This Mac for a page opened from a file and for imports" },
         "pageTitle": { "type": "string" },
         "favicon": { "type": "string", "description": "Relative path to the favicon file" }
       }

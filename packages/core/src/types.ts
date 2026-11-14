@@ -104,6 +104,7 @@ export interface Space {
   name: string;
   /** Folder name under spaces/. */
   folder: string;
-  colour: SpaceColour | string;
+  /** An accent name, or neutral when the app sent a colour the tokens do not have. */
+  colour: SpaceColour | 'neutral' | string;
   count: number;
 }

@@ -1,16 +1,28 @@
 // Native messaging contract between the Chrome extension and the Mac app.
+// docs/messaging.md is the source; this file follows it exactly.
 // Host name: com.designcheer.creativevault
 //
-//   {"type":"ping"}        -> {"ok":true,"version":"1"}
+//   {"type":"ping"}        -> {"ok":true,"version":"1","freeSavesLeft":7}
+//                             freeSavesLeft is an optional integer, left out once
+//                             licensed. ping succeeds even before a library is chosen.
 //   {"type":"listSpaces"}  -> {"ok":true,"spaces":[{"name","folder","colour","count"}]}
+//                             colour is one of the nine accent names; any other
+//                             value shows as neutral. No spaces is an empty list.
 //   {"type":"save","save":<save.json>,"files":{"screenshot","preview","html","css"}}
 //                          -> {"ok":true,"id":"...","path":"spaces/<space>/<folder>"}
-//   errors                 -> {"ok":false,"error":{"code":"no_space|too_big|write_failed|trial_ended","message":"..."}}
+//                             save.id is an idempotency key within a space: the same
+//                             id again replies ok with the existing path, and is
+//                             checked before the trial. source.domain is never empty,
+//                             "This Mac" for file: pages.
+//   errors                 -> {"ok":false,"error":{"code":"...","message":"..."}}
+//                             library_missing | no_space | too_big | write_failed |
+//                             trial_ended | bad_request
 //
 // Chrome frames each message as a 32 bit length in native byte order followed
 // by UTF-8 JSON. Messages to the host can be up to 64 MiB, replies up to 1 MB.
+// The extension compares the version from ping and asks to update the older side.
 
-import type { Save, Space } from './types';
+import { SPACE_COLOURS, type Save, type Space, type SpaceColour } from './types';
 
 export const NATIVE_HOST = 'com.designcheer.creativevault';
 export const PROTOCOL_VERSION = '1';
@@ -19,7 +31,7 @@ export const MAX_REQUEST_BYTES = 64 * 1024 * 1024;
 /** Chrome limit for one reply from the host. */
 export const MAX_REPLY_BYTES = 1024 * 1024;
 
-export const HOST_ERROR_CODES = ['no_space', 'too_big', 'write_failed', 'trial_ended'] as const;
+export const HOST_ERROR_CODES = ['library_missing', 'no_space', 'too_big', 'write_failed', 'trial_ended', 'bad_request'] as const;
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];
 
 /** Errors the extension raises itself, never sent by the host. */
@@ -85,8 +97,14 @@ export function parsePingReply(reply: unknown): PingReply | ErrorReply {
   if (reply.ok === false) return parseError(reply);
   if (reply.ok !== true || typeof reply.version !== 'string') return badReply('ping');
   const out: PingReply = { ok: true, version: reply.version };
-  if (typeof reply.freeSavesLeft === 'number' && Number.isFinite(reply.freeSavesLeft)) out.freeSavesLeft = reply.freeSavesLeft;
+  // An integer while there is no licence; anything else is ignored.
+  if (Number.isInteger(reply.freeSavesLeft) && (reply.freeSavesLeft as number) >= 0) out.freeSavesLeft = reply.freeSavesLeft as number;
   return out;
+}
+
+/** One of the nine accent names, or neutral for anything else. */
+export function spaceColour(value: unknown): SpaceColour | 'neutral' {
+  return typeof value === 'string' && (SPACE_COLOURS as readonly string[]).includes(value) ? (value as SpaceColour) : 'neutral';
 }
 
 export function parseListSpacesReply(reply: unknown): ListSpacesReply | ErrorReply {
@@ -99,7 +117,7 @@ export function parseListSpacesReply(reply: unknown): ListSpacesReply | ErrorRep
     spaces.push({
       name: s.name,
       folder: s.folder,
-      colour: typeof s.colour === 'string' ? s.colour : 'blue',
+      colour: spaceColour(s.colour),
       count: typeof s.count === 'number' && Number.isFinite(s.count) ? s.count : 0,
     });
   }
@@ -129,12 +147,16 @@ export function describeHostError(error: HostError): { title: string; detail: st
     case 'disconnected':
     case 'timeout':
       return { title: 'The app did not answer', detail: 'Open CreativeVault on your Mac and try again.' };
+    case 'library_missing':
+      return { title: 'Finish setup in the CreativeVault app', detail: 'Open the app and choose where your library lives. Then save again.' };
     case 'no_space':
       return { title: 'That space is gone', detail: 'Pick another space, or create it again in the app.' };
     case 'too_big':
       return { title: 'This part is too big to save', detail: 'Pick a smaller part of the page and try again.' };
     case 'write_failed':
-      return { title: 'Could not write to your library', detail: 'Check that the library folder exists and has free space.' };
+      return { title: 'Could not write to your library', detail: 'Check that your Mac has free space, then try again or open the app.' };
+    case 'bad_request':
+      return { title: 'The app could not read this save', detail: 'Try again. If it keeps failing, update the extension and the app.' };
     case 'trial_ended':
       return { title: 'Your free saves are used', detail: 'Unlock CreativeVault in the app to keep saving. Your library stays yours.' };
     default:
