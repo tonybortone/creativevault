@@ -264,5 +264,7 @@ test.describe('capture', () => {
     const css = readFileSync(join(item!.dir, 'code/styles.css'), 'utf8');
     expect(css).toMatch(/mode: computed|computed/i);
     expect(css).toMatch(/font-size: 56px/);
+    // The link keeps its look: no browser underline comes back in the copy.
+    expect(css).toMatch(/text-decoration-line: none/);
   });
 });

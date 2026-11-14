@@ -35,7 +35,7 @@ export type ToBackground =
 export type ToContent =
   | { type: 'cv:ping' }
   | ({ type: 'cv:run' } & PopupAction)
-  | { type: 'cv:extract'; selector: string; kind?: string };
+  | { type: 'cv:extract'; selector: string; kind?: string; withImages?: boolean };
 
 export interface ShotResult {
   ok: true;

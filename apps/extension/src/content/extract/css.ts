@@ -424,6 +424,9 @@ function snapshot(cs: CSSStyleDeclaration): Snapshot {
   return map;
 }
 
+/** Attributes that change the browser's own styles for an element. */
+const UA_ATTRIBUTES = ['href', 'type', 'open', 'hidden', 'multiple', 'size', 'controls', 'dir'];
+
 class Defaults {
   private frame: HTMLIFrameElement | null = null;
   private cache = new Map<string, Snapshot>();
@@ -445,7 +448,10 @@ class Defaults {
 
   get(el: Element): Snapshot {
     const doc = this.frame?.contentDocument;
-    const key = `${el.namespaceURI}|${el.localName}`;
+    // Browser styles depend on some attributes too: a link only gets its
+    // underline with an href, an input looks different per type.
+    const uaAttrs = UA_ATTRIBUTES.filter((a) => el.hasAttribute(a)).map((a) => [a, a === 'href' ? '#' : (el.getAttribute(a) ?? '')] as const);
+    const key = `${el.namespaceURI}|${el.localName}|${uaAttrs.map(([a, v]) => `${a}=${v}`).join(',')}`;
     const hit = this.cache.get(key);
     if (hit) return hit;
     if (!doc?.body) return new Map();
@@ -458,6 +464,7 @@ class Defaults {
     } else {
       probe = el.namespaceURI === 'http://www.w3.org/1999/xhtml' ? doc.createElement(el.localName) : doc.createElementNS(el.namespaceURI, el.localName);
     }
+    for (const [a, v] of uaAttrs) probe.setAttribute(a, v);
     holder.appendChild(probe);
     const snap = snapshot(doc.defaultView!.getComputedStyle(probe));
     probe.remove();

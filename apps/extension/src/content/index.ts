@@ -3,6 +3,7 @@
 
 import type { ToContent } from '../shared/messages';
 import { Controller } from './controller';
+import { watchScriptedMotion } from './extract/motion';
 import { captureSection } from './extract/section';
 import { screenshotElement } from './screenshot';
 
@@ -38,12 +39,23 @@ if (!window.__creativevault) {
         }
         void (async () => {
           try {
+            const scripted = message.kind === 'motion' ? watchScriptedMotion(el) : Promise.resolve(0);
             const capture = await captureSection(el, { kind: message.kind });
+            capture.motion.scriptedChanges = await scripted;
             const shot = await screenshotElement(el, { hide: async () => {}, show: () => {} });
+            const base64Bytes = (url: string) => Math.round(((url.length - url.indexOf(',') - 1) * 3) / 4);
             sendResponse({
               ok: true,
               capture,
-              shot: shot.ok ? { bytes: shot.bytes, width: shot.width, height: shot.height, preview: shot.preview.slice(0, 64) } : shot,
+              shot: shot.ok
+                ? {
+                    width: shot.width,
+                    height: shot.height,
+                    pngBytes: base64Bytes(shot.screenshot),
+                    webpBytes: base64Bytes(shot.preview),
+                    screenshot: message.withImages ? shot.screenshot : undefined,
+                  }
+                : shot,
             });
           } catch (e) {
             sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });

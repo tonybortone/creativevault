@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Motion kinds</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 48px;
+        font-family: system-ui, sans-serif;
+        display: grid;
+        gap: 32px;
+      }
+      .box {
+        width: 160px;
+        height: 64px;
+        border-radius: 12px;
+        background: #5e6ad2;
+        color: #ffffff;
+        display: grid;
+        place-items: center;
+      }
+      /* 1. CSS transition on hover */
+      #transition {
+        transition: transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1) 50ms;
+      }
+      #transition:hover {
+        transform: scale(1.08);
+      }
+      /* 2. CSS keyframes that loop */
+      #keyframes {
+        animation: pulse 1.2s ease-in-out 0s infinite alternate;
+      }
+      @keyframes pulse {
+        from {
+          opacity: 1;
+        }
+        to {
+          opacity: 0.5;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <section id="transition" class="box">Transition</section>
+    <section id="keyframes" class="box">Keyframes</section>
+    <section id="waapi" class="box">Web Animations</section>
+    <section id="raf" class="box">requestAnimationFrame</section>
+    <script>
+      // 3. Web Animations API, the way Motion One and GSAP 3 timelines can run.
+      document.getElementById('waapi').animate([{ transform: 'translateX(0)' }, { transform: 'translateX(40px)' }], {
+        duration: 900,
+        easing: 'ease-out',
+        iterations: Infinity,
+        direction: 'alternate',
+      });
+      // 4. JavaScript that writes styles every frame, like older GSAP or custom code.
+      const raf = document.getElementById('raf');
+      const start = performance.now();
+      (function frame(now) {
+        raf.style.transform = `translateX(${Math.sin((now - start) / 300) * 40}px)`;
+        requestAnimationFrame(frame);
+      })(start);
+    </script>
+  </body>
+</html>
