@@ -180,6 +180,9 @@ struct ContentPanel: View {
                         .id(filter)
                 case .websites:
                     WebsitesPage()
+                case .results(let query):
+                    SearchResultsPage(query: query)
+                        .id(query)
                 case .settings(let page):
                     SettingsView(page: page)
                 }

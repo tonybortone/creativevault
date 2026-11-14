@@ -8,6 +8,16 @@ enum Route: Hashable {
     case library(LibraryFilter)
     case websites
     case settings(SettingsPage)
+    /// Saves found by a search, a colour or by look, as a grid with reason chips.
+    case results(ResultsQuery)
+}
+
+/// What a results page shows.
+enum ResultsQuery: Hashable {
+    /// Anything ⌘K understands: words, `#5E6AD2`, `indigo`, `Inter 600`.
+    case text(String)
+    /// Saves that look like this one, closest first.
+    case similar(id: String)
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
@@ -130,7 +140,26 @@ final class AppModel {
     private(set) var store: LibraryStore?
     private(set) var manifest = LibraryManifest()
     private(set) var snapshot = LibrarySnapshot.empty
-    private(set) var searchIndex = SearchIndex(snapshot: .empty)
+    private(set) var searchIndex = SearchIndex(snapshot: .empty) {
+        didSet { searchRevision += 1 }
+    }
+    /// Changes whenever the search index does, for views that cache results.
+    private(set) var searchRevision = 0
+    /// Saves the Mac is still looking at (colours, fonts, text in pictures, look), while it works.
+    private(set) var indexProgress: DerivedIndexer.Progress?
+    /// New saves that look like one already in their space, newest first.
+    private(set) var duplicateNotices: [DuplicateGuard.Match] = []
+    @ObservationIgnored private var indexer: DerivedIndexer?
+    @ObservationIgnored private var indexRun: DerivedIndexer.Run?
+    /// Vision and Core Image work runs here, off Swift's shared threads, at utility priority.
+    @ObservationIgnored private let indexQueue = DispatchQueue(label: "com.designcheer.creativevault.looking", qos: .utility)
+    @ObservationIgnored private var hasLoadedOnce = false
+    /// New saves to check against the others once the Mac has looked at them.
+    @ObservationIgnored private var newSaveIDs: Set<String> = []
+    /// Copies made with Duplicate, which are meant to look the same.
+    @ObservationIgnored private var duplicatedHere: Set<String> = []
+    /// Where Back goes from a results page: the page and the save that was open.
+    @ObservationIgnored private var resultsReturn: (route: Route, saveID: String?)?
     private(set) var libraryState: LibraryState = .notConfigured
     private(set) var diskUsage: Int64 = 0
     /// Free and total space on the disk that holds the library, read with `diskUsage`.
@@ -159,6 +188,12 @@ final class AppModel {
     let suggestedLibrary: URL?
     /// Library window size from `--window-size <width>x<height>`, for checking small and large windows.
     let launchWindowSize: CGSize?
+    /// Debug builds: `--search <query>` opens ⌘K with this query once the library is read.
+    var launchSearch: String?
+    /// Debug builds: `--open <title>` opens the save with this title once the library is read.
+    @ObservationIgnored private var launchOpenTitle: String?
+    /// Debug builds: `--results <query>` opens the results grid for this query.
+    @ObservationIgnored private var launchResults: String?
 
     init(configStore: AppConfigStore = AppConfigStore(), licenceStore: LicenceStore = .live(), launch: LaunchOptions = .current) {
         self.configStore = configStore
@@ -169,6 +204,9 @@ final class AppModel {
         self.licence = licenceStore.load()
         self.suggestedLibrary = launch.library
         self.launchWindowSize = launch.windowSize
+        self.launchSearch = launch.search
+        self.launchOpenTitle = launch.openTitle
+        self.launchResults = launch.results
         Motion.forcedReduce = launch.reduceMotion
         applyAppearance()
         if config.setupComplete, let url = config.libraryURL {
@@ -176,6 +214,7 @@ final class AppModel {
         }
         refreshExtensionStatus()
         installChromeHelper()
+        loadTextReaderNote()
     }
 
     /// Why Chrome cannot reach the app, when writing the host manifest failed.
@@ -237,9 +276,16 @@ final class AppModel {
 
     func openLibrary(at url: URL) {
         watcher?.stop()
+        indexRun?.cancel()
+        indexRun = nil
+        indexProgress = nil
+        duplicateNotices = []
+        newSaveIDs = []
+        hasLoadedOnce = false
         let store = LibraryStore(root: url)
         guard store.exists else {
             self.store = nil
+            indexer = nil
             snapshot = .empty
             searchIndex = SearchIndex(snapshot: .empty)
             libraryState = .missing(url)
@@ -251,6 +297,7 @@ final class AppModel {
             showError("Could not prepare the library folder: \(error.localizedDescription)")
         }
         self.store = store
+        indexer = DerivedIndexer(store: store)
         manifest = store.loadManifest()
         libraryState = .ready
         reload()
@@ -267,6 +314,7 @@ final class AppModel {
         reloadGeneration += 1
         let generation = reloadGeneration
         let codeCache = self.codeCache
+        let indexer = self.indexer
         Task.detached(priority: .userInitiated) {
             guard store.exists else {
                 await MainActor.run { [weak self] in
@@ -277,14 +325,24 @@ final class AppModel {
                 return
             }
             let snapshot = store.load()
+            // What the Mac already worked out about each save, from `.creativevault/derived`.
+            indexer?.loadFromDisk()
+            let derived = indexer?.all ?? [:]
             // Only saves whose code files changed are read again.
-            let index = SearchIndex(snapshot: snapshot) { codeCache.text(for: $0, store: store) }
+            let index = SearchIndex(snapshot: snapshot, codeText: { codeCache.text(for: $0, store: store) }, derived: { derived[$0.id] })
             codeCache.keepOnly(snapshot.items)
             let manifest = store.loadManifest()
             let usage = store.diskUsage()
             let space = DiskSpace.of(store.root)
             await MainActor.run { [weak self] in
                 guard let self, generation == self.reloadGeneration else { return }
+                // Saves that arrived while the app is open are checked for duplicates.
+                if self.hasLoadedOnce {
+                    let known = Set(self.snapshot.items.map(\.id))
+                    let arrived = snapshot.items.map(\.id).filter { !known.contains($0) && !self.duplicatedHere.contains($0) }
+                    self.newSaveIDs.formUnion(arrived)
+                }
+                self.hasLoadedOnce = true
                 // Later changes animate: a new save springs in and the others make room.
                 if self.snapshot.items.isEmpty {
                     self.snapshot = snapshot
@@ -299,7 +357,137 @@ final class AppModel {
                 self.licence = self.licenceStore.load()
                 self.refreshExtensionStatus()
                 if let id = self.openSaveID, snapshot.item(id: id) == nil { self.openSaveID = nil }
+                self.duplicateNotices.removeAll { snapshot.item(id: $0.newID) == nil || snapshot.item(id: $0.existingID) == nil }
+                self.lookAtSaves(snapshot)
+                self.applyLaunchState()
             }
+        }
+    }
+
+    /// The development options that need the library: open a save, open ⌘K with a query.
+    private func applyLaunchState() {
+        if let title = launchOpenTitle, let item = snapshot.items.first(where: { $0.title == title }) {
+            launchOpenTitle = nil
+            openSaveID = item.id
+        }
+        if launchSearch != nil, !isSearchOpen { isSearchOpen = true }
+        if let query = launchResults, !snapshot.items.isEmpty {
+            launchResults = nil
+            showResults(.text(query))
+        }
+    }
+
+    // MARK: Looking at saves
+
+    /// Has the Mac look at saves it has not seen yet (colours, fonts, text in pictures, look)
+    /// on a low priority background queue, newest first. A newer snapshot cancels the run; what
+    /// is done is kept, so nothing is read twice. Search gets the results in small batches.
+    private func lookAtSaves(_ snapshot: LibrarySnapshot) {
+        guard let store, let indexer else { return }
+        indexRun?.cancel()
+        let run = DerivedIndexer.Run()
+        indexRun = run
+        indexQueue.async { [weak self] in
+            indexer.update(snapshot, store: store, batchSize: 6, isCancelled: { run.isCancelled }) { records, progress in
+                Task { @MainActor [weak self] in
+                    guard !run.isCancelled || !records.isEmpty else { return }
+                    self?.received(records, progress: progress, snapshot: snapshot)
+                }
+            }
+        }
+    }
+
+    private func received(_ records: [DerivedRecord], progress: DerivedIndexer.Progress, snapshot: LibrarySnapshot) {
+        if !records.isEmpty { searchIndex = searchIndex.updating(records) }
+        saveTextReaderNote()
+        indexProgress = progress.isFinished ? nil : progress
+        checkNewSavesForDuplicates(in: snapshot)
+    }
+
+    /// A new save that looks like one already in its space gets a quiet notice.
+    private func checkNewSavesForDuplicates(in snapshot: LibrarySnapshot) {
+        guard let indexer, !newSaveIDs.isEmpty else { return }
+        let records = indexer.all
+        for id in newSaveIDs where records[id] != nil {
+            newSaveIDs.remove(id)
+            guard let item = self.snapshot.item(id: id),
+                  let match = DuplicateGuard.match(for: item, among: self.snapshot.items, records: records),
+                  !duplicateNotices.contains(where: { $0.newID == id }) else { continue }
+            withCVAnimation { duplicateNotices.insert(match, at: 0) }
+            AccessibilityNotification.Announcement("\u{201C}\(item.title)\u{201D} looks like a save you already have").post()
+        }
+    }
+
+    /// On some Macs the accurate text reader's model cannot run, and Vision only says so after
+    /// up to a minute. That is remembered per macOS version in `vision.json`, next to
+    /// `config.json`, so later launches read text with the fast reader straight away.
+    private var textReaderNoteURL: URL { AppPaths.supportDirectory.appendingPathComponent("vision.json") }
+    @ObservationIgnored private var textReaderNoteSaved = false
+
+    private func loadTextReaderNote() {
+        guard let data = try? Data(contentsOf: textReaderNoteURL),
+              let note = try? JSONDecoder().decode([String: String].self, from: data),
+              note["accurateTextFailedOn"] == ProcessInfo.processInfo.operatingSystemVersionString else { return }
+        ImageFeatures.accurateTextReading = false
+        textReaderNoteSaved = true
+    }
+
+    private func saveTextReaderNote() {
+        guard ImageFeatures.accurateTextReading == false, !textReaderNoteSaved else { return }
+        textReaderNoteSaved = true
+        try? JSONFiles.write(["accurateTextFailedOn": ProcessInfo.processInfo.operatingSystemVersionString], to: textReaderNoteURL)
+    }
+
+    func duplicateNotice(for id: String) -> DuplicateGuard.Match? {
+        duplicateNotices.first { $0.newID == id }
+    }
+
+    /// Keep both: the notice goes, both saves stay.
+    func keepBoth(_ match: DuplicateGuard.Match) {
+        withCVAnimation { duplicateNotices.removeAll { $0.id == match.id } }
+    }
+
+    /// Opens the save it looks like.
+    func openOther(_ match: DuplicateGuard.Match) {
+        guard let other = item(id: match.existingID) else { return }
+        keepBoth(match)
+        open(other)
+    }
+
+    // MARK: Results
+
+    /// Shows saves found by words, a colour or by look as a grid. Back returns to where it began.
+    func showResults(_ query: ResultsQuery) {
+        if case .results = route {} else { resultsReturn = (route, openSaveID) }
+        withCVAnimation {
+            openSaveID = nil
+            route = .results(query)
+        }
+    }
+
+    /// Option click on a swatch: every save with a close colour, closest first.
+    func findColour(_ hex: String) {
+        showResults(.text(OKLab.canonicalHex(hex) ?? hex))
+    }
+
+    /// Find similar: saves that look like this one, closest first.
+    func findSimilar(_ item: SavedItem) {
+        showResults(.similar(id: item.id))
+    }
+
+    func closeResults() {
+        let back = resultsReturn ?? (.library(.all), nil)
+        resultsReturn = nil
+        withCVAnimation {
+            route = back.route
+            if let id = back.saveID, item(id: id) != nil { openSaveID = id }
+        }
+    }
+
+    func results(for query: ResultsQuery) -> [SearchHit] {
+        switch query {
+        case .text(let text): searchIndex.search(text, limit: 200)
+        case .similar(let id): searchIndex.lookalikes(of: id, limit: 48)
         }
     }
 
@@ -442,7 +630,8 @@ final class AppModel {
         guard let store else { return }
         guard !licenceBlocksSaving() else { return }
         do {
-            try CountedWrites(store: store, licence: licenceStore).duplicate(item)
+            let copy = try CountedWrites(store: store, licence: licenceStore).duplicate(item)
+            duplicatedHere.insert(copy.id)
             licence = licenceStore.load()
             reload()
         } catch LicenceError.trialEnded {
@@ -876,6 +1065,11 @@ struct LaunchOptions {
     var resetSetup = false
     var windowSize: CGSize?
     var reduceMotion = false
+    /// Debug builds only, for checking states: `--search <query>`, `--open <save title>`,
+    /// `--results <query>`.
+    var search: String?
+    var openTitle: String?
+    var results: String?
 
     static var current: LaunchOptions {
         var options = LaunchOptions()
@@ -885,6 +1079,11 @@ struct LaunchOptions {
         }
         options.resetSetup = args.contains("--reset-setup")
         options.reduceMotion = args.contains("--reduce-motion")
+        #if DEBUG
+        if let index = args.firstIndex(of: "--search"), index + 1 < args.count { options.search = args[index + 1] }
+        if let index = args.firstIndex(of: "--open"), index + 1 < args.count { options.openTitle = args[index + 1] }
+        if let index = args.firstIndex(of: "--results"), index + 1 < args.count { options.results = args[index + 1] }
+        #endif
         if let index = args.firstIndex(of: "--window-size"), index + 1 < args.count {
             let parts = args[index + 1].split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 { options.windowSize = CGSize(width: max(1040, parts[0]), height: max(680, parts[1])) }

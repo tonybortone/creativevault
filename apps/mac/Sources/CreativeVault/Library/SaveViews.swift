@@ -59,6 +59,8 @@ struct SaveCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.cvReduceMotion) private var reduceMotion
     let item: SavedItem
+    /// Why it matched, on a results page: shown instead of the age.
+    var reason: SearchReason? = nil
     @ViewState private var hovering = false
     @ViewState private var keyboardFocus = false
     @FocusState private var focus: Part?
@@ -120,9 +122,13 @@ struct SaveCard: View {
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.accentYellowText)
                 }
-                Text(Formatting.age(item.createdAt))
-                    .font(CVFonts.mono(size: 12))
-                    .foregroundStyle(Theme.textTertiary)
+                if let reason {
+                    ReasonChip(reason: reason)
+                } else {
+                    Text(Formatting.age(item.createdAt))
+                        .font(CVFonts.mono(size: 12))
+                        .foregroundStyle(Theme.textTertiary)
+                }
             }
             .padding(.horizontal, 4)
             .accessibilityHidden(true)
@@ -151,8 +157,10 @@ struct SaveCard: View {
     }
 
     private var accessibilityLabel: String {
-        let label = "\(item.title), \(item.kind.displayName) from \(item.domain), saved \(Formatting.spokenAge(item.createdAt))"
-        return item.save.starred ? label + ", starred" : label
+        var label = "\(item.title), \(item.kind.displayName) from \(item.domain), saved \(Formatting.spokenAge(item.createdAt))"
+        if item.save.starred { label += ", starred" }
+        if let reason { label += ", found by \(reason.label)" }
+        return label
     }
 }
 
@@ -346,6 +354,7 @@ struct ItemMenuItems: View {
         }
         Button("Copy for AI") { model.copyForAI(item) }
         Button("Copy link") { model.copyLink(item) }
+        Button("Find similar") { model.findSimilar(item) }
         Button(item.save.starred ? "Unstar" : "Star") { model.toggleStar(item) }
         Menu("Move to space") {
             ForEach(model.snapshot.spaces) { space in

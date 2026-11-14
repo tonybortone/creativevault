@@ -1,0 +1,299 @@
+import Foundation
+
+/// Keeps `.creativevault/derived/` up to date: one small JSON file per save with what the Mac
+/// worked out by looking at it (`DerivedRecord`). Incremental: a save is read again only when
+/// its files, declared colours or fonts change, and saves iCloud has not downloaded yet wait.
+/// The caller runs `update` on a low priority background queue; it stops between saves when
+/// cancelled, and everything done so far is kept.
+public final class DerivedIndexer: @unchecked Sendable {
+    /// A run that can be stopped from another thread.
+    public final class Run: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+        public init() {}
+        public var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+        public func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+    }
+
+    public struct Progress: Sendable, Equatable {
+        public var done: Int
+        public var total: Int
+        public var isFinished: Bool { done >= total }
+    }
+
+    public let folder: URL
+    private let lock = NSLock()
+    private var records: [String: DerivedRecord] = [:]
+    private var loaded = false
+    private var computed = 0
+
+    public init(folder: URL) {
+        self.folder = folder
+    }
+
+    public convenience init(store: LibraryStore) {
+        self.init(folder: store.cacheURL.appendingPathComponent("derived", isDirectory: true))
+    }
+
+    /// Every record in memory, by save id.
+    public var all: [String: DerivedRecord] {
+        lock.lock()
+        defer { lock.unlock() }
+        return records
+    }
+
+    public func record(id: String) -> DerivedRecord? {
+        lock.lock()
+        defer { lock.unlock() }
+        return records[id]
+    }
+
+    /// How many saves were read (not loaded from disk) since this indexer was made. For tests.
+    public var computedCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return computed
+    }
+
+    // MARK: Disk
+
+    /// Reads the records already on disk, once. Files that cannot be read are ignored; their
+    /// saves are simply read again.
+    public func loadFromDisk() {
+        lock.lock()
+        let done = loaded
+        loaded = true
+        lock.unlock()
+        guard !done else { return }
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        var found: [String: DerivedRecord] = [:]
+        let decoder = JSONDecoder()
+        for file in files where file.pathExtension == "json" {
+            guard let data = try? Data(contentsOf: file),
+                  let record = try? decoder.decode(DerivedRecord.self, from: data),
+                  record.version == DerivedRecord.currentVersion,
+                  file.lastPathComponent == Self.fileName(for: record.id) else { continue }
+            found[record.id] = record
+        }
+        lock.lock()
+        for (id, record) in found where records[id] == nil { records[id] = record }
+        lock.unlock()
+    }
+
+    /// `<id>.json` for ordinary ids; ids that are not safe file names get a hash instead.
+    static func fileName(for id: String) -> String {
+        if id.count <= 80, FolderNames.isSafeComponent(id), id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) {
+            return id + ".json"
+        }
+        return "id-" + Self.hash(id) + ".json"
+    }
+
+    private static func hash(_ text: String) -> String {
+        var value: UInt64 = 0xcbf29ce484222325
+        for byte in text.utf8 {
+            value ^= UInt64(byte)
+            value = value &* 0x100000001b3
+        }
+        return String(format: "%016llx", value) + String(text.utf8.count)
+    }
+
+    private func write(_ record: DerivedRecord) {
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(record)
+            try data.write(to: folder.appendingPathComponent(Self.fileName(for: record.id)), options: .atomic)
+        } catch {
+            // The record still helps in memory; it is made again next launch.
+        }
+    }
+
+    // MARK: Work
+
+    /// The inputs of a save's record: each file's name, size and date, plus the colours and
+    /// fonts `save.json` declares. Nil while a file is still downloading from iCloud.
+    public static func stamp(for item: SavedItem) -> String? {
+        var parts = ["v\(DerivedRecord.currentVersion)"]
+        for url in inputFiles(of: item) {
+            if CodeTextCache.isNotDownloaded(url) { return nil }
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let date = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
+            parts.append("\(url.lastPathComponent):\(values?.fileSize ?? -1):\(Int(date))")
+        }
+        let declared = (item.save.colours ?? []).map { "\($0.hex)/\($0.role ?? "")/\($0.coverage ?? -1)" }
+            + (item.save.fonts ?? []).map { "\($0.family)/\(($0.weights ?? []).map(String.init).joined(separator: "."))" }
+        parts.append(declared.joined(separator: ","))
+        return parts.joined(separator: "|")
+    }
+
+    /// The files a record is made from.
+    static func inputFiles(of item: SavedItem) -> [URL] {
+        var urls: [URL] = []
+        for url in [item.imageURL, item.fileURL(item.save.files?.preview), item.fileURL(item.save.files?.screenshot), item.htmlURL, item.cssURL] {
+            if let url, !urls.contains(url) { urls.append(url) }
+        }
+        return urls
+    }
+
+    /// True when the save has no record, or one made from other inputs.
+    public func needsWork(_ item: SavedItem) -> Bool {
+        guard let stamp = Self.stamp(for: item) else { return false }
+        return record(id: item.id)?.stamp != stamp
+    }
+
+    /// True when the save has been looked at but its text not read yet.
+    func needsText(_ item: SavedItem) -> Bool {
+        guard let stamp = Self.stamp(for: item), let record = record(id: item.id) else { return false }
+        return record.stamp == stamp && !record.textRead
+    }
+
+    /// Reads every save that needs it, newest first, and writes its record: first how each
+    /// one looks (colours, fonts, feature print, hash; quick), then the text in its pictures
+    /// (slower, and the text model can take a minute to load). Calls `onBatch` with the new
+    /// records every few steps and once at the end. Progress counts steps, two per save.
+    /// Returns early, keeping what is done, when `isCancelled` says so (by default, when the
+    /// current task is cancelled). Records of saves no longer in the library are removed once
+    /// nothing is still arriving from iCloud.
+    @discardableResult
+    public func update(
+        _ snapshot: LibrarySnapshot,
+        store: LibraryStore,
+        batchSize: Int = 8,
+        isCancelled: () -> Bool = { Task.isCancelled },
+        onBatch: ([DerivedRecord], Progress) -> Void = { _, _ in }
+    ) -> Progress {
+        loadFromDisk()
+        let looks = snapshot.items.filter(needsWork)
+        let lookIDs = Set(looks.map(\.id))
+        let texts = snapshot.items.filter { lookIDs.contains($0.id) || needsText($0) }
+        var progress = Progress(done: 0, total: looks.count + texts.count)
+        var batch: [DerivedRecord] = []
+        var lastReport = Date()
+        func finished(_ record: DerivedRecord) {
+            lock.lock()
+            records[record.id] = record
+            lock.unlock()
+            write(record)
+            batch.append(record)
+            progress.done += 1
+            if batch.count >= batchSize || Date().timeIntervalSince(lastReport) > 1 {
+                onBatch(batch, progress)
+                batch = []
+                lastReport = Date()
+            }
+        }
+        for item in looks {
+            if isCancelled() { break }
+            guard let stamp = Self.stamp(for: item) else { continue }
+            let record = autoreleasepool { Self.makeRecord(for: item, store: store, stamp: stamp, readingText: false) }
+            lock.lock()
+            computed += 1
+            lock.unlock()
+            finished(record)
+        }
+        for item in texts {
+            if isCancelled() { break }
+            guard needsText(item), var record = record(id: item.id) else { continue }
+            record.text = autoreleasepool { Self.readText(of: item) }
+            record.textRead = true
+            finished(record)
+        }
+        let stopped = isCancelled()
+        if !stopped { progress.done = progress.total }
+        onBatch(batch, progress)
+        if !stopped, snapshot.pending.isEmpty, snapshot.problems.isEmpty {
+            prune(keeping: Set(snapshot.items.map(\.id)))
+        }
+        return progress
+    }
+
+    /// Drops records, and their files, of saves that are gone.
+    func prune(keeping ids: Set<String>) {
+        lock.lock()
+        let gone = records.keys.filter { !ids.contains($0) }
+        for id in gone { records[id] = nil }
+        lock.unlock()
+        for id in gone { try? FileManager.default.removeItem(at: folder.appendingPathComponent(Self.fileName(for: id))) }
+        // Files left by a crash or an older app, for saves that are gone too.
+        let keep = Set(ids.map(Self.fileName(for:)))
+        for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        where file.pathExtension == "json" && !keep.contains(file.lastPathComponent) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    // MARK: One save
+
+    /// Looks at one save: colours from `save.json`, its picture and its CSS; fonts from
+    /// `save.json` and the CSS; the text in its pictures; a feature print and a content hash.
+    public static func makeRecord(for item: SavedItem, store: LibraryStore, stamp: String, readingText: Bool = true) -> DerivedRecord {
+        var record = DerivedRecord(id: item.id, stamp: stamp, textRead: false)
+
+        // Declared colours first: the extension measured them on the live page.
+        for colour in item.save.colours ?? [] {
+            guard let hex = OKLab.canonicalHex(colour.hex) else { continue }
+            record.colours.append(DerivedColour(hex: hex, source: .save, coverage: colour.coverage, role: colour.role))
+        }
+
+        // The picture: the original image when ImageIO can read it, else the capture.
+        let pictures = [item.imageURL, item.fileURL(item.save.files?.preview), item.fileURL(item.save.files?.screenshot)].compactMap { $0 }
+        if let image = pictures.lazy.compactMap({ ImageFeatures.image(at: $0, maxPixel: 512) }).first {
+            record.aspect = image.height > 0 ? Double(image.width) / Double(image.height) : nil
+            for (hex, coverage) in ImageFeatures.dominantColours(of: image) {
+                record.colours.append(DerivedColour(hex: hex, source: .image, coverage: coverage))
+            }
+            record.featurePrint = try? ImageFeatures.featurePrint(of: image)
+        }
+
+        // Code: fonts and colours from the CSS.
+        let html = store.readText(item.htmlURL, limit: 1 << 20)
+        let css = store.readText(item.cssURL, limit: 1 << 20)
+        if html != nil || css != nil {
+            let sheet = StyleSheetReader.css(html: html, css: css)
+            for (hex, uses) in StyleSheetReader.colours(in: sheet).prefix(12) {
+                record.colours.append(DerivedColour(hex: hex, source: .css, uses: uses))
+            }
+            record.fonts = StyleSheetReader.fonts(in: sheet)
+        }
+        // Declared fonts lead: the extension knows which ones the element really uses.
+        var fonts: [DerivedFont] = []
+        for font in item.save.fonts ?? [] {
+            guard let family = FontName.clean(font.family) else { continue }
+            var derived = DerivedFont(family: family, weights: font.weights ?? [])
+            if let fromCSS = record.fonts.first(where: { $0.key == derived.key }) {
+                derived.weights += fromCSS.weights.filter { !derived.weights.contains($0) }
+            }
+            if !fonts.contains(where: { $0.key == derived.key }) { fonts.append(derived) }
+        }
+        for font in record.fonts where !fonts.contains(where: { $0.key == font.key }) { fonts.append(font) }
+        record.fonts = Array(fonts.prefix(8))
+
+        if readingText {
+            record.text = readText(of: item)
+            record.textRead = true
+        }
+
+        // Same code, or else the same picture, means an exact copy.
+        if item.htmlURL != nil || item.cssURL != nil {
+            record.contentHash = ImageFeatures.sha256(of: [item.htmlURL, item.cssURL].compactMap { $0 })
+        } else if let picture = pictures.first {
+            record.contentHash = ImageFeatures.sha256(of: [picture])
+        }
+        return record
+    }
+
+    /// Text in the preview, the screenshot and the image, each picture read once.
+    static func readText(of item: SavedItem) -> String {
+        let pictures = [item.imageURL, item.fileURL(item.save.files?.preview), item.fileURL(item.save.files?.screenshot)].compactMap { $0 }
+        // An imported picture is both the preview and the screenshot: same size, read once.
+        var lines: [String] = []
+        var seen = Set<Int>()
+        for url in pictures where seen.insert((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? url.hashValue).inserted {
+            guard let image = ImageFeatures.imageForText(at: url), let text = try? ImageFeatures.recognisedText(in: image) else { continue }
+            for line in text.split(separator: "\n") {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if !trimmed.isEmpty, !lines.contains(trimmed) { lines.append(trimmed) }
+            }
+        }
+        return String(lines.joined(separator: "\n").prefix(8000))
+    }
+}

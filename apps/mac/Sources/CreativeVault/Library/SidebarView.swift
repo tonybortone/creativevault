@@ -35,6 +35,11 @@ struct SidebarView: View {
                 }
             }
             .scrollIndicators(.never)
+            if let progress = model.indexProgress, progress.total >= 3 {
+                IndexingNote(progress: progress, compact: true)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+            }
             TrialCard()
             Spacer().frame(height: 6)
             SidebarItem(title: "Settings", symbol: "gearshape", tint: Theme.textSecondary, count: nil, route: .settings(.general), matchesAnySettings: true)

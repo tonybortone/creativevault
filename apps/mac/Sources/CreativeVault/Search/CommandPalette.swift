@@ -2,17 +2,27 @@ import CreativeVaultCore
 import SwiftUI
 
 /// 09 Search: the ⌘K palette with Websites, Saves and Actions. ↑ ↓ move, ↵ opens, esc closes.
+/// Finds saves by words, and by how they look: a hex code (#5E6AD2) or colour word (indigo,
+/// dark, warm), a font (Inter, 600) or words in their pictures, each with a reason chip.
 struct CommandPalette: View {
     @Environment(AppModel.self) private var model
     @ViewState private var query = ""
     @ViewState private var selection = 0
     @ViewState private var listHeight: CGFloat = 0
+    /// Results for the current query, worked out once per query and index change.
+    @ViewState private var found = Found()
     @FocusState private var fieldFocused: Bool
+
+    private struct Found {
+        var websites: [Website] = []
+        var hits: [SearchHit] = []
+    }
 
     private enum Row: Identifiable {
         case website(Website)
         case save(SearchHit)
         case showSite(Website)
+        case showAll(count: Int)
         case newSpace
         case capture
 
@@ -21,14 +31,23 @@ struct CommandPalette: View {
             case .website(let site): "site-\(site.domain)"
             case .save(let hit): "save-\(hit.id)"
             case .showSite(let site): "show-\(site.domain)"
+            case .showAll: "show-all"
             case .newSpace: "new-space"
             case .capture: "capture"
             }
         }
     }
 
-    private var websites: [Website] { Array(model.searchIndex.websites(matching: query).prefix(3)) }
-    private var hits: [SearchHit] { model.searchIndex.search(query, limit: 8) }
+    private var websites: [Website] { found.websites }
+    private var hits: [SearchHit] { Array(found.hits.prefix(8)) }
+    private var colour: String? { SearchText.colourQuery(query) }
+
+    private func refresh() {
+        found = Found(
+            websites: Array(model.searchIndex.websites(matching: query).prefix(3)),
+            hits: model.searchIndex.search(query, limit: 200)
+        )
+    }
 
     private var sections: [(String, [Row])] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else {
@@ -38,7 +57,10 @@ struct CommandPalette: View {
         var result: [(String, [Row])] = []
         if !websites.isEmpty { result.append(("Websites", websites.map(Row.website))) }
         if !hits.isEmpty { result.append(("Saves", hits.map(Row.save))) }
-        if let first = websites.first { result.append(("Actions", [.showSite(first)])) }
+        var actions: [Row] = []
+        if !found.hits.isEmpty { actions.append(.showAll(count: found.hits.count)) }
+        if let first = websites.first { actions.append(.showSite(first)) }
+        if !actions.isEmpty { result.append(("Actions", actions)) }
         return result
     }
 
@@ -47,11 +69,19 @@ struct CommandPalette: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(Theme.textSecondary)
-                    .accessibilityHidden(true)
-                TextField("Search saves, sites, code", text: $query)
+                if let colour {
+                    Circle()
+                        .fill(Color(hex: colour))
+                        .frame(width: 18, height: 18)
+                        .overlay(Circle().strokeBorder(Theme.lineStrong, lineWidth: 0.5))
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityHidden(true)
+                }
+                TextField("Search saves, sites, colours, fonts, words", text: $query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 17))
                     .foregroundStyle(Theme.textPrimary)
@@ -122,9 +152,22 @@ struct CommandPalette: View {
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.lineHairline))
         .dialogShadow()
-        .onAppear { fieldFocused = true }
-        .onChange(of: query) { selection = 0 }
+        .onAppear {
+            fieldFocused = true
+            if let launch = model.launchSearch {
+                model.launchSearch = nil
+                query = launch
+            }
+            refresh()
+        }
+        .onChange(of: query) { selection = 0; refresh() }
+        .onChange(of: model.searchRevision) { refresh() }
         .onKeyPress(.downArrow) { move(1); return .handled }
+        .onKeyPress(.return, phases: .down) { press in
+            guard press.modifiers.contains(.command), let index = rows.firstIndex(where: { if case .showAll = $0 { true } else { false } }) else { return .ignored }
+            activate(index)
+            return .handled
+        }
         .onKeyPress(.upArrow) { move(-1); return .handled }
         .onExitCommand { close() }
         .accessibilityElement(children: .contain)
@@ -154,7 +197,22 @@ struct CommandPalette: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                KindTag(kind: hit.item.kind)
+                if let reason = hit.reason {
+                    ReasonChip(reason: reason)
+                } else {
+                    KindTag(kind: hit.item.kind)
+                }
+            case .showAll(let count):
+                Image(systemName: colour == nil ? "square.grid.2x2" : "circle.lefthalf.filled")
+                    .frame(width: 24)
+                    .foregroundStyle(Theme.textSecondary)
+                Text(count == 1
+                    ? (colour == nil ? "Show it in the grid" : "Show the save with this colour")
+                    : (colour == nil ? "Show all \(Formatting.saves(count))" : "Show all \(Formatting.saves(count)) with this colour"))
+                    .textStyle(.labelRegular)
+                    .foregroundStyle(Theme.textPrimary)
+                Spacer()
+                Kbd(keys: "⌘↵")
             case .showSite(let site):
                 Image(systemName: "globe").frame(width: 24).foregroundStyle(Theme.textSecondary)
                 (Text("Show all \(Formatting.saves(site.saveCount)) from ").foregroundStyle(Theme.textSecondary) + highlightedText(site.domain))
@@ -214,6 +272,8 @@ struct CommandPalette: View {
             model.route = .library(.website(site.domain))
         case .save(let hit):
             model.open(hit.item)
+        case .showAll:
+            model.showResults(.text(query.trimmingCharacters(in: .whitespaces)))
         case .newSpace:
             model.dialog = .newSpace
         case .capture:

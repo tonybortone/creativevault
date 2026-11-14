@@ -12,6 +12,16 @@ struct InspectorView: View {
 
     enum Field { case title, note }
 
+    private var colours: [String] {
+        _ = model.searchRevision
+        return model.searchIndex.colours(of: item.id, limit: 6)
+    }
+
+    private var fonts: [DerivedFont] {
+        _ = model.searchRevision
+        return Array(model.searchIndex.fonts(of: item.id).prefix(3))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
@@ -39,6 +49,37 @@ struct InspectorView: View {
                     }
 
                     InspectorField(label: "Type") { KindTag(kind: item.kind) }
+
+                    if item.kind != .colours, !colours.isEmpty {
+                        InspectorField(label: "Colours") {
+                            HStack(spacing: 8) {
+                                ForEach(colours, id: \.self) { hex in
+                                    FindableSwatch(hex: hex)
+                                }
+                            }
+                        }
+                    }
+
+                    if item.kind != .font, !fonts.isEmpty {
+                        InspectorField(label: "Fonts") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(fonts, id: \.key) { font in
+                                    Button { model.showResults(.text(font.family)) } label: {
+                                        HStack(spacing: 8) {
+                                            Text(font.family).textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
+                                            if !font.weights.isEmpty {
+                                                Text(font.weights.map(String.init).joined(separator: ", "))
+                                                    .font(CVFonts.mono(size: 12))
+                                                    .foregroundStyle(Theme.textTertiary)
+                                            }
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Find saves set in \(font.family)")
+                                }
+                            }
+                        }
+                    }
 
                     if let motion = item.save.motion {
                         RecipeView(motion: motion)

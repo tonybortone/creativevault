@@ -129,6 +129,10 @@ struct LibraryPage: View {
 
     @ViewBuilder
     private var notices: some View {
+        ForEach(model.duplicateNotices.filter { notice in allItems.contains { $0.id == notice.newID } }) { match in
+            DuplicateNoticeView(match: match)
+                .cvTransition(.top)
+        }
         if model.iCloudSyncPaused, !model.isDismissed("sync-paused") {
             Banner(
                 style: .warning,

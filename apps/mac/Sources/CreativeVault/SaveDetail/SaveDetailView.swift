@@ -57,8 +57,13 @@ struct SaveDetailView: View {
     /// the page itself as the preview.
     private var main: some View {
         VStack(spacing: 16) {
+            if let match = model.duplicateNotice(for: item.id) {
+                DuplicateNoticeView(match: match)
+                    .cvTransition(.top)
+            }
             stage
             SourceStrip(item: item)
+            MoreLikeThis(item: item)
         }
     }
 
@@ -331,7 +336,7 @@ private struct ColourDetail: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(Formatting.plural(colours.count, "colour")) on \(item.domain)")
                             .textStyle(.headline).foregroundStyle(Theme.textPrimary)
-                        Text("Hover a colour to copy it")
+                        Text("Hover a colour to copy it, Option click to find saves with it")
                             .textStyle(.callout).fontWeight(.regular).foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
@@ -366,7 +371,11 @@ private struct Swatch: View {
 
     var body: some View {
         Button {
-            model.copyText(colour.hex.uppercased(), confirmation: "\(colour.hex.uppercased()) copied")
+            if NSEvent.modifierFlags.contains(.option) {
+                model.findColour(colour.hex)
+            } else {
+                model.copyText(colour.hex.uppercased(), confirmation: "\(colour.hex.uppercased()) copied")
+            }
         } label: {
             RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
                 .fill(fill)
@@ -399,7 +408,9 @@ private struct Swatch: View {
         .buttonStyle(.plain)
         .focused($focused)
         .onHover { hovering = $0 }
+        .help("Click to copy, Option click to find saves with this colour")
         .accessibilityLabel("\(colour.name ?? "Colour") \(colour.hex.uppercased())\(colour.role.map { ", \($0)" } ?? "")")
         .accessibilityHint("Copies the hex value")
+        .accessibilityAction(named: "Find saves with this colour") { model.findColour(colour.hex) }
     }
 }
