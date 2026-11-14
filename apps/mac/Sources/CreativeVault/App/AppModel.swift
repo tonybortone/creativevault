@@ -2,6 +2,7 @@ import AppKit
 import CreativeVaultCore
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Pages in the content panel.
 enum Route: Hashable {
@@ -50,23 +51,25 @@ enum LibraryState: Equatable {
 }
 
 enum Dialog: Identifiable {
-    case delete(SavedItem)
     case deleteAll
     case trialEnded
     case licenceKey
     case newSpace
     case renameSpace(Space)
     case addPost
+    case trashSpace(Space)
+    case renameSave(SavedItem)
 
     var id: String {
         switch self {
-        case .delete(let item): "delete-\(item.id)"
         case .deleteAll: "delete-all"
         case .trialEnded: "trial-ended"
         case .licenceKey: "licence-key"
         case .newSpace: "new-space"
         case .renameSpace(let space): "rename-\(space.folder)"
         case .addPost: "add-post"
+        case .trashSpace(let space): "trash-space-\(space.folder)"
+        case .renameSave(let item): "rename-save-\(item.id)"
         }
     }
 }
@@ -109,11 +112,26 @@ final class AppModel {
 
     // Navigation
     var route: Route = .library(.all) {
-        didSet { if oldValue != route { openSaveID = nil } }
+        didSet {
+            if oldValue != route {
+                openSaveID = nil
+                clearSelection()
+            }
+        }
     }
     var openSaveID: String?
     /// A save a `creativevault://save/<id>` link asked for before it was in the library.
     @ObservationIgnored private var pendingLinkID: String?
+
+    // Selection, like the Finder: a click selects, ⌘ click toggles, ⇧ click extends from the
+    // anchor, ⌘A selects all, Escape clears. Actions on a selected save apply to them all.
+    var selection: Set<String> = []
+    @ObservationIgnored var selectionAnchor: String?
+    /// Quick Look's current file and the files it can step through.
+    var quickLookURL: URL?
+    var quickLookURLs: [URL] = []
+    /// The window's undo manager, set by the root view.
+    @ObservationIgnored weak var undoManager: UndoManager?
     var viewMode: ViewMode = .grid
     var kindFilter: KindFilter = .all
     var expandedSpaces: Set<String> = []
@@ -373,6 +391,9 @@ final class AppModel {
     // MARK: Actions on saves
 
     func open(_ item: SavedItem) {
+        // The detail acts on this save alone.
+        selection = [item.id]
+        selectionAnchor = item.id
         withCVAnimation { openSaveID = item.id }
     }
 
@@ -380,22 +401,35 @@ final class AppModel {
         withCVAnimation { openSaveID = nil }
     }
 
+    /// Stars or unstars a save, or the whole selection it is part of: when any of them is
+    /// not starred yet, they all get the star. ⌘Z puts each back as it was.
     func toggleStar(_ item: SavedItem) {
-        mutate(item) { $0.starred.toggle() }
+        let items = targets(for: item)
+        let star = items.contains { !$0.save.starred }
+        let before = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.save.starred) })
+        for target in items where target.save.starred != star { mutate(target) { $0.starred = star } }
+        registerUndo(star ? "Star" : "Unstar") { model in
+            for (id, starred) in before { if let current = model.item(id: id) { model.mutate(current) { $0.starred = starred } } }
+        }
     }
 
     func rename(_ item: SavedItem, to title: String) {
         let trimmed = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, trimmed != item.title else { return }
+        let old = item.save.title
         mutate(item) { $0.title = trimmed }
+        registerUndo("Rename") { model in if let current = model.item(id: item.id) { model.mutate(current) { $0.title = old } } }
     }
 
     func setNote(_ item: SavedItem, _ note: String) {
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let old = item.save.note
+        guard (trimmed.isEmpty ? nil : trimmed) != old else { return }
         mutate(item) { $0.note = trimmed.isEmpty ? nil : trimmed }
+        registerUndo("Note") { model in if let current = model.item(id: item.id) { model.mutate(current) { $0.note = old } } }
     }
 
-    private func mutate(_ item: SavedItem, _ change: (inout Save) -> Void) {
+    fileprivate func mutate(_ item: SavedItem, _ change: (inout Save) -> Void) {
         guard let store else { return }
         var save = item.save
         change(&save)
@@ -403,8 +437,70 @@ final class AppModel {
             let updated = try store.update(item, with: save)
             replace(updated)
         } catch {
-            showError("Could not update \(item.title): \(error.localizedDescription)")
+            showError("Couldn't update \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
         }
+    }
+
+    // MARK: Selection
+
+    var selectedItems: [SavedItem] { snapshot.items.filter { selection.contains($0.id) } }
+
+    /// What an action on `item` applies to: the whole selection when `item` is in a selection
+    /// of two or more, else just `item`.
+    func targets(for item: SavedItem) -> [SavedItem] {
+        selection.count > 1 && selection.contains(item.id) ? selectedItems : [item]
+    }
+
+    /// A click on a save in `items` (the page, in its order): plain selects only it, ⌘
+    /// toggles it, ⇧ selects the range from the anchor.
+    func select(_ item: SavedItem, in items: [SavedItem], toggle: Bool = false, extend: Bool = false) {
+        if extend, let anchor = selectionAnchor,
+           let from = items.firstIndex(where: { $0.id == anchor }), let to = items.firstIndex(where: { $0.id == item.id }) {
+            selection = Set(items[min(from, to)...max(from, to)].map(\.id))
+        } else if toggle {
+            if selection.contains(item.id) { selection.remove(item.id) } else { selection.insert(item.id) }
+            selectionAnchor = item.id
+        } else {
+            selection = [item.id]
+            selectionAnchor = item.id
+        }
+    }
+
+    func selectAll(_ items: [SavedItem]) {
+        selection = Set(items.map(\.id))
+        selectionAnchor = items.first?.id
+    }
+
+    func clearSelection() {
+        if !selection.isEmpty { selection = [] }
+        selectionAnchor = nil
+    }
+
+    // MARK: Quick Look
+
+    /// The file Quick Look shows for a save: the original image, else the preview.
+    nonisolated static func peekURL(_ item: SavedItem) -> URL? { item.imageURL ?? item.previewURL ?? item.screenshotURL }
+
+    /// Space: Quick Look on the selection (or `item`), starting at `item`.
+    func quickLook(_ item: SavedItem) {
+        let urls = targets(for: item).compactMap(Self.peekURL)
+        guard let start = Self.peekURL(item) ?? urls.first else {
+            show(Toast(style: .info, message: "\u{201C}\(item.title)\u{201D} has no picture to preview"))
+            return
+        }
+        quickLookURLs = urls.isEmpty ? [start] : urls
+        quickLookURL = start
+    }
+
+    // MARK: Undo
+
+    /// Registers an undo on the window's undo manager. The handler runs on the main actor.
+    private func registerUndo(_ name: String, _ handler: @escaping @MainActor (AppModel) -> Void) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { model in
+            MainActor.assumeIsolated { handler(model) }
+        }
+        undoManager.setActionName(name)
     }
 
     private func replace(_ item: SavedItem) {
@@ -413,19 +509,53 @@ final class AppModel {
         }
     }
 
-    func requestDelete(_ item: SavedItem) { dialog = .delete(item) }
+    /// Delete or Move to Trash on a save: it (or the selection it is in) goes to the Trash at
+    /// once, with Undo in the toast and on ⌘Z. Nothing asks first; the Trash keeps it.
+    func requestDelete(_ item: SavedItem) { trash(targets(for: item)) }
 
-    func delete(_ item: SavedItem) {
-        guard let store else { return }
-        do {
-            try store.trash(item)
-            if openSaveID == item.id { openSaveID = nil }
-            snapshot.items.removeAll { $0.id == item.id }
-            show(Toast(style: .success, message: "Moved \u{201C}\(item.title)\u{201D} to the Trash"))
-            reload()
-        } catch {
-            showError("Could not delete \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
+    func delete(_ item: SavedItem) { trash([item]) }
+
+    func trash(_ items: [SavedItem]) {
+        guard let store, !items.isEmpty else { return }
+        var moved: [(original: URL, trashed: URL)] = []
+        var gone: Set<String> = []
+        for item in items {
+            do {
+                if let trashed = try store.trash(item) { moved.append((item.folderURL, trashed)) }
+                gone.insert(item.id)
+            } catch {
+                showError("Couldn't move \u{201C}\(item.title)\u{201D} to the Trash: \(error.localizedDescription)")
+            }
         }
+        guard !gone.isEmpty else { return }
+        if let open = openSaveID, gone.contains(open) { openSaveID = nil }
+        selection.subtract(gone)
+        withCVAnimation { snapshot.items.removeAll { gone.contains($0.id) } }
+        let message = gone.count == 1
+            ? "Moved \u{201C}\(items.first { gone.contains($0.id) }?.title ?? "the save")\u{201D} to the Trash"
+            : "Moved \(gone.count) saves to the Trash"
+        registerUndo("Move to Trash") { model in model.putBack(moved) }
+        show(Toast(style: .success, message: message, actionTitle: moved.isEmpty ? nil : "Undo", action: moved.isEmpty ? nil : { [weak self] in
+            guard let self else { return }
+            if self.undoManager?.undoActionName == "Move to Trash", self.undoManager?.canUndo == true { self.undoManager?.undo() } else { self.putBack(moved) }
+        }))
+        reload()
+    }
+
+    /// Undo of Move to Trash: each save folder comes back where it was.
+    private func putBack(_ moved: [(original: URL, trashed: URL)]) {
+        guard let store else { return }
+        var back = 0
+        for entry in moved {
+            do {
+                try store.restore(trashed: entry.trashed, to: entry.original)
+                back += 1
+            } catch {
+                showError("Couldn't put \(entry.original.lastPathComponent) back. It is still in the Trash.")
+            }
+        }
+        if back > 0 { show(Toast(style: .success, message: back == 1 ? "Put back from the Trash" : "Put \(back) saves back from the Trash")) }
+        reload()
     }
 
     func deleteAllSaves() {
@@ -439,26 +569,60 @@ final class AppModel {
         }
     }
 
-    func move(_ item: SavedItem, to space: Space) {
-        move([item], to: space)
+    func move(_ item: SavedItem, to space: Space, folder: String? = nil) {
+        move(targets(for: item), to: space, folder: folder)
     }
 
-    /// Moves saves to a space; ones already there stay put and are not counted.
-    func move(_ items: [SavedItem], to space: Space) {
+    /// Moves saves to a space, or one of its folders; ones already there stay put and are
+    /// not counted. ⌘Z moves each back where it was.
+    func move(_ items: [SavedItem], to space: Space, folder: String? = nil) {
         guard let store else { return }
-        var moved = 0
-        for item in items where !(item.spaceFolder == space.folder && item.subfolder == nil) {
+        var undo: [(id: String, space: String, folder: String?)] = []
+        for item in items where !(item.spaceFolder == space.folder && item.subfolder == folder) {
             do {
-                try store.move(item, toSpace: space.folder)
-                moved += 1
+                try store.move(item, toSpace: space.folder, subfolder: folder)
+                undo.append((item.id, item.spaceFolder, item.subfolder))
             } catch {
-                showError("Could not move \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
+                showError("Couldn't move \u{201C}\(item.title)\u{201D}: \(error.localizedDescription)")
             }
         }
-        if moved > 0 {
-            show(Toast(style: .success, message: moved == 1 ? "Moved to \(space.name)" : "Moved \(moved) saves to \(space.name)"))
+        if !undo.isEmpty {
+            let place = folder.map { "\(SpaceFolder(name: $0, saveCount: 0).displayName) in \(space.name)" } ?? space.name
+            show(Toast(style: .success, message: undo.count == 1 ? "Moved to \(place)" : "Moved \(undo.count) saves to \(place)"))
+            registerUndo("Move") { model in model.moveBack(undo) }
         }
         reload()
+    }
+
+    private func moveBack(_ entries: [(id: String, space: String, folder: String?)]) {
+        guard let store else { return }
+        let current = store.load()
+        for entry in entries {
+            guard let item = current.item(id: entry.id) else { continue }
+            try? store.move(item, toSpace: entry.space, subfolder: entry.folder)
+        }
+        reload()
+    }
+
+    /// Drops on a space or a folder: dragged saves (the save type, checked first) move
+    /// there; files from the Finder are imported as new saves.
+    func drop(_ providers: [NSItemProvider], on space: Space, folder: String? = nil) {
+        Task { @MainActor in
+            var ids: [String] = []
+            var files: [URL] = []
+            for provider in providers {
+                if provider.hasItemConformingToTypeIdentifier(UTType.creativeVaultSave.identifier),
+                   let drag = await provider.loadSaveDrag() {
+                    ids.append(contentsOf: drag.ids)
+                } else if let url = await provider.loadFileURL() {
+                    files.append(url)
+                }
+            }
+            let saves = ids.compactMap { snapshot.item(id: $0) } + files.compactMap(savedItem(at:))
+            let newFiles = files.filter { savedItem(at: $0) == nil }
+            if !saves.isEmpty { move(saves, to: space, folder: folder) }
+            if !newFiles.isEmpty { importFiles(newFiles, into: space) }
+        }
     }
 
     /// The save whose folder this is, when it is in this library.
@@ -546,9 +710,29 @@ final class AppModel {
         show(Toast(style: .success, message: "Copied \u{201C}\(item.title)\u{201D} for AI"))
     }
 
+    /// Copy Image: the picture alone, as PNG.
+    func copyImage(_ item: SavedItem) {
+        guard let url = Self.peekURL(item), let png = Self.pastePNG(url) else {
+            show(Toast(style: .info, message: "\u{201C}\(item.title)\u{201D} has no picture to copy"))
+            return
+        }
+        let entry = NSPasteboardItem()
+        entry.setData(png, forType: .png)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects([entry])
+        show(Toast(style: .success, message: "Image copied"))
+    }
+
+    /// Copy Code: the saved HTML, then the CSS.
+    func copyCode(_ item: SavedItem) {
+        let parts = [store?.readText(item.htmlURL, limit: 4 * 1024 * 1024), store?.readText(item.cssURL, limit: 4 * 1024 * 1024)].compactMap { $0 }
+        guard !parts.isEmpty else { return }
+        copyText(parts.joined(separator: "\n\n"), confirmation: "Code copied")
+    }
+
     /// PNG bytes of a saved image for the clipboard. SVG and anything ImageIO cannot read are
     /// drawn by AppKit.
-    static func pastePNG(_ url: URL) -> Data? {
+    nonisolated static func pastePNG(_ url: URL) -> Data? {
         if let data = PasteImage.pngData(from: url) { return data }
         guard let image = NSImage(contentsOf: url), let tiff = image.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
@@ -713,6 +897,11 @@ final class AppModel {
 
     func showInFinder(_ space: Space) {
         NSWorkspace.shared.activateFileViewerSelecting([space.url])
+    }
+
+    /// Move space to Trash asks first: it takes every save in the space with it.
+    func requestTrashSpace(_ space: Space) {
+        withCVAnimation { dialog = .trashSpace(space) }
     }
 
     func trashSpace(_ space: Space) {
@@ -920,16 +1109,25 @@ final class AppModel {
 
     // MARK: Toasts
 
+    /// Info toasts stay 4 s, toasts with an action (Undo) 8 s, an error with an action until
+    /// it is closed or used, other errors 8 s. A hovered toast waits (`toastHovered`).
     func show(_ toast: Toast) {
         withCVAnimation { toasts.append(toast) }
         // VoiceOver reads a toast as it appears, not only when the user moves to it (WCAG 4.1.3).
         AccessibilityNotification.Announcement(toast.message).post()
+        let hasAction = toast.actionTitle != nil
+        if toast.style == .error && hasAction { return }
         let id = toast.id
+        let seconds: Double = hasAction || toast.style == .error ? 8 : 4
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(toast.style == .error ? 8 : 4))
+            try? await Task.sleep(for: .seconds(seconds))
+            while let self, self.hoveredToast == id { try? await Task.sleep(for: .seconds(1)) }
             self?.dismissToast(id)
         }
     }
+
+    /// The toast under the pointer, which stays until the pointer leaves.
+    var hoveredToast: UUID?
 
     func showError(_ message: String, retry: (() -> Void)? = nil) {
         show(Toast(style: .error, message: message, actionTitle: retry == nil ? nil : "Retry", action: retry))

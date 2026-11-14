@@ -3,21 +3,56 @@ import SwiftUI
 
 // MARK: Grid
 
+/// The saves as cards. One Tab stop per card; arrow keys move between cards, ⇧ extends the
+/// selection, Return opens, Space shows Quick Look.
 struct SaveGrid: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.cvReduceMotion) private var reduceMotion
     let items: [SavedItem]
     /// Saves still arriving from iCloud, placed by date among the others.
     var pending: [PendingSave] = []
+    @FocusState private var focused: String?
+    @ViewState private var width: CGFloat = 0
+
+    static let minimum: CGFloat = 250
+    static let spacing: CGFloat = 32
+
+    /// Columns the adaptive grid lays out at this width, for ↑ and ↓.
+    private var columns: Int { max(1, Int((width + Self.spacing) / (Self.minimum + Self.spacing))) }
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 420), spacing: 32, alignment: .top)], alignment: .leading, spacing: 28) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.minimum, maximum: 420), spacing: Self.spacing, alignment: .top)], alignment: .leading, spacing: 28) {
             ForEach(LibraryEntry.merge(items, pending)) { entry in
                 switch entry {
-                case .save(let item): SaveCard(item: item).transition(Motion.arrival(reduceMotion))
-                case .pending(let save): DownloadingCard(save: save).transition(Motion.arrival(reduceMotion))
+                case .save(let item):
+                    SaveCard(item: item, items: items, focused: $focused) { move(from: item, $0) }
+                        .transition(Motion.arrival(reduceMotion))
+                case .pending(let save):
+                    DownloadingCard(save: save).transition(Motion.arrival(reduceMotion))
                 }
             }
         }
+        .background(GeometryReader { proxy in
+            Color.clear
+                .onAppear { width = proxy.size.width }
+                .onChange(of: proxy.size.width) { _, new in width = new }
+        })
+    }
+
+    private func move(from item: SavedItem, _ direction: MoveCommandDirection) {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        let step: Int
+        switch direction {
+        case .left: step = -1
+        case .right: step = 1
+        case .up: step = -columns
+        case .down: step = columns
+        @unknown default: step = 0
+        }
+        let target = min(max(index + step, 0), items.count - 1)
+        guard target != index else { return }
+        model.select(items[target], in: items, extend: NSEvent.modifierFlags.contains(.shift))
+        focused = items[target].id
     }
 }
 
@@ -52,63 +87,90 @@ func isKeyboardFocusChange() -> Bool {
     NSApp.currentEvent?.type == .keyDown
 }
 
-/// A save in the grid, like a gallery card: a soft panel with the saved preview as an
-/// artboard, the kind and the source inside at the bottom, the title underneath. Hover or
-/// keyboard focus lifts it and shows Star, Copy for AI and ….
+/// Click, keyboard and accessibility behaviour shared by cards and rows: a click selects
+/// (⌘ toggles, ⇧ extends), a double click or Return opens, Space shows Quick Look, ⌘A selects
+/// all, Escape clears, Delete moves to the Trash. The whole save is one Tab stop; its actions
+/// are VoiceOver custom actions, the right click menu and the … menu.
+private struct SaveInteraction: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+    let items: [SavedItem]
+    let focused: FocusState<String?>.Binding
+    let move: (MoveCommandDirection) -> Void
+    let label: String
+
+    private var selected: Bool { model.selection.contains(item.id) }
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .onTapGesture { click() }
+            .simultaneousGesture(TapGesture(count: 2).onEnded { model.open(item) })
+            .focusable()
+            .focusEffectDisabled()
+            .focused(focused, equals: item.id)
+            .onKeyPress(.return) { model.open(item); return .handled }
+            .onKeyPress(.space) { model.quickLook(item); return .handled }
+            .onKeyPress(characters: ["a"]) { press in
+                guard press.modifiers.contains(.command) else { return .ignored }
+                model.selectAll(items)
+                return .handled
+            }
+            .onMoveCommand(perform: move)
+            .onExitCommand { model.clearSelection() }
+            .onDeleteCommand { model.requestDelete(item) }
+            .contextMenu { ItemMenuItems(item: item) }
+            .draggable(SaveDrag(items: model.targets(for: item)))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityHint("Press Return to open")
+            .accessibilityAction { model.open(item) }
+            .accessibilityActions {
+                Button("Quick Look") { model.quickLook(item) }
+                Button(item.save.starred ? "Unstar" : "Star") { model.toggleStar(item) }
+                Button("Copy for AI") { model.copyForAI(item) }
+                if item.webURL != nil { Button("Open website") { model.openSource(item) } }
+                Button("Move to Trash") { model.requestDelete(item) }
+            }
+    }
+
+    private func click() {
+        let flags = NSEvent.modifierFlags
+        model.select(item, in: items, toggle: flags.contains(.command), extend: flags.contains(.shift))
+        focused.wrappedValue = item.id
+    }
+}
+
+extension SavedItem {
+    /// "Linear hero, Section from linear.app, saved 2 hours ago, starred".
+    var spokenSummary: String {
+        let label = "\(title), \(kind.displayName) from \(domain), saved \(Formatting.spokenAge(createdAt))"
+        return save.starred ? label + ", starred" : label
+    }
+}
+
+/// A save in the grid, like a gallery card: the saved preview, the kind and the source inside
+/// at the bottom, the title underneath. Hover or keyboard focus lifts it and shows Star,
+/// Copy for AI, Open website and …; selection draws the focus ring on its outline.
 struct SaveCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.cvReduceMotion) private var reduceMotion
     let item: SavedItem
+    /// The page's saves in order, for ⇧ click and ⌘A.
+    var items: [SavedItem] = []
+    var focused: FocusState<String?>.Binding
+    var move: (MoveCommandDirection) -> Void = { _ in }
     @ViewState private var hovering = false
     @ViewState private var keyboardFocus = false
-    @FocusState private var focus: Part?
 
-    enum Part { case card, star, copy, open, more }
-
+    private var selected: Bool { model.selection.contains(item.id) }
     private var active: Bool { hovering || keyboardFocus }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ZStack(alignment: .topTrailing) {
-                Button { model.open(item) } label: {
-                    card
-                }
-                .buttonStyle(.plain)
-                .focused($focus, equals: .card)
-                .accessibilityLabel(accessibilityLabel)
-                .accessibilityHint("Opens the save")
-
-                // Always in the keyboard order, shown on hover or keyboard focus.
-                HStack(spacing: 8) {
-                    IconButton(symbol: item.save.starred ? "star.fill" : "star", label: item.save.starred ? "Unstar" : "Star", size: 28, bordered: false, floating: true, tint: item.save.starred ? Theme.accentYellowText : Theme.textPrimary) {
-                        model.toggleStar(item)
-                    }
-                    .focused($focus, equals: .star)
-                    Button { model.copyForAI(item) } label: {
-                        Label("Copy for AI", systemImage: "chevron.left.forwardslash.chevron.right")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.textPrimary)
-                            .padding(.leading, 12)
-                            .padding(.trailing, 12)
-                            .padding(.vertical, 8)
-                            .background(Theme.surfacePage, in: Capsule())
-                            .floatShadow()
-                    }
-                    .buttonStyle(.plain)
-                    .focused($focus, equals: .copy)
-                    if item.webURL != nil {
-                        IconButton(symbol: "arrow.up.right", label: "Open \(item.domain) in your browser", size: 28, bordered: false, floating: true) {
-                            model.openSource(item)
-                        }
-                        .focused($focus, equals: .open)
-                    }
-                    MoreMenuButton(item: item, floating: true)
-                        .focused($focus, equals: .more)
-                }
-                .padding(12)
-                .opacity(active ? 1 : 0)
-                .allowsHitTesting(active)
-            }
+            card
+                .overlay(alignment: .topTrailing) { hoverActions }
             HStack(spacing: 8) {
                 Text(item.title)
                     .textStyle(.label)
@@ -125,14 +187,46 @@ struct SaveCard: View {
                     .foregroundStyle(Theme.textTertiary)
             }
             .padding(.horizontal, 4)
-            .accessibilityHidden(true)
         }
+        .modifier(SaveInteraction(item: item, items: items, focused: focused, move: move, label: item.spokenSummary))
         .onHover { hovering = $0 }
-        .onChange(of: focus) { _, part in keyboardFocus = part != nil && (keyboardFocus || isKeyboardFocusChange()) }
+        .onChange(of: focused.wrappedValue == item.id) { _, now in keyboardFocus = now && isKeyboardFocusChange() }
         .animation(Motion.animation(reduceMotion), value: active)
-        .contextMenu { ItemMenuItems(item: item) }
-        .onDeleteCommand { model.requestDelete(item) }
-        .draggable(item.folderURL)
+        .animation(Motion.animation(reduceMotion), value: selected)
+    }
+
+    /// Star, Copy for AI, Open website and …, on hover or keyboard focus. Not Tab stops:
+    /// the same actions are in the menus and in VoiceOver's actions.
+    private var hoverActions: some View {
+        HStack(spacing: 8) {
+            IconButton(symbol: item.save.starred ? "star.fill" : "star", label: item.save.starred ? "Unstar" : "Star", size: 28, bordered: false, floating: true, tint: item.save.starred ? Theme.accentYellowText : Theme.textPrimary) {
+                model.toggleStar(item)
+            }
+            .focusable(false)
+            Button { model.copyForAI(item) } label: {
+                Label("Copy for AI", systemImage: "chevron.left.forwardslash.chevron.right")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.textPrimary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Theme.surfacePage, in: Capsule())
+                    .floatShadow()
+            }
+            .buttonStyle(.plain)
+            .focusable(false)
+            if item.webURL != nil {
+                IconButton(symbol: "arrow.up.right", label: "Open \(item.domain) in your browser", size: 28, bordered: false, floating: true) {
+                    model.openSource(item)
+                }
+                .focusable(false)
+            }
+            MoreMenuButton(item: item, floating: true)
+                .focusable(false)
+        }
+        .padding(12)
+        .opacity(active ? 1 : 0)
+        .allowsHitTesting(active)
+        .accessibilityHidden(true)
     }
 
     private var card: some View {
@@ -142,25 +236,23 @@ struct SaveCard: View {
         .aspectRatio(4.0 / 3.0, contentMode: .fit)
         .background(Theme.surfaceCard)
         .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(active ? Theme.lineStrong : Theme.lineHairline))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+                .strokeBorder(selected ? Theme.lineFocus : (active ? Theme.lineStrong : Theme.lineHairline), lineWidth: selected ? 2 : 1)
+        )
         .shadow(color: active ? Shadows.floatColor : .clear, radius: 10, y: 6)
         .offset(y: active && !reduceMotion ? -2 : 0)
-        .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
-        .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
         .heroGeometry(item.id, isSource: model.openSaveID != item.id)
-    }
-
-    private var accessibilityLabel: String {
-        let label = "\(item.title), \(item.kind.displayName) from \(item.domain), saved \(Formatting.spokenAge(item.createdAt))"
-        return item.save.starred ? label + ", starred" : label
     }
 }
 
 // MARK: List
 
 struct SaveList: View {
+    @Environment(AppModel.self) private var model
     let items: [SavedItem]
     var pending: [PendingSave] = []
+    @FocusState private var focused: String?
 
     var body: some View {
         VStack(spacing: 4) {
@@ -178,78 +270,84 @@ struct SaveList: View {
             LazyVStack(spacing: 4) {
                 ForEach(LibraryEntry.merge(items, pending)) { entry in
                     switch entry {
-                    case .save(let item): SaveRow(item: item)
+                    case .save(let item): SaveRow(item: item, items: items, focused: $focused) { move(from: item, $0) }
                     case .pending(let save): DownloadingRow(save: save)
                     }
                 }
             }
         }
     }
+
+    private func move(from item: SavedItem, _ direction: MoveCommandDirection) {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        let step = direction == .up ? -1 : direction == .down ? 1 : 0
+        let target = min(max(index + step, 0), items.count - 1)
+        guard step != 0, target != index else { return }
+        model.select(items[target], in: items, extend: NSEvent.modifierFlags.contains(.shift))
+        focused = items[target].id
+    }
 }
 
 struct SaveRow: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
+    var items: [SavedItem] = []
+    var focused: FocusState<String?>.Binding
+    var move: (MoveCommandDirection) -> Void = { _ in }
     /// Open website and the … menu at the end of the row.
     static let actionsWidth: CGFloat = 28 + 4 + 28
     @ViewState private var hovering = false
     @ViewState private var keyboardFocus = false
-    @FocusState private var focused: Bool
 
+    private var selected: Bool { model.selection.contains(item.id) }
     private var active: Bool { hovering || keyboardFocus }
 
     var body: some View {
         HStack(spacing: 16) {
-            Button { model.open(item) } label: {
-                HStack(spacing: 16) {
-                    HStack(spacing: 16) {
-                        SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 14)
-                            .frame(width: 64, height: 40)
-                            .background(Theme.surfaceCard)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineHairline))
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.title).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                            HStack(spacing: 8) {
-                                Favicon(url: item.faviconURL, domain: item.domain)
-                                Text(item.domain).textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
-                            }
-                        }
+            HStack(spacing: 16) {
+                SavePreview(item: item, colourful: model.config.colourfulPreviews, iconSize: 14)
+                    .frame(width: 64, height: 40)
+                    .background(Theme.surfaceCard)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineHairline))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                    HStack(spacing: 8) {
+                        Favicon(url: item.faviconURL, domain: item.domain)
+                        Text(item.domain).textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    KindTag(kind: item.kind)
-                        .frame(width: 130, alignment: .leading)
-                    Text(Formatting.age(item.createdAt))
-                        .font(CVFonts.mono(size: 13))
-                        .foregroundStyle(Theme.textTertiary)
-                        .frame(width: 84, alignment: .trailing)
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .focused($focused)
-            .accessibilityLabel("\(item.title), \(item.kind.displayName) from \(item.domain), saved \(Formatting.spokenAge(item.createdAt))\(item.save.starred ? ", starred" : "")")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            KindTag(kind: item.kind)
+                .frame(width: 130, alignment: .leading)
+            Text(Formatting.age(item.createdAt))
+                .font(CVFonts.mono(size: 13))
+                .foregroundStyle(Theme.textTertiary)
+                .frame(width: 84, alignment: .trailing)
             HStack(spacing: 4) {
                 if item.webURL != nil {
                     IconButton(symbol: "arrow.up.right", label: "Open \(item.domain) in your browser", size: 28, bordered: false, tint: active ? Theme.textPrimary : Theme.textTertiary) {
                         model.openSource(item)
                     }
+                    .focusable(false)
                 } else {
                     Color.clear.frame(width: 28, height: 28)
                 }
                 MoreMenuButton(item: item, floating: false, highlighted: active)
                     .frame(width: 28)
+                    .focusable(false)
             }
             .frame(width: Self.actionsWidth)
+            .accessibilityHidden(true)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(active ? Theme.surfaceRaised : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
+        .background(selected ? Theme.surfaceSelected : (active ? Theme.surfaceRaised : .clear), in: RoundedRectangle(cornerRadius: Radius.control))
+        .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(selected ? Theme.lineFocus : .clear, lineWidth: 2))
+        .modifier(SaveInteraction(item: item, items: items, focused: focused, move: move, label: item.spokenSummary))
         .onHover { hovering = $0 }
-        .onChange(of: focused) { _, isFocused in keyboardFocus = isFocused && isKeyboardFocusChange() }
-        .contextMenu { ItemMenuItems(item: item) }
-        .onDeleteCommand { model.requestDelete(item) }
-        .draggable(item.folderURL)
+        .onChange(of: focused.wrappedValue == item.id) { _, now in keyboardFocus = now && isKeyboardFocusChange() }
     }
 }
 
@@ -334,29 +432,53 @@ private struct Pile: View {
 
 // MARK: Menus
 
-/// The … menu on every save: Open, Copy for AI, Copy link, Move to space, Duplicate, Delete.
+/// The right click and … menu of a save, in groups: open, copy, organise, Finder, Trash.
+/// On a save in a selection of two or more, the actions apply to the whole selection.
 struct ItemMenuItems: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
 
+    private var targets: [SavedItem] { model.targets(for: item) }
+    private var many: Bool { targets.count > 1 }
+
     var body: some View {
-        Button("Open") { model.open(item) }
-        if item.webURL != nil {
-            Button("Open website") { model.openSource(item) }
+        if many {
+            Button("Quick Look \(targets.count) Saves") { model.quickLook(item) }
+        } else {
+            Button("Open") { model.open(item) }
+            Button("Quick Look") { model.quickLook(item) }
+            if item.webURL != nil { Button("Open Website") { model.openSource(item) } }
+            Divider()
+            Button("Copy for AI") { model.copyForAI(item) }
+            if AppModel.peekURL(item) != nil { Button("Copy Image") { model.copyImage(item) } }
+            if item.kind == .section, item.htmlURL != nil { Button("Copy Code") { model.copyCode(item) } }
+            if item.webURL != nil { Button("Copy Link") { model.copyLink(item) } }
         }
-        Button("Copy for AI") { model.copyForAI(item) }
-        Button("Copy link") { model.copyLink(item) }
-        Button(item.save.starred ? "Unstar" : "Star") { model.toggleStar(item) }
-        Menu("Move to space") {
+        Divider()
+        Button(targets.allSatisfy(\.save.starred) ? "Unstar" : "Star") { model.toggleStar(item) }
+        if !many { Button("Rename\u{2026}") { withCVAnimation { model.dialog = .renameSave(item) } } }
+        Menu(many ? "Move \(targets.count) Saves To" : "Move To") {
             ForEach(model.snapshot.spaces) { space in
-                Button(space.name) { model.move(item, to: space) }
-                    .disabled(space.folder == item.spaceFolder && item.subfolder == nil)
+                if space.folders.isEmpty {
+                    Button(space.name) { model.move(item, to: space) }
+                } else {
+                    Menu(space.name) {
+                        Button(space.name) { model.move(item, to: space) }
+                        Divider()
+                        ForEach(space.folders) { folder in
+                            Button(folder.displayName) { model.move(item, to: space, folder: folder.name) }
+                        }
+                    }
+                }
             }
         }
-        Button("Duplicate") { model.duplicate(item) }
-        Button("Show in Finder") { model.showInFinder(item) }
+        if !many {
+            Button("Duplicate") { model.duplicate(item) }
+            Divider()
+            Button("Show in Finder") { model.showInFinder(item) }
+        }
         Divider()
-        Button("Delete…", role: .destructive) { model.requestDelete(item) }
+        Button(many ? "Move \(targets.count) Saves to Trash" : "Move to Trash", role: .destructive) { model.requestDelete(item) }
     }
 }
 

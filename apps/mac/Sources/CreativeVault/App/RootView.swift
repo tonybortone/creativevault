@@ -1,5 +1,6 @@
 import AppKit
 import CreativeVaultCore
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -127,6 +128,7 @@ struct MainView: View {
 /// The white panel that holds every page.
 struct ContentPanel: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.undoManager) private var undoManager
     @Namespace private var hero
     @ViewState private var dropTargeted = false
     @ViewState private var dropCount = 0
@@ -146,7 +148,18 @@ struct ContentPanel: View {
         .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
         .shadow(color: Shadows.panelColor, radius: 1, y: 1)
-        .overlay(alignment: .bottom) { ToastStack() }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 8) {
+                if model.selection.count > 1, model.openItem == nil, model.libraryState == .ready {
+                    SelectionBar()
+                        .cvTransition(.bottom)
+                }
+                ToastStack()
+            }
+        }
+        .quickLookPreview(Bindable(model).quickLookURL, in: model.quickLookURLs)
+        .onAppear { model.undoManager = undoManager }
+        .onChange(of: undoManager) { _, manager in model.undoManager = manager }
         .onDrop(of: [.fileURL], delegate: FileDropDelegate(targeted: $dropTargeted, count: $dropCount) { urls in
             // A card dropped back on the window is not a file to import.
             let files = urls.filter { model.savedItem(at: $0) == nil }
@@ -210,13 +223,17 @@ struct FileDropDelegate: DropDelegate {
     let onDrop: ([URL]) -> Void
 
     func dropEntered(info: DropInfo) {
+        guard validateDrop(info: info) else { return }
         count = info.itemProviders(for: [.fileURL]).count
         targeted = true
     }
 
     func dropExited(info: DropInfo) { targeted = false }
 
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) }
+    /// Files from the Finder only: a save dragged inside the app is never imported again.
+    func validateDrop(info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [.fileURL]) && !info.hasItemsConforming(to: [.creativeVaultSave])
+    }
 
     func performDrop(info: DropInfo) -> Bool {
         targeted = false
@@ -285,10 +302,63 @@ struct ToastStack: View {
         VStack(spacing: 8) {
             ForEach(model.toasts.suffix(3)) { toast in
                 ToastView(toast: toast) { model.dismissToast(toast.id) }
+                    .onHover { inside in
+                        if inside { model.hoveredToast = toast.id } else if model.hoveredToast == toast.id { model.hoveredToast = nil }
+                    }
                     .cvTransition(.bottom)
             }
         }
         .padding(.bottom, 24)
+    }
+}
+
+/// Two or more saves selected: one capsule with what applies to them all.
+struct SelectionBar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let items = model.selectedItems
+        HStack(spacing: 16) {
+            Text("\(items.count) selected")
+                .textStyle(.label)
+                .foregroundStyle(Theme.textOnToast)
+            Menu("Move to") {
+                ForEach(model.snapshot.spaces) { space in
+                    if space.folders.isEmpty {
+                        Button(space.name) { model.move(items, to: space) }
+                    } else {
+                        Menu(space.name) {
+                            Button(space.name) { model.move(items, to: space) }
+                            Divider()
+                            ForEach(space.folders) { folder in
+                                Button(folder.displayName) { model.move(items, to: space, folder: folder.name) }
+                            }
+                        }
+                    }
+                }
+            }
+            .menuStyle(.button)
+            .buttonStyle(LinkButtonStyle(color: Theme.toastLink))
+            .menuIndicator(.hidden)
+            .fixedSize()
+            Button(items.allSatisfy(\.save.starred) ? "Unstar" : "Star") {
+                if let first = items.first { model.toggleStar(first) }
+            }
+            .buttonStyle(LinkButtonStyle(color: Theme.toastLink))
+            Button("Move to Trash") { model.trash(items) }
+                .buttonStyle(LinkButtonStyle(color: Theme.toastLink))
+            Button { model.clearSelection() } label: {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textOnToast.opacity(0.7))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Clear the selection")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Theme.surfaceToast, in: Capsule())
+        .shadow(color: Shadows.floatColor, radius: 10, y: 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(items.count) saves selected")
     }
 }
 

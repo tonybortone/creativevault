@@ -42,7 +42,7 @@ struct SaveDetailView: View {
             }
         }
         .onExitCommand { model.closeDetail() }
-        .onDeleteCommand { model.requestDelete(item) }
+        .onDeleteCommand { model.delete(item) }
         .background {
             // Escape closes even when nothing has keyboard focus; dialogs and search keep theirs.
             Button("Close") { model.closeDetail() }

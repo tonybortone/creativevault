@@ -1,5 +1,6 @@
 import CreativeVaultCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Sidebar: search, Library, the Spaces tree, the trial card and Settings.
 struct SidebarView: View {
@@ -247,12 +248,9 @@ private struct SpaceTreeRow: View {
                 }
             }
             .onHover { hovering = $0 }
-            .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-                Task { @MainActor in
-                    var urls: [URL] = []
-                    for provider in providers { if let url = await provider.loadFileURL() { urls.append(url) } }
-                    model.drop(urls, on: space)
-                }
+            // A dragged save is checked first, so it moves instead of being imported.
+            .onDrop(of: [.creativeVaultSave, .fileURL], isTargeted: $dropTargeted) { providers in
+                model.drop(providers, on: space)
                 return true
             }
             .contextMenu { SpaceMenuItems(space: space) }
@@ -330,7 +328,7 @@ struct SpaceMenuItems: View {
         Button("Show in Finder") { model.showInFinder(space) }
         Button("Export space…") { model.exportSpace(space) }
         Divider()
-        Button("Move space to Trash", role: .destructive) { model.trashSpace(space) }
+        Button("Move Space to Trash\u{2026}", role: .destructive) { model.requestTrashSpace(space) }
     }
 }
 

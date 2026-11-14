@@ -56,6 +56,8 @@ struct LibraryPage: View {
                     .padding(.horizontal, 32)
                     .padding(.top, 8)
                     .padding(.bottom, 32)
+                    // A click on the page around the saves clears the selection.
+                    .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.clearSelection() })
                 }
                 .scrollIndicators(.automatic)
             }
