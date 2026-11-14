@@ -204,7 +204,10 @@ export function ColoursPreview() {
             </span>
           ))}
         </div>
-        <span data-demo-part="count" className="text-[12px] leading-4 text-fg-3">6 colours</span>
+        {/* One line always; hidden when the stage is too narrow to hold it beside the tabs (the swatches say it anyway). */}
+        <span data-demo-part="count" className="whitespace-nowrap text-[12px] leading-4 text-fg-3 @max-[17rem]:hidden">
+          6 colours
+        </span>
       </div>
 
       <div className="flex h-12 gap-1">
