@@ -169,6 +169,8 @@ struct SaveCard: View {
     var items: [SavedItem] = []
     var focused: FocusState<String?>.Binding
     var move: (MoveCommandDirection) -> Void = { _ in }
+    /// Why it matched, on a results page: shown instead of the age.
+    var reason: SearchReason? = nil
     @ViewState private var hovering = false
     @ViewState private var keyboardFocus = false
     @ViewState private var ring = 0.0
@@ -200,13 +202,17 @@ struct SaveCard: View {
                         .foregroundStyle(Theme.accentYellowText)
                         .transition(.opacity)
                 }
-                Text(Formatting.age(item.createdAt))
-                    .font(CVFonts.mono(size: 12))
-                    .foregroundStyle(Theme.textTertiary)
+                if let reason {
+                    ReasonChip(reason: reason)
+                } else {
+                    Text(Formatting.age(item.createdAt))
+                        .font(CVFonts.mono(size: 12))
+                        .foregroundStyle(Theme.textTertiary)
+                }
             }
             .padding(.horizontal, 4)
         }
-        .modifier(SaveInteraction(item: item, items: items, focused: focused, move: move, label: item.spokenSummary))
+        .modifier(SaveInteraction(item: item, items: items, focused: focused, move: move, label: reason.map { "\(item.spokenSummary), found by \($0.label)" } ?? item.spokenSummary))
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 60, maximumDistance: 4).updating($pressed) { value, state, _ in state = value }
         )
@@ -583,6 +589,7 @@ struct ItemMenuItems: View {
             if item.kind == .section, item.htmlURL != nil { Button("Copy Code") { model.copyCode(item) } }
             if item.webURL != nil { Button("Copy Link") { model.copyLink(item) } }
         }
+        if !many { Button("Find Similar") { model.findSimilar(item) } }
         Divider()
         Button(targets.allSatisfy(\.save.starred) ? "Unstar" : "Star") { model.toggleStar(item) }
         if !many { Button("Rename\u{2026}") { withCVAnimation { model.dialog = .renameSave(item) } } }
