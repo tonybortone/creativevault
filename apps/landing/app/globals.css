@@ -335,6 +335,20 @@
   }
 }
 
+/*
+ * Artwork of the saves in the hero app window (components/hero/app-window.tsx): crops of the library picture.
+ * Phones get the half size file; both come as AVIF with a WebP fallback.
+ */
+.app-art {
+  background-repeat: no-repeat;
+  background-image: image-set(url("/images/hero-library.avif") type("image/avif"), url("/images/hero-library.webp") type("image/webp"));
+}
+@media (max-width: 767px) {
+  .app-art {
+    background-image: image-set(url("/images/hero-library-1x.avif") type("image/avif"), url("/images/hero-library-1x.webp") type("image/webp"));
+  }
+}
+
 /* Your AI: the 2 px progress bar on the active tab fills linearly; its end advances the step. */
 @keyframes ai-bar {
   from {

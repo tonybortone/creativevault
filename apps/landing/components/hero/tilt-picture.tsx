@@ -4,18 +4,12 @@ import { AnimatePresence, useMotionValue, useReducedMotion, useSpring, useTransf
 import * as m from "motion/react-m";
 import { CircleCheck, Droplet, PanelsTopLeft, Play, Type, X } from "lucide-react";
 import { useRef, type CSSProperties, type PointerEvent } from "react";
-import { Picture } from "@/components/ui/picture";
 import { duration, ease, springs } from "@/lib/motion";
+import { AppWindow, CARD_GRID as GRID } from "./app-window";
 import { SAVES, useHero, type SaveKind } from "./hero-state";
 
 /** Largest tilt in degrees, reached at the corners. */
 const MAX_TILT = 6;
-
-/**
- * Where the saves sit in the app picture (public/images/hero-library, 1792 x 1120), as fractions of it.
- * The first save's box (card plus its name and source, with a little room), and the step to the next column and row.
- */
-const GRID = { left: 385 / 1792, top: 288 / 1120, width: 433 / 1792, height: 350 / 1120, colStep: 462 / 1792, rowStep: 374 / 1120 };
 
 const TAGS: Record<SaveKind, { label: string; Icon: typeof Play }> = {
   section: { label: "Section", Icon: PanelsTopLeft },
@@ -161,15 +155,7 @@ export function TiltPicture() {
         />
 
         <div className="relative overflow-hidden rounded-[10px] ring-1 ring-line-strong md:rounded-[14px]">
-          <Picture
-            name="hero-library"
-            alt="The CreativeVault library on a Mac: All saves, 248 saves in 5 spaces, shown as a grid of cards such as Linear hero, Card lift, Stripe mesh, Pricing table, the Geist font and the Arc palette, with spaces like Inspiration and Motion in the sidebar."
-            width={1792}
-            height={1120}
-            hasHalf
-            priority
-            sizes="(min-width: 1080px) 1000px, 92vw"
-          />
+          <AppWindow label="The CreativeVault library on a Mac: All saves, 248 saves in 5 spaces, shown as cards with each save framed on a soft panel, its kind and its source, such as a section from linear.app, animations from framer.com and stripe.com, the Geist font and the Arc palette, with spaces like Inspiration and Motion in the sidebar." />
           <m.span
             aria-hidden="true"
             className="pointer-events-none absolute -left-1/2 -top-1/2 size-[200%] bg-[radial-gradient(circle_at_center,rgb(255_255_255/0.14),rgb(255_255_255/0)_30%)]"
