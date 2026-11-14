@@ -59,6 +59,20 @@ public struct LicenceState: Codable, Hashable, Sendable {
     }
 }
 
+/// Which build this is. The owner build is compiled with `-D CREATIVEVAULT_OWNER`
+/// (`scripts/install-owner.sh`) for the owner's own Mac: licensed, no save limit. Only a
+/// compile flag can make it, never a file, and `scripts/make-app.sh` refuses to package it.
+public enum BuildInfo {
+    #if CREATIVEVAULT_OWNER
+    public static let isOwnerBuild = true
+    #else
+    public static let isOwnerBuild = false
+    #endif
+
+    /// Printed by `creativevault-host --version` and checked by `make-app.sh`.
+    public static var edition: String { isOwnerBuild ? "owner build" : "standard build" }
+}
+
 public enum Licence {
     public static let freeSaves = 20
     public static let price = "49 €"
@@ -244,6 +258,7 @@ public struct LicenceStore: Sendable {
     public var status: LicenceStatus { status(of: load()) }
 
     public func status(of state: LicenceState) -> LicenceStatus {
+        if BuildInfo.isOwnerBuild { return .licensed }
         if let activation = state.activation, verifier.isValid(activation) { return .licensed }
         if state.savesMade >= Licence.freeSaves { return .trialEnded }
         return .trial(used: state.savesMade, left: Licence.freeSaves - state.savesMade)

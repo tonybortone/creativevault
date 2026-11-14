@@ -31,7 +31,7 @@ func manifest(for ids: [String]) -> HostManifest {
 
 switch arguments.first {
 case "--version":
-    print("creativevault-host, protocol \(NativeHost.protocolVersion)")
+    print("creativevault-host, protocol \(NativeHost.protocolVersion), \(BuildInfo.edition)")
     exit(0)
 case "--install":
     do {

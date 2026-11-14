@@ -40,6 +40,16 @@ To get a double clickable `build/CreativeVault.app` (unsigned, until Xcode takes
 scripts/make-app.sh
 ```
 
+`make-app.sh` is the distribution build and refuses to package an owner build (`scripts/check-not-owner.sh`).
+
+### Owner build (free, on your own Mac)
+
+```bash
+scripts/install-owner.sh
+```
+
+Builds release with `-D CREATIVEVAULT_OWNER` in its own build folder (`.build/owner`), packages `CreativeVault.app` with the Chrome host inside, signs it ad hoc, replaces `/Applications/CreativeVault.app` and opens it once, so it writes the Chrome host manifest. The owner build is licensed with no save limit, in the app and in the host (`creativevault-host --version` says "owner build"). Only this compile flag makes it; no file can, and it is never distributed. Settings › General › Open at login starts it when you log in (off by default).
+
 ## Install the messaging host
 
 The app does this itself: on every launch, and again in the setup Chrome step, it points `com.designcheer.creativevault.json` at the `creativevault-host` next to its own executable (`CreativeVault.app/Contents/MacOS`), for the extension id `mlpepodlbdlfobmbcnfmamochhhnohgg`. It rewrites the file when the app has moved, keeps ids another tool added, and shows an error when the file cannot be written. Without the app, for example while working on the extension alone:

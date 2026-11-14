@@ -100,10 +100,16 @@ private struct GeneralSettings: View {
                         set: { value in model.updateConfig { $0.theme = value } }
                     ), label: "Theme")
                 }
-                SettingsRow(title: "Colourful previews", subtitle: "Use soft colour while a capture loads", showsDivider: false) {
+                SettingsRow(title: "Colourful previews", subtitle: "Use soft colour while a capture loads") {
                     CVToggle(label: "Colourful previews", isOn: Binding(
                         get: { model.config.colourfulPreviews },
                         set: { value in model.updateConfig { $0.colourfulPreviews = value } }
+                    ))
+                }
+                SettingsRow(title: "Open at login", subtitle: "Start CreativeVault when you log in to this Mac", showsDivider: false) {
+                    CVToggle(label: "Open at login", isOn: Binding(
+                        get: { model.opensAtLogin },
+                        set: { model.setOpensAtLogin($0) }
                     ))
                 }
             }

@@ -269,3 +269,16 @@ struct LicenceTests {
         #expect(try vault.read() == Data("two".utf8))
     }
 }
+
+@Suite("Builds")
+struct BuildTests {
+    /// The tests, like `make-app.sh`, build without CREATIVEVAULT_OWNER: the trial applies.
+    @Test("a normal build is not the owner build, and the trial still ends")
+    func notOwner() throws {
+        #expect(!BuildInfo.isOwnerBuild)
+        #expect(BuildInfo.edition == "standard build")
+        let licence = try TempLibrary(copyFixture: false).licence
+        for _ in 0..<20 { try licence.recordSave() }
+        #expect(licence.status == .trialEnded)
+    }
+}

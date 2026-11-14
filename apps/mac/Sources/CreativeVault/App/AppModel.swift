@@ -175,6 +175,18 @@ final class AppModel {
     /// Why Chrome cannot reach the app, when writing the host manifest failed.
     private(set) var chromeHelperError: String?
 
+    /// Settings › General › Open at login. Read from macOS, off unless the user turns it on.
+    private(set) var opensAtLogin = LoginItem.isEnabled
+
+    func setOpensAtLogin(_ enabled: Bool) {
+        do {
+            try LoginItem.setEnabled(enabled)
+        } catch {
+            showError("Could not change Open at login: \(error.localizedDescription)")
+        }
+        opensAtLogin = LoginItem.isEnabled
+    }
+
     /// Points Chrome's host manifest at the `creativevault-host` in this app. Runs on every launch
     /// and in the setup Chrome step; rewrites the file when the app has moved.
     func installChromeHelper() {
