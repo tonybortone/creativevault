@@ -247,3 +247,17 @@ test("card D says what the app says about its default library", () => {
   const mac = readFileSync(path.join(root, "../mac/Tests/CreativeVaultCoreTests/ModelTests.swift"), "utf8");
   assert.ok(mac.includes(`shortDisplayName(for: AppPaths.defaultLibrary) == "${text}"`), "the same text as ModelTests.swift");
 });
+
+test("videos are silent, inline, looping, lazy and have a poster; WebM comes before MP4", () => {
+  const files = SOURCES.filter((f) => f.endsWith(".tsx") && f.includes(`${path.sep}components${path.sep}`));
+  for (const file of files) {
+    const source = readFileSync(file, "utf8");
+    for (const m of source.matchAll(/<video\b([^>]*)>/g)) {
+      for (const attr of ["muted", "playsInline", "loop", 'preload="none"', "poster="]) {
+        assert.ok(m[1].includes(attr), `${path.relative(root, file)}: <video> has ${attr}`);
+      }
+    }
+  }
+  const video = readFileSync(path.join(root, "components/ui/loop-video.tsx"), "utf8");
+  assert.ok(video.indexOf("video/webm") > -1 && video.indexOf("video/webm") < video.indexOf("video/mp4"), "WebM before MP4");
+});

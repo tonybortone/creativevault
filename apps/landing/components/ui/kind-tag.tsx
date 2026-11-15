@@ -34,6 +34,16 @@ export function KindChip({ kind, className }: { kind: Kind; className?: string }
   );
 }
 
+/** The kind's icon alone, in its accent colour: the rows of the kinds browser lead with it. Decorative. */
+export function KindIcon({ kind, size = 16, className }: { kind: Kind; size?: number; className?: string }) {
+  const { Icon, accent } = KINDS[kind];
+  return (
+    <span aria-hidden="true" className={cn("flex shrink-0", accent, className)}>
+      <Icon size={size} strokeWidth={2} />
+    </span>
+  );
+}
+
 /** Where a save came from, at the bottom right of a save card, like "Design by" on Collect UI. */
 export function SourceChip({ children, className }: { children: ReactNode; className?: string }) {
   return <span className={cn(chip, "min-w-0 pl-1.5 text-[12px]", className)}>{children}</span>;
