@@ -33,8 +33,9 @@ export function HeroShot() {
   const reduce = useReducedMotion();
   const rings = useRef<HTMLDivElement>(null);
   const first = useRef(true);
+  const data = CAPTURED;
 
-  if (CAPTURED) {
+  if (data) {
     preload("/images/real/hero-library-1x.avif", {
       as: "image",
       type: "image/avif",
@@ -69,12 +70,12 @@ export function HeroShot() {
         className="absolute inset-0 rounded-[10px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6),0_2px_6px_rgba(0,0,0,0.25)] md:rounded-[14px]"
       />
       <div className="@container relative aspect-[1000/625] overflow-hidden rounded-[10px] ring-1 ring-line-strong md:rounded-[14px]">
-        {CAPTURED ? (
+        {data ? (
           <>
             <Picture
               name="real/hero-library"
               alt={
-                CAPTURED.alt.hero ??
+                data.alt.hero ??
                 "The CreativeVault library on a Mac in dark mode: All saves as cards, each with its preview, its kind and its source, such as a section, an animation and a colour palette from designcheer.com."
               }
               width={2000}
@@ -89,7 +90,7 @@ export function HeroShot() {
                   key={card}
                   data-card={card}
                   className="absolute opacity-0 shadow-[0_0_0_2px_var(--cv-line-focus)]"
-                  style={at(CAPTURED.heroCards[card])}
+                  style={at(data.heroCards[card])}
                 />
               ))}
             </div>
