@@ -216,13 +216,12 @@
 /*
  * Hero intro (overlapping, not a queue). Pure CSS so it starts with the first paint and never waits for JavaScript.
  * Each element sets --d (delay). Moves use the individual `translate`, `scale` and `rotate` properties, so they
- * never fight the `transform` that the hero line and the tilt animate later.
+ * never fight the `transform` that the hero line animates later.
  *
  * 0.00  eyebrow pill rises 10 px and unblurs
  * 0.08  sentence: words 40 ms apart rise 0.3 em and unblur 8 px; chips pop (scale 0.7, turned 8 degrees) with overshoot
  * 0.42  lead line, 0.55 buttons, 0.62 price note (each starts before the previous one ends)
- * 0.70  the app window sets down: tipped back 14 degrees, 56 px low, it lands flat on a heavy spring over 1.1 s
- * 1.70  the picker outline appears on the first save; 2.5 the "Saved to Motion" toast drops in
+ * 0.70  the library still sets down: tipped back 14 degrees, 56 px low, it lands flat on a heavy spring over 1.1 s
  */
 @keyframes intro-fade {
   from {
@@ -254,20 +253,6 @@
 @keyframes intro-appear {
   from {
     scale: 1.06;
-  }
-}
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    translate: 0 -20px;
-    scale: 0.96;
-  }
-}
-@keyframes toast-out {
-  to {
-    opacity: 0;
-    translate: 0 -10px;
-    scale: 0.98;
   }
 }
 
@@ -315,11 +300,6 @@
     intro-fade 0.32s var(--ease-out) var(--d, 0s) both,
     intro-appear 0.55s var(--ease-pop) var(--d, 0s) both;
 }
-.intro-toast {
-  animation:
-    toast-in 0.55s var(--ease-pop) 2.5s both,
-    toast-out 0.18s var(--ease-in) 6.2s forwards;
-}
 
 @media (prefers-reduced-motion: reduce) {
   .intro-word,
@@ -329,23 +309,6 @@
   .intro-set,
   .intro-appear {
     animation: intro-fade 0.12s linear both;
-  }
-  .intro-toast {
-    display: none;
-  }
-}
-
-/*
- * Artwork of the saves in the hero app window (components/hero/app-window.tsx): crops of the library picture.
- * Phones get the half size file; both come as AVIF with a WebP fallback.
- */
-.app-art {
-  background-repeat: no-repeat;
-  background-image: image-set(url("/images/hero-library.avif") type("image/avif"), url("/images/hero-library.webp") type("image/webp"));
-}
-@media (max-width: 767px) {
-  .app-art {
-    background-image: image-set(url("/images/hero-library-1x.avif") type("image/avif"), url("/images/hero-library-1x.webp") type("image/webp"));
   }
 }
 

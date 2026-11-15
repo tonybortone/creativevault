@@ -5,7 +5,10 @@ import * as m from "motion/react-m";
 import { Pause, Play } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type Key, type ReactNode } from "react";
 import { FlipGroup } from "@/components/motion/flip";
+import { Favicon } from "@/components/ui/favicon";
+import { CAPTURED } from "@/lib/captured";
 import { cn } from "@/lib/cn";
+import { isCleared } from "@/lib/content";
 import { springs, staggers } from "@/lib/motion";
 import { useLagged } from "@/lib/use-rotation";
 import { useHero } from "./hero-state";
@@ -70,17 +73,22 @@ function Pill({ children, wide = false }: { children: ReactNode; wide?: boolean 
   );
 }
 
-/** A word with its small picture, the content of a pill. The picture is a tilted sticker that straightens on hover. */
+/**
+ * A word with its small picture, the content of a pill. The picture is a tilted sticker that straightens on hover.
+ * Without a picture (before the capture, or an uncleared logo) the pill holds the word alone.
+ */
 function PillItem({ tilt, picture, label, wide = false }: { tilt: number; picture: ReactNode; label: string; wide?: boolean }) {
   return (
     <span className={cn("relative inline-flex items-center", wide ? "gap-3 md:gap-4" : "gap-2.5 md:gap-3.5")}>
-      <span
-        aria-hidden="true"
-        className="inline-flex shrink-0 rotate-[var(--tilt)] transition-transform duration-[550ms] ease-pop group-hover/chip:rotate-0 motion-reduce:transition-none"
-        style={{ "--tilt": `${tilt}deg` } as CSSProperties}
-      >
-        {picture}
-      </span>
+      {picture ? (
+        <span
+          aria-hidden="true"
+          className="inline-flex shrink-0 rotate-[var(--tilt)] transition-transform duration-[550ms] ease-pop group-hover/chip:rotate-0 motion-reduce:transition-none"
+          style={{ "--tilt": `${tilt}deg` } as CSSProperties}
+        >
+          {picture}
+        </span>
+      ) : null}
       <span>{label}</span>
     </span>
   );
@@ -121,52 +129,49 @@ function Sticker({ children }: { children: ReactNode }) {
   );
 }
 
-function ImageSticker({ src }: { src: string }) {
+/** A sticker cut from a real save (120 x 76, AVIF and WebP), made by the capture. */
+function ImageSticker({ name }: { name: string }) {
   return (
     <Sticker>
-      <img src={src} alt="" width={60} height={38} className="absolute inset-0 h-full w-full object-cover" />
+      <picture className="absolute inset-0 block">
+        <source type="image/avif" srcSet={`/images/real/${name}.avif`} />
+        <img src={`/images/real/${name}.webp`} alt="" width={120} height={76} className="h-full w-full object-cover" />
+      </picture>
     </Sticker>
   );
 }
 
-/** The Arc palette from the colours preview in Figma (sample content, not UI colours). */
-const PALETTE = ["#0a0a0a", "#5856d6", "#ff2d55", "#ffd60a", "#f2f2f7"];
-
-function PaletteSticker() {
+/** The first five colours of the real palette save, from lib/captured.json. */
+function PaletteSticker({ colours }: { colours: string[] }) {
   return (
     <Sticker>
       <span className="absolute inset-0 flex">
-        {PALETTE.map((c) => (
-          <span key={c} className="h-full flex-1" style={{ backgroundColor: c }} />
+        {colours.slice(0, 5).map((c, i) => (
+          <span key={`${c}-${i}`} className="h-full flex-1" style={{ backgroundColor: c }} />
         ))}
       </span>
     </Sticker>
   );
 }
 
+/** The kinds the sentence scrolls through. Their stickers come from the capture (L3); before it, the words alone. */
 const KINDS = [
-  { label: "sections", tilt: 6, picture: <ImageSticker src="/images/chip-sections.svg" /> },
-  { label: "animations", tilt: -5, picture: <ImageSticker src="/images/chip-animations.svg" /> },
-  { label: "colours", tilt: 4, picture: <PaletteSticker /> },
+  { label: "sections", tilt: 6, picture: CAPTURED ? <ImageSticker name="sticker-section" /> : null },
+  { label: "animations", tilt: -5, picture: CAPTURED ? <ImageSticker name="sticker-animation" /> : null },
+  { label: "colours", tilt: 4, picture: CAPTURED ? <PaletteSticker colours={CAPTURED.palette} /> : null },
 ];
 
 const AI_APPS = ["claude", "chatgpt", "gemini", "cursor"] as const;
+/** The AI logos show only while their slot is cleared (lib/content.ts); otherwise the pill says "your AI" alone. */
+const AI_LOGOS = isCleared("hero.aiApps");
 
-function AiIcon({ name }: { name: string }) {
-  return (
-    <img
-      src={`/images/fav/${name}.webp`}
-      alt=""
-      width={30}
-      height={30}
-      decoding="async"
-      className="block h-full w-full object-cover"
-    />
-  );
+function AiIcon({ name }: { name: (typeof AI_APPS)[number] }) {
+  return <Favicon name={name} className="block h-full w-full object-cover" />;
 }
 
 /** The three AI apps overlapping, used in the still sentence. */
 function AiStack() {
+  if (!AI_LOGOS) return null;
   return (
     <span className="flex items-center">
       {AI_APPS.slice(0, 3).map((name, idx) => (
@@ -185,6 +190,7 @@ function AiStack() {
 /** The AI app logos as a vertical strip inside their small frame, scrolling up one app per step. */
 function AiScroller({ index }: { index: number }) {
   const name = AI_APPS[index];
+  if (!AI_LOGOS) return null;
   return (
     // About 1.5 times the old size: a little taller than the capital letters.
     <span className="relative block size-8 overflow-hidden rounded-[8px] bg-white shadow-[0_4px_10px_rgba(0,0,0,0.35)] md:size-[38px] md:rounded-[10px] lg:size-[46px] lg:rounded-[12px]">
@@ -294,7 +300,7 @@ export function HeroSentence() {
               <Word i={5}>ready</Word> <Word i={6}>for</Word>{" "}
               <ChipSlot i={7} anchor>
                 <Pill wide>
-                  <PillItem tilt={0} picture={<AiScroller index={aiShown} />} label="your AI" wide />
+                  <PillItem tilt={0} picture={AI_LOGOS ? <AiScroller index={aiShown} /> : null} label="your AI" wide />
                 </Pill>
               </ChipSlot>
             </span>
@@ -329,7 +335,7 @@ export function HeroSentence() {
           <Word i={10}>for</Word>{" "}
           <ChipSlot i={11}>
             <Pill>
-              <PillItem tilt={0} picture={<AiStack />} label="your AI" />
+              <PillItem tilt={0} picture={AI_LOGOS ? <AiStack /> : null} label="your AI" />
             </Pill>
           </ChipSlot>
         </span>

@@ -2,14 +2,14 @@ import type { CSSProperties } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import { ChromeCta, DownloadCta } from "@/components/ui/cta";
 import { HeroSentence } from "./hero-sentence";
+import { HeroShot } from "./hero-shot";
 import { HeroProvider } from "./hero-state";
-import { TiltPicture } from "./tilt-picture";
 
 const delay = (s: number, rise?: number) => ({ "--d": `${s}s`, ...(rise ? { "--rise": `${rise}px` } : {}) }) as CSSProperties;
 
 /**
- * Hero: the sentence with picture chips, the lead, the buttons, then the app window with its 3D tilt.
- * The sentence and the window share state (HeroProvider): the kind in the sentence moves the picker in the window.
+ * Hero: the sentence with picture chips, the lead, the buttons, then the real still of the library.
+ * The sentence and the still share state (HeroProvider): each new kind in the sentence rings its card in the still.
  * Intro timing is in globals.css (hero intro).
  */
 export function Hero() {
@@ -43,7 +43,7 @@ export function Hero() {
             </div>
           </div>
 
-          <TiltPicture />
+          <HeroShot />
         </div>
       </HeroProvider>
     </section>

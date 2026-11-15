@@ -103,6 +103,10 @@ test("hero pills loop on one clock, never pause for hover or focus, and have a P
   // The only thing that stops the clock on screen is the visitor's own Pause (WCAG 2.2.2).
   assert.match(state, /paused: userPaused \}\)/);
   assert.match(sentence, /aria-label=\{paused \? "Play the moving words" : "Pause the moving words"\}/);
+  // The still has no pointer picker, and the AI logos pass the clearance gate like every favicon.
+  assert.doesNotMatch(state, /setPointed/);
+  assert.doesNotMatch(sentence, /\/images\/fav\//);
+  assert.match(sentence, /<Favicon/);
 });
 
 test("one feature status list: versions come only from lib/features.ts, and every coming feature is tagged", () => {
