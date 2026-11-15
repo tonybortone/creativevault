@@ -106,7 +106,7 @@ The library folder follows `docs/spec.md` section 1: `library.json`, `spaces/<sp
 
 - The macOS 27 SDK turns `@State` into a macro whose plugin ships only with Xcode, so views use the `State` property wrapper through `typealias ViewState` (`Shared/DesignSystem/Tokens.swift`). Swap it back to `@State` once the app builds in Xcode.
 - `Package.swift` adds the Command Line Tools path of Swift Testing's macro plugin (`plugins/testing`) only when no Xcode is the active developer folder. With Xcode it adds nothing.
-- An Xcode project can wrap the three targets as they are. Signing, notarisation, the app icon (`.icns`) and shipping the host inside the app bundle come with it.
+- An Xcode project can wrap the three targets as they are. Signing, notarisation and shipping the host inside the app bundle come with it. The app icon is already in place: an Xcode target takes `Icon/AppIcon.icon` as its App Icon (named AppIcon).
 
 ## What works
 
@@ -125,4 +125,4 @@ The library folder follows `docs/spec.md` section 1: `library.json`, `spaces/<sp
 - Payments: the licence key dialog cannot activate a key yet (provider not chosen, `docs/decisions.md`). Counting and the Trial ended state work.
 - AI connections: the MCP server is version 1.1, so Connect explains that and points to Copy for AI.
 - Proposals from the logic review (envelope `space`, files as an array, no `space` in save.json, `updatedAt`, NSFileCoordinator, keeping unknown save.json fields) are not adopted: the contract above is the one agreed with the extension session.
-- Type scale panel on the font detail (needs data that save.json does not have yet), status tags, a real `.icns`.
+- Type scale panel on the font detail (needs data that save.json does not have yet), status tags.
