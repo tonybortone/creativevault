@@ -2,8 +2,8 @@ import { cn } from "@/lib/cn";
 import { FEATURES, comingLabel, type FeatureId } from "@/lib/features";
 
 /**
- * A small quiet tag for a feature that is not in the current version yet ("Coming in 1.1", or "Coming soon" while
- * no version is chosen), read from the feature status list in lib/features.ts. It renders nothing once the feature
+ * A small quiet tag for a feature that is not in the current version yet ("Coming in" and its version, or "Coming soon"
+ * while no version is chosen), read from the feature status list in lib/features.ts. It renders nothing once the feature
  * ships. `features` names several features that ship together; the label comes from the first, and in development
  * a check fails if they do not share one release.
  */
