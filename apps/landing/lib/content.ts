@@ -23,8 +23,7 @@ export type SlotId =
   | "arrivals.site3"
   | "kinds.posts"
   | "hero.aiApps"
-  | "capture.pending"
-  | "legacy.sites";
+  | "capture.pending";
 
 export type Slot = {
   id: SlotId;
@@ -103,14 +102,6 @@ export const SLOTS: Record<SlotId, Slot> = {
     fallback: "the stage keeps its height and shows nothing",
     note: "Cleared by lib/captured.json, not here: components show the captured media once capturedAt is set.",
   },
-  "legacy.sites": {
-    id: "legacy.sites",
-    what: "third party sites in the sections the redesign removes (work item L7)",
-    status: "needs-permission",
-    optional: true,
-    fallback: "nothing",
-    note: "No permission was asked; these marks leave the page with their sections.",
-  },
 };
 
 const CLEARED: ReadonlySet<Clearance> = new Set<Clearance>(["owned", "permission", "anonymous", "nominative"]);
@@ -126,18 +117,4 @@ export const FAVICON_SLOT: Record<FaviconName, SlotId> = {
   chatgpt: "hero.aiApps",
   gemini: "hero.aiApps",
   cursor: "hero.aiApps",
-  linear: "legacy.sites",
-  stripe: "legacy.sites",
-  framer: "legacy.sites",
-  vercel: "legacy.sites",
-  arc: "legacy.sites",
-  raycast: "legacy.sites",
-  arena: "legacy.sites",
-  substack: "legacy.sites",
-  x: "legacy.sites",
-  instagram: "legacy.sites",
-  youtube: "legacy.sites",
-  threads: "legacy.sites",
-  linkedin: "legacy.sites",
-  tiktok: "legacy.sites",
 };

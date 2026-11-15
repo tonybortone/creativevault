@@ -1,16 +1,11 @@
 import { Hero } from "@/components/hero/hero";
 import { MotionProvider } from "@/components/motion/motion-provider";
 import { SiteNav } from "@/components/nav/site-nav";
-import { GetStarted } from "@/components/sections/get-started";
 import { HowItWorks } from "@/components/sections/how-it-works";
 import { Pricing } from "@/components/sections/pricing";
-import { PrivateByDesign } from "@/components/sections/private-by-design";
-import { Problem } from "@/components/sections/problem";
 import { Questions } from "@/components/sections/questions";
 import { SiteFooter } from "@/components/sections/site-footer";
-import { Sources } from "@/components/sections/sources";
 import { WhatYouCanSave } from "@/components/sections/what-you-can-save";
-import { YourAi } from "@/components/sections/your-ai";
 import { FAQ } from "@/lib/faq";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 
@@ -52,16 +47,12 @@ export default function Home() {
       </a>
       <SiteNav />
       <main id="main" tabIndex={-1} className="outline-none">
+        {/* Five sections (specs/landing-bento.md 2): the hero, the bento, the kinds, pricing with the closing call, questions. */}
         <Hero />
-        <Sources />
-        <Problem />
-        <WhatYouCanSave />
         <HowItWorks />
-        <YourAi />
-        <PrivateByDesign />
+        <WhatYouCanSave />
         <Pricing />
         <Questions />
-        <GetStarted />
       </main>
       <SiteFooter />
       <JsonLd />

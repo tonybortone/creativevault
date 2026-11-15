@@ -3,28 +3,9 @@ import { cn } from "@/lib/cn";
 
 /**
  * Favicons the page may show. Each one passes the clearance gate in lib/content.ts (FAVICON_SLOT): an uncleared
- * favicon renders nothing. The third party names leave with their sections in work item L7; the DesignCheer
- * favicon joins in L3, when the capture adds its file.
+ * favicon renders nothing. The DesignCheer favicon joins in L3, when the capture adds its file.
  */
-export type FaviconName =
-  | "linear"
-  | "stripe"
-  | "framer"
-  | "vercel"
-  | "arc"
-  | "raycast"
-  | "arena"
-  | "substack"
-  | "x"
-  | "instagram"
-  | "youtube"
-  | "threads"
-  | "linkedin"
-  | "tiktok"
-  | "claude"
-  | "chatgpt"
-  | "gemini"
-  | "cursor";
+export type FaviconName = "claude" | "chatgpt" | "gemini" | "cursor";
 
 /** A real site or app favicon, decorative by default. Without `size`, `className` sizes it. */
 export function Favicon({

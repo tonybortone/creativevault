@@ -312,21 +312,6 @@
   }
 }
 
-/* Your AI: the 2 px progress bar on the active tab fills linearly; its end advances the step. */
-@keyframes ai-bar {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-.ai-bar {
-  animation-name: ai-bar;
-  animation-timing-function: linear;
-  animation-fill-mode: forwards;
-}
-
 /* Mobile menu: the scrim fades in, the sheet fades and drops a little on the spring. */
 @keyframes sheet-in {
   from {
@@ -376,69 +361,6 @@
   [data-state="closing"] .menu-scrim,
   [data-state="closing"] .menu-sheet {
     animation: fade-out 0.12s linear both;
-  }
-}
-
-/* Sources marquee: two copies of the pills in one track, moved by half its width in 24 s. */
-@keyframes marquee {
-  to {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
-.marquee-mask {
-  mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent);
-}
-@media (min-width: 768px) {
-  .marquee-mask {
-    mask-image: linear-gradient(to right, transparent, #000 200px, #000 calc(100% - 200px), transparent);
-  }
-}
-
-.marquee-track {
-  animation: marquee 24s linear infinite;
-}
-/* Without JavaScript only: once the page is live, the marquee glides to a stop instead (sources.tsx). */
-.marquee:not([data-ready]):hover .marquee-track {
-  animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .marquee-track {
-    animation: none;
-  }
-}
-
-/*
- * Sync dot in Private by design: a ring grows out of it and fades, twice, when it comes into view.
- * A pseudo element scaled and faded, so it never repaints (no animated box-shadow).
- */
-@keyframes pulse-ring {
-  from {
-    opacity: 0.6;
-    scale: 1;
-  }
-  to {
-    opacity: 0;
-    scale: 3.2;
-  }
-}
-.pulse-once {
-  position: relative;
-}
-.pulse-once::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: currentColor;
-  color: var(--cv-accent-green-solid);
-  opacity: 0;
-  animation: pulse-ring 1.1s var(--ease-out) 0.25s 2;
-}
-@media (prefers-reduced-motion: reduce) {
-  .pulse-once::after {
-    animation: none;
   }
 }
 
