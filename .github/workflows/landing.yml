@@ -8,6 +8,9 @@ on:
       - 'packages/tokens/**'
       - 'scripts/check.mjs'
       - '.github/workflows/landing.yml'
+      # Read by the landing tests: card D's text, and whether the MCP server is started.
+      - 'apps/mac/Tests/CreativeVaultCoreTests/ModelTests.swift'
+      - 'packages/mcp/README.md'
   workflow_dispatch:
 
 permissions:

@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -29,8 +30,9 @@ test("no em or en dashes anywhere in the copy or comments", () => {
 });
 
 test("UI code uses tokens, not raw hex colours, outside the documented exceptions", () => {
-  // Exceptions: brand art (app icon gradient) and sample content (the palettes shown in pictures).
-  const allowed = ["app-icon.tsx", "hero-sentence.tsx", "your-ai.tsx", "save-previews.tsx", "globals.css", "layout.tsx", "icon.svg"];
+  // Exceptions: the app icon's brand art until its redraw (specs/icon.md drops app-icon.tsx from this list), the
+  // theme colour in layout.tsx and the token mapping in globals.css. Colours of real saves live in lib/captured.json.
+  const allowed = ["app-icon.tsx", "globals.css", "layout.tsx", "icon.svg"];
   const offenders = SOURCES.filter((f) => /\.tsx$/.test(f) && !allowed.includes(path.basename(f))).filter((f) =>
     /#[0-9a-fA-F]{6}\b/.test(readFileSync(f, "utf8")),
   );
@@ -38,9 +40,14 @@ test("UI code uses tokens, not raw hex colours, outside the documented exception
 });
 
 test("every image referenced from code exists in public", () => {
+  // The real captures (images/real, media) come from the capture (L3); test/launch.test.mjs checks them, and their
+  // sizes, in a production build.
+  const captured = (ref) => /^\/(?:images\/real|media)\//.test(ref);
   const refs = new Set();
   for (const f of SOURCES.filter((f) => /\.tsx?$/.test(f))) {
-    for (const m of readFileSync(f, "utf8").matchAll(/["'`](\/(?:images|media)\/[^"'`$]+)["'`]/g)) refs.add(m[1]);
+    for (const m of readFileSync(f, "utf8").matchAll(/["'`](\/(?:images|media)\/[^"'`$]+)["'`]/g)) {
+      for (const ref of m[1].split(",").map((s) => s.trim().split(/\s+/)[0])) if (!captured(ref)) refs.add(ref);
+    }
     for (const m of readFileSync(f, "utf8").matchAll(/name="([a-z0-9-]+)"/g)) {
       if (existsSync(path.join(root, "public/images", `${m[1]}.webp`))) refs.add(`/images/${m[1]}.avif`);
     }
@@ -264,4 +271,79 @@ test("videos are silent, inline, looping, lazy and have a poster; WebM comes bef
   }
   const video = readFileSync(path.join(root, "components/ui/loop-video.tsx"), "utf8");
   assert.ok(video.indexOf("video/webm") > -1 && video.indexOf("video/webm") < video.indexOf("video/mp4"), "WebM before MP4");
+});
+
+/** Code without its comments, so notes about sources (marked.dev, the Swift files) are not read as page content. */
+const withoutComments = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+
+test("only cleared sites: no domain in the code or the public files but DesignCheer's and the product's own", () => {
+  const allowed = new Set(["designcheer.com", "creativevault.app"]);
+  const domain = /\b[a-z0-9-]+\.(?:com|app|net|io|dev|studio|design|systems|me|na)\b/g;
+  const files = ["app", "components", "lib"].flatMap((p) => sourceFiles(path.join(root, p)));
+  const found = [];
+  for (const f of [...files, path.join(root, "lib/captured.json")]) {
+    const text = f.endsWith(".json") ? readFileSync(f, "utf8") : withoutComments(readFileSync(f, "utf8"));
+    for (const m of text.matchAll(domain)) if (!allowed.has(m[0])) found.push(`${path.relative(root, f)}: ${m[0]}`);
+  }
+  const names = (dir) => readdirSync(dir).flatMap((n) => (statSync(path.join(dir, n)).isDirectory() ? names(path.join(dir, n)) : [n]));
+  for (const n of names(path.join(root, "public"))) for (const m of n.matchAll(domain)) if (!allowed.has(m[0])) found.push(`public: ${n}`);
+  assert.deepEqual(found, []);
+});
+
+test("copy rules in every string: no we, our or us, no spaced hyphen, no hyphenated compounds", () => {
+  const skipCalls = new Set(["cn", "matchMedia", "querySelector", "querySelectorAll", "closest", "getAttribute", "setAttribute"]);
+  const rules = [
+    [/\b(?:we|our|us)\b/i, "we, our or us"],
+    [/ - /, "a spaced hyphen"],
+    [/\b(?:set-up|one-time|built-in|sign-up|e-mail)\b/i, "a hyphenated compound"],
+  ];
+  const found = [];
+  const files = ["components", "lib"].flatMap((p) => sourceFiles(path.join(root, p))).filter((f) => /\.tsx?$/.test(f));
+  for (const file of files) {
+    const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const check = (text, node) => {
+      for (const [rule, what] of rules) if (rule.test(text)) found.push(`${path.relative(root, file)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1} has ${what}: ${text.trim().slice(0, 60)}`);
+    };
+    const visit = (node) => {
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
+      if (ts.isJsxAttribute(node) && ["className", "style"].includes(node.name.getText(source))) return;
+      if (ts.isCallExpression(node)) {
+        const callee = node.expression;
+        const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : "";
+        if (skipCalls.has(name)) return;
+      }
+      if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) check(node.text, node);
+      if (ts.isJsxText(node)) check(node.getText(source), node);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  assert.deepEqual(found, []);
+});
+
+test("connecting AI apps is never shown as shipped while the MCP server is not started", () => {
+  const files = ["components", "lib"].flatMap((p) => sourceFiles(path.join(root, p))).filter((f) => path.relative(root, f) !== path.join("lib", "features.ts"));
+  assert.deepEqual(files.filter((f) => /\bMCP\b/.test(readFileSync(f, "utf8"))).map((f) => path.relative(root, f)), []);
+  const list = readFileSync(path.join(root, "lib/features.ts"), "utf8");
+  const current = list.match(/export const CURRENT_RELEASE = "([^"]+)";/)?.[1];
+  const connect = list.match(/^ {2}connectAi: \{ name: "[^"]+", release: "([^"]+)" \},$/m)?.[1];
+  const mcp = readFileSync(path.join(root, "../../packages/mcp/README.md"), "utf8");
+  if (/Not started/.test(mcp)) assert.notEqual(connect, current, "connectAi is not in the current release");
+});
+
+test("exported page: five sections in order, five bento cards, the kinds tabs, the Pause controls, sized images", { skip: !existsSync(page) && "run npm run build first" }, () => {
+  const html = readFileSync(page, "utf8");
+  const sections = [...html.matchAll(/<section\b[^>]*aria-labelledby="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(sections, ["hero-title", "how-title", "save-title", "pricing-title", "questions-title"]);
+  assert.equal((html.match(/<article\b/g) ?? []).length, 5, "five bento cards");
+  assert.equal((html.match(/role="tablist"/g) ?? []).length, 1, "one tablist");
+  const content = readFileSync(path.join(root, "lib/content.ts"), "utf8");
+  const posts = content.match(/"kinds\.posts": \{[^}]*status: "([^"]+)"/)?.[1];
+  const tabs = ["owned", "permission", "anonymous", "nominative"].includes(posts) ? 7 : 6;
+  assert.equal((html.match(/role="tab"/g) ?? []).length, tabs, `${tabs} kinds tabs`);
+  assert.equal((html.match(/aria-label="Pause the card animations"/g) ?? []).length, 1, "one Pause for the bento");
+  assert.equal((html.match(/aria-label="Pause the moving words"/g) ?? []).length, 1, "the hero Pause");
+  const unsized = [...html.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]).filter((tag) => !/\swidth="/.test(tag) || !/\sheight="/.test(tag));
+  assert.deepEqual(unsized, [], "every image has a width and a height");
+  assert.match(html, /<meta property="og:image"/);
 });

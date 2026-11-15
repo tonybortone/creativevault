@@ -14,7 +14,7 @@ const delay = (s: number, rise?: number) => ({ "--d": `${s}s`, ...(rise ? { "--r
  */
 export function Hero() {
   return (
-    <section aria-labelledby="hero-title" className="px-5 pb-10 pt-14 md:px-10 md:pb-[88px] md:pt-[104px]">
+    <section id="top" aria-labelledby="hero-title" className="px-5 pb-10 pt-14 md:px-10 md:pb-[88px] md:pt-[104px]">
       <HeroProvider>
         <div className="mx-auto flex max-w-[1120px] flex-col items-center gap-10 md:gap-16">
           <div className="flex w-full flex-col items-center gap-10">
