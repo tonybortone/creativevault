@@ -362,7 +362,8 @@ test("apple-icon.png is 180 by 180", () => {
 });
 
 test("the app icon uses only colours that tokens.css defines", () => {
-  const icon = readFileSync(path.join(root, "components/ui/app-icon.tsx"), "utf8");
+  // Code only: the doc comment shows var(--u) as an example of a CSS length for `size`.
+  const icon = withoutComments(readFileSync(path.join(root, "components/ui/app-icon.tsx"), "utf8"));
   const tokens = readFileSync(path.join(root, "../../packages/tokens/dist/tokens.css"), "utf8");
   const names = [...icon.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]);
   assert.ok(names.length > 0, "the icon reads its colours from tokens");
