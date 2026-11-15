@@ -44,7 +44,8 @@ function Stage({
   style?: CSSProperties;
   children: ReactNode;
 }) {
-  const ref = useLoop<HTMLDivElement>(run);
+  // These cards leave the page in L7; until then they play the same loop with or without reduced motion.
+  const ref = useLoop<HTMLDivElement>({ full: run, reduced: run });
   return (
     <div aria-hidden="true" className="flex flex-col rounded-[20px] bg-elevated/55">
       <div className="p-4 md:p-5">

@@ -3,7 +3,8 @@ import { cn } from "@/lib/cn";
 import { RevealGroup, RevealItem } from "@/components/motion/reveal";
 
 /**
- * Landing / Section header: eyebrow, title and lead.
+ * Landing / Section header: an optional eyebrow, the title and an optional lead.
+ * `subtitle` is the title's second line in grey, inside the same h2 (marked.dev's two tone title).
  * Center is 880 wide, Left is 520 wide (Figma). The title is the section's h2.
  * Reveals as a cascade: the eyebrow, then the title, then the lead, 70 ms apart, each rising out of a soft blur.
  */
@@ -11,13 +12,15 @@ export function SectionHeader({
   id,
   eyebrow,
   title,
+  subtitle,
   lead,
   align = "center",
   className,
 }: {
   id: string;
-  eyebrow: string;
+  eyebrow?: string;
   title: ReactNode;
+  subtitle?: ReactNode;
   lead?: ReactNode;
   align?: "center" | "left";
   className?: string;
@@ -30,12 +33,20 @@ export function SectionHeader({
         className,
       )}
     >
-      <RevealItem>
-        <p className="type-eyebrow text-fg-3">{eyebrow}</p>
-      </RevealItem>
+      {eyebrow ? (
+        <RevealItem>
+          <p className="type-eyebrow text-fg-3">{eyebrow}</p>
+        </RevealItem>
+      ) : null}
       <RevealItem>
         <h2 id={id} className="type-section-title text-balance text-fg">
           {title}
+          {subtitle ? (
+            <>
+              {" "}
+              <span className="block text-fg-3">{subtitle}</span>
+            </>
+          ) : null}
         </h2>
       </RevealItem>
       {lead ? (

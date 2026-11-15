@@ -34,7 +34,7 @@
 
 @theme inline {
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "Geist Mono", Menlo, monospace;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 
   --color-canvas: var(--landing-canvas);
   --color-card: var(--landing-card);
@@ -485,4 +485,39 @@
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/*
+ * Bento, card A: the caret in the search field blinks only while the loop runs (the page wide Pause stops it,
+ * WCAG 2.2.2), stays solid while a mouse holds the card, and is hidden on the rest frame, when paused and without
+ * JavaScript. use-loop.ts sets data-loop on the card's root.
+ */
+.demo-caret {
+  opacity: 0;
+}
+[data-loop="running"] .demo-caret {
+  opacity: 1;
+  animation: caret 1060ms steps(1, end) infinite;
+}
+[data-loop="held"] .demo-caret {
+  opacity: 1;
+  animation: none;
+}
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .demo-caret {
+    display: none;
+  }
+}
+
+/* Bento, card A: the saves grid fades out at its sides (40 px) and bottom (32 px), so a grid wider than the card never ends hard. */
+.bento-bleed {
+  mask-image:
+    linear-gradient(to right, transparent, black 40px, black calc(100% - 40px), transparent),
+    linear-gradient(to bottom, black calc(100% - 32px), transparent);
+  mask-composite: intersect;
 }

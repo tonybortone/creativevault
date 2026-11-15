@@ -170,16 +170,80 @@ test("exported page loads nothing from other origins, so the CSP fits it", { ski
   assert.match(built, /script-src 'self' 'sha256-/, "out/_headers carries the inline script hashes (npm run build)");
 });
 
-test("save card loops stay calm: 4 to 6 s, a rest before the reset, no bouncy springs, a page wide Pause", () => {
-  const loops = readFileSync(path.join(root, "components/motion/save-loops.ts"), "utf8");
+/** The source of each top level `export function` in a file, up to its closing brace at the start of a line. */
+function exportedFunctions(source) {
+  return [...source.matchAll(/^export function (\w+)\(/gm)].map((m) => {
+    const body = source.slice(m.index, source.indexOf("\n}\n", m.index) + 2);
+    return { name: m[1], body };
+  });
+}
+
+test("bento loops stay calm: two builders per moving card, at most 14 s, no overshoot, the reduced ones opacity only", () => {
+  const loops = readFileSync(path.join(root, "components/bento/loops.ts"), "utf8");
+  const fns = exportedFunctions(loops);
+  assert.deepEqual(fns.map((f) => f.name).sort(), ["arrivalsLoop", "arrivalsLoopReduced", "searchLoop", "searchLoopReduced"]);
+  for (const { name, body } of fns) {
+    const lengths = [...body.matchAll(/length: (\d+),/g)].map((m) => Number(m[1]));
+    assert.equal(lengths.length, 1, `${name} has one length`);
+    assert.ok(lengths[0] <= 14000, `${name} loops in ${lengths[0]} ms`);
+    assert.match(body, /rest: \d+/, `${name} has a rest frame`);
+    assert.doesNotMatch(body, /reset:/, `${name} has no reset`);
+    if (name.endsWith("Reduced")) assert.doesNotMatch(body, /transform/, `${name} moves opacity only`);
+    if (name !== "searchLoop") assert.doesNotMatch(body, /\btext\b/, `${name} has no text tracks`);
+  }
+  assert.doesNotMatch(loops, /\bpop\b/, "no overshooting spring");
+  assert.doesNotMatch(loops, /\b(?:width|height|top|left|margin|filter|zIndex|z-index)\s*:/, "transform and opacity only");
+  // Card B's stack: a preserve-3d context, and every position is a translate3d.
+  const arrivals = readFileSync(path.join(root, "components/bento/arrivals.tsx"), "utf8");
+  assert.match(arrivals, /\[transform-style:preserve-3d\]/);
+  const transforms = [...loops.matchAll(/transform: "([^"]+)"/g)].map((m) => m[1]).filter((t) => /scale\(0\.(?:98|95|9|88)\)|scale\(1\)/.test(t));
+  assert.ok(transforms.length >= 5 && transforms.every((t) => t.includes("translate3d")), "every stack position has a translate3d");
+
   const engine = readFileSync(path.join(root, "components/motion/use-loop.ts"), "utf8");
-  const lengths = [...loops.matchAll(/length: (\d+),/g)].map((m) => Number(m[1]));
-  assert.equal(lengths.length, 7, "one loop per save card");
-  for (const length of lengths) assert.ok(length >= 4000 && length <= 6000, `loop of ${length} ms`);
-  assert.doesNotMatch(loops, /\.pop\b|cssSprings\.pop|S\.pop/, "no overshooting springs in the loops");
-  assert.doesNotMatch(loops, /\b(?:width|height|top|left|margin)\s*:\s*["`\d]/, "loops animate transform and opacity only");
   assert.match(engine, /const START_GAP = \d+;/, "cards start one after another");
   assert.match(engine, /amount = 0\.6/, "a card plays only when mostly on screen");
+  assert.match(engine, /useReducedMotion/, "reduced motion picks the reduced builder");
+  assert.match(engine, /pointerType !== "mouse"/, "only a mouse holds a card");
+  for (const state of ["running", "held", "paused"]) assert.match(engine, new RegExp(`"${state}"`), `data-loop ${state}`);
+  assert.doesNotMatch(engine, /focusin/, "no focus handling: cards have no tab stops");
+
+  const css = readFileSync(path.join(root, "app/globals.css"), "utf8");
+  assert.match(css, /\.demo-caret \{\s*opacity: 0;/, "the caret is hidden by default");
+  assert.match(css, /\[data-loop="running"\] \.demo-caret \{[^}]*animation:/, "it blinks while the loop runs");
+  assert.match(css, /\[data-loop="held"\] \.demo-caret \{[^}]*animation: none/, "it is solid while held");
+
   const pause = readFileSync(path.join(root, "components/motion/loops-pause.tsx"), "utf8");
   assert.match(pause, /"Play the card animations" : "Pause the card animations"/);
+});
+
+const captured = JSON.parse(readFileSync(path.join(root, "lib/captured.json"), "utf8"));
+const notCaptured = !captured.capturedAt && "lib/captured.json is the stub until the capture (L3)";
+
+test("card A lights exactly the real hits among its thumbnails", { skip: notCaptured }, () => {
+  const { grid, phone, steps } = captured.search;
+  for (const step of steps) {
+    const expected = step.hits.filter((h) => grid.includes(h.id)).map((h) => h.id);
+    assert.deepEqual(step.lit, expected, `${step.query}: lit is every hit in the grid, in hit order`);
+    assert.ok(step.lit.some((id) => phone.includes(id)), `${step.query}: at least one phone thumbnail lights`);
+  }
+  const words = steps.find((s) => s.kind === "text");
+  assert.ok(words?.lit.every((id) => words.hits.find((h) => h.id === id)?.reason === "text in image"), "the words step lights by text in image");
+  const loops = readFileSync(path.join(root, "components/bento/loops.ts"), "utf8");
+  assert.match(loops, /length: 10800, rest: 2000/, "the rest frame is step 1, lit");
+});
+
+test("card B's receipts follow the extension's rules", { skip: notCaptured }, async () => {
+  const rules = await import(path.join(root, "capture/receipt-rules.mjs"));
+  for (const receipt of captured.receipts) {
+    assert.deepEqual(rules.receiptParts(receipt.inputs), receipt.parts, `${receipt.target}: parts`);
+    assert.deepEqual(rules.receiptSwatches(receipt.inputs), receipt.swatches, `${receipt.target}: dots`);
+  }
+});
+
+test("card D says what the app says about its default library", () => {
+  const card = readFileSync(path.join(root, "components/bento/your-macs.tsx"), "utf8");
+  const text = card.match(/DEFAULT_LIBRARY = "([^"]+)"/)?.[1];
+  assert.ok(text, "the chip text in your-macs.tsx");
+  const mac = readFileSync(path.join(root, "../mac/Tests/CreativeVaultCoreTests/ModelTests.swift"), "utf8");
+  assert.ok(mac.includes(`shortDisplayName(for: AppPaths.defaultLibrary) == "${text}"`), "the same text as ModelTests.swift");
 });

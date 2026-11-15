@@ -10,8 +10,11 @@ import raw from "./captured.json";
 /** A save made during the capture, with its plain title from step 3. */
 export type CapturedSave = { id: string; target: string; title: string; kind: string; space: string };
 
-/** One search result: the save, and the app's reason label ("colour 100%", "font Anton 400", "text in image"). */
-export type SearchHit = { id: string; title: string; reason: string | null };
+/**
+ * One search result: the save, the app's reason label ("colour 100%", "font Anton 400", "text in image") and, for a
+ * colour reason, the colour the app's chip shows (SearchReason.hex).
+ */
+export type SearchHit = { id: string; title: string; reason: string | null; hex?: string | null };
 
 /** One step of card A: the query, when the field's icon changes, every hit in order, and the hits among the six thumbnails. */
 export type SearchStep = {
@@ -29,7 +32,10 @@ export type Receipt = {
   space: string;
   parts: string[];
   swatches: string[];
+  /** `src` is the picture's path in public without its extension; .avif and .webp both exist. */
   thumb: { kind: "image"; src: string; contain?: boolean } | { kind: "colours"; colours: string[] } | { kind: "fonts"; src: string };
+  /** The payload fields receiptParts reads, recorded so a test can run the rules again. */
+  inputs?: Record<string, unknown>;
 };
 
 /** A rectangle as fractions of a still, 0 to 1. */
