@@ -49,13 +49,18 @@ test("every image referenced from code exists in public", () => {
   assert.deepEqual(missing, []);
 });
 
-test("every favicon name has a file", () => {
+test("every favicon has a file and passes the clearance gate", () => {
   const source = readFileSync(path.join(root, "components/ui/favicon.tsx"), "utf8");
   const union = source.slice(source.indexOf("export type FaviconName"), source.indexOf(";", source.indexOf("export type FaviconName")));
   const names = [...union.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
-  assert.ok(names.length >= 18, `found ${names.length} names`);
+  assert.ok(names.length >= 1, `found ${names.length} names`);
   const missing = names.filter((n) => !existsSync(path.join(root, "public/images/fav", `${n}.webp`)));
   assert.deepEqual(missing, []);
+  const content = readFileSync(path.join(root, "lib/content.ts"), "utf8");
+  const slots = content.slice(content.indexOf("export const FAVICON_SLOT"));
+  const unmapped = names.filter((n) => !new RegExp(`^\\s+${n}: "[A-Za-z0-9.]+",$`, "m").test(slots));
+  assert.deepEqual(unmapped, [], "every favicon has a slot in FAVICON_SLOT");
+  assert.match(source, /isCleared\(FAVICON_SLOT\[name\]\)/, "Favicon renders only cleared favicons");
 });
 
 const page = path.join(root, "out/index.html");
@@ -104,7 +109,7 @@ test("one feature status list: versions come only from lib/features.ts, and ever
   const list = readFileSync(path.join(root, "lib/features.ts"), "utf8");
   const current = list.match(/export const CURRENT_RELEASE = "(\d+\.\d+)";/)?.[1];
   assert.ok(current, "CURRENT_RELEASE in lib/features.ts");
-  const features = [...list.matchAll(/^ {2}(\w+): \{ name: "[^"]+", release: "(\d+\.\d+)" \},$/gm)].map(([, id, release]) => ({ id, release }));
+  const features = [...list.matchAll(/^ {2}(\w+): \{ name: "[^"]+", release: "(\d+\.\d+|later)" \},$/gm)].map(([, id, release]) => ({ id, release }));
   assert.ok(features.length >= 5, `found ${features.length} features in lib/features.ts`);
 
   // No copy writes a version number by hand: the FAQ and the tags read it from the list.
@@ -112,14 +117,29 @@ test("one feature status list: versions come only from lib/features.ts, and ever
   const handWritten = code.filter((f) => /\b(?:version|coming in|comes in) \d+\.\d+/i.test(readFileSync(f, "utf8")));
   assert.deepEqual(handWritten.map((f) => path.relative(root, f)), []);
 
+  // Features that ship together share one release.
+  const groups = [["prompts", "code", "boards"]];
+  for (const group of groups) {
+    const releases = new Set(features.filter((f) => group.includes(f.id)).map((f) => f.release));
+    assert.ok(releases.size <= 1, `${group.join(", ")} share one release`);
+  }
+
+  // Every coming feature is named as coming: in the FAQ, or by a Coming tag on the page. And the page says it.
   const faq = readFileSync(path.join(root, "lib/faq.ts"), "utf8");
   const tsx = code.filter((f) => f.endsWith(".tsx")).map((f) => readFileSync(f, "utf8")).join("\n");
-  const html = existsSync(page) ? readFileSync(page, "utf8") : null;
+  const html = existsSync(page) ? readFileSync(page, "utf8").toLowerCase() : null;
   for (const { id, release } of features.filter((f) => f.release !== current)) {
-    assert.match(tsx, new RegExp(`feature(?::|=) ?"${id}"`), `${id} (${release}) wears a Coming in tag on the page`);
-    assert.match(faq, new RegExp(`isComing\\("${id}"\\)`), `${id} (${release}) is named as coming in the FAQ`);
-    if (html) assert.ok(html.includes(`Coming in ${release}`), `the exported page says Coming in ${release}`);
+    const inFaq = new RegExp(`isComing\\("${id}"\\)`).test(faq);
+    const tagged = new RegExp(`feature(?::|=) ?"${id}"`).test(tsx) || new RegExp(`features=\\{\\[[^\\]]*"${id}"`).test(tsx);
+    assert.ok(inFaq || tagged, `${id} (${release}) is named as coming in the FAQ or by a Coming tag`);
+    const label = release === "later" ? "Coming soon" : `Coming in ${release}`;
+    if (html) assert.ok(html.includes(label.toLowerCase()), `the exported page says ${label}`);
   }
+
+  // Search: its question is left out and the description says nothing about it while it is coming.
+  assert.match(faq, /shown: !isComing\("search"\)/, "the search question shows only once search ships");
+  const site = readFileSync(path.join(root, "lib/site.ts"), "utf8");
+  assert.match(site, /SITE_DESCRIPTION = isComing\("search"\)\s*\?/, "two descriptions, chosen by the search feature");
 });
 
 test("security headers for the static host: strict CSP, no framing, no sniffing", () => {

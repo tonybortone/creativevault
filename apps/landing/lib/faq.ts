@@ -1,47 +1,79 @@
-import { FEATURES, isComing } from "./features";
+import { comingPhrase, isComing } from "./features";
 
 /**
- * Questions. Only the first answer is written in Figma; the other six are drafted from docs/scope.md
- * and docs/spec.md and need a final read before launch (see the app README).
+ * Questions. Only the first answer is written in Figma; the others are drafted from docs/scope.md and docs/spec.md
+ * and need a final read before launch (see the app README).
  * Answers describe what ships today. Anything that depends on a version reads it from the feature status list
- * (lib/features.ts), so the FAQ and the page always say the same thing.
+ * (lib/features.ts), so the FAQ and the page always say the same thing, and nothing writes a version by hand.
+ * The answer about more than one Mac is owned by the licence and sync work for later edits (specs/licence-sync.md).
  */
 
-const AI_APPS = isComing("connectAi")
-  ? `Connecting AI apps to your library directly comes in version ${FEATURES.connectAi.release}.`
-  : "You can also connect Claude, ChatGPT, Gemini or Cursor to your library once.";
+/** Said once the AI connection ships; until then it is named only in "What is coming next?". */
+const AI_APPS_SHIPPED = isComing("connectAi") ? "" : "You can also connect them to your library once.";
 
 const MOTION = isComing("motionTiming")
-  ? `Animations, with their timing, come in version ${FEATURES.motionTiming.release}.`
+  ? `Animations, with their timing, are ${comingPhrase("motionTiming")}.`
   : "Animations keep their timing when they are CSS animations or transitions.";
 
-export const FAQ: Array<{ q: string; a: string }> = [
+/** What is still to come, one sentence per feature, in this order. Empty once everything has shipped. */
+const COMING_NEXT = [
+  isComing("search") ? `Search by colour, font and the words in pictures is ${comingPhrase("search")}.` : "",
+  isComing("connectAi") ? `Connecting Claude, ChatGPT, Gemini or Cursor to your library directly is ${comingPhrase("connectAi")}.` : "",
+]
+  .filter(Boolean)
+  .join(" ");
+
+const join = (...parts: string[]) => parts.filter(Boolean).join(" ");
+
+const QUESTIONS: Array<{ q: string; a: string; shown: boolean }> = [
   {
     q: "Is it a way to copy websites?",
     a: "No. It is a reference library for your own work. Save what inspires you, learn from it and make something new.",
+    shown: true,
   },
   {
     q: "Where are my saves stored?",
-    a: "In a folder on your Mac that you choose. Every save is a set of plain files, so you can open it, back it up or move it like any other file. We never receive your saves.",
+    a: "In a folder on your Mac that you choose. Every save is a set of plain files you can open, back up or move. CreativeVault never receives your saves, and there is no account.",
+    shown: true,
+  },
+  {
+    q: "Can I use it on more than one Mac?",
+    a: "Yes. One licence works on up to 3 Macs. Your library is plain files in a folder you choose, in iCloud Drive if you like.",
+    shown: true,
+  },
+  {
+    q: "What can I search for?",
+    a: "Words in titles, notes, code and pictures, a colour as a hex code such as #FE4A34 or a word such as red, or a font such as Anton. Each result says why it matched.",
+    shown: !isComing("search"),
   },
   {
     q: "Which AI apps does it work with?",
-    a: `Paste any save into any AI chat with Copy for AI, code included. ${AI_APPS}`,
+    a: join(
+      "Any of them. Copy for AI puts a save on your clipboard with its code, fonts, colours and a screenshot, ready to paste into Claude, ChatGPT, Gemini or Cursor.",
+      AI_APPS_SHIPPED,
+    ),
+    shown: true,
   },
   {
     q: "What happens after 20 free saves?",
     a: "Your saves stay yours and keep working. To save more, unlock CreativeVault once for 49 €. There is no subscription.",
+    shown: true,
   },
   {
-    q: "Can I use it on more than one Mac?",
-    a: "Yes. One licence works on up to 3 Macs. If you keep your library in iCloud Drive, which is optional, Apple syncs it to all of them.",
+    q: "Can it save every website?",
+    a: join("Most of them. Sections, fonts, colours, images and links save from any page you can open in Chrome.", MOTION),
+    shown: true,
+  },
+  {
+    q: "What is coming next?",
+    a: COMING_NEXT,
+    shown: COMING_NEXT.length > 0,
   },
   {
     q: "Does it work on Windows?",
     a: "Not yet. CreativeVault is a Mac app with a helper for Chrome.",
-  },
-  {
-    q: "Can it save every website?",
-    a: `Most of them. Sections, fonts, colours, images and links save from any page you can open in Chrome. ${MOTION}`,
+    shown: true,
   },
 ];
+
+export const FAQ: Array<{ q: string; a: string }> = QUESTIONS.filter((x) => x.shown).map(({ q, a }) => ({ q, a }));

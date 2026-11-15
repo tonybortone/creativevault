@@ -1,5 +1,11 @@
+import { FAVICON_SLOT, isCleared } from "@/lib/content";
 import { cn } from "@/lib/cn";
 
+/**
+ * Favicons the page may show. Each one passes the clearance gate in lib/content.ts (FAVICON_SLOT): an uncleared
+ * favicon renders nothing. The third party names leave with their sections in work item L7; the DesignCheer
+ * favicon joins in L3, when the capture adds its file.
+ */
 export type FaviconName =
   | "linear"
   | "stripe"
@@ -20,7 +26,7 @@ export type FaviconName =
   | "gemini"
   | "cursor";
 
-/** A real site or app favicon from Figma (Favicon component), decorative by default. */
+/** A real site or app favicon, decorative by default. Without `size`, `className` sizes it. */
 export function Favicon({
   name,
   size,
@@ -29,22 +35,23 @@ export function Favicon({
   alt = "",
 }: {
   name: FaviconName;
-  size: number;
+  size?: number;
   radius?: number;
   className?: string;
   alt?: string;
 }) {
+  if (!isCleared(FAVICON_SLOT[name])) return null;
   return (
     <img
       src={`/images/fav/${name}.webp`}
       alt={alt}
       aria-hidden={alt ? undefined : true}
-      width={size}
-      height={size}
+      width={size ?? 64}
+      height={size ?? 64}
       loading="lazy"
       decoding="async"
       className={cn("block shrink-0 bg-white object-cover", className)}
-      style={{ width: size, height: size, borderRadius: radius ?? size * 0.22 }}
+      style={size ? { width: size, height: size, borderRadius: radius ?? size * 0.22 } : radius ? { borderRadius: radius } : undefined}
     />
   );
 }
