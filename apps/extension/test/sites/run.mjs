@@ -4,11 +4,10 @@
 //
 //   CV_REAL_HOST=<creativevault-host> SITES_OUT=<folder> npm run test:sites
 //
-// Chrome 137 and later no longer load an unpacked extension from the command
-// line, so Chrome starts with --enable-unsafe-extension-debugging on a fresh
-// temporary profile and the extension is loaded over CDP (Extensions.loadUnpacked).
-// The host runs with CREATIVEVAULT_LIBRARY and CREATIVEVAULT_SUPPORT_DIR in
-// SITES_OUT, so the real library and licence are never touched.
+// Chrome starts through launch.mjs: a fresh temporary profile, deleted at the
+// end, with the extension loaded over CDP. The host runs with
+// CREATIVEVAULT_LIBRARY and CREATIVEVAULT_SUPPORT_DIR in SITES_OUT, so the real
+// library and licence are never touched.
 //
 // activeTab, which a user grants with a click on the toolbar button or the
 // shortcut, cannot be granted from a script, so the test extension gets
@@ -17,20 +16,15 @@
 // extension can only do when the server allows cross origin reads. So for every
 // image and link save the run also checks, from the page, what a user would get.
 
-import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { installHost, EXTENSION_ID } from '../mock-host/install.mjs';
+import { launchChrome, sleep, EXTENSION_ID } from './launch.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-// The test build (npm run build:test): it keeps the popup's ?tab= hook and an open shadow root.
-const DIST = join(HERE, '../../dist-test');
 const SCHEMA = JSON.parse(readFileSync(join(HERE, '../../../../schema/save.schema.json'), 'utf8'));
-const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const HOST = process.env.CV_REAL_HOST;
 const OUT = process.env.SITES_OUT;
 const PORT = Number(process.env.CDP_PORT || 9341);
@@ -64,64 +58,23 @@ const KINDS = (process.env.SITES_KINDS ?? '').split(',').filter(Boolean);
 
 const library = join(OUT, 'library');
 const support = join(OUT, 'support');
-const profile = join(OUT, 'profile');
 const previews = join(OUT, 'previews');
-for (const dir of [library, support, profile, previews]) mkdirSync(dir, { recursive: true });
+for (const dir of [library, support, previews]) mkdirSync(dir, { recursive: true });
 
 // One space, as the user would make it in the app.
 const spaceDir = join(library, 'spaces', 'real-sites');
 mkdirSync(spaceDir, { recursive: true });
 writeFileSync(join(spaceDir, 'space.json'), `${JSON.stringify({ name: SPACE, colour: 'indigo', created: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') }, null, 2)}\n`);
 
-// The shipped extension, plus tabs (to open the popup as a page) and each site's origin.
-const extension = join(OUT, 'extension');
-cpSync(DIST, extension, { recursive: true });
-const manifest = JSON.parse(readFileSync(join(extension, 'manifest.json'), 'utf8'));
-manifest.permissions = [...manifest.permissions, 'tabs'];
-manifest.host_permissions = ['<all_urls>'];
-writeFileSync(join(extension, 'manifest.json'), JSON.stringify(manifest, null, 2));
-
-installHost({
-  dir: join(profile, 'NativeMessagingHosts'),
-  library,
-  executable: HOST,
-  env: { CREATIVEVAULT_LIBRARY: library, CREATIVEVAULT_SUPPORT_DIR: support },
-});
-
-const chrome = spawn(
-  CHROME,
-  [
-    `--user-data-dir=${profile}`,
-    '--headless=new',
-    `--remote-debugging-port=${PORT}`,
-    '--enable-unsafe-extension-debugging',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--window-size=1440,900',
-    '--force-device-scale-factor=2',
-    'about:blank',
-  ],
-  { stdio: 'ignore' },
-);
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
+let chrome;
 let browser;
 
 try {
-  for (let i = 0; i < 60 && !browser; i++) {
-    await sleep(250);
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => undefined);
-  }
-  if (!browser) throw new Error('Chrome did not start');
-  const cdp = await browser.newBrowserCDPSession();
-  const { id } = await cdp.send('Extensions.loadUnpacked', { path: extension });
-  if (id !== EXTENSION_ID) throw new Error(`Unexpected extension id ${id}`);
-  const context = browser.contexts()[0];
-  const isOurs = (w) => w.url().startsWith(`chrome-extension://${EXTENSION_ID}/`);
-  const worker = context.serviceWorkers().find(isOurs) ?? (await context.waitForEvent('serviceworker', { predicate: isOurs, timeout: 15000 }));
-  await worker.evaluate(() => chrome.storage.local.set({ firstRunDone: true }));
-  const version = await worker.evaluate(() => chrome.runtime.getManifest().version);
+  // The test build with tabs (to open the popup as a page) and <all_urls> (each site's origin).
+  chrome = await launchChrome({ library, support, host: HOST, port: PORT });
+  ({ browser } = chrome);
+  const { context, worker, version } = chrome;
   console.log(`Chrome ${browser.version()}, extension ${version}, host ${HOST}`);
 
   const openPopup = async (page) => {
@@ -514,9 +467,6 @@ try {
     if (s.fonts.length) console.log(`  fonts  ${s.domain.padEnd(18)} ${s.fonts.map((f) => `${f.file} ${Math.round(f.bytes / 1000)} KB`).join(', ')}${s.fontsListed ? '' : ' NOT LISTED in save.json'}`);
   }
 } finally {
-  await browser?.close().catch(() => undefined);
-  chrome.kill();
-  // The Chrome profile is large and only this run used it; the library and previews stay.
-  await sleep(1000);
-  rmSync(profile, { recursive: true, force: true });
+  // The temporary profile goes; the library and previews stay.
+  await chrome?.close();
 }
