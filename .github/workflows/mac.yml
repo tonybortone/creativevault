@@ -3,6 +3,8 @@ name: Mac app
 # Runs swift build and swift test on macOS, then the distribution build (release, universal) and its
 # guard, which fails on an owner build or a binary that is not universal. A small Ubuntu job looks for
 # apps/mac/Package.swift first, so no macOS runner starts while the folder has no code.
+# A job compiles apps/mac/Icon/AppIcon.icon with the Xcode named in Icon/xcode-major when the
+# committed Assets.car is missing or out of date, and uploads it as AppIcon-Assets to commit.
 on:
   push:
     paths:
@@ -25,6 +27,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       has-code: ${{ steps.find.outputs.has-code }}
+      icon-stale: ${{ steps.icon.outputs.stale }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +40,52 @@ jobs:
             echo "has-code=false" >> "$GITHUB_OUTPUT"
             echo "::notice title=mac skipped::apps/mac has no Package.swift yet"
           fi
+      - id: icon
+        name: Is the committed app icon current
+        run: |
+          if [ ! -d apps/mac/Icon/AppIcon.icon ]; then
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          WANT="$(cat apps/mac/Icon/Assets.car.source-sha256 2>/dev/null || true)"
+          HAVE="$(sh apps/mac/scripts/icon-source-hash.sh)"
+          if [ -f apps/mac/Icon/Assets.car ] && [ "$WANT" = "$HAVE" ]; then
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            echo "::warning title=app icon::apps/mac/Icon/Assets.car is missing or older than AppIcon.icon. The job Compile the app icon builds a new one: commit both files from its AppIcon-Assets artifact."
+          fi
+
+  icon:
+    name: Compile the app icon
+    needs: detect
+    if: needs.detect.outputs.icon-stale == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select the Xcode that matches Icon Composer
+        run: |
+          MAJOR="$(tr -d '[:space:]' < apps/mac/Icon/xcode-major)"
+          XCODE="$(ls -d /Applications/Xcode_"$MAJOR"*.app 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$XCODE" ]; then
+            echo "::error title=app icon::This runner has no Xcode $MAJOR. Move this job to a runner image that has it."
+            ls -d /Applications/Xcode*.app
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE"
+          xcrun actool --version
+      - name: Compile
+        run: apps/mac/scripts/compile-icon.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AppIcon-Assets
+          path: |
+            apps/mac/Icon/Assets.car
+            apps/mac/Icon/Assets.car.source-sha256
+          retention-days: 14
 
   check:
     needs: detect
