@@ -102,13 +102,14 @@ export function KindTabs() {
 
   return (
     <div className="grid w-full gap-4 lg:grid-cols-[280px_1fr]">
+      {/* Below 1024 px the row scrolls sideways; 4 px above and below keep the focus ring (2 px, offset 2) unclipped. */}
       <div
         ref={list}
         role="tablist"
         aria-label="Kinds of saves"
         aria-orientation={wide ? "vertical" : "horizontal"}
         onKeyDown={onKeyDown}
-        className="no-scrollbar -mx-5 flex gap-1 overflow-x-auto px-5 md:-mx-10 md:px-10 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0"
+        className="no-scrollbar -mx-5 -my-1 flex gap-1 overflow-x-auto px-5 py-1 md:-mx-10 md:px-10 lg:mx-0 lg:my-0 lg:flex-col lg:overflow-visible lg:px-0 lg:py-0"
       >
         {ROWS.map((r, i) => {
           const active = i === selected;

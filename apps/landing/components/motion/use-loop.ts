@@ -1,7 +1,7 @@
 "use client";
 
-import { useReducedMotion } from "motion/react";
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { useReducedMotionLive } from "@/lib/use-reduced-motion";
 
 /**
  * Looping demos on the Web Animations API (no library, compositor only).
@@ -92,13 +92,13 @@ const subscribe = (listener: () => void) => {
 
 /** Paused state of the loops and its setter, for the Pause control and the cards. */
 export function useLoopsPaused(): [boolean, (paused: boolean) => void] {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionLive();
   const choice = useSyncExternalStore(subscribe, () => chosen, () => null);
   const set = (paused: boolean) => {
     chosen = paused;
     listeners.forEach((l) => l());
   };
-  return [choice ?? Boolean(reduce), set];
+  return [choice ?? reduce, set];
 }
 
 function toKeyframes(frames: Frame[], length: number): Keyframe[] {
@@ -129,7 +129,7 @@ export function useLoop<T extends HTMLElement>(
 ): RefObject<T | null> {
   const ref = useRef<T>(null);
   const latest = useRef(builders);
-  const reduce = Boolean(useReducedMotion());
+  const reduce = useReducedMotionLive();
   const [paused] = useLoopsPaused();
   const control = useRef<{ setPaused: (paused: boolean) => void } | null>(null);
   const built = useRef(false);

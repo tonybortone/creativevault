@@ -99,7 +99,13 @@ function Spotlight({ data }: { data: Captured }) {
                 key={id}
                 data-demo-part="thumb"
                 data-id={id}
-                className={cn("relative h-[95px] w-[152px] overflow-hidden rounded-[10px] bg-raised", !phone.includes(id) && "hidden md:block")}
+                className={cn(
+                  "relative h-[95px] w-[152px] overflow-hidden rounded-[10px] bg-raised",
+                  !phone.includes(id) && "hidden md:block",
+                  // The rest frame holds a lit thumbnail 4 percent larger (loops.ts). Only when motion is allowed:
+                  // the reduced loop has no scale, so its rest frame is flat. The loop's transform track overrides this.
+                  lit && "motion-safe:[transform:scale(1.04)]",
+                )}
               >
                 <img
                   data-demo-part="tiny"

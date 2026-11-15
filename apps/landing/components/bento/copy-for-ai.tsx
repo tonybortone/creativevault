@@ -52,10 +52,13 @@ export function CopyForAi() {
           delay: 700 + i * 60,
           duration: 300,
           easing: SOFT,
-          fill: "backwards",
+          fill: "both",
         }),
       );
     };
+    // The lines wait hidden until the card is in view, so they never show, vanish and come back. The HTML keeps
+    // them visible, for no JavaScript and reduced motion.
+    part("line").forEach((el) => ((el as HTMLElement).style.opacity = "0"));
     const io = new IntersectionObserver(
       ([entry]) => {
         if (!entry.isIntersecting) return;

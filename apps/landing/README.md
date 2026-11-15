@@ -60,7 +60,7 @@ Five sections, in this order (`app/page.tsx`):
 * **Copy.** English, no dashes in prose, never "we", "our" or "us". `npm test` checks the words of every string in `components` and `lib`.
 * **Motion.** Named springs in `lib/motion.ts`, the same curves in CSS (`npm test` keeps them in sync). The two wide cards loop on the Web Animations API: transform and opacity only, at most 14 s, nothing overshoots, they play only while 60 percent visible and start 0.7 s apart, a mouse over a card holds it, and one Pause under the bento stops both (WCAG 2.2.2). The small cards stay still apart from their reveal; Copy for AI presses once. The hero pills step every 2.5 s with their own quiet Pause. The Sections video has its own always visible Pause.
 * **Reduced motion.** The still sentence, no clock and no ring; the bento loops start paused on their rest frame and Play runs opacity only versions; the caret is hidden; the video does not start by itself; everything else fades in 120 ms.
-* **Keyboard.** Skip link, focus ring on every control, the menu traps focus and closes on Escape, the kinds tabs take both arrow pairs with Home and End. Bento cards have no tab stops. Tap targets are 44 px or more on phones; no text under 12 px.
+* **Keyboard.** Skip link, focus ring on every control, the menu traps focus and closes on Escape, the kinds tabs take both arrow pairs with Home and End. Bento cards have no tab stops. Tap targets are 44 px or more on phones. No text under 12 px, except the 11 px esc key cap in card A's search field, which copies the app's ⌘K field at 0.85 scale.
 
 ## Real content
 

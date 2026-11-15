@@ -60,7 +60,7 @@ export function HowItWorks() {
             />
           </Reveal>
           <Reveal delay={staggerDelay(2)} className={SPAN.smallLast}>
-            <BentoCard size="small" title="Keyboard first" line="⌘K opens search. Space opens Quick Look on any save." visual={<Keyboard />} />
+            <BentoCard size="small" title="Keyboard first" line="⌘K opens search. Space opens Quick Look." visual={<Keyboard />} />
           </Reveal>
         </div>
         {/* The two wide cards loop while they are on screen; this stops both (WCAG 2.2.2). */}

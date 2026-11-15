@@ -213,7 +213,7 @@ test("bento loops stay calm: two builders per moving card, at most 14 s, no over
   const engine = readFileSync(path.join(root, "components/motion/use-loop.ts"), "utf8");
   assert.match(engine, /const START_GAP = \d+;/, "cards start one after another");
   assert.match(engine, /amount = 0\.6/, "a card plays only when mostly on screen");
-  assert.match(engine, /useReducedMotion/, "reduced motion picks the reduced builder");
+  assert.match(engine, /useReducedMotionLive\(\)/, "reduced motion, read live, picks the reduced builder");
   assert.match(engine, /pointerType !== "mouse"/, "only a mouse holds a card");
   for (const state of ["running", "held", "paused"]) assert.match(engine, new RegExp(`"${state}"`), `data-loop ${state}`);
   assert.doesNotMatch(engine, /focusin/, "no focus handling: cards have no tab stops");
@@ -239,8 +239,29 @@ test("card A lights exactly the real hits among its thumbnails", { skip: notCapt
   }
   const words = steps.find((s) => s.kind === "text");
   assert.ok(words?.lit.every((id) => words.hits.find((h) => h.id === id)?.reason === "text in image"), "the words step lights by text in image");
+  // Every lit save has a reason, so every lit thumbnail carries a chip with the app's own label.
+  for (const step of steps) {
+    for (const id of step.lit) assert.ok(step.hits.find((h) => h.id === id)?.reason, `${step.query}: ${id} has a reason label`);
+  }
   const loops = readFileSync(path.join(root, "components/bento/loops.ts"), "utf8");
   assert.match(loops, /length: 10800, rest: 2000/, "the rest frame is step 1, lit");
+
+  // The server HTML is that rest frame: step 1's query in the field, step 1's chips the visible ones, each label the
+  // hit's reason.
+  if (!existsSync(page)) return;
+  const html = readFileSync(page, "utf8");
+  assert.equal(html.match(/data-demo-part="query"[^>]*>([^<]*)</)?.[1], steps[0].query, "the field holds step 1's query");
+  const chips = [...html.matchAll(/<span data-demo-part="chip" data-step="(\d+)"[^>]*style="opacity:([\d.]+)"[^>]*>/g)].map((m) => ({
+    step: Number(m[1]),
+    opacity: Number(m[2]),
+    label: html.slice(m.index).match(/tabular-nums[^"]*">([^<]*)</)?.[1],
+  }));
+  steps.forEach((step, s) => {
+    const shown = chips.filter((c) => c.step === s);
+    assert.ok(shown.every((c) => c.opacity === (s === 0 ? 1 : 0)), `step ${s + 1} chips are ${s === 0 ? "visible" : "hidden"} at rest`);
+    const expected = grid.filter((id) => step.lit.includes(id)).map((id) => step.hits.find((h) => h.id === id)?.reason);
+    assert.deepEqual(shown.map((c) => c.label).sort(), expected.sort(), `step ${s + 1}: every chip label is its hit's reason`);
+  });
 });
 
 test("card B's receipts follow the extension's rules", { skip: notCaptured }, async () => {

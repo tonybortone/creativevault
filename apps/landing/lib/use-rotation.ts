@@ -1,7 +1,8 @@
 "use client";
 
-import { useInView, useReducedMotion } from "motion/react";
+import { useInView } from "motion/react";
 import { useEffect, useState, type RefObject } from "react";
+import { useReducedMotionLive } from "./use-reduced-motion";
 
 /**
  * Shows one item of a list at a time and moves to the next every `interval` ms.
@@ -19,7 +20,7 @@ export function useRotation({
   ref: RefObject<Element | null>;
   paused?: boolean;
 }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionLive();
   const inView = useInView(ref, { amount: 0.3 });
   const [index, setIndex] = useState(0);
   const [tabHidden, setTabHidden] = useState(false);

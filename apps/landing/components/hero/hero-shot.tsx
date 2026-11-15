@@ -1,11 +1,11 @@
 "use client";
 
-import { useReducedMotion } from "motion/react";
 import { useEffect, useRef, type CSSProperties } from "react";
 import { preload } from "react-dom";
 import { ContentSlot } from "@/components/ui/content-slot";
 import { Picture } from "@/components/ui/picture";
 import { CAPTURED, type Box } from "@/lib/captured";
+import { useReducedMotionLive } from "@/lib/use-reduced-motion";
 import { useHero } from "./hero-state";
 
 /**
@@ -30,7 +30,7 @@ const at = (box: Box): CSSProperties => ({
 
 export function HeroShot() {
   const { kind } = useHero();
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionLive();
   const rings = useRef<HTMLDivElement>(null);
   const first = useRef(true);
   const data = CAPTURED;
