@@ -30,9 +30,9 @@ test("no em or en dashes anywhere in the copy or comments", () => {
 });
 
 test("UI code uses tokens, not raw hex colours, outside the documented exceptions", () => {
-  // Exceptions: the app icon's brand art until its redraw (specs/icon.md drops app-icon.tsx from this list), the
-  // theme colour in layout.tsx and the token mapping in globals.css. Colours of real saves live in lib/captured.json.
-  const allowed = ["app-icon.tsx", "globals.css", "layout.tsx", "icon.svg"];
+  // Exceptions: the favicon (app/icon.svg), the theme colour in layout.tsx and the token mapping in globals.css.
+  // Colours of real saves live in lib/captured.json.
+  const allowed = ["globals.css", "layout.tsx", "icon.svg"];
   const offenders = SOURCES.filter((f) => /\.tsx$/.test(f) && !allowed.includes(path.basename(f))).filter((f) =>
     /#[0-9a-fA-F]{6}\b/.test(readFileSync(f, "utf8")),
   );
@@ -346,4 +346,67 @@ test("exported page: five sections in order, five bento cards, the kinds tabs, t
   const unsized = [...html.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]).filter((tag) => !/\swidth="/.test(tag) || !/\sheight="/.test(tag));
   assert.deepEqual(unsized, [], "every image has a width and a height");
   assert.match(html, /<meta property="og:image"/);
+});
+
+test("the app icon and favicon carry no gradient", () => {
+  for (const file of ["app/icon.svg", "components/ui/app-icon.tsx"]) {
+    assert.doesNotMatch(readFileSync(path.join(root, file), "utf8"), /Gradient|gradient\(/, file);
+  }
+});
+
+test("apple-icon.png is 180 by 180", () => {
+  const png = readFileSync(path.join(root, "app/apple-icon.png"));
+  assert.equal(png.subarray(1, 4).toString("ascii"), "PNG", "a PNG file");
+  assert.equal(png.readUInt32BE(16), 180, "width");
+  assert.equal(png.readUInt32BE(20), 180, "height");
+});
+
+test("the app icon uses only colours that tokens.css defines", () => {
+  const icon = readFileSync(path.join(root, "components/ui/app-icon.tsx"), "utf8");
+  const tokens = readFileSync(path.join(root, "../../packages/tokens/dist/tokens.css"), "utf8");
+  const names = [...icon.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]);
+  assert.ok(names.length > 0, "the icon reads its colours from tokens");
+  assert.deepEqual(names.filter((n) => !tokens.includes(`${n}:`)), []);
+});
+
+test("the app icon draws the shapes of icon-compact.svg, from geometry.json", () => {
+  const shapes = (source) => ({
+    rects: [...source.matchAll(/<rect\b([^>]*?)\/?>/g)].map((m) =>
+      Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k === "strokeWidth" ? "stroke-width" : k, v])),
+    ),
+    d: source.match(/<path\b[^>]*?\sd="([^"]+)"/)?.[1],
+  });
+  const component = shapes(readFileSync(path.join(root, "components/ui/app-icon.tsx"), "utf8"));
+  const compact = shapes(readFileSync(path.join(root, "../../packages/tokens/assets/icon/icon-compact.svg"), "utf8"));
+  const g = JSON.parse(readFileSync(path.join(root, "../../packages/tokens/assets/icon/geometry.json"), "utf8"));
+  const u = (v) => v * 824;
+  const near = (actual, expected, what) => assert.ok(Math.abs(Number(actual ?? 0) - expected) <= 0.5, `${what}: ${actual} against ${expected}`);
+
+  const keys = ["x", "y", "width", "height", "rx", "stroke-width"];
+  for (let i = 0; i < 3; i++) for (const k of keys) near(component.rects[i][k], Number(compact.rects[i][k] ?? 0), `rect ${i} ${k}`);
+  assert.equal(component.d, compact.d, "the ribbon is the same path");
+
+  const [tile, back, front] = component.rects;
+  near(tile.rx, u(g.tileCornerRadius), "tile corner");
+  near(back.x, u(g.card.x + g.backOffset.width), "back card x");
+  near(back.y, u(g.card.y + g.backOffset.height), "back card y");
+  near(back.width, u(g.card.width), "back card width");
+  near(back.height, u(g.card.height), "back card height");
+  near(back.rx, u(g.cardCornerRadius), "back card corner");
+  near(front.x, u(g.card.x + g.stroke / 2), "front card x");
+  near(front.y, u(g.card.y + g.stroke / 2), "front card y");
+  near(front.width, u(g.card.width - g.stroke), "front card width");
+  near(front.height, u(g.card.height - g.stroke), "front card height");
+  near(front.rx, u(g.cardCornerRadius - g.stroke / 2), "front card corner");
+  near(front["stroke-width"], u(g.stroke), "stroke");
+
+  const [, mx, my, lx] = component.d.match(/^M([\d.]+) ([\d.]+)L([\d.]+)/) ?? [];
+  near(mx, u(g.ribbonCentreX - g.ribbonWidth / 2), "ribbon left");
+  near(my, u(g.card.y), "ribbon top");
+  near(lx, u(g.ribbonCentreX + g.ribbonWidth / 2), "ribbon right");
+  const radii = [...component.d.matchAll(/A([\d.]+)/g)].map((m) => Number(m[1]));
+  assert.equal(radii.length, 3, "three arcs");
+  near(radii[0], u(g.ribbonCornerRadius), "ribbon corner");
+  near(radii[1], u(g.ribbonNotchRadius), "ribbon notch");
+  near(radii[2], u(g.ribbonCornerRadius), "ribbon corner");
 });
