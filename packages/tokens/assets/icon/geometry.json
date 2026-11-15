@@ -1,0 +1,45 @@
+{
+  "tileCornerRadius": 0.225,
+  "card": {
+    "x": 0.216,
+    "y": 0.1553,
+    "width": 0.5097,
+    "height": 0.6262
+  },
+  "cardCornerRadius": 0.1335,
+  "stroke": 0.0728,
+  "backOffset": {
+    "width": 0.0583,
+    "height": 0.0631
+  },
+  "ribbonCentreX": 0.532,
+  "ribbonWidth": 0.1311,
+  "ribbonLength": 0.3034,
+  "ribbonNotch": 0.0631,
+  "ribbonCornerRadius": 0.0146,
+  "ribbonNotchRadius": 0.0087,
+  "edgeOpacityLight": 0.1,
+  "edgeOpacityDark": 0.18,
+  "master_1024": {
+    "ow": 420,
+    "oh": 516,
+    "ro": 110,
+    "S": 60,
+    "dx": 48,
+    "dy": 52,
+    "rib_w": 108,
+    "rib_len": 250,
+    "notch": 52,
+    "rib_r": 12,
+    "rib_at": 0.62,
+    "ox": 278.0,
+    "oy": 228.0,
+    "tile_x": 100,
+    "tile_size": 824,
+    "tile_r": 185.4,
+    "edge_width": 2,
+    "shadow_dy": 10,
+    "shadow_blur": 10,
+    "shadow_opacity": 0.3
+  }
+}
