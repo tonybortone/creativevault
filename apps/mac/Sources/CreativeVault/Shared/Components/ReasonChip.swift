@@ -13,6 +13,9 @@ struct ReasonChip: View {
         case .textInImage: .scan
         case .code: .code
         case .note: .note
+        // The prompt and board kinds' own icons.
+        case .inPrompt: .note
+        case .inCaption: .squaresFour
         case .looksAlike: .copySimple
         }
     }

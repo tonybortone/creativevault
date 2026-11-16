@@ -258,3 +258,186 @@ struct BrandGlyphTests {
         }
     }
 }
+
+@Suite("Prompt, code and board saves")
+struct KindModelTests {
+    static let prompt = """
+    {"schemaVersion":1,"id":"01JF3K8V2Q9M4T7B5N1R6C0D8E","kind":"prompt","title":"Neon fox portrait",
+     "source":{"url":"https://www.midjourney.com/jobs/7c1e","domain":"midjourney.com","pageTitle":"Midjourney","favicon":"favicon.png"},
+     "space":"inspiration","createdAt":"2026-11-15T10:04:00.000Z","starred":false,
+     "files":{"text":"prompt.txt","results":["results/1.png","results/2.png"],"preview":"results/1.png"},
+     "prompt":{"tool":"midjourney","format":"text","settings":[{"key":"aspect ratio","value":"16:9"},{"key":"seed","value":"1234"}],
+               "variables":[{"name":"subject","default":"fox"}],"nextResult":3}}
+    """
+    static let code = """
+    {"schemaVersion":1,"id":"01JF3KA1X7M2P9Q4R8S5T6V3W0","kind":"code","title":"useDebounce",
+     "source":{"url":"https://github.com/acme/hooks/blob/main/src/useDebounce.ts#L1-L24","domain":"github.com","pageTitle":"hooks/src/useDebounce.ts at main","favicon":"favicon.png"},
+     "space":"snippets","createdAt":"2026-11-15T10:06:00.000Z","starred":false,
+     "files":{"text":"code/snippet.ts"},
+     "code":{"language":"typescript","languageFrom":"file","fileName":"useDebounce.ts","lines":24}}
+    """
+    static let board = """
+    {"schemaVersion":1,"id":"01JF3KC4D9E2F7G1H5J8K3M6N0","kind":"board","title":"Mira character sheet",
+     "source":{"url":"file:board","domain":"This Mac"},"space":"characters","createdAt":"2026-11-15T10:09:00.000Z","starred":false,
+     "note":"Mira, 24. Always the yellow scarf.","files":{"preview":"preview.jpg"},
+     "board":{"items":[{"file":"board/1.jpg","caption":"Front view","sourceURL":"https://www.artstation.com/artwork/abc","from":"01JF2ZQ8R4S6T1V3W5X7Y9Z0A2","width":1600,"height":2000},
+                       {"file":"board/2.png","caption":"Side view","from":"01JF2ZR1B3C5D7E9F2G4H6J8K0","width":1200,"height":1500}],
+              "nextNumber":3}}
+    """
+
+    /// Decoded through `Save` and encoded again, the JSON is the same, every field kept.
+    static func roundTrips(_ json: String) throws -> Save {
+        let save = try JSONDecoder().decode(Save.self, from: Data(json.utf8))
+        let before = try JSONDecoder().decode([String: JSONValue].self, from: Data(json.utf8))
+        let after = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(save))
+        #expect(before == after)
+        try save.validate()
+        return save
+    }
+
+    @Test("the spec's three examples decode, validate and encode back the same")
+    func examplesRoundTrip() throws {
+        let prompt = try Self.roundTrips(Self.prompt)
+        #expect(prompt.kind == .prompt)
+        #expect(prompt.files?.text == "prompt.txt")
+        #expect(prompt.files?.results == ["results/1.png", "results/2.png"])
+        #expect(prompt.prompt?.tool == "midjourney")
+        #expect(prompt.prompt?.textFormat == .text)
+        #expect(prompt.prompt?.settings?.map(\.key) == ["aspect ratio", "seed"])
+        #expect(prompt.prompt?.variables == [.init(name: "subject", defaultValue: "fox")])
+        #expect(prompt.prompt?.nextResult == 3)
+
+        let code = try Self.roundTrips(Self.code)
+        #expect(code.kind == .code)
+        #expect(code.code?.language == "typescript")
+        #expect(code.code?.languageFrom == "file")
+        #expect(code.code?.lines == 24)
+
+        let board = try Self.roundTrips(Self.board)
+        #expect(board.kind == .board)
+        #expect(board.board?.items.map(\.file) == ["board/1.jpg", "board/2.png"])
+        #expect(board.board?.items.first?.width == 1600)
+        #expect(board.board?.nextNumber == 3)
+    }
+
+    @Test("board: {} decodes with no pictures and encodes as board: {}")
+    func emptyBoard() throws {
+        let json = Self.board.replacingOccurrences(
+            of: #""board":{"items":[{"file":"board/1.jpg","caption":"Front view","sourceURL":"https://www.artstation.com/artwork/abc","from":"01JF2ZQ8R4S6T1V3W5X7Y9Z0A2","width":1600,"height":2000},"#,
+            with: #""board":{},"unused":{"items":[{"file":"board/1.jpg"},"#
+        )
+        let save = try Self.roundTrips(json)
+        #expect(save.board?.items.isEmpty == true)
+        let object = try Sample.saveObject(save)
+        #expect((object["board"] as? [String: Any])?.isEmpty == true)
+    }
+
+    @Test("unknown tools, formats and fields inside prompt, code and board are kept")
+    func unknownsKept() throws {
+        let prompt = Self.prompt
+            .replacingOccurrences(of: #""tool":"midjourney","format":"text""#, with: #""tool":"leonardo","format":"rtf","mood":"calm""#)
+            .replacingOccurrences(of: #"{"key":"seed","value":"1234"}"#, with: #"{"key":"seed","value":"1234","locked":true}"#)
+            .replacingOccurrences(of: #"{"name":"subject","default":"fox"}"#, with: #"{"name":"subject","default":"fox","hint":"an animal"}"#)
+        let save = try Self.roundTrips(prompt)
+        #expect(save.prompt?.tool == "leonardo")
+        #expect(save.prompt?.format == "rtf")
+        #expect(save.prompt?.textFormat == .text, "a format it does not know reads as plain text")
+        #expect(save.prompt?.extras["mood"] == .string("calm"))
+        #expect(PromptTool.name(of: save.prompt) == "Leonardo")
+
+        let code = Self.code.replacingOccurrences(of: #""lines":24"#, with: #""lines":24,"theme":"dark""#)
+        #expect(try Self.roundTrips(code).code?.extras["theme"] == .string("dark"))
+
+        let board = Self.board
+            .replacingOccurrences(of: #""nextNumber":3"#, with: #""nextNumber":3,"layout":"grid""#)
+            .replacingOccurrences(of: #""caption":"Side view""#, with: #""caption":"Side view","pinned":true"#)
+        let decoded = try Self.roundTrips(board)
+        #expect(decoded.board?.extras["layout"] == .string("grid"))
+        #expect(decoded.board?.items.last?.extras["pinned"] == .bool(true))
+    }
+
+    @Test("an older kind keeps prompt and code objects it does not use")
+    func otherKindKeepsObjects() throws {
+        let json = Self.code
+            .replacingOccurrences(of: #""kind":"code""#, with: #""kind":"prompt""#)
+            .replacingOccurrences(of: #""files":{"text":"code/snippet.ts"}"#, with: #""files":{"text":"prompt.txt"},"prompt":{"format":"text"}"#)
+        let save = try Self.roundTrips(json)
+        #expect(save.kind == .prompt)
+        #expect(save.code?.language == "typescript", "kept, unused, so Change to Code brings it back")
+    }
+
+    @Test("the kinds by name, the host's kinds and the chip order")
+    func kinds() {
+        #expect(SaveKind(rawValue: "prompt") == .prompt)
+        #expect(SaveKind(rawValue: "code") == .code)
+        #expect(SaveKind(rawValue: "board") == .board)
+        #expect(SaveKind.prompt.displayName == "Prompt")
+        #expect(SaveKind.board.displayName == "Board")
+        #expect(SaveKind.hostWritable.contains(.prompt))
+        #expect(SaveKind.hostWritable.contains(.code))
+        #expect(!SaveKind.hostWritable.contains(.board))
+        #expect(KindFilter.allCases.map(\.title) == [
+            "All", "Sections", "Pages", "Animations", "Images", "Boards", "Icons", "Fonts", "Colours", "Prompts", "Code", "Links",
+        ])
+        #expect(KindFilter.prompts.matches(.prompt) && KindFilter.code.matches(.code) && KindFilter.boards.matches(.board))
+        let sorted = [SaveKind.link, .code, .board, .prompt, .section].sorted { SaveSort.kindRank($0) < SaveSort.kindRank($1) }
+        #expect(sorted == [.section, .board, .prompt, .code, .link])
+    }
+
+    @Test("the new validation rules")
+    func validation() throws {
+        var save = Sample.save(kind: .prompt)
+        save.prompt = .init(settings: (0...40).map { .init(key: "k\($0)", value: "v") })
+        #expect(throws: SaveValidationError.tooManySettings) { try save.validate() }
+        save.prompt = .init(settings: [.init(key: "", value: "v")])
+        #expect(throws: SaveValidationError.badSetting) { try save.validate() }
+        save.prompt = .init(settings: [.init(key: String(repeating: "k", count: 61), value: "v")])
+        #expect(throws: SaveValidationError.badSetting) { try save.validate() }
+        save.prompt = .init(settings: [.init(key: "seed", value: String(repeating: "1", count: 4001))])
+        #expect(throws: SaveValidationError.badSetting) { try save.validate() }
+        save.prompt = .init(settings: [.init(key: "seed", value: String(repeating: "1", count: 4000))])
+        try save.validate()
+        save.prompt = .init(variables: (0...40).map { .init(name: "v\($0)", defaultValue: "x") })
+        #expect(throws: SaveValidationError.tooManyVariables) { try save.validate() }
+        save.prompt = nil
+
+        save.files = .init(results: (1...13).map { "results/\($0).png" })
+        #expect(throws: SaveValidationError.tooManyResults) { try save.validate() }
+        save.files = .init(results: (1...12).map { "results/\($0).png" })
+        try save.validate()
+
+        save.kind = .code
+        save.code = .init(language: "TypeScript")
+        #expect(throws: SaveValidationError.badLanguage("TypeScript")) { try save.validate() }
+        save.code = .init(language: String(repeating: "a", count: 25))
+        #expect(throws: SaveValidationError.badLanguage(String(repeating: "a", count: 25))) { try save.validate() }
+        save.code = .init(language: "cpp")
+        try save.validate()
+
+        save.kind = .board
+        save.board = .init(items: (1...61).map { .init(file: "board/\($0).png") })
+        #expect(throws: SaveValidationError.tooManyBoardItems) { try save.validate() }
+        save.board = .init(items: [.init(file: "board/1.png", caption: String(repeating: "c", count: 501))])
+        #expect(throws: SaveValidationError.captionTooLong) { try save.validate() }
+        save.board = .init(items: [.init(file: "board/1.png", caption: String(repeating: "🦊", count: 500))])
+        try save.validate()
+    }
+
+    @Test("tools by domain and by name")
+    func tools() {
+        #expect(PromptTool.forDomain("midjourney.com") == .midjourney)
+        #expect(PromptTool.forDomain("www.midjourney.com") == .midjourney)
+        #expect(PromptTool.forDomain("sora.chatgpt.com") == .sora)
+        #expect(PromptTool.forDomain("chatgpt.com") == .chatgpt)
+        #expect(PromptTool.forDomain("chat.openai.com") == .chatgpt)
+        #expect(PromptTool.forDomain("labs.google") == .veo)
+        #expect(PromptTool.forDomain("claude.ai") == .claude)
+        #expect(PromptTool.forDomain("notclaude.ai") == nil)
+        #expect(PromptTool.forDomain("github.com") == nil)
+        #expect(PromptTool.name(of: .init(tool: "chatgpt")) == "ChatGPT")
+        #expect(PromptTool.name(of: .init(tool: "other", toolName: "Ideogram")) == "Ideogram")
+        #expect(PromptTool.name(of: .init(tool: "flux")) == "Flux")
+        #expect(PromptTool.name(of: .init()) == nil)
+        #expect(PromptTool.name(of: nil) == nil)
+    }
+}

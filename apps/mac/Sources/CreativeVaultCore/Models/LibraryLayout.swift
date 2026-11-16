@@ -150,7 +150,7 @@ public struct SaveSort: Codable, Hashable, Sendable {
 
     /// Kinds in the order of the kinds chips, then links, posts, videos and unknown kinds.
     static func kindRank(_ kind: SaveKind) -> Int {
-        let order: [SaveKind] = [.section, .page, .motion, .image, .icon, .font, .colours, .link, .post, .video]
+        let order: [SaveKind] = [.section, .page, .motion, .image, .board, .icon, .font, .colours, .prompt, .code, .link, .post, .video]
         return order.firstIndex(of: kind) ?? order.count
     }
 
