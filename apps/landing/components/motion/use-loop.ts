@@ -1,44 +1,54 @@
 "use client";
 
-import { useReducedMotion } from "motion/react";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { useReducedMotionLive } from "@/lib/use-reduced-motion";
 
 /**
- * Calm looping demos for the What you can save boxes, on the Web Animations API (no library, compositor only).
+ * Looping demos on the Web Animations API (no library, compositor only).
  *
- * A loop is one timeline of a few seconds: a readable "before", the action, a rest on the final frame, and a
- * soft reset back to "before". Every moving part is a track of [ms, keyframe] pairs on that timeline, so all parts
- * stay in step forever. Transform and opacity only.
+ * A loop is one timeline of a few seconds. Every moving part is a track of [ms, keyframe] pairs on that timeline,
+ * so all parts stay in step forever. Transform and opacity only. Text tracks swap an element's text at given
+ * times (a query typing itself); they run on the same clock.
  *
  * Rules the engine keeps:
- * - A box plays only while it is mostly on screen (60 percent) and the tab is visible; boxes start 0.7 s apart.
- * - Hovering a box (or focus inside it) during its rest replays it, through the soft reset.
- * - One Pause control stops every loop on the page (WCAG 2.2.2) and shows each box's final frame.
- *   With reduced motion the loops start paused on that final frame; Play starts them.
- * - The HTML is drawn as the final frame, so without JavaScript the boxes read right.
+ * - A loop plays only while it is mostly on screen (60 percent) and the tab is visible; loops start 0.7 s apart,
+ *   in reading order.
+ * - One page wide Pause stops every loop (WCAG 2.2.2) and shows each loop's rest frame. With reduced motion the
+ *   loops start paused there, and Play runs the `reduced` builder (opacity only).
+ * - `hold`: a mouse over the card holds its loop where it is; leaving lets it go on. Touch never holds.
+ * - The root carries data-loop: running, held or paused (paused also covers waiting off screen and a hidden tab).
+ *   The server HTML has none, and is drawn as the rest frame, so without JavaScript every card reads right.
  */
 
 /** A keyframe at a time in the loop, in ms. Its `easing` shapes the way to the next frame. */
 export type Frame = [ms: number, keyframe: Keyframe];
 export type Track = { el: Element | null | undefined; frames: Frame[] };
+/** Text that changes at given times: each step's text shows from its ms until the next step. */
+export type TextTrack = { el: Element | null | undefined; steps: Array<[ms: number, text: string]> };
 export type Loop = {
-  /** One loop in ms, about 4 to 6 s. */
+  /** One loop in ms, at most 14000. */
   length: number;
-  /** The action is over and the final frame rests from here: the still frame for Pause and reduced motion. */
+  /** The still frame for Pause, reduced motion and no JavaScript. */
   rest: number;
-  /** The soft reset starts here. The tracks end where they began, so the loop has no seam. */
-  reset: number;
+  /** Optional: where play resumes after the rest frame (a soft reset). When absent, play goes on from where it is. */
+  reset?: number;
   tracks: Track[];
+  text?: TextTrack[];
+};
+export type LoopBuilders<T extends HTMLElement> = {
+  full: (root: T) => Loop | null;
+  /** Played when the visitor prefers reduced motion and presses Play: opacity only. */
+  reduced: (root: T) => Loop | null;
 };
 
-/** Time between two boxes starting, so they never all move at once. */
+/** Time between two loops starting, so they never all move at once. */
 const START_GAP = 700;
 let nextStart = 0;
 let waiting: Array<{ root: Element; start: () => void; timer?: ReturnType<typeof setTimeout> }> = [];
 let flushing = false;
 
 /**
- * Asks for a start. Boxes that ask in the same frame start in reading order (top, then left), START_GAP apart.
+ * Asks for a start. Loops that ask in the same frame start in reading order (top, then left), START_GAP apart.
  * Returns a cancel function.
  */
 function queueStart(root: Element, start: () => void) {
@@ -80,15 +90,15 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-/** Paused state of the loops and its setter, for the Pause control and the boxes. */
+/** Paused state of the loops and its setter, for the Pause control and the cards. */
 export function useLoopsPaused(): [boolean, (paused: boolean) => void] {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionLive();
   const choice = useSyncExternalStore(subscribe, () => chosen, () => null);
   const set = (paused: boolean) => {
     chosen = paused;
     listeners.forEach((l) => l());
   };
-  return [choice ?? Boolean(reduce), set];
+  return [choice ?? reduce, set];
 }
 
 function toKeyframes(frames: Frame[], length: number): Keyframe[] {
@@ -102,53 +112,93 @@ function toKeyframes(frames: Frame[], length: number): Keyframe[] {
   });
 }
 
+/** The text of a track at `ms`: its last step at or before that time. */
+function textAt(track: TextTrack, ms: number) {
+  let text = track.steps[0]?.[1] ?? "";
+  for (const [at, value] of track.steps) if (at <= ms) text = value;
+  return text;
+}
+
 /**
- * Runs `build(root)` once after mount and loops it under the rules above.
- * `hover` is the ancestor that replays the loop on mouse hover or focus (the card).
+ * Builds the loop after mount and runs it under the rules above. The effect depends on reduced motion, so a change
+ * cancels the running animations and builds the other loop, starting from its rest frame.
  */
-export function useLoop<T extends HTMLElement>(build: (root: T) => Loop | null, { hover = "article", amount = 0.6 } = {}) {
+export function useLoop<T extends HTMLElement>(
+  builders: LoopBuilders<T>,
+  { hold = false, amount = 0.6 }: { hold?: boolean; amount?: number } = {},
+): RefObject<T | null> {
   const ref = useRef<T>(null);
-  const builder = useRef(build);
+  const latest = useRef(builders);
+  const reduce = useReducedMotionLive();
   const [paused] = useLoopsPaused();
   const control = useRef<{ setPaused: (paused: boolean) => void } | null>(null);
+  const built = useRef(false);
+  const pausedNow = useRef(paused);
+
+  useEffect(() => {
+    latest.current = builders;
+  });
 
   useEffect(() => {
     const root = ref.current;
-    const loop = root && typeof root.animate === "function" ? builder.current(root) : null;
-    if (!root || !loop) return;
+    if (!root || typeof root.animate !== "function") return;
+    const loop = (reduce ? latest.current.reduced : latest.current.full)(root);
+    if (!loop) return;
 
     const anims = loop.tracks
       .filter((t): t is Track & { el: Element } => Boolean(t.el) && t.frames.length > 0)
       .map((t) => t.el.animate(toKeyframes(t.frames, loop.length), { duration: loop.length, iterations: Infinity, fill: "both" }));
-    const seek = (ms: number) => anims.forEach((a) => (a.currentTime = ms));
+    const texts = (loop.text ?? []).filter((t): t is TextTrack & { el: Element } => Boolean(t.el) && t.steps.length > 0);
     const time = () => Number(anims[0]?.currentTime ?? 0) % loop.length;
+    const applyText = (ms: number) => {
+      for (const t of texts) {
+        const text = textAt(t, ms);
+        if (t.el.textContent !== text) t.el.textContent = text;
+      }
+    };
+    const seek = (ms: number) => {
+      anims.forEach((a) => (a.currentTime = ms));
+      applyText(ms);
+    };
     anims.forEach((a) => a.pause());
 
     let visible = false;
     let stopped = false;
+    let held = false;
     let running = false;
+    let frame = 0;
     let cancelStart: (() => void) | undefined;
+    const state = (value: "running" | "held" | "paused") => root.setAttribute("data-loop", value);
 
-    // On screen already (a reload half way down): keep the final frame the HTML shows, and leave it softly on play.
-    // Off screen: wait on "before", so the box starts from the beginning when it arrives.
+    // First build, off screen: wait on the loop's start, so it begins from the beginning when it arrives.
+    // On screen already, or a rebuild: keep the rest frame the HTML shows, and go on from there.
     const r = root.getBoundingClientRect();
-    let leaveFromRest = r.top < window.innerHeight && r.bottom > 0;
-    seek(leaveFromRest ? loop.rest : 0);
+    let fromRest = built.current || (r.top < window.innerHeight && r.bottom > 0);
+    built.current = true;
+    seek(fromRest ? loop.rest : 0);
+    state("paused");
 
+    const tick = () => {
+      applyText(time());
+      frame = requestAnimationFrame(tick);
+    };
     const start = () => {
-      if (leaveFromRest) seek(loop.reset);
-      leaveFromRest = false;
+      if (fromRest && loop.reset !== undefined) seek(loop.reset);
+      fromRest = false;
       anims.forEach((a) => a.play());
       running = true;
+      state("running");
+      if (texts.length) frame = requestAnimationFrame(tick);
     };
     const halt = () => {
       cancelStart?.();
       cancelStart = undefined;
+      cancelAnimationFrame(frame);
       if (running) anims.forEach((a) => a.pause());
       running = false;
     };
     const update = () => {
-      if (visible && !stopped && !document.hidden) {
+      if (visible && !stopped && !held && !document.hidden) {
         if (!running && !cancelStart) {
           cancelStart = queueStart(root, () => {
             cancelStart = undefined;
@@ -157,6 +207,7 @@ export function useLoop<T extends HTMLElement>(build: (root: T) => Loop | null, 
         }
       } else {
         halt();
+        state(held && !stopped ? "held" : "paused");
       }
     };
 
@@ -170,15 +221,20 @@ export function useLoop<T extends HTMLElement>(build: (root: T) => Loop | null, 
     io.observe(root);
     document.addEventListener("visibilitychange", update);
 
-    // Replay: only from the rest, through the soft reset, so nothing jumps.
-    const replay = (e: Event) => {
-      if (e instanceof PointerEvent && e.pointerType !== "mouse") return;
-      const t = time();
-      if (running && t >= loop.rest && t < loop.reset) seek(loop.reset);
+    // Hold: a mouse over the card holds the loop where it is. Touch and pen never hold.
+    const card = root.closest<HTMLElement>("article") ?? root;
+    const enter = (e: PointerEvent) => {
+      if (!hold || e.pointerType !== "mouse") return;
+      held = true;
+      update();
     };
-    const target = (hover && root.closest<HTMLElement>(hover)) || root;
-    target.addEventListener("pointerenter", replay);
-    target.addEventListener("focusin", replay);
+    const leave = (e: PointerEvent) => {
+      if (!hold || e.pointerType !== "mouse") return;
+      held = false;
+      update();
+    };
+    card.addEventListener("pointerenter", enter);
+    card.addEventListener("pointerleave", leave);
 
     control.current = {
       setPaused(p) {
@@ -186,24 +242,28 @@ export function useLoop<T extends HTMLElement>(build: (root: T) => Loop | null, 
         if (p) {
           halt();
           seek(loop.rest);
-          leaveFromRest = true;
+          fromRest = true;
         }
         update();
       },
     };
+    control.current.setPaused(pausedNow.current);
 
     return () => {
       control.current = null;
       cancelStart?.();
+      cancelAnimationFrame(frame);
       io.disconnect();
       document.removeEventListener("visibilitychange", update);
-      target.removeEventListener("pointerenter", replay);
-      target.removeEventListener("focusin", replay);
+      card.removeEventListener("pointerenter", enter);
+      card.removeEventListener("pointerleave", leave);
       anims.forEach((a) => a.cancel());
+      root.removeAttribute("data-loop");
     };
-  }, [hover, amount]);
+  }, [reduce, hold, amount]);
 
   useEffect(() => {
+    pausedNow.current = paused;
     control.current?.setPaused(paused);
   }, [paused]);
 

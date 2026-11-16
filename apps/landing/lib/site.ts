@@ -1,3 +1,5 @@
+import { isComing } from "./features";
+
 /**
  * Site wide settings. Change these in one place before launch.
  *
@@ -10,8 +12,10 @@ export const SITE_NAME = "CreativeVault";
 
 export const SITE_TITLE = "CreativeVault: save any part of any website for your AI";
 
-export const SITE_DESCRIPTION =
-  "Save sections, colours, fonts and animation timing from any website, with their code, in a private library on your Mac. Paste any save into Claude, ChatGPT or any AI chat. Free for 20 saves, then 49 € once.";
+/** Describes only what ships: the search sentence appears once search is out (lib/features.ts). */
+export const SITE_DESCRIPTION = isComing("search")
+  ? "Save sections, colours, fonts and animation timing from any website, with their code, in a private library on your Mac. Paste any save into any AI chat. Free for 20 saves, then 49 € once."
+  : "Save sections, colours, fonts and animation timing from any website, with their code, in a private library on your Mac. Find any save by colour, font or words. Free for 20 saves, then 49 € once.";
 
 /**
  * Placeholder links until the Mac download and the Chrome Web Store listing exist.
@@ -27,9 +31,8 @@ export const LINKS = {
 
 /** Sections linked from the nav, in page order. */
 export const NAV_LINKS = [
-  { href: "#what-you-can-save", label: "What you can save" },
   { href: "#how-it-works", label: "How it works" },
-  { href: "#your-ai", label: "Your AI" },
+  { href: "#what-you-can-save", label: "What you can save" },
   { href: "#pricing", label: "Pricing" },
   { href: "#questions", label: "Questions" },
 ] as const;

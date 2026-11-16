@@ -6,6 +6,7 @@ import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
 import { cn } from "@/lib/cn";
 import { FAQ } from "@/lib/faq";
+import { LINKS } from "@/lib/site";
 
 /**
  * Accordion: the first question is open. Opening makes room on the brand spring and the answer arrives into it
@@ -30,8 +31,19 @@ export function Questions() {
       <div className="grid w-full grid-cols-1 gap-10 lg:grid-cols-[360px_1fr] lg:gap-20">
         <SectionHeader
           id="questions-title"
-          eyebrow="Questions"
           title="Good to know."
+          lead={
+            <>
+              Something else? Write to{" "}
+              <a
+                href={LINKS.contact}
+                className="text-fg underline decoration-line-strong underline-offset-4 transition-colors duration-[380ms] ease-snappy hover:decoration-fg focus-visible:decoration-fg"
+              >
+                {LINKS.contact.replace("mailto:", "")}
+              </a>
+              .
+            </>
+          }
           align="left"
           className="max-lg:mx-auto max-lg:items-center max-lg:text-center"
         />

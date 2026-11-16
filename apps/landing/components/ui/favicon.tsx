@@ -1,26 +1,11 @@
 import { cn } from "@/lib/cn";
 
-export type FaviconName =
-  | "linear"
-  | "stripe"
-  | "framer"
-  | "vercel"
-  | "arc"
-  | "raycast"
-  | "arena"
-  | "substack"
-  | "x"
-  | "instagram"
-  | "youtube"
-  | "threads"
-  | "linkedin"
-  | "tiktok"
-  | "claude"
-  | "chatgpt"
-  | "gemini"
-  | "cursor";
+/**
+ * Favicons the page shows: the AI apps in the hero pill. Site favicons come with each save from the capture (L3).
+ */
+export type FaviconName = "claude" | "chatgpt" | "gemini" | "cursor";
 
-/** A real site or app favicon from Figma (Favicon component), decorative by default. */
+/** A real site or app favicon, decorative by default. Without `size`, `className` sizes it. */
 export function Favicon({
   name,
   size,
@@ -29,7 +14,7 @@ export function Favicon({
   alt = "",
 }: {
   name: FaviconName;
-  size: number;
+  size?: number;
   radius?: number;
   className?: string;
   alt?: string;
@@ -39,12 +24,12 @@ export function Favicon({
       src={`/images/fav/${name}.webp`}
       alt={alt}
       aria-hidden={alt ? undefined : true}
-      width={size}
-      height={size}
+      width={size ?? 64}
+      height={size ?? 64}
       loading="lazy"
       decoding="async"
       className={cn("block shrink-0 bg-white object-cover", className)}
-      style={{ width: size, height: size, borderRadius: radius ?? size * 0.22 }}
+      style={size ? { width: size, height: size, borderRadius: radius ?? size * 0.22 } : radius ? { borderRadius: radius } : undefined}
     />
   );
 }

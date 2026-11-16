@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -29,8 +30,9 @@ test("no em or en dashes anywhere in the copy or comments", () => {
 });
 
 test("UI code uses tokens, not raw hex colours, outside the documented exceptions", () => {
-  // Exceptions: brand art (app icon gradient) and sample content (the palettes shown in pictures).
-  const allowed = ["app-icon.tsx", "hero-sentence.tsx", "your-ai.tsx", "save-previews.tsx", "globals.css", "layout.tsx", "icon.svg"];
+  // Exceptions: the favicon (app/icon.svg), the theme colour in layout.tsx and the token mapping in globals.css.
+  // Colours of real saves live in lib/captured.json.
+  const allowed = ["globals.css", "layout.tsx", "icon.svg"];
   const offenders = SOURCES.filter((f) => /\.tsx$/.test(f) && !allowed.includes(path.basename(f))).filter((f) =>
     /#[0-9a-fA-F]{6}\b/.test(readFileSync(f, "utf8")),
   );
@@ -38,9 +40,14 @@ test("UI code uses tokens, not raw hex colours, outside the documented exception
 });
 
 test("every image referenced from code exists in public", () => {
+  // The real captures (images/real, media) come from the capture (L3); test/launch.test.mjs checks them, and their
+  // sizes, in a production build.
+  const captured = (ref) => /^\/(?:images\/real|media)\//.test(ref);
   const refs = new Set();
   for (const f of SOURCES.filter((f) => /\.tsx?$/.test(f))) {
-    for (const m of readFileSync(f, "utf8").matchAll(/["'`](\/(?:images|media)\/[^"'`$]+)["'`]/g)) refs.add(m[1]);
+    for (const m of readFileSync(f, "utf8").matchAll(/["'`](\/(?:images|media)\/[^"'`$]+)["'`]/g)) {
+      for (const ref of m[1].split(",").map((s) => s.trim().split(/\s+/)[0])) if (!captured(ref)) refs.add(ref);
+    }
     for (const m of readFileSync(f, "utf8").matchAll(/name="([a-z0-9-]+)"/g)) {
       if (existsSync(path.join(root, "public/images", `${m[1]}.webp`))) refs.add(`/images/${m[1]}.avif`);
     }
@@ -49,11 +56,11 @@ test("every image referenced from code exists in public", () => {
   assert.deepEqual(missing, []);
 });
 
-test("every favicon name has a file", () => {
+test("every favicon has a file", () => {
   const source = readFileSync(path.join(root, "components/ui/favicon.tsx"), "utf8");
   const union = source.slice(source.indexOf("export type FaviconName"), source.indexOf(";", source.indexOf("export type FaviconName")));
   const names = [...union.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
-  assert.ok(names.length >= 18, `found ${names.length} names`);
+  assert.ok(names.length >= 1, `found ${names.length} names`);
   const missing = names.filter((n) => !existsSync(path.join(root, "public/images/fav", `${n}.webp`)));
   assert.deepEqual(missing, []);
 });
@@ -98,13 +105,17 @@ test("hero pills loop on one clock, never pause for hover or focus, and have a P
   // The only thing that stops the clock on screen is the visitor's own Pause (WCAG 2.2.2).
   assert.match(state, /paused: userPaused \}\)/);
   assert.match(sentence, /aria-label=\{paused \? "Play the moving words" : "Pause the moving words"\}/);
+  // The still has no pointer picker, and the AI logos are drawn by Favicon, not by hand.
+  assert.doesNotMatch(state, /setPointed/);
+  assert.doesNotMatch(sentence, /\/images\/fav\//);
+  assert.match(sentence, /<Favicon/);
 });
 
 test("one feature status list: versions come only from lib/features.ts, and every coming feature is tagged", () => {
   const list = readFileSync(path.join(root, "lib/features.ts"), "utf8");
   const current = list.match(/export const CURRENT_RELEASE = "(\d+\.\d+)";/)?.[1];
   assert.ok(current, "CURRENT_RELEASE in lib/features.ts");
-  const features = [...list.matchAll(/^ {2}(\w+): \{ name: "[^"]+", release: "(\d+\.\d+)" \},$/gm)].map(([, id, release]) => ({ id, release }));
+  const features = [...list.matchAll(/^ {2}(\w+): \{ name: "[^"]+", release: "(\d+\.\d+|later)" \},$/gm)].map(([, id, release]) => ({ id, release }));
   assert.ok(features.length >= 5, `found ${features.length} features in lib/features.ts`);
 
   // No copy writes a version number by hand: the FAQ and the tags read it from the list.
@@ -112,14 +123,29 @@ test("one feature status list: versions come only from lib/features.ts, and ever
   const handWritten = code.filter((f) => /\b(?:version|coming in|comes in) \d+\.\d+/i.test(readFileSync(f, "utf8")));
   assert.deepEqual(handWritten.map((f) => path.relative(root, f)), []);
 
+  // Features that ship together share one release.
+  const groups = [["prompts", "code", "boards"]];
+  for (const group of groups) {
+    const releases = new Set(features.filter((f) => group.includes(f.id)).map((f) => f.release));
+    assert.ok(releases.size <= 1, `${group.join(", ")} share one release`);
+  }
+
+  // Every coming feature is named as coming: in the FAQ, or by a Coming tag on the page. And the page says it.
   const faq = readFileSync(path.join(root, "lib/faq.ts"), "utf8");
   const tsx = code.filter((f) => f.endsWith(".tsx")).map((f) => readFileSync(f, "utf8")).join("\n");
-  const html = existsSync(page) ? readFileSync(page, "utf8") : null;
+  const html = existsSync(page) ? readFileSync(page, "utf8").toLowerCase() : null;
   for (const { id, release } of features.filter((f) => f.release !== current)) {
-    assert.match(tsx, new RegExp(`feature(?::|=) ?"${id}"`), `${id} (${release}) wears a Coming in tag on the page`);
-    assert.match(faq, new RegExp(`isComing\\("${id}"\\)`), `${id} (${release}) is named as coming in the FAQ`);
-    if (html) assert.ok(html.includes(`Coming in ${release}`), `the exported page says Coming in ${release}`);
+    const inFaq = new RegExp(`isComing\\("${id}"\\)`).test(faq);
+    const tagged = new RegExp(`feature(?::|=) ?"${id}"`).test(tsx) || new RegExp(`features=\\{\\[[^\\]]*"${id}"`).test(tsx);
+    assert.ok(inFaq || tagged, `${id} (${release}) is named as coming in the FAQ or by a Coming tag`);
+    const label = release === "later" ? "Coming soon" : `Coming in ${release}`;
+    if (html) assert.ok(html.includes(label.toLowerCase()), `the exported page says ${label}`);
   }
+
+  // Search: its question is left out and the description says nothing about it while it is coming.
+  assert.match(faq, /shown: !isComing\("search"\)/, "the search question shows only once search ships");
+  const site = readFileSync(path.join(root, "lib/site.ts"), "utf8");
+  assert.match(site, /SITE_DESCRIPTION = isComing\("search"\)\s*\?/, "two descriptions, chosen by the search feature");
 });
 
 test("security headers for the static host: strict CSP, no framing, no sniffing", () => {
@@ -150,16 +176,238 @@ test("exported page loads nothing from other origins, so the CSP fits it", { ski
   assert.match(built, /script-src 'self' 'sha256-/, "out/_headers carries the inline script hashes (npm run build)");
 });
 
-test("save card loops stay calm: 4 to 6 s, a rest before the reset, no bouncy springs, a page wide Pause", () => {
-  const loops = readFileSync(path.join(root, "components/motion/save-loops.ts"), "utf8");
+/** The source of each top level `export function` in a file, up to its closing brace at the start of a line. */
+function exportedFunctions(source) {
+  return [...source.matchAll(/^export function (\w+)\(/gm)].map((m) => {
+    const body = source.slice(m.index, source.indexOf("\n}\n", m.index) + 2);
+    return { name: m[1], body };
+  });
+}
+
+test("bento loops stay calm: two builders per moving card, at most 14 s, no overshoot, the reduced ones opacity only", () => {
+  const loops = readFileSync(path.join(root, "components/bento/loops.ts"), "utf8");
+  const fns = exportedFunctions(loops);
+  assert.deepEqual(fns.map((f) => f.name).sort(), ["arrivalsLoop", "arrivalsLoopReduced", "searchLoop", "searchLoopReduced"]);
+  for (const { name, body } of fns) {
+    const lengths = [...body.matchAll(/length: (\d+),/g)].map((m) => Number(m[1]));
+    assert.equal(lengths.length, 1, `${name} has one length`);
+    assert.ok(lengths[0] <= 14000, `${name} loops in ${lengths[0]} ms`);
+    assert.match(body, /rest: \d+/, `${name} has a rest frame`);
+    assert.doesNotMatch(body, /reset:/, `${name} has no reset`);
+    if (name.endsWith("Reduced")) assert.doesNotMatch(body, /transform/, `${name} moves opacity only`);
+    if (name !== "searchLoop") assert.doesNotMatch(body, /\btext\b/, `${name} has no text tracks`);
+  }
+  assert.doesNotMatch(loops, /\bpop\b/, "no overshooting spring");
+  assert.doesNotMatch(loops, /\b(?:width|height|top|left|margin|filter|zIndex|z-index)\s*:/, "transform and opacity only");
+  // Card B's stack: a preserve-3d context, and every position is a translate3d.
+  const arrivals = readFileSync(path.join(root, "components/bento/arrivals.tsx"), "utf8");
+  assert.match(arrivals, /\[transform-style:preserve-3d\]/);
+  const transforms = [...loops.matchAll(/transform: "([^"]+)"/g)].map((m) => m[1]).filter((t) => /scale\(0\.(?:98|95|9|88)\)|scale\(1\)/.test(t));
+  assert.ok(transforms.length >= 5 && transforms.every((t) => t.includes("translate3d")), "every stack position has a translate3d");
+
   const engine = readFileSync(path.join(root, "components/motion/use-loop.ts"), "utf8");
-  const lengths = [...loops.matchAll(/length: (\d+),/g)].map((m) => Number(m[1]));
-  assert.equal(lengths.length, 7, "one loop per save card");
-  for (const length of lengths) assert.ok(length >= 4000 && length <= 6000, `loop of ${length} ms`);
-  assert.doesNotMatch(loops, /\.pop\b|cssSprings\.pop|S\.pop/, "no overshooting springs in the loops");
-  assert.doesNotMatch(loops, /\b(?:width|height|top|left|margin)\s*:\s*["`\d]/, "loops animate transform and opacity only");
   assert.match(engine, /const START_GAP = \d+;/, "cards start one after another");
   assert.match(engine, /amount = 0\.6/, "a card plays only when mostly on screen");
+  assert.match(engine, /useReducedMotionLive\(\)/, "reduced motion, read live, picks the reduced builder");
+  assert.match(engine, /pointerType !== "mouse"/, "only a mouse holds a card");
+  for (const state of ["running", "held", "paused"]) assert.match(engine, new RegExp(`"${state}"`), `data-loop ${state}`);
+  assert.doesNotMatch(engine, /focusin/, "no focus handling: cards have no tab stops");
+
+  const css = readFileSync(path.join(root, "app/globals.css"), "utf8");
+  assert.match(css, /\.demo-caret \{\s*opacity: 0;/, "the caret is hidden by default");
+  assert.match(css, /\[data-loop="running"\] \.demo-caret \{[^}]*animation:/, "it blinks while the loop runs");
+  assert.match(css, /\[data-loop="held"\] \.demo-caret \{[^}]*animation: none/, "it is solid while held");
+
   const pause = readFileSync(path.join(root, "components/motion/loops-pause.tsx"), "utf8");
   assert.match(pause, /"Play the card animations" : "Pause the card animations"/);
+});
+
+const captured = JSON.parse(readFileSync(path.join(root, "lib/captured.json"), "utf8"));
+const notCaptured = !captured.capturedAt && "lib/captured.json is the stub until the capture (L3)";
+
+test("card A lights exactly the real hits among its thumbnails", { skip: notCaptured }, () => {
+  const { grid, phone, steps } = captured.search;
+  for (const step of steps) {
+    const expected = step.hits.filter((h) => grid.includes(h.id)).map((h) => h.id);
+    assert.deepEqual(step.lit, expected, `${step.query}: lit is every hit in the grid, in hit order`);
+    assert.ok(step.lit.some((id) => phone.includes(id)), `${step.query}: at least one phone thumbnail lights`);
+  }
+  const words = steps.find((s) => s.kind === "text");
+  assert.ok(words?.lit.every((id) => words.hits.find((h) => h.id === id)?.reason === "text in image"), "the words step lights by text in image");
+  // Every lit save has a reason, so every lit thumbnail carries a chip with the app's own label.
+  for (const step of steps) {
+    for (const id of step.lit) assert.ok(step.hits.find((h) => h.id === id)?.reason, `${step.query}: ${id} has a reason label`);
+  }
+  const loops = readFileSync(path.join(root, "components/bento/loops.ts"), "utf8");
+  assert.match(loops, /length: 10800, rest: 2000/, "the rest frame is step 1, lit");
+
+  // The server HTML is that rest frame: step 1's query in the field, step 1's chips the visible ones, each label the
+  // hit's reason.
+  if (!existsSync(page)) return;
+  const html = readFileSync(page, "utf8");
+  assert.equal(html.match(/data-demo-part="query"[^>]*>([^<]*)</)?.[1], steps[0].query, "the field holds step 1's query");
+  const chips = [...html.matchAll(/<span data-demo-part="chip" data-step="(\d+)"[^>]*style="opacity:([\d.]+)"[^>]*>/g)].map((m) => ({
+    step: Number(m[1]),
+    opacity: Number(m[2]),
+    label: html.slice(m.index).match(/tabular-nums[^"]*">([^<]*)</)?.[1],
+  }));
+  steps.forEach((step, s) => {
+    const shown = chips.filter((c) => c.step === s);
+    assert.ok(shown.every((c) => c.opacity === (s === 0 ? 1 : 0)), `step ${s + 1} chips are ${s === 0 ? "visible" : "hidden"} at rest`);
+    const expected = grid.filter((id) => step.lit.includes(id)).map((id) => step.hits.find((h) => h.id === id)?.reason);
+    assert.deepEqual(shown.map((c) => c.label).sort(), expected.sort(), `step ${s + 1}: every chip label is its hit's reason`);
+  });
+});
+
+test("card B's receipts follow the extension's rules", { skip: notCaptured }, async () => {
+  const rules = await import(path.join(root, "capture/receipt-rules.mjs"));
+  for (const receipt of captured.receipts) {
+    assert.deepEqual(rules.receiptParts(receipt.inputs), receipt.parts, `${receipt.target}: parts`);
+    assert.deepEqual(rules.receiptSwatches(receipt.inputs), receipt.swatches, `${receipt.target}: dots`);
+  }
+});
+
+test("card D says what the app says about its default library", () => {
+  const card = readFileSync(path.join(root, "components/bento/your-macs.tsx"), "utf8");
+  const text = card.match(/DEFAULT_LIBRARY = "([^"]+)"/)?.[1];
+  assert.ok(text, "the chip text in your-macs.tsx");
+  const mac = readFileSync(path.join(root, "../mac/Tests/CreativeVaultCoreTests/ModelTests.swift"), "utf8");
+  assert.ok(mac.includes(`shortDisplayName(for: AppPaths.defaultLibrary) == "${text}"`), "the same text as ModelTests.swift");
+});
+
+test("videos are silent, inline, looping, lazy and have a poster; WebM comes before MP4", () => {
+  const files = SOURCES.filter((f) => f.endsWith(".tsx") && f.includes(`${path.sep}components${path.sep}`));
+  for (const file of files) {
+    const source = readFileSync(file, "utf8");
+    for (const m of source.matchAll(/<video\b([^>]*)>/g)) {
+      for (const attr of ["muted", "playsInline", "loop", 'preload="none"', "poster="]) {
+        assert.ok(m[1].includes(attr), `${path.relative(root, file)}: <video> has ${attr}`);
+      }
+    }
+  }
+  const video = readFileSync(path.join(root, "components/ui/loop-video.tsx"), "utf8");
+  assert.ok(video.indexOf("video/webm") > -1 && video.indexOf("video/webm") < video.indexOf("video/mp4"), "WebM before MP4");
+});
+
+/** Code without its comments, so notes about sources (marked.dev, the Swift files) are not read as page content. */
+const withoutComments = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+
+test("copy rules in every string: no we, our or us, no spaced hyphen, no hyphenated compounds", () => {
+  const skipCalls = new Set(["cn", "matchMedia", "querySelector", "querySelectorAll", "closest", "getAttribute", "setAttribute"]);
+  const rules = [
+    [/\b(?:we|our|us)\b/i, "we, our or us"],
+    [/ - /, "a spaced hyphen"],
+    [/\b(?:set-up|one-time|built-in|sign-up|e-mail)\b/i, "a hyphenated compound"],
+  ];
+  const found = [];
+  const files = ["components", "lib"].flatMap((p) => sourceFiles(path.join(root, p))).filter((f) => /\.tsx?$/.test(f));
+  for (const file of files) {
+    const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const check = (text, node) => {
+      for (const [rule, what] of rules) if (rule.test(text)) found.push(`${path.relative(root, file)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1} has ${what}: ${text.trim().slice(0, 60)}`);
+    };
+    const visit = (node) => {
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
+      if (ts.isJsxAttribute(node) && ["className", "style"].includes(node.name.getText(source))) return;
+      if (ts.isCallExpression(node)) {
+        const callee = node.expression;
+        const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : "";
+        if (skipCalls.has(name)) return;
+      }
+      if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) check(node.text, node);
+      if (ts.isJsxText(node)) check(node.getText(source), node);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  assert.deepEqual(found, []);
+});
+
+test("connecting AI apps is never shown as shipped while the MCP server is not started", () => {
+  const files = ["components", "lib"].flatMap((p) => sourceFiles(path.join(root, p))).filter((f) => path.relative(root, f) !== path.join("lib", "features.ts"));
+  assert.deepEqual(files.filter((f) => /\bMCP\b/.test(readFileSync(f, "utf8"))).map((f) => path.relative(root, f)), []);
+  const list = readFileSync(path.join(root, "lib/features.ts"), "utf8");
+  const current = list.match(/export const CURRENT_RELEASE = "([^"]+)";/)?.[1];
+  const connect = list.match(/^ {2}connectAi: \{ name: "[^"]+", release: "([^"]+)" \},$/m)?.[1];
+  const mcp = readFileSync(path.join(root, "../../packages/mcp/README.md"), "utf8");
+  if (/Not started/.test(mcp)) assert.notEqual(connect, current, "connectAi is not in the current release");
+});
+
+test("exported page: five sections in order, five bento cards, the kinds tabs, the Pause controls, sized images", { skip: !existsSync(page) && "run npm run build first" }, () => {
+  const html = readFileSync(page, "utf8");
+  const sections = [...html.matchAll(/<section\b[^>]*aria-labelledby="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(sections, ["hero-title", "how-title", "save-title", "pricing-title", "questions-title"]);
+  assert.equal((html.match(/<article\b/g) ?? []).length, 5, "five bento cards");
+  assert.equal((html.match(/role="tablist"/g) ?? []).length, 1, "one tablist");
+  const tabs = (readFileSync(path.join(root, "lib/kinds.ts"), "utf8").match(/^ {4}id: "/gm) ?? []).length;
+  assert.equal((html.match(/role="tab"/g) ?? []).length, tabs, `${tabs} kinds tabs`);
+  assert.equal((html.match(/aria-label="Pause the card animations"/g) ?? []).length, 1, "one Pause for the bento");
+  assert.equal((html.match(/aria-label="Pause the moving words"/g) ?? []).length, 1, "the hero Pause");
+  const unsized = [...html.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]).filter((tag) => !/\swidth="/.test(tag) || !/\sheight="/.test(tag));
+  assert.deepEqual(unsized, [], "every image has a width and a height");
+  assert.match(html, /<meta property="og:image"/);
+});
+
+test("the app icon and favicon carry no gradient", () => {
+  for (const file of ["app/icon.svg", "components/ui/app-icon.tsx"]) {
+    assert.doesNotMatch(readFileSync(path.join(root, file), "utf8"), /Gradient|gradient\(/, file);
+  }
+});
+
+test("apple-icon.png is 180 by 180", () => {
+  const png = readFileSync(path.join(root, "app/apple-icon.png"));
+  assert.equal(png.subarray(1, 4).toString("ascii"), "PNG", "a PNG file");
+  assert.equal(png.readUInt32BE(16), 180, "width");
+  assert.equal(png.readUInt32BE(20), 180, "height");
+});
+
+test("the app icon uses only colours that tokens.css defines", () => {
+  // Code only: the doc comment shows var(--u) as an example of a CSS length for `size`.
+  const icon = withoutComments(readFileSync(path.join(root, "components/ui/app-icon.tsx"), "utf8"));
+  const tokens = readFileSync(path.join(root, "../../packages/tokens/dist/tokens.css"), "utf8");
+  const names = [...icon.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]);
+  assert.ok(names.length > 0, "the icon reads its colours from tokens");
+  assert.deepEqual(names.filter((n) => !tokens.includes(`${n}:`)), []);
+});
+
+test("the app icon draws the shapes of icon-compact.svg, from geometry.json", () => {
+  const shapes = (source) => ({
+    rects: [...source.matchAll(/<rect\b([^>]*?)\/?>/g)].map((m) =>
+      Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k === "strokeWidth" ? "stroke-width" : k, v])),
+    ),
+    d: source.match(/<path\b[^>]*?\sd="([^"]+)"/)?.[1],
+  });
+  const component = shapes(readFileSync(path.join(root, "components/ui/app-icon.tsx"), "utf8"));
+  const compact = shapes(readFileSync(path.join(root, "../../packages/tokens/assets/icon/icon-compact.svg"), "utf8"));
+  const g = JSON.parse(readFileSync(path.join(root, "../../packages/tokens/assets/icon/geometry.json"), "utf8"));
+  const u = (v) => v * 824;
+  const near = (actual, expected, what) => assert.ok(Math.abs(Number(actual ?? 0) - expected) <= 0.5, `${what}: ${actual} against ${expected}`);
+
+  const keys = ["x", "y", "width", "height", "rx", "stroke-width"];
+  for (let i = 0; i < 3; i++) for (const k of keys) near(component.rects[i][k], Number(compact.rects[i][k] ?? 0), `rect ${i} ${k}`);
+  assert.equal(component.d, compact.d, "the ribbon is the same path");
+
+  const [tile, back, front] = component.rects;
+  near(tile.rx, u(g.tileCornerRadius), "tile corner");
+  near(back.x, u(g.card.x + g.backOffset.width), "back card x");
+  near(back.y, u(g.card.y + g.backOffset.height), "back card y");
+  near(back.width, u(g.card.width), "back card width");
+  near(back.height, u(g.card.height), "back card height");
+  near(back.rx, u(g.cardCornerRadius), "back card corner");
+  near(front.x, u(g.card.x + g.stroke / 2), "front card x");
+  near(front.y, u(g.card.y + g.stroke / 2), "front card y");
+  near(front.width, u(g.card.width - g.stroke), "front card width");
+  near(front.height, u(g.card.height - g.stroke), "front card height");
+  near(front.rx, u(g.cardCornerRadius - g.stroke / 2), "front card corner");
+  near(front["stroke-width"], u(g.stroke), "stroke");
+
+  const [, mx, my, lx] = component.d.match(/^M([\d.]+) ([\d.]+)L([\d.]+)/) ?? [];
+  near(mx, u(g.ribbonCentreX - g.ribbonWidth / 2), "ribbon left");
+  near(my, u(g.card.y), "ribbon top");
+  near(lx, u(g.ribbonCentreX + g.ribbonWidth / 2), "ribbon right");
+  const radii = [...component.d.matchAll(/A([\d.]+)/g)].map((m) => Number(m[1]));
+  assert.equal(radii.length, 3, "three arcs");
+  near(radii[0], u(g.ribbonCornerRadius), "ribbon corner");
+  near(radii[1], u(g.ribbonNotchRadius), "ribbon notch");
+  near(radii[2], u(g.ribbonCornerRadius), "ribbon corner");
 });

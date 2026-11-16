@@ -1,9 +1,9 @@
 "use client";
 
-import { useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import type { ReactNode } from "react";
 import { duration, ease, reducedFade, reveals, type RevealRole } from "@/lib/motion";
+import { useReducedMotionLive } from "@/lib/use-reduced-motion";
 
 /**
  * Scroll reveal, played once. The preset depends on what is revealed (lib/motion.ts, `reveals`):
@@ -11,7 +11,12 @@ import { duration, ease, reducedFade, reveals, type RevealRole } from "@/lib/mot
  * while it tips back up from 8 degrees on the gentle spring. Opacity eases out over the same time as the move.
  * Siblings pass `delay` (use `staggerDelay`). Reduced motion: a 120 ms fade, nothing moves or blurs.
  * The <noscript> style in the layout shows everything when JavaScript is off.
+ *
+ * Reduced motion is read live (useReducedMotionLive): hydration renders the motion version, as the server did, so
+ * the HTML matches; the page then re-renders as reduced. `initial` only counts at mount, so the end state always
+ * lists every property, and the reduced transition sets them at once (duration 0) and fades only the opacity.
  */
+const REDUCED = { default: { duration: 0 }, opacity: reducedFade };
 export function Reveal({
   children,
   className,
@@ -30,7 +35,7 @@ export function Reveal({
   /** Override how much must be in view, 0 to 1. */
   amount?: number;
 }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionLive();
   const preset = reveals[variant];
   const blurred = preset.blur > 0;
 
@@ -50,11 +55,11 @@ export function Reveal({
               ...(blurred ? { filter: `blur(${preset.blur}px)` } : {}),
             }
       }
-      whileInView={reduce ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1, rotateX: 0, ...(blurred ? { filter: "blur(0px)" } : {}) }}
+      whileInView={{ opacity: 1, y: 0, scale: 1, rotateX: 0, ...(blurred ? { filter: "blur(0px)" } : {}) }}
       viewport={{ once: true, amount: amount ?? preset.amount }}
       transition={
         reduce
-          ? { opacity: reducedFade }
+          ? REDUCED
           : {
               default: { ...preset.spring, delay },
               opacity: { duration: variant === "media" ? duration.slow : duration.base, ease: ease.out, delay },
@@ -105,7 +110,7 @@ export function RevealItem({
   className?: string;
   variant?: RevealRole;
 }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionLive();
   const preset = reveals[variant];
   const blurred = preset.blur > 0;
   return (
@@ -119,9 +124,9 @@ export function RevealItem({
           opacity: 1,
           y: 0,
           scale: 1,
-          ...(blurred && !reduce ? { filter: "blur(0px)" } : {}),
+          ...(blurred ? { filter: "blur(0px)" } : {}),
           transition: reduce
-            ? { opacity: reducedFade }
+            ? REDUCED
             : {
                 default: preset.spring,
                 opacity: { duration: duration.base, ease: ease.out },
