@@ -569,19 +569,3 @@ public struct LicenceStore: Sendable {
         return try body()
     }
 }
-
-/// Checks a licence key once online and returns the provider's record, then the app works
-/// offline (docs/spec.md, section 7). The payment provider is not chosen yet.
-public protocol LicenceActivator: Sendable {
-    func activate(key: String) async throws -> ActivationRecord
-}
-
-public struct UnavailableLicenceActivator: LicenceActivator {
-    public init() {}
-
-    public func activate(key: String) async throws -> ActivationRecord {
-        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= 8 else { throw LicenceError.invalidKey }
-        throw LicenceError.activationUnavailable
-    }
-}

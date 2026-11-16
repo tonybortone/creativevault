@@ -190,6 +190,10 @@ public struct NativeHost: Sendable {
               let link = AppLink(url: url), link.url.absoluteString == text else {
             return Self.error(.badRequest, "Not a CreativeVault link.")
         }
+        // creativevault://licence is the app's own, for the browser: never opened for Chrome.
+        guard link.isOpenableFromChrome else {
+            return Self.error(.badRequest, "Not a CreativeVault link.")
+        }
         guard environment.openURL(link.url) else {
             // A valid link macOS did not take: write_failed (bad_request is only for a
             // malformed request). Either way the extension opens it through Chrome instead.

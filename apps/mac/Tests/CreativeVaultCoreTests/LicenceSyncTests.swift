@@ -1026,3 +1026,64 @@ struct DeactivateTests {
         #expect(!rig.checker.canDeactivateThisMac(rig.store.load()))
     }
 }
+
+/// The words of licence-sync.md A12, exactly.
+@Suite("Licence copy")
+struct LicenceCopyTests {
+    @Test("each activation error has its own words")
+    func activationErrors() {
+        let invalid = "That doesn\u{2019}t look like a licence key. Copy it again from your purchase page, then click Activate."
+        #expect(LicenceDisplay.activationMessage(.invalidKey) == invalid)
+        #expect(LicenceDisplay.activationMessage(.polar(.invalidRequest)) == invalid)
+        #expect(LicenceError.invalidKey.errorDescription == invalid)
+        #expect(LicenceDisplay.activationMessage(.polar(.notFound("Not found"))) == "CreativeVault couldn\u{2019}t find that key. Copy it again from your purchase page, then click Activate.")
+        #expect(LicenceDisplay.activationMessage(.polar(.keyNotActive)) == "This key is no longer active. Click Find my key to check your purchase.")
+        #expect(LicenceDisplay.activationMessage(.polar(.keyExpired)) == "This key has expired. Click Find my key to check your purchase.")
+        #expect(LicenceDisplay.activationMessage(.polar(.offline)) == "Couldn\u{2019}t check your key. Check your internet connection, then click Activate again.")
+        #expect(LicenceDisplay.activationMessage(.polar(.rateLimited(retryAfter: 30))) == "Polar is busy right now. Wait a minute, then click Activate again.")
+        let later = "Couldn\u{2019}t check your key just now. Click Activate again in a few minutes."
+        for error: PolarError in [.server(500), .unreadableResponse, .notPermitted(nil), .conditionsMismatch, .activationsNotSupported] {
+            #expect(LicenceDisplay.activationMessage(.polar(error)) == later, "\(error)")
+        }
+        #expect(LicenceDisplay.activationMessage(.storeUnavailable) == "Couldn\u{2019}t save your licence on this Mac. Quit and reopen CreativeVault, then click Activate again.")
+        #expect(LicenceDisplay.activationMessage(.polar(.unavailable)) == "Unlocking opens with version 1. Until then, everything you saved stays yours to open and copy.")
+    }
+
+    @Test("Restore purchase, all 3 Macs in use and Deactivate say what A12 says")
+    func dialogs() {
+        #expect(LicenceDisplay.restoreAfterUnlock == "After you pay, your key is on your purchase page. Click Find my key, then paste it here.")
+        #expect(LicenceDisplay.restoreBody(macName: "Studio Mac") == "Paste your licence key. It works on up to 3 Macs, and this one appears as \u{201C}Studio Mac\u{201D} on your purchase page.")
+        #expect(LicenceDisplay.findMyKeyCaption == "Opens your purchase page at Polar. Sign in with the email you paid with to see your key.")
+        #expect(LicenceDisplay.privacyCaption == "To check your key, CreativeVault sends it, this Mac\u{2019}s name, a code made from this Mac and the app version to Polar when you click Activate, then about once a day. Nothing about your saves is sent.")
+        #expect(LicenceDisplay.macsInUseTitle == "All 3 Macs are in use")
+        #expect(LicenceDisplay.macsInUseBody == "Your key is already active on 3 Macs. Open your purchase page, sign in with the email you paid with, and deactivate a Mac you no longer use. Then click Try again.")
+        #expect(LicenceDisplay.macsInUseCaption == "Still have that Mac? Open CreativeVault there and click Deactivate this Mac in Settings \u{203A} Licence. If this Mac is listed twice, deactivate the older one.")
+        #expect(LicenceDisplay.deactivateBody == "This frees one of your 3 Macs. Your library stays here, ready to open, search and copy. To unlock this Mac again later, click Restore purchase.")
+        #expect(LicenceDisplay.deactivatedToast == "This Mac is deactivated. Your key is free to use on another Mac.")
+        #expect(LicenceDisplay.deactivationMessage(.polar(.offline)) == "Couldn\u{2019}t deactivate this Mac. Check your internet connection, then click Deactivate again.")
+        #expect(LicenceDisplay.deactivationMessage(.polar(.server(503))) == "Couldn\u{2019}t deactivate this Mac just now. Click Deactivate again in a few minutes.")
+    }
+
+    @Test("the Licence page and the turned off notice say what A12 says")
+    func page() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Rome"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 16, hour: 10)))
+        #expect(LicenceDisplay.thisMacLicensed(key: "CV-1234-ab12e304", lastValidatedAt: now.addingTimeInterval(-86_400), now: now, calendar: calendar) == "Licence key \u{2022}\u{2022}\u{2022}\u{2022}E304 \u{00B7} checked yesterday")
+        #expect(LicenceDisplay.thisMacLicensed(key: "CV-1234-ab12e304", lastValidatedAt: nil, now: now, calendar: calendar) == "Licence key \u{2022}\u{2022}\u{2022}\u{2022}E304 \u{00B7} not checked online yet")
+        #expect(LicenceDisplay.thisMacTrial == "Your licence can be used on up to 3 Macs")
+        #expect(LicenceDisplay.thisMacMoved == "CreativeVault adds this Mac to your licence the next time it\u{2019}s online.")
+        #expect(LicenceDisplay.thisMacOwner == "This build is tied to this Mac. No key needed.")
+        #expect(LicenceDisplay.allMacsCaption == "Your licence works on up to 3 Macs. To see them all, click Open purchase page.")
+        #expect(LicenceDisplay.macsInUseBannerTitle == "All 3 Macs are in use")
+        #expect(LicenceDisplay.macsInUseBannerMessage == "This Mac can\u{2019}t join your licence yet. Deactivate a Mac you no longer use on your purchase page.")
+        #expect(LicenceDisplay.turnedOffTitle == "This Mac\u{2019}s licence was turned off")
+        #expect(LicenceDisplay.turnedOffBannerMessage(.notActive) == "It was deactivated on your purchase page, or the purchase is no longer active.")
+        #expect(LicenceDisplay.turnedOffBannerMessage(.macsInUse) == "All 3 Macs were in use, so this Mac couldn\u{2019}t join your licence.")
+        #expect(LicenceDisplay.turnedOffDialogBody(.notActive) == "It was deactivated on your purchase page, or the purchase is no longer active. Everything you saved stays here to open, search and copy.")
+        #expect(LicenceDisplay.turnedOffDialogBody(.macsInUse) == "All 3 Macs were in use, so this Mac couldn\u{2019}t join your licence. Everything you saved stays here to open, search and copy.")
+        #expect(LicenceDisplay.freeSavesLine(1) == "You have 1 free save left.")
+        #expect(LicenceDisplay.freeSavesLine(5) == "You have 5 free saves left.")
+        #expect(LicenceDisplay.freeSavesLine(0) == nil)
+    }
+}

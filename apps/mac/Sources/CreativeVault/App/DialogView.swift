@@ -16,7 +16,9 @@ struct DialogView: View {
         switch dialog {
         case .deleteAll: DeleteAllDialog()
         case .trialEnded: TrialEndedDialog()
-        case .licenceKey: LicenceKeyDialog()
+        case .restorePurchase(let afterUnlock): RestorePurchaseDialog(afterUnlock: afterUnlock)
+        case .deactivateMac: DeactivateMacDialog()
+        case .licenceTurnedOff: LicenceTurnedOffDialog()
         case .newSpace: SpaceNameDialog(space: nil)
         case .renameSpace(let space): SpaceNameDialog(space: space)
         case .addPost: AddPostDialog()
