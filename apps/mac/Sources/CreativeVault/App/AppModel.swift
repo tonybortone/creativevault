@@ -209,6 +209,8 @@ final class AppModel {
     @ObservationIgnored private var licenceGate = LicenceCheckGate()
     @ObservationIgnored private var licenceCheckRunning = false
     @ObservationIgnored private var networkUp = false
+    /// The launch delay is over but the Mac was offline: the launch check runs when the network is back.
+    @ObservationIgnored private var launchCheckWaiting = false
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored private var launchCheckTask: Task<Void, Never>?
@@ -1751,7 +1753,11 @@ final class AppModel {
 
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let up = path.status == .satisfied
-            Task { @MainActor [weak self] in self?.networkUp = up }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.networkUp = up
+                if up, self.launchCheckWaiting { self.runLicenceCheck(.launch) }
+            }
         }
         pathMonitor.start(queue: DispatchQueue(label: "com.designcheer.creativevault.network", qos: .utility))
         launchCheckTask = Task { @MainActor [weak self] in
@@ -1774,9 +1780,15 @@ final class AppModel {
     }
 
     /// One check when the gate lets `trigger` through and Polar is due. Offline, nothing is
-    /// touched: not the record, not the gate.
+    /// touched: not the record, not the gate. A launch check that finds the Mac offline waits for
+    /// the network, since the gate lets no other check through before it.
     private func runLicenceCheck(_ trigger: LicenceCheckTrigger) {
-        guard let checker = licenceChecker, checker.config != nil, networkUp, !licenceCheckRunning else { return }
+        guard let checker = licenceChecker, checker.config != nil else { return }
+        guard networkUp, !licenceCheckRunning else {
+            if trigger == .launch { launchCheckWaiting = true }
+            return
+        }
+        if trigger == .launch { launchCheckWaiting = false }
         guard licenceGate.allows(trigger, now: LicenceClock.live()) else { return }
         licenceCheckRunning = true
         Task { @MainActor [weak self] in
