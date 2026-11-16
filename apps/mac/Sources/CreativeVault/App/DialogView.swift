@@ -40,7 +40,7 @@ struct TrashSpaceDialog: View {
 
     var body: some View {
         DialogCard {
-            DialogIcon(symbol: "trash", tones: .red)
+            DialogIcon(icon: .trash, tones: .red)
                 .padding(.bottom, 16)
             Text(space.saveCount == 0 ? "Move \u{201C}\(space.name)\u{201D} to the Trash?" : "Move \u{201C}\(space.name)\u{201D} and its \(Formatting.saves(space.saveCount)) to the Trash?")
                 .textStyle(.headline)
@@ -62,7 +62,7 @@ struct TrashSpaceDialog: View {
                     withCVAnimation { model.dialog = nil }
                     model.trashSpace(space)
                 } label: {
-                    Label("Move to Trash", systemImage: "trash")
+                    AppLabel("Move to Trash", icon: .trash)
                 }
                 .buttonStyle(PillButtonStyle(kind: .danger))
             }
@@ -119,7 +119,7 @@ struct TrashFolderDialog: View {
 
     var body: some View {
         DialogCard {
-            DialogIcon(symbol: "trash", tones: .red).padding(.bottom, 16)
+            DialogIcon(icon: .trash, tones: .red).padding(.bottom, 16)
             Text(folder.saveCount == 0 ? "Move the folder \u{201C}\(folder.displayName)\u{201D} to the Trash?" : "Move \u{201C}\(folder.displayName)\u{201D} and its \(Formatting.saves(folder.saveCount)) to the Trash?")
                 .textStyle(.headline).foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -136,7 +136,7 @@ struct TrashFolderDialog: View {
                     withCVAnimation { model.dialog = nil }
                     model.trashFolder(folder, in: space)
                 } label: {
-                    Label("Move to Trash", systemImage: "trash")
+                    AppLabel("Move to Trash", icon: .trash)
                 }
                 .buttonStyle(PillButtonStyle(kind: .danger))
             }
@@ -191,7 +191,7 @@ struct DeleteAllDialog: View {
 
     var body: some View {
         DialogCard {
-            DialogIcon(symbol: "trash", tones: .red).padding(.bottom, 16)
+            DialogIcon(icon: .trash, tones: .red).padding(.bottom, 16)
             Text("Delete all \(Formatting.saves(model.snapshot.items.count))?")
                 .textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 12)
             Text("Every save moves to the Trash on your Mac. Your spaces stay. You can bring the saves back from the Trash.")

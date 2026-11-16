@@ -20,18 +20,17 @@ struct Banner: View {
         }
     }
 
-    private var symbol: String {
+    private var icon: AppIcon {
         switch style {
-        case .warning: "exclamationmark.triangle"
-        case .info: "info.circle"
-        case .error: "xmark.circle"
+        case .warning: .warning
+        case .info: .info
+        case .error: .xCircle
         }
     }
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
+            AppIconImage(icon, size: 20)
                 .foregroundStyle(tones.text)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
@@ -43,7 +42,7 @@ struct Banner: View {
                 Button(actionTitle, action: action).buttonStyle(LinkButtonStyle(color: tones.text))
             }
             if let onClose {
-                IconButton(symbol: "xmark", label: "Close", size: 24, bordered: false, tint: Theme.textTertiary, action: onClose)
+                IconButton(icon: .x, label: "Close", size: 24, bordered: false, tint: Theme.textTertiary, action: onClose)
             }
         }
         .padding(.horizontal, 16)
@@ -130,13 +129,12 @@ struct DialogCard<Content: View>: View {
 
 /// Round tinted icon at the top of a dialog or empty state.
 struct DialogIcon: View {
-    let symbol: String
+    let icon: AppIcon
     var tones: AccentTones = .blue
     var size: CGFloat = 50
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * 0.36, weight: .medium))
+        AppIconImage(icon, size: size * 0.45)
             .foregroundStyle(tones.solid)
             .frame(width: size, height: size)
             .background(tones.tint, in: Circle())
@@ -168,39 +166,6 @@ struct FolderBackShape: Shape {
         p.closeSubpath()
         return p
     }
-}
-
-/// A space or folder, drawn as one shape in two layers in the space's own tones: a back
-/// plate with a tab (soft) and a front flap (solid, with a faint inner edge so yellow and
-/// teal keep an outline on white). Open, the flap tips toward you; as a drop target it tips
-/// further and the folder grows. Reduced motion: no tilt or growth, a shorter flap when open.
-struct FolderGlyph: View {
-    let colour: SpaceColour
-    var size: CGFloat = 16
-    var isOpen = false
-    var isTargeted = false
-    @Environment(\.cvReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let tones = colour.tones
-        let height = size * 0.82, radius = size * 0.19
-        let flap = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        ZStack(alignment: .bottom) {
-            FolderBackShape(radius: radius).fill(tones.soft)
-            flap.fill(tones.solid)
-                .overlay(flap.strokeBorder(tones.text.opacity(0.3), lineWidth: 0.5))
-                .frame(height: height * (reduceMotion && isOpen ? 0.6 : 0.74))
-                .rotation3DEffect(.degrees(-tilt), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.6)
-        }
-        .frame(width: size, height: height)
-        .frame(width: size, height: size)
-        .scaleEffect(isTargeted && !reduceMotion ? 1.15 : 1)
-        .animation(Motion.animation(reduceMotion), value: isOpen)
-        .animation(Motion.animation(reduceMotion), value: isTargeted)
-        .accessibilityHidden(true)
-    }
-
-    private var tilt: Double { reduceMotion ? 0 : (isTargeted ? 34 : isOpen ? 22 : 0) }
 }
 
 /// The CreativeVault app icon, "Kept card": a save with a second save behind it and a

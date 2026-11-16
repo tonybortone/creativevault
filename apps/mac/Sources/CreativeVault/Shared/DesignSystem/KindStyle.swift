@@ -19,19 +19,19 @@ extension SaveKind {
         }
     }
 
-    var symbol: String {
+    var icon: AppIcon {
         switch self {
-        case .section: "rectangle.split.2x1"
-        case .page: "doc.richtext"
-        case .motion: "play"
-        case .image: "photo"
-        case .icon: "square.on.circle"
-        case .font: "textformat"
-        case .colours: "drop"
-        case .link: "link"
-        case .post: "text.bubble"
-        case .video: "video"
-        case .unknown: "square"
+        case .section: .layout
+        case .page: .fileText
+        case .motion: .play
+        case .image: .image
+        case .icon: .shapes
+        case .font: .textAa
+        case .colours: .drop
+        case .link: .link
+        case .post: .chatText
+        case .video: .videoCamera
+        case .unknown: .square
         }
     }
 }

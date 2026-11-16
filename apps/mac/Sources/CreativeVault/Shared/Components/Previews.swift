@@ -325,8 +325,7 @@ struct KindPlaceholder: View {
     var body: some View {
         ZStack {
             Theme.surfaceCard
-            Image(systemName: kind.symbol)
-                .font(.system(size: iconSize, weight: .regular))
+            AppIconImage(kind.icon, size: iconSize * 1.25)
                 .foregroundStyle(colourful ? kind.tones.solid : Theme.textTertiary)
         }
     }
@@ -345,8 +344,7 @@ struct Favicon: View {
     var body: some View {
         Group {
             if domain == LibraryStore.localDomain {
-                Image(systemName: "laptopcomputer")
-                    .font(.system(size: size * 0.6, weight: .semibold))
+                AppIconImage(.laptop, size: size * 0.75)
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: size, height: size)
                     .background(Theme.surfaceControl)

@@ -87,14 +87,14 @@ struct SetupView: View {
                 .padding(.bottom, 24)
             HStack(spacing: 12) {
                 LibraryOption(
-                    symbol: "icloud",
+                    icon: .cloud,
                     title: "iCloud Drive",
                     detail: AppPaths.iCloudDriveAvailable ? "Synced by Apple to your other Macs" : "Turn on iCloud Drive in System Settings first",
                     isSelected: choice == .iCloud,
                     isEnabled: AppPaths.iCloudDriveAvailable
                 ) { select(.iCloud) }
                 LibraryOption(
-                    symbol: "laptopcomputer",
+                    icon: .laptop,
                     title: "Only on this Mac",
                     detail: "A CreativeVault folder in your home folder",
                     isSelected: choice == .thisMac,
@@ -158,7 +158,7 @@ struct SetupView: View {
                     Button {
                         if model.setUpChrome() { withCVAnimation(reduceMotion) { chromeOpened = true } }
                     } label: {
-                        Label("Set up \(model.browserName)", systemImage: "puzzlepiece.extension")
+                        AppLabel("Set up \(model.browserName)", icon: .puzzlePiece)
                     }
                     .buttonStyle(PillButtonStyle(kind: chromeOpened ? .secondary : .primary))
                     .disabled(!model.hasBundledExtension)
@@ -185,8 +185,7 @@ struct SetupView: View {
                 if let helperError = model.chromeHelperError {
                     // The extension can never connect while this lasts, so no waiting line.
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 13))
+                        AppIconImage(.warningFill, size: 16)
                             .accessibilityHidden(true)
                         Text(helperError)
                             .textStyle(.caption)
@@ -198,7 +197,7 @@ struct SetupView: View {
                 } else {
                     HStack(spacing: 8) {
                         if extensionSeen {
-                            Image(systemName: "checkmark.circle").font(.system(size: 14)).accessibilityHidden(true)
+                            AppIconImage(.checkCircle, size: 18).accessibilityHidden(true)
                         } else {
                             ProgressView().controlSize(.small)
                         }
@@ -257,7 +256,7 @@ struct SetupView: View {
                     Text("Then click any part of the page. It appears here, with its preview.")
                         .textStyle(.body)
                         .foregroundStyle(Theme.textSecondary)
-                    Button { model.openChrome() } label: { Label("Open \(model.browserName)", systemImage: "arrow.up.right.square") }
+                    Button { model.openChrome() } label: { AppLabel("Open \(model.browserName)", icon: .arrowSquareOut) }
                         .buttonStyle(PillButtonStyle(kind: .secondary))
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
@@ -346,7 +345,7 @@ struct SetupView: View {
 
 /// One of the two equal library choices in setup: a card that selects, never a default.
 private struct LibraryOption: View {
-    let symbol: String
+    let icon: AppIcon
     let title: String
     let detail: String
     let isSelected: Bool
@@ -358,13 +357,11 @@ private struct LibraryOption: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Image(systemName: symbol)
-                        .font(.system(size: 20))
+                    AppIconImage(icon, size: 25)
                         .foregroundStyle(Theme.textPrimary)
                         .accessibilityHidden(true)
                     Spacer()
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 16))
+                    AppIconImage(isSelected ? .checkCircleFill : .circle, size: 20)
                         .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textTertiary)
                         .accessibilityHidden(true)
                 }
@@ -394,33 +391,28 @@ private struct LibraryOption: View {
     }
 }
 
-/// The first save as it arrived, in the same card the library uses.
-/// The first save, as wide as the step column so it sits in the middle of the window with the
-/// same room on both sides. The setup window is a fixed 880 by 600, so the card is 16:9
-/// rather than the grid's 4:3, which would push the receipt under the bottom bar. The
-/// preview stays in the middle of the card (`SaveArtboard`).
+/// The first save as it arrived, in the same card the library uses: the picture edge to edge,
+/// then its name and where it came from. As wide as the step column so it sits in the middle
+/// of the window with the same room on both sides. The setup window is a fixed 880 by 600, so
+/// the picture is 16:9 rather than the grid's 16:10, which would push the receipt under the
+/// bottom bar.
 private struct FirstSaveCard: View {
     let item: SavedItem
     static let size = CGSize(width: StepPage<EmptyView>.width, height: (StepPage<EmptyView>.width * 9 / 16).rounded())
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SaveArtboard(item: item)
-                .overlay(alignment: .bottom) { CardBottomRow(item: item) }
-                .frame(width: Self.size.width, height: Self.size.height)
-                .background(Theme.surfaceCard)
-                .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.title)
-                    .textStyle(.label)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                Text("\(item.kind.displayName) from \(item.domain)")
-                    .textStyle(.caption).fontWeight(.regular)
-                    .foregroundStyle(Theme.textSecondary)
+            let shape = RoundedRectangle(cornerRadius: SaveCard.radius, style: .continuous)
+            VStack(alignment: .leading, spacing: 0) {
+                SaveArtboard(item: item)
+                    .frame(width: Self.size.width, height: Self.size.height)
+                    .clipped()
+                SaveCardMeta(item: item)
             }
-            .frame(width: Self.size.width, alignment: .leading)
+            .frame(width: Self.size.width)
+            .background(Theme.surfaceCard)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Theme.lineHairline))
             if !item.receipt.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(item.receipt, id: \.self) { part in

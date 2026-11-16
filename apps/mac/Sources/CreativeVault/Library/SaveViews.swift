@@ -158,9 +158,10 @@ extension SavedItem {
     }
 }
 
-/// A save in the grid, like a gallery card: the saved preview, the kind and the source inside
-/// at the bottom, the title underneath. Hover or keyboard focus lifts it and shows Star,
-/// Copy for AI, Open website and …; selection draws the focus ring on its outline.
+/// A save in the grid: the picture edge to edge on top (16:10), then only the name and where
+/// it came from. Radius 12, the card surface, a hairline, no shadow. Hover or keyboard focus
+/// lifts it a little and shows Star, Copy for AI, Open website and …; selection draws the
+/// focus ring on its outline.
 struct SaveCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.cvReduceMotion) private var reduceMotion
@@ -169,7 +170,7 @@ struct SaveCard: View {
     var items: [SavedItem] = []
     var focused: FocusState<String?>.Binding
     var move: (MoveCommandDirection) -> Void = { _ in }
-    /// Why it matched, on a results page: shown instead of the age.
+    /// Why it matched, on a results page: shown after where it came from.
     var reason: SearchReason? = nil
     @ViewState private var hovering = false
     @ViewState private var keyboardFocus = false
@@ -182,36 +183,15 @@ struct SaveCard: View {
     private var selected: Bool { model.selection.contains(item.id) }
     private var active: Bool { hovering || keyboardFocus }
 
+    /// The card's corner radius.
+    static let radius: CGFloat = 12
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // The whole card lifts and grows a little, never the picture inside it, so the
-            // preview is not resampled and small text does not shimmer.
-            card
-                .overlay(alignment: .topTrailing) { hoverActions }
-                .scaleEffect(Motion.liftScale(active: active, reduceMotion) * (pressed && !reduceMotion ? 0.985 : 1))
-                .offset(y: Motion.liftOffset(active: active, reduceMotion))
-            HStack(spacing: 8) {
-                Text(item.title)
-                    .textStyle(.label)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                if item.save.starred {
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Theme.accentYellowText)
-                        .transition(.opacity)
-                }
-                if let reason {
-                    ReasonChip(reason: reason)
-                } else {
-                    Text(Formatting.age(item.createdAt))
-                        .font(CVFonts.mono(size: 12))
-                        .foregroundStyle(Theme.textTertiary)
-                }
-            }
-            .padding(.horizontal, 4)
-        }
+        // The whole card lifts and grows a little, never the picture inside it, so the
+        // preview is not resampled and small text does not shimmer.
+        card
+            .scaleEffect(Motion.liftScale(active: active, reduceMotion) * (pressed && !reduceMotion ? 0.985 : 1))
+            .offset(y: Motion.liftOffset(active: active, reduceMotion))
         .modifier(SaveInteraction(item: item, items: items, focused: focused, move: move, label: reason.map { "\(item.spokenSummary), found by \($0.label)" } ?? item.spokenSummary))
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 60, maximumDistance: 4).updating($pressed) { value, state, _ in state = value }
@@ -227,7 +207,7 @@ struct SaveCard: View {
     /// the same actions are in the menus and in VoiceOver's actions.
     private var hoverActions: some View {
         HStack(spacing: 8) {
-            IconButton(symbol: item.save.starred ? "star.fill" : "star", label: item.save.starred ? "Unstar" : "Star", size: 28, bordered: false, floating: true, tint: item.save.starred ? Theme.accentYellowText : Theme.textPrimary) {
+            IconButton(icon: item.save.starred ? .starFill : .star, label: item.save.starred ? "Unstar" : "Star", size: 28, bordered: false, floating: true, tint: item.save.starred ? Theme.accentYellowText : Theme.textPrimary) {
                 model.toggleStar(item)
             }
             .focusable(false)
@@ -243,7 +223,7 @@ struct SaveCard: View {
             .buttonStyle(.plain)
             .focusable(false)
             if item.webURL != nil {
-                IconButton(symbol: "arrow.up.right", label: "Open \(item.domain) in your browser", size: 28, bordered: false, floating: true) {
+                IconButton(icon: .arrowUpRight, label: "Open \(item.domain) in your browser", size: 28, bordered: false, floating: true) {
                     model.openSource(item)
                 }
                 .focusable(false)
@@ -260,32 +240,29 @@ struct SaveCard: View {
     }
 
     private var card: some View {
-        SaveArtboard(item: item, playing: active && !reduceMotion)
-            .overlay(alignment: .bottom) { CardBottomRow(item: item) }
-        .aspectRatio(4.0 / 3.0, contentMode: .fit)
-        .background(Theme.surfaceCard)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        let top = UnevenRoundedRectangle(topLeadingRadius: Self.radius, topTrailingRadius: Self.radius, style: .continuous)
+        // Only the picture is clipped, to the card's top corners, and the hero sits outside
+        // any clip of the card, so the open and close flight is never cut off by it.
+        return VStack(alignment: .leading, spacing: 0) {
+            SaveArtboard(item: item, playing: active && !reduceMotion)
+                .aspectRatio(16.0 / 10.0, contentMode: .fit)
+                .clipShape(top)
+                .heroGeometry(item.id, isSource: model.openSaveID != item.id)
+                .overlay(alignment: .topTrailing) { hoverActions }
+            SaveCardMeta(item: item, reason: reason)
+        }
+        .background(Theme.surfaceCard, in: shape)
         .overlay(
-            RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-                .strokeBorder(selected ? Theme.lineFocus : (active ? Theme.lineStrong : Theme.lineHairline), lineWidth: selected ? 2 : 1)
+            shape.strokeBorder(selected ? Theme.lineFocus : (active ? Theme.lineStrong : Theme.lineHairline), lineWidth: selected ? 2 : 1)
         )
         // A save that just arrived: a calm ring in the focus colour that fades over 1.6 s.
         // Not travel, so it also plays under Reduce motion.
         .overlay(
-            RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-                .strokeBorder(Theme.lineFocus, lineWidth: 2)
+            shape.strokeBorder(Theme.lineFocus, lineWidth: 2)
                 .opacity(ring)
                 .allowsHitTesting(false)
         )
-        // The shadow sits on its own plain shape and only fades: a shadow on the picture
-        // would be blurred again on every frame of the lift.
-        .background {
-            RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-                .fill(Theme.surfaceCard)
-                .shadow(color: Shadows.floatColor, radius: 10, y: 6)
-                .opacity(active ? 1 : 0)
-        }
-        .heroGeometry(item.id, isSource: model.openSaveID != item.id)
         .onChange(of: model.justArrived.contains(item.id), initial: true) { _, arrived in
             guard arrived else { return }
             ring = 1
@@ -343,8 +320,7 @@ struct CopyForAILabel: View {
             Text(copied ? "Copied" : "Copy for AI")
                 .contentTransition(.opacity)
         } icon: {
-            Image(systemName: copied ? "checkmark" : "chevron.left.forwardslash.chevron.right")
-                .contentTransition(.symbolEffect(.replace))
+            AppIconImage(copied ? .check : .code, size: 15)
         }
     }
 }
@@ -395,8 +371,7 @@ struct SaveList: View {
             HStack(spacing: 4) {
                 Text(title)
                 if active {
-                    Image(systemName: sort.ascending ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 9, weight: .bold))
+                    AppIconImage(sort.ascending ? .caretUp : .caretDown, size: 11)
                 }
             }
             .textStyle(.label)
@@ -461,7 +436,7 @@ struct SaveRow: View {
                 .frame(width: 84, alignment: .trailing)
             HStack(spacing: 4) {
                 if item.webURL != nil {
-                    IconButton(symbol: "arrow.up.right", label: "Open \(item.domain) in your browser", size: 28, bordered: false, tint: active ? Theme.textPrimary : Theme.textTertiary) {
+                    IconButton(icon: .arrowUpRight, label: "Open \(item.domain) in your browser", size: 28, bordered: false, tint: active ? Theme.textPrimary : Theme.textTertiary) {
                         model.openSource(item)
                     }
                     .focusable(false)
@@ -627,8 +602,7 @@ struct MoreMenuButton: View {
         Menu {
             ItemMenuItems(item: item)
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .bold))
+            AppIconImage(.dotsThree, size: 16)
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: 28, height: 28)
                 .background(floating ? Theme.surfacePage : (highlighted ? Theme.surfaceControl : .clear), in: Circle())
@@ -650,47 +624,32 @@ struct DownloadingCard: View {
     let save: PendingSave
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(spacing: 0) {
-                VStack(spacing: 12) {
-                    ProgressView().controlSize(.small)
-                    Image(systemName: "icloud.and.arrow.down")
-                        .font(.system(size: 22))
-                        .foregroundStyle(Theme.textTertiary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                HStack {
-                    Text("DOWNLOADING")
-                        .font(CVFonts.mono(size: 12, weight: .semibold))
-                        .tracking(0.4)
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Theme.surfacePage, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Theme.lineHairline))
-                    Spacer()
-                    Text("iCloud").textStyle(.caption).foregroundStyle(Theme.textSecondary)
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
-            }
-            .aspectRatio(4.0 / 3.0, contentMode: .fit)
-            .background(Theme.surfaceCard)
-            .overlay { Shimmer() }
-            .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
-            HStack(spacing: 8) {
-                Text(save.title)
-                    .textStyle(.label)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Text("Downloading")
-                    .font(CVFonts.mono(size: 12))
+        let shape = RoundedRectangle(cornerRadius: SaveCard.radius, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(spacing: 12) {
+                ProgressView().controlSize(.small)
+                AppIconImage(.cloudArrowDown, size: 28)
                     .foregroundStyle(Theme.textTertiary)
             }
-            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .aspectRatio(16.0 / 10.0, contentMode: .fit)
+            .overlay { Shimmer() }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(save.title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                Text("Downloading from iCloud")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+            .padding(.top, 11)
+            .padding(.horizontal, 13)
+            .padding(.bottom, 12)
         }
+        .background(Theme.surfaceCard)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Theme.lineHairline))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(save.title), downloading from iCloud")
     }

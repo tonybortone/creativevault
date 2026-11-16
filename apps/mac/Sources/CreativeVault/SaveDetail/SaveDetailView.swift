@@ -15,29 +15,28 @@ struct SaveDetailView: View {
             PanelToolbar(title: model.pageTitle, onBack: { model.closeDetail() }, titleIsBack: true) {
                 // Previous and next save on the page, like Mail.
                 HStack(spacing: 4) {
-                    IconButton(symbol: "chevron.up", label: "Previous save", size: 28, bordered: false, tint: Theme.textSecondary) {
+                    IconButton(icon: .caretUp, label: "Previous save", size: 28, bordered: false, tint: Theme.textSecondary) {
                         model.showNeighbour(forward: false)
                     }
                     .disabled(model.neighbour(forward: false) == nil)
-                    IconButton(symbol: "chevron.down", label: "Next save", size: 28, bordered: false, tint: Theme.textSecondary) {
+                    IconButton(icon: .caretDown, label: "Next save", size: 28, bordered: false, tint: Theme.textSecondary) {
                         model.showNeighbour(forward: true)
                     }
                     .disabled(model.neighbour(forward: true) == nil)
                 }
                 if item.isLocal || item.webURL != nil {
                     IconButton(
-                        symbol: item.isLocal ? "folder" : "arrow.up.right",
+                        icon: item.isLocal ? .folderSimple : .arrowUpRight,
                         label: item.isLocal ? "Reveal in Finder" : "Open \(item.domain) in your browser"
                     ) { model.openSource(item) }
                     .keyboardShortcut("o", modifiers: [.command, .shift])
                 }
                 // Yellow only when starred, so an unstarred save never looks starred.
                 IconButton(
-                    symbol: item.save.starred ? "star.fill" : "star",
+                    icon: item.save.starred ? .starFill : .star,
                     label: item.save.starred ? "Unstar" : "Star",
                     tint: item.save.starred ? Theme.accentYellowSolid : Theme.textPrimary
                 ) { model.toggleStar(item) }
-                .symbolEffect(.bounce, value: reduceMotion ? false : item.save.starred)
                 .keyboardShortcut("d", modifiers: .command)
                 MoreMenuButton(item: item, floating: false, highlighted: false)
                     .overlay(Circle().strokeBorder(Theme.lineHairline).frame(width: 32, height: 32))
@@ -250,7 +249,7 @@ struct CodeBlock: View {
                 Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary)
                 Text(fileName).font(CVFonts.mono(size: 12)).foregroundStyle(Theme.textTertiary)
                 Spacer()
-                Button { model.copyText(code, confirmation: "\(title) copied") } label: { Label("Copy", systemImage: "doc.on.doc") }
+                Button { model.copyText(code, confirmation: "\(title) copied") } label: { AppLabel("Copy", icon: .copy) }
                     .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
             }
             .padding(.horizontal, 16)
@@ -370,11 +369,11 @@ private struct FontRow: View {
                     .opacity(hovering || focused ? 0 : 1)
                 HStack(spacing: 8) {
                     Button { model.copyText(FontExporter.cssSnippet(font), confirmation: "CSS for \(font.family) copied") } label: {
-                        Label("Copy CSS", systemImage: "chevron.left.forwardslash.chevron.right")
+                        AppLabel("Copy CSS", icon: .code)
                     }
                     .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
                     .focused($focused)
-                    Button { download() } label: { Label("Download", systemImage: "arrow.down.to.line") }
+                    Button { download() } label: { AppLabel("Download", icon: .downloadSimple) }
                         .buttonStyle(PillButtonStyle(kind: .primary, size: .small))
                         .disabled(files.isEmpty)
                         .help(files.isEmpty ? "This site didn\u{2019}t allow its font files to be saved. You can still copy the CSS." : "Save the font files")
@@ -476,7 +475,7 @@ private struct Swatch: View {
                     .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
                     .overlay {
                         if hovering || focused {
-                            Label("Copy", systemImage: "doc.on.doc")
+                            AppLabel("Copy", icon: .copy)
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(Theme.textPrimary)
                                 .padding(.horizontal, 12)
