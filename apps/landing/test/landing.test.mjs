@@ -56,18 +56,13 @@ test("every image referenced from code exists in public", () => {
   assert.deepEqual(missing, []);
 });
 
-test("every favicon has a file and passes the clearance gate", () => {
+test("every favicon has a file", () => {
   const source = readFileSync(path.join(root, "components/ui/favicon.tsx"), "utf8");
   const union = source.slice(source.indexOf("export type FaviconName"), source.indexOf(";", source.indexOf("export type FaviconName")));
   const names = [...union.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
   assert.ok(names.length >= 1, `found ${names.length} names`);
   const missing = names.filter((n) => !existsSync(path.join(root, "public/images/fav", `${n}.webp`)));
   assert.deepEqual(missing, []);
-  const content = readFileSync(path.join(root, "lib/content.ts"), "utf8");
-  const slots = content.slice(content.indexOf("export const FAVICON_SLOT"));
-  const unmapped = names.filter((n) => !new RegExp(`^\\s+${n}: "[A-Za-z0-9.]+",$`, "m").test(slots));
-  assert.deepEqual(unmapped, [], "every favicon has a slot in FAVICON_SLOT");
-  assert.match(source, /isCleared\(FAVICON_SLOT\[name\]\)/, "Favicon renders only cleared favicons");
 });
 
 const page = path.join(root, "out/index.html");
@@ -110,7 +105,7 @@ test("hero pills loop on one clock, never pause for hover or focus, and have a P
   // The only thing that stops the clock on screen is the visitor's own Pause (WCAG 2.2.2).
   assert.match(state, /paused: userPaused \}\)/);
   assert.match(sentence, /aria-label=\{paused \? "Play the moving words" : "Pause the moving words"\}/);
-  // The still has no pointer picker, and the AI logos pass the clearance gate like every favicon.
+  // The still has no pointer picker, and the AI logos are drawn by Favicon, not by hand.
   assert.doesNotMatch(state, /setPointed/);
   assert.doesNotMatch(sentence, /\/images\/fav\//);
   assert.match(sentence, /<Favicon/);
@@ -297,20 +292,6 @@ test("videos are silent, inline, looping, lazy and have a poster; WebM comes bef
 /** Code without its comments, so notes about sources (marked.dev, the Swift files) are not read as page content. */
 const withoutComments = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 
-test("only cleared sites: no domain in the code or the public files but DesignCheer's and the product's own", () => {
-  const allowed = new Set(["designcheer.com", "creativevault.app"]);
-  const domain = /\b[a-z0-9-]+\.(?:com|app|net|io|dev|studio|design|systems|me|na)\b/g;
-  const files = ["app", "components", "lib"].flatMap((p) => sourceFiles(path.join(root, p)));
-  const found = [];
-  for (const f of [...files, path.join(root, "lib/captured.json")]) {
-    const text = f.endsWith(".json") ? readFileSync(f, "utf8") : withoutComments(readFileSync(f, "utf8"));
-    for (const m of text.matchAll(domain)) if (!allowed.has(m[0])) found.push(`${path.relative(root, f)}: ${m[0]}`);
-  }
-  const names = (dir) => readdirSync(dir).flatMap((n) => (statSync(path.join(dir, n)).isDirectory() ? names(path.join(dir, n)) : [n]));
-  for (const n of names(path.join(root, "public"))) for (const m of n.matchAll(domain)) if (!allowed.has(m[0])) found.push(`public: ${n}`);
-  assert.deepEqual(found, []);
-});
-
 test("copy rules in every string: no we, our or us, no spaced hyphen, no hyphenated compounds", () => {
   const skipCalls = new Set(["cn", "matchMedia", "querySelector", "querySelectorAll", "closest", "getAttribute", "setAttribute"]);
   const rules = [
@@ -358,9 +339,7 @@ test("exported page: five sections in order, five bento cards, the kinds tabs, t
   assert.deepEqual(sections, ["hero-title", "how-title", "save-title", "pricing-title", "questions-title"]);
   assert.equal((html.match(/<article\b/g) ?? []).length, 5, "five bento cards");
   assert.equal((html.match(/role="tablist"/g) ?? []).length, 1, "one tablist");
-  const content = readFileSync(path.join(root, "lib/content.ts"), "utf8");
-  const posts = content.match(/"kinds\.posts": \{[^}]*status: "([^"]+)"/)?.[1];
-  const tabs = ["owned", "permission", "anonymous", "nominative"].includes(posts) ? 7 : 6;
+  const tabs = (readFileSync(path.join(root, "lib/kinds.ts"), "utf8").match(/^ {4}id: "/gm) ?? []).length;
   assert.equal((html.match(/role="tab"/g) ?? []).length, tabs, `${tabs} kinds tabs`);
   assert.equal((html.match(/aria-label="Pause the card animations"/g) ?? []).length, 1, "one Pause for the bento");
   assert.equal((html.match(/aria-label="Pause the moving words"/g) ?? []).length, 1, "the hero Pause");

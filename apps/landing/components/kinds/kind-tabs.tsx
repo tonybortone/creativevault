@@ -9,7 +9,6 @@ import { LoopVideo } from "@/components/ui/loop-video";
 import { Picture } from "@/components/ui/picture";
 import { CAPTURED } from "@/lib/captured";
 import { cn } from "@/lib/cn";
-import { isCleared } from "@/lib/content";
 import { KIND_ROWS, type KindRow } from "@/lib/kinds";
 import { duration } from "@/lib/motion";
 import { useReducedMotionLive } from "@/lib/use-reduced-motion";
@@ -37,10 +36,9 @@ function useWide() {
   );
 }
 
-const ROWS = KIND_ROWS.filter((row) => !row.slot || isCleared(row.slot));
 
 function Media({ row }: { row: KindRow }) {
-  if (!CAPTURED) return <ContentSlot id="capture.pending" />;
+  if (!CAPTURED) return <ContentSlot />;
   if (row.media.type === "video") {
     return (
       <>
@@ -68,7 +66,7 @@ export function KindTabs() {
   const reduce = useReducedMotionLive();
   const list = useRef<HTMLDivElement>(null);
   const base = useId();
-  const row = ROWS[selected];
+  const row = KIND_ROWS[selected];
 
   const choose = (i: number, focus = false) => {
     setSelected(i);
@@ -84,7 +82,7 @@ export function KindTabs() {
   }, [selected, base, reduce]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const last = ROWS.length - 1;
+    const last = KIND_ROWS.length - 1;
     const keys: Record<string, number> = {
       ArrowUp: selected === 0 ? last : selected - 1,
       ArrowLeft: selected === 0 ? last : selected - 1,
@@ -112,7 +110,7 @@ export function KindTabs() {
         onKeyDown={onKeyDown}
         className="no-scrollbar -mx-5 -my-1 flex gap-1 overflow-x-auto px-5 py-1 md:-mx-10 md:px-10 lg:mx-0 lg:my-0 lg:flex-col lg:overflow-visible lg:px-0 lg:py-0"
       >
-        {ROWS.map((r, i) => {
+        {KIND_ROWS.map((r, i) => {
           const active = i === selected;
           return (
             <button

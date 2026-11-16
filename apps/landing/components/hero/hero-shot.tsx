@@ -76,7 +76,7 @@ export function HeroShot() {
               name="real/hero-library"
               alt={
                 data.alt.hero ??
-                "The CreativeVault library on a Mac in dark mode: All saves as cards, each with its preview, its kind and its source, such as a section, an animation and a colour palette from designcheer.com."
+                "The CreativeVault library on a Mac in dark mode: All saves as cards, each with its preview, its kind and its source."
               }
               width={2000}
               height={1250}
@@ -96,7 +96,7 @@ export function HeroShot() {
             </div>
           </>
         ) : (
-          <ContentSlot id="capture.pending" />
+          <ContentSlot />
         )}
       </div>
     </div>

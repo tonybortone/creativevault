@@ -1,11 +1,9 @@
 import type { Kind } from "@/components/ui/kind-tag";
-import type { SlotId } from "./content";
 
 /**
  * The rows of the kinds browser (specs/landing-bento.md 4.2): one tab per kind of save, each with one real preview.
  * Sections is the page's only video: the real helper picking a real page. The others are stills of the app's
  * detail of a real save. Their alt text comes from lib/captured.json (it names what the capture holds).
- * A row with a `slot` shows only once that slot is cleared (lib/content.ts).
  */
 export type KindRow = {
   id: string;
@@ -14,7 +12,6 @@ export type KindRow = {
   title: string;
   line: string;
   media: { type: "video"; name: string; label: string } | { type: "still"; name: string };
-  slot?: SlotId;
 };
 
 export const KIND_ROWS: KindRow[] = [
@@ -78,6 +75,5 @@ export const KIND_ROWS: KindRow[] = [
     title: "Posts and videos, as ideas",
     line: "Posts and videos kept as ideas, each with its link.",
     media: { type: "still", name: "kind-posts" },
-    slot: "kinds.posts",
   },
 ];

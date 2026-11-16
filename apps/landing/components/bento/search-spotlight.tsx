@@ -157,7 +157,7 @@ export function SearchCard({ title, line, span, tag }: { title: string; line: st
       line={line}
       tag={tag}
       srOnly={CAPTURED ? searchSentence(CAPTURED.search.steps) : undefined}
-      visual={CAPTURED ? <Spotlight data={CAPTURED} /> : <ContentSlot id="capture.pending" />}
+      visual={CAPTURED ? <Spotlight data={CAPTURED} /> : <ContentSlot />}
     />
   );
 }

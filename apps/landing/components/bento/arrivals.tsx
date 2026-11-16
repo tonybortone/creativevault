@@ -1,10 +1,8 @@
 "use client";
 
-import { Globe } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { useLoop } from "@/components/motion/use-loop";
 import { ContentSlot } from "@/components/ui/content-slot";
-import { SourceChip } from "@/components/ui/kind-tag";
 import { CAPTURED, type Receipt } from "@/lib/captured";
 import { BentoCard } from "./bento-card";
 import { POSITIONS, arrivalsLoop, arrivalsLoopReduced } from "./loops";
@@ -29,11 +27,14 @@ const KIND_NAMES: Record<string, string> = {
   link: "a link",
 };
 
-/** One sentence for screen readers, from the same data the loop plays. */
-export function arrivalsSentence(receipts: Receipt[], kindOf: (target: string) => string): string {
-  const things = receipts.map((r) => KIND_NAMES[kindOf(r.target)] ?? "a save");
+/** One sentence for screen readers, from the same data the loop plays: each save's kind and the site it came from. */
+export function arrivalsSentence(receipts: Receipt[], saveOf: (target: string) => { kind: string; domain: string } | undefined): string {
+  const things = receipts.map((r) => {
+    const save = saveOf(r.target);
+    return `${KIND_NAMES[save?.kind ?? ""] ?? "a save"}${save?.domain ? ` from ${save.domain}` : ""}`;
+  });
   const listed = things.length < 2 ? things.join("") : `${things.slice(0, -1).join(", ")} and ${things.at(-1)}`;
-  return `Example: ${listed} from designcheer.com, each saved to a space with what it holds.`;
+  return `Example: ${listed}, each saved to a space with what it holds.`;
 }
 
 /** Where each receipt rests in the HTML: the first in front, the last two behind it, the others out of sight. */
@@ -47,12 +48,7 @@ function Stack({ receipts }: { receipts: Receipt[] }) {
   const n = receipts.length;
   return (
     <div ref={ref} data-demo="arrivals" className="absolute inset-0">
-      <SourceChip className="absolute left-3 top-3 z-10">
-        <span className="text-fg-3">From</span>
-        <Globe size={13} strokeWidth={2} className="shrink-0 text-fg-3" />
-        <span className="truncate">designcheer.com</span>
-      </SourceChip>
-      <div className="absolute inset-x-0 top-[64px] flex justify-center px-3">
+      <div className="absolute inset-x-0 top-[56px] flex justify-center px-3">
         <div data-demo-part="stack" className="relative h-[110px] w-[min(100%,340px)] [transform-style:preserve-3d]">
           {receipts.map((receipt, i) => (
             <div key={receipt.target} data-demo-part="receipt" className={`absolute inset-x-0 top-0 ${RECEIPT_SHELL}`} style={restStyle(i, n)}>
@@ -83,7 +79,7 @@ function Stack({ receipts }: { receipts: Receipt[] }) {
 
 /** Card B, whole: the stack once the capture exists, the empty stage (or the dev placeholder) before. */
 export function ArrivalsCard({ title, line, span, tag }: { title: string; line: string; span?: string; tag?: ReactNode }) {
-  const kindOf = (target: string) => CAPTURED?.saves.find((save) => save.target === target)?.kind ?? "";
+  const saveOf = (target: string) => CAPTURED?.saves.find((save) => save.target === target);
   return (
     <BentoCard
       size="wide"
@@ -91,8 +87,8 @@ export function ArrivalsCard({ title, line, span, tag }: { title: string; line: 
       title={title}
       line={line}
       tag={tag}
-      srOnly={CAPTURED ? arrivalsSentence(CAPTURED.receipts, kindOf) : undefined}
-      visual={CAPTURED ? <Stack receipts={CAPTURED.receipts} /> : <ContentSlot id="capture.pending" />}
+      srOnly={CAPTURED ? arrivalsSentence(CAPTURED.receipts, saveOf) : undefined}
+      visual={CAPTURED ? <Stack receipts={CAPTURED.receipts} /> : <ContentSlot />}
     />
   );
 }

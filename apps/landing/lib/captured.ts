@@ -4,11 +4,11 @@ import raw from "./captured.json";
  * What the real capture recorded (work item L3): written by capture/build-manifest.mjs into captured.json from the
  * real app, extension and search, never by hand. Until the capture runs, captured.json is the stub
  * { "capturedAt": null } and CAPTURED is null, so every component that shows captured media renders
- * <ContentSlot id="capture.pending" /> instead.
+ * <ContentSlot /> instead. Any real site with good design may be saved; every example is the save as the app wrote it.
  */
 
 /** A save made during the capture, with its plain title from step 3. */
-export type CapturedSave = { id: string; target: string; title: string; kind: string; space: string };
+export type CapturedSave = { id: string; target: string; title: string; kind: string; space: string; domain: string };
 
 /**
  * One search result: the save, the app's reason label ("colour 100%", "font Anton 400", "text in image") and, for a

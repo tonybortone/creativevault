@@ -1,5 +1,5 @@
 // Launch guard. `npm run build` runs this first (prebuild), so a production build fails while the store links are
-// placeholders, while the real capture is missing or over budget, and while a slot the page needs is not cleared.
+// placeholders, and while the real capture is missing or over budget.
 // A build counts as production when NEXT_PUBLIC_SITE_URL is set.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -63,13 +63,4 @@ test("the real capture exists and every captured file is within its budget", { s
   const og = path.join(root, "app/opengraph-image.png");
   if (statSync(og).size > 300 * KB) problems.push("app/opengraph-image.png is over 300 kB");
   assert.deepEqual(problems, []);
-});
-
-test("every slot the page needs is cleared", { skip }, () => {
-  const content = readFileSync(path.join(root, "lib/content.ts"), "utf8");
-  const cleared = ["owned", "permission", "anonymous", "nominative"];
-  const blocked = [...content.matchAll(/^ {2}"([A-Za-z0-9.]+)": \{([\s\S]*?)^ {2}\},$/gm)]
-    .filter(([, , body]) => /optional: false/.test(body) && !cleared.includes(body.match(/status: "([^"]+)"/)?.[1]))
-    .map(([, id]) => id);
-  assert.deepEqual(blocked, [], "slots that are not optional and not cleared");
 });

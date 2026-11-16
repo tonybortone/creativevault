@@ -23,7 +23,7 @@ export function YourMacs() {
           <Picture name="real/folder-pocket" alt="" width={480} height={300} className="w-[168px]" />
         ) : (
           <span className="relative block h-[105px] w-[168px]">
-            <ContentSlot id="capture.pending" />
+            <ContentSlot />
           </span>
         )}
       </div>

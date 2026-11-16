@@ -1,9 +1,7 @@
-import { FAVICON_SLOT, isCleared } from "@/lib/content";
 import { cn } from "@/lib/cn";
 
 /**
- * Favicons the page may show. Each one passes the clearance gate in lib/content.ts (FAVICON_SLOT): an uncleared
- * favicon renders nothing. The DesignCheer favicon joins in L3, when the capture adds its file.
+ * Favicons the page shows: the AI apps in the hero pill. Site favicons come with each save from the capture (L3).
  */
 export type FaviconName = "claude" | "chatgpt" | "gemini" | "cursor";
 
@@ -21,7 +19,6 @@ export function Favicon({
   className?: string;
   alt?: string;
 }) {
-  if (!isCleared(FAVICON_SLOT[name])) return null;
   return (
     <img
       src={`/images/fav/${name}.webp`}

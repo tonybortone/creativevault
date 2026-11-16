@@ -93,7 +93,7 @@ export function CopyForAi() {
         </span>
       ) : (
         <span className="relative h-[60px] w-full max-w-[280px]">
-          <ContentSlot id="capture.pending" />
+          <ContentSlot />
         </span>
       )}
     </div>

@@ -18,7 +18,7 @@ Run them in `apps/landing`.
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript |
 
-Set `NEXT_PUBLIC_SITE_URL` at build time once the domain is known. It feeds the canonical link, the sitemap and the Open Graph URLs, and it marks a production build: `test/launch.test.mjs` then requires the real links, the capture and every cleared slot.
+Set `NEXT_PUBLIC_SITE_URL` at build time once the domain is known. It feeds the canonical link, the sitemap and the Open Graph URLs, and it marks a production build: `test/launch.test.mjs` then requires the real links and the capture.
 
 ## The page
 
@@ -44,18 +44,16 @@ Five sections, in this order (`app/page.tsx`):
 | `components/kinds` | The kinds browser |
 | `components/sections` | One file per section, in page order |
 | `components/motion` | Motion provider, scroll reveal, the loop engine (`use-loop.ts`) and its page wide Pause |
-| `components/ui` | Buttons, section header, kind chips, Coming tag, content slot, picture, video and favicon |
+| `components/ui` | Buttons, section header, kind chips, Coming tag, the capture placeholder, picture, video and favicon |
 | `lib/features.ts` | What ships in which version: the one list the tags, the FAQ and the description read |
-| `lib/content.ts` | Who may appear on the page: the clearance slots |
 | `lib/captured.json`, `lib/captured.ts` | What the real capture recorded; the stub `{ "capturedAt": null }` until it runs |
 | `lib/kinds.ts`, `lib/faq.ts`, `lib/site.ts` | The kinds browser rows, the questions, site settings and links |
 | `public/images` | Real captures in `real/` (from the capture) and the favicons the page may show in `fav/` |
 
 ## Rules this page keeps
 
-* **Brand.** System font only (SF Pro on Apple devices; SF Mono for the kind chips and tags). Colours come from `packages/tokens/dist/tokens.css` plus the five Landing surfaces, declared once in `globals.css`. Raw colours appear only in the favicon (`app/icon.svg`) and in `lib/captured.json` (the colours of real saves). The app icon is the Kept card, drawn from the shapes of `packages/tokens/assets/icon/icon-compact.svg` with token colours; `npm test` keeps them equal. `npm test` checks this.
-* **Real things only.** Every picture of a website, a save or the app is a real capture made with the real app and the real extension. CreativeVault's own UI (the search field, the reason chip, the receipt, the key caps) is drawn in HTML only as a value for value copy of a real screen, named in a comment next to it, with every deviation written there too. No drawn wireframes, invented sites or invented people.
-* **Third party sites** appear only through a cleared slot in `lib/content.ts`: owned by DesignCheer, written permission, an anonymous crop, or (for the AI logos in the hero pill) a product's own mark kept by the founder's decision. Anything else renders nothing in a build. `npm test` fails on any other domain in the code.
+* **Brand.** System font only (SF Pro on Apple devices; SF Mono for the kind chips and tags). Colours come from `packages/tokens/dist/tokens.css` plus the five Landing surfaces, declared once in `globals.css`. Raw colours appear only in the favicon (`app/icon.svg`) and in `lib/captured.json` (the colours of real saves). The app icon is the Kept card, drawn from the shapes of `packages/tokens/assets/icon/icon-compact.svg` with token colours; `npm test` checks both.
+* **Real things only.** Every example is a real save of a real website, exactly as the app and the extension write it: its screenshot, its files and its data. Nothing redrawn, mocked or invented. CreativeVault's own UI (the search field, the reason chip, the receipt, the key caps) is drawn in HTML only as a value for value copy of a real screen, named in a comment next to it, with every deviation written there too. No drawn wireframes, invented sites or invented people.
 * **Never sell what is not built.** Every unbuilt thing reads its label from `lib/features.ts`. Search by colour, font and the words in pictures wears Coming soon until the founder sets its release. Connecting AI apps is named only in the FAQ, as coming in its version; the page never says MCP. Sync between Macs is not claimed. A test fails if copy writes a version number by hand.
 * **Copy.** English, no dashes in prose, never "we", "our" or "us". `npm test` checks the words of every string in `components` and `lib`.
 * **Motion.** Named springs in `lib/motion.ts`, the same curves in CSS (`npm test` keeps them in sync). The two wide cards loop on the Web Animations API: transform and opacity only, at most 14 s, nothing overshoots, they play only while 60 percent visible and start 0.7 s apart, a mouse over a card holds it, and one Pause under the bento stops both (WCAG 2.2.2). The small cards stay still apart from their reveal; Copy for AI presses once. The hero pills step every 2.5 s with their own quiet Pause. The Sections video has its own always visible Pause.
@@ -64,7 +62,7 @@ Five sections, in this order (`app/page.tsx`):
 
 ## Real content
 
-`lib/captured.json` is written by the capture (work item L3, `capture/`) from the real app, extension and search on DesignCheer's own site, never by hand. Until it runs, cards A and B, the hero still, the kinds previews, the folder pocket and the pill stickers keep their size and show nothing in a build (a dashed placeholder under `npm run dev`). A production build fails until the capture exists (`test/launch.test.mjs`).
+`lib/captured.json` is written by the capture (work item L3, `capture/`) from the real app, extension and search, never by hand. Any real site with good design may be saved, designcheer.com included; every example is the save exactly as the app wrote it. Until it runs, cards A and B, the hero still, the kinds previews, the folder pocket and the pill stickers keep their size and show nothing in a build (a dashed placeholder under `npm run dev`). A production build fails until the capture exists (`test/launch.test.mjs`).
 
 ## Budget
 
@@ -91,7 +89,7 @@ Measured on a production build served by `npm start`, Lighthouse mobile (4x CPU,
 
 ## Before launch
 
-* **The capture** (L3): needs the founder's answers on the hero photograph and the recording setup (open questions 2 and 9 of the spec).
+* **The capture** (L3): real saves of real sites, made through the extension in a temporary Chrome profile into a temporary library.
 * **Search.** Set `FEATURES.search.release` once the founder decides whether search by colour, font and words ships in 1.0 (open question 6); the tag, the FAQ and the description follow.
 * **Links.** `lib/site.ts`: Download for Mac and Add to Chrome point to the pricing section until the download, the Chrome Web Store listing and payments exist; Privacy and Terms point to anchors that do not exist yet. The contact address and the domain are to be confirmed.
 * **Questions.** Only the first answer is from Figma; the others need a final read.

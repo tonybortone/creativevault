@@ -8,7 +8,6 @@ import { FlipGroup } from "@/components/motion/flip";
 import { Favicon } from "@/components/ui/favicon";
 import { CAPTURED } from "@/lib/captured";
 import { cn } from "@/lib/cn";
-import { isCleared } from "@/lib/content";
 import { springs, staggers } from "@/lib/motion";
 import { useLagged } from "@/lib/use-rotation";
 import { useHero } from "./hero-state";
@@ -75,7 +74,7 @@ function Pill({ children, wide = false }: { children: ReactNode; wide?: boolean 
 
 /**
  * A word with its small picture, the content of a pill. The picture is a tilted sticker that straightens on hover.
- * Without a picture (before the capture, or an uncleared logo) the pill holds the word alone.
+ * Without a picture (before the capture) the pill holds the word alone.
  */
 function PillItem({ tilt, picture, label, wide = false }: { tilt: number; picture: ReactNode; label: string; wide?: boolean }) {
   return (
@@ -162,8 +161,6 @@ const KINDS = [
 ];
 
 const AI_APPS = ["claude", "chatgpt", "gemini", "cursor"] as const;
-/** The AI logos show only while their slot is cleared (lib/content.ts); otherwise the pill says "your AI" alone. */
-const AI_LOGOS = isCleared("hero.aiApps");
 
 function AiIcon({ name }: { name: (typeof AI_APPS)[number] }) {
   return <Favicon name={name} className="block h-full w-full object-cover" />;
@@ -171,7 +168,6 @@ function AiIcon({ name }: { name: (typeof AI_APPS)[number] }) {
 
 /** The three AI apps overlapping, used in the still sentence. */
 function AiStack() {
-  if (!AI_LOGOS) return null;
   return (
     <span className="flex items-center">
       {AI_APPS.slice(0, 3).map((name, idx) => (
@@ -190,7 +186,6 @@ function AiStack() {
 /** The AI app logos as a vertical strip inside their small frame, scrolling up one app per step. */
 function AiScroller({ index }: { index: number }) {
   const name = AI_APPS[index];
-  if (!AI_LOGOS) return null;
   return (
     // About 1.5 times the old size: a little taller than the capital letters.
     <span className="relative block size-8 overflow-hidden rounded-[8px] bg-white shadow-[0_4px_10px_rgba(0,0,0,0.35)] md:size-[38px] md:rounded-[10px] lg:size-[46px] lg:rounded-[12px]">
@@ -300,7 +295,7 @@ export function HeroSentence() {
               <Word i={5}>ready</Word> <Word i={6}>for</Word>{" "}
               <ChipSlot i={7} anchor>
                 <Pill wide>
-                  <PillItem tilt={0} picture={AI_LOGOS ? <AiScroller index={aiShown} /> : null} label="your AI" wide />
+                  <PillItem tilt={0} picture={<AiScroller index={aiShown} />} label="your AI" wide />
                 </Pill>
               </ChipSlot>
             </span>
@@ -335,7 +330,7 @@ export function HeroSentence() {
           <Word i={10}>for</Word>{" "}
           <ChipSlot i={11}>
             <Pill>
-              <PillItem tilt={0} picture={AI_LOGOS ? <AiStack /> : null} label="your AI" />
+              <PillItem tilt={0} picture={<AiStack />} label="your AI" />
             </Pill>
           </ChipSlot>
         </span>
