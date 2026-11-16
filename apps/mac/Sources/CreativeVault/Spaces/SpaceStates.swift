@@ -9,7 +9,7 @@ struct EmptySpaceView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
-                FolderGlyph(colour: space.colour, size: 40)
+                SpaceFolderIcon(colour: space.colour, size: 44)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(space.name).textStyle(.title).foregroundStyle(Theme.textPrimary).accessibilityAddTraits(.isHeader)
                     Text("Empty · new space").textStyle(.callout).foregroundStyle(Theme.textTertiary)
@@ -45,9 +45,9 @@ struct NothingSavedYet: View {
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
             HStack(spacing: 12) {
-                Button { model.startCapture() } label: { Label("Open \(model.browserName)", systemImage: "arrow.up.right.square") }
+                Button { model.startCapture() } label: { AppLabel("Open \(model.browserName)", icon: .arrowSquareOut) }
                     .buttonStyle(PillButtonStyle(kind: .primary))
-                Button { model.importWithPanel(into: space) } label: { Label("Import files", systemImage: "square.and.arrow.down") }
+                Button { model.importWithPanel(into: space) } label: { AppLabel("Import files", icon: .downloadSimple) }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
             }
             .padding(.top, 4)
@@ -98,8 +98,7 @@ struct EmptyTilesIllustration: View {
     private func tile(_ kind: SaveKind, width: CGFloat, rotation: Double, x: CGFloat, y: CGFloat) -> some View {
         ZStack {
             Theme.surfacePage
-            Image(systemName: kind.symbol)
-                .font(.system(size: width * 0.18))
+            AppIconImage(kind.icon, size: width * 0.225)
                 .foregroundStyle(Theme.textTertiary)
         }
         .frame(width: width, height: width * 188 / 300)
@@ -123,8 +122,7 @@ struct DropZoneView: View {
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 .strokeBorder(Theme.accentBlueSolid, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
             VStack(spacing: 16) {
-                Image(systemName: "square.and.arrow.down")
-                    .font(.system(size: 26, weight: .medium))
+                AppIconImage(.downloadSimple, size: 32)
                     .foregroundStyle(Theme.markWhite)
                     .frame(width: 64, height: 64)
                     .background(Theme.accentBlueSolid, in: Circle())
@@ -153,7 +151,7 @@ struct FolderMissingView: View {
             PanelToolbar(title: "All saves")
             Spacer()
             VStack(spacing: 16) {
-                DialogIcon(symbol: "folder.badge.questionmark", tones: .orange, size: 64)
+                DialogIcon(icon: .folderSimpleDashed, tones: .orange, size: 64)
                     .padding(.bottom, 4)
                 Text("Your library folder can\u{2019}t be found")
                     .font(.system(size: 28, weight: .bold))
@@ -165,7 +163,7 @@ struct FolderMissingView: View {
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                 HStack(spacing: 12) {
-                    Button { findFolder() } label: { Label("Find the folder…", systemImage: "magnifyingglass") }
+                    Button { findFolder() } label: { AppLabel("Find the folder…", icon: .magnifyingGlass) }
                         .buttonStyle(PillButtonStyle(kind: .primary))
                     Button("Start a new library") { startNew() }
                         .buttonStyle(PillButtonStyle(kind: .secondary))

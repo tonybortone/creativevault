@@ -362,7 +362,7 @@ struct SelectionBar: View {
             Button("Move to Trash") { model.trash(items) }
                 .buttonStyle(LinkButtonStyle(color: Theme.toastLink))
             Button { model.clearSelection() } label: {
-                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textOnToast.opacity(0.7))
+                AppIconImage(.x, size: 14).foregroundStyle(Theme.textOnToast.opacity(0.7))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Clear the selection")
@@ -377,20 +377,13 @@ struct SelectionBar: View {
 }
 
 struct ToastView: View {
-    @Environment(\.cvReduceMotion) private var reduceMotion
     let toast: Toast
     let onClose: () -> Void
-    /// The symbol gives one small bounce as the toast appears.
-    @ViewState private var appeared = false
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .symbolEffect(.bounce, value: appeared)
-                .onAppear { if !reduceMotion { appeared = true } }
-                .font(.system(size: 15, weight: .medium))
+            AppIconImage(icon, size: 19)
                 .foregroundStyle(tint)
-                .accessibilityHidden(true)
             Text(toast.message)
                 .textStyle(.label)
                 .foregroundStyle(Theme.textOnToast)
@@ -400,7 +393,7 @@ struct ToastView: View {
                     .buttonStyle(LinkButtonStyle(color: Theme.toastLink))
             }
             Button(action: onClose) {
-                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textOnToast.opacity(0.7))
+                AppIconImage(.x, size: 14).foregroundStyle(Theme.textOnToast.opacity(0.7))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -413,11 +406,11 @@ struct ToastView: View {
         .accessibilityAddTraits(.isStaticText)
     }
 
-    private var symbol: String {
+    private var icon: AppIcon {
         switch toast.style {
-        case .success: "checkmark.circle"
-        case .error: "xmark.circle"
-        case .info: "info.circle"
+        case .success: .checkCircle
+        case .error: .xCircle
+        case .info: .info
         }
     }
 

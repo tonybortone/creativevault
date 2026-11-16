@@ -12,8 +12,7 @@ struct LicencePage: View {
             VStack(alignment: .leading, spacing: 12) {
                 SectionLabel(title: "This Mac")
                 HStack(spacing: 12) {
-                    Image(systemName: "laptopcomputer")
-                        .font(.system(size: 15))
+                    AppIconImage(.laptop, size: 19)
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {

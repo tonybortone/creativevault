@@ -8,7 +8,7 @@ struct TrialEndedDialog: View {
 
     var body: some View {
         DialogCard(width: 414) {
-            DialogIcon(symbol: "lock", tones: .blue).padding(.bottom, 16)
+            DialogIcon(icon: .lock, tones: .blue).padding(.bottom, 16)
             Text("You\u{2019}ve used your \(Licence.freeSaves) free saves")
                 .textStyle(.headline)
                 .foregroundStyle(Theme.textPrimary)
@@ -53,8 +53,7 @@ struct CheckLine: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "checkmark")
-                .font(.system(size: 11, weight: .bold))
+            AppIconImage(.check, size: 14)
                 .foregroundStyle(Theme.accentGreenText)
                 .accessibilityHidden(true)
             Text(text).textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
@@ -72,7 +71,7 @@ struct LicenceKeyDialog: View {
 
     var body: some View {
         DialogCard(width: 420) {
-            DialogIcon(symbol: "key", tones: .blue).padding(.bottom, 16)
+            DialogIcon(icon: .key, tones: .blue).padding(.bottom, 16)
             Text("Enter your licence key")
                 .textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 12)
             Text("Your key arrives by email after you pay \(Licence.price) once. It works on up to \(Licence.maxMacs) Macs.")

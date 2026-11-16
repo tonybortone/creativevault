@@ -53,7 +53,7 @@ struct InspectorView: View {
                             HStack(spacing: 8) {
                                 Favicon(url: item.faviconURL, domain: item.domain, size: 20)
                                 Text(item.domain).font(.system(size: 15, weight: .medium))
-                                Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
+                                AppIconImage(.arrowUpRight, size: 14)
                             }
                             .foregroundStyle(Theme.accentBlueText)
                         }
@@ -120,12 +120,11 @@ struct InspectorView: View {
                             }
                         } label: {
                             HStack(spacing: 8) {
-                                FolderGlyph(colour: model.space(item.spaceFolder)?.colour ?? .neutral)
+                                SpaceFolderIcon(colour: model.space(item.spaceFolder)?.colour ?? .neutral, size: 16)
                                 Text([model.space(item.spaceFolder)?.name ?? item.spaceFolder, item.subfolder.map { SpaceFolder(name: $0, saveCount: 0).displayName }].compactMap { $0 }.joined(separator: " \u{203A} "))
                                     .textStyle(.labelRegular)
                                     .foregroundStyle(Theme.textPrimary)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 9, weight: .semibold))
+                                AppIconImage(.caretUpDown, size: 11)
                                     .foregroundStyle(Theme.textTertiary)
                             }
                         }
@@ -179,7 +178,7 @@ struct InspectorView: View {
                             }
                         }
                     } label: {
-                        Label("Export all colours", systemImage: "square.and.arrow.down")
+                        AppLabel("Export all colours", icon: .downloadSimple)
                             .frame(maxWidth: .infinity)
                     }
                     .menuStyle(.button)
@@ -187,16 +186,16 @@ struct InspectorView: View {
                     .menuIndicator(.hidden)
                 }
                 if item.imageURL != nil {
-                    Button { model.exportImage(item) } label: { Label("Export image", systemImage: "square.and.arrow.down") }
+                    Button { model.exportImage(item) } label: { AppLabel("Export image", icon: .downloadSimple) }
                         .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
                         .help("Save the original image, as the page served it")
                 }
                 if item.kind == .font {
-                    Button { model.exportFonts(item) } label: { Label("Export all fonts", systemImage: "square.and.arrow.down") }
+                    Button { model.exportFonts(item) } label: { AppLabel("Export all fonts", icon: .downloadSimple) }
                         .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
                 }
                 if !item.fontURLs.isEmpty {
-                    Button { model.showFontFiles(item) } label: { Label("Show font files in Finder", systemImage: "folder") }
+                    Button { model.showFontFiles(item) } label: { AppLabel("Show font files in Finder", icon: .folderSimple) }
                         .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
                 }
                 Button { model.copyForAI(item, inline: true) } label: {
@@ -299,8 +298,7 @@ struct MotionPlayer: View {
                     .accessibilityLabel("Recording of \(item.title)")
                 if !playing {
                     Button(action: toggle) {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 28))
+                        AppIconImage(.playFill, size: 35)
                             .foregroundStyle(Theme.markBlack)
                             .frame(width: 76, height: 76)
                             .background(Theme.markWhite.opacity(0.92), in: Circle())
@@ -312,14 +310,13 @@ struct MotionPlayer: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             .overlay(alignment: .topTrailing) {
-                IconButton(symbol: "arrow.up.right.square", label: "Open on \(item.domain)", floating: true) { model.openSource(item) }
+                IconButton(icon: .arrowSquareOut, label: "Open on \(item.domain)", floating: true) { model.openSource(item) }
                     .padding(16)
             }
 
             HStack(spacing: 16) {
                 Button(action: toggle) {
-                    Image(systemName: playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 12, weight: .bold))
+                    AppIconImage(playing ? .pauseFill : .playFill, size: 15)
                         .foregroundStyle(Theme.textOnInverse)
                         .frame(width: 32, height: 32)
                         .background(Theme.surfaceInverse, in: Circle())

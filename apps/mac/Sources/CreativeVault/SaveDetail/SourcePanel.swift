@@ -225,8 +225,7 @@ private struct BrowserWindow: View {
         let shown = max(0, min(pageHeight, room.height - bar - 1))
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: item.webURL?.scheme == "https" ? "lock.fill" : "globe")
-                    .font(.system(size: 10, weight: .semibold))
+                AppIconImage(item.webURL?.scheme == "https" ? .lockFill : .globeSimple, size: 12)
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
                 Text(address)

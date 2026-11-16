@@ -19,7 +19,7 @@ struct PanelToolbar<Trailing: View>: View {
                 BackButton(title: title, action: onBack)
             } else {
                 if let onBack {
-                    IconButton(symbol: "chevron.left", label: "Back", size: 28, bordered: false, tint: Theme.textSecondary, action: onBack)
+                    IconButton(icon: .caretLeft, label: "Back", size: 28, bordered: false, tint: Theme.textSecondary, action: onBack)
                         .keyboardShortcut("[", modifiers: .command)
                 }
                 Text(title)
@@ -54,8 +54,7 @@ private struct BackButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 13, weight: .semibold))
+                AppIconImage(.caretLeft, size: 16)
                 Text(title)
                     .textStyle(.callout)
                     .lineLimit(1)
@@ -87,7 +86,7 @@ struct PageHeading<Accessory: View>: View {
     var body: some View {
         HStack(alignment: .top) {
             if let glyph {
-                FolderGlyph(colour: glyph, size: 28)
+                SpaceFolderIcon(colour: glyph, size: 30)
                     .padding(.top, 6)
                     .padding(.trailing, 4)
             }
@@ -161,7 +160,7 @@ struct CaptureButton: View {
         } label: {
             // The shortcut works inside Chrome, not here, so it lives in the tooltip only.
             HStack(spacing: 8) {
-                Image(systemName: "arrow.up.right.square")
+                AppIconImage(.arrowSquareOut, size: 16)
                 Text("Open \(model.browserName)")
             }
         }
@@ -180,9 +179,9 @@ struct ViewModeSwitch: View {
         @Bindable var model = model
         SegmentedSwitch(
             segments: [
-                .init(value: ViewMode.list, title: "List", symbol: "list.bullet"),
-                .init(value: ViewMode.grid, title: "Grid", symbol: "square.grid.2x2"),
-                .init(value: ViewMode.stack, title: "Stack", symbol: "square.stack.3d.up"),
+                .init(value: ViewMode.list, title: "List", icon: .list),
+                .init(value: ViewMode.grid, title: "Grid", icon: .squaresFour),
+                .init(value: ViewMode.stack, title: "Stack", icon: .stack),
             ],
             selection: $model.viewMode,
             label: "View"
@@ -202,8 +201,7 @@ struct SortMenu: View {
         Menu {
             SortMenuItems(filter: filter)
         } label: {
-            Image(systemName: "arrow.up.arrow.down")
-                .font(.system(size: 14, weight: .semibold))
+            AppIconImage(.arrowsDownUp, size: 18)
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: 32, height: 32)
                 .background(hovering ? Theme.surfaceControl : Theme.surfacePage, in: Circle())
