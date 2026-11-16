@@ -11,10 +11,10 @@ import SwiftUI
 // resolution. The app draws the canvas around it: a soft neutral card with the preview as an
 // "artboard", aspect kept, never cropped or stretched.
 
-/// The picture of a save's card, edge to edge: the saved preview, or a preview drawn from the
-/// save's own data (colours as swatches, a font as "Aa", motion, a site's favicon). No inner
-/// frame and no padding around a picture; small or see through pictures keep a little room so
-/// they hold their shape.
+/// The picture of a save's card, filling its whole area: the saved preview (aspect fill, from
+/// its top), or a preview drawn from the save's own data (colours as swatches, a font as "Aa",
+/// motion, a site's favicon). No inner frame, shadow or padding; only a see through cut out
+/// keeps its shape in the middle.
 struct SaveArtboard: View {
     let item: SavedItem
     /// True while the card is hovered or focused: motion previews play.
@@ -27,7 +27,7 @@ struct SaveArtboard: View {
             case .font?: FontSpecimenPreview(item: item).padding(12)
             case .motion?: MotionPreview(item: item, playing: playing)
             case .site?: SitePreview(item: item)
-            case nil: EdgeToEdgeImage(url: item.previewURL, kind: item.kind, placeholder: item.savedColour)
+            case nil: EdgeToEdgeImage(url: item.previewURL, kind: item.kind, placeholder: item.savedColour, fills: true)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -68,6 +68,11 @@ struct EdgeToEdgeImage: View {
     var placeholder: RGBColour? = nil
     var minInset: CGFloat = 16
     var cornerRadius: CGFloat = 9
+    /// A card's picture: any picture with a background fills the whole area (aspect fill,
+    /// anchored to the top so a section shows its top), with no frame, shadow or padding. Only
+    /// a see through cut out (a lone icon or logo) keeps its shape in the middle, since filling
+    /// would blow it up and crop it.
+    var fills = false
     @Environment(\.displayScale) private var displayScale
     @Environment(\.cvReduceMotion) private var reduceMotion
     @ViewState private var thumb: ThumbnailCache.Thumb?
@@ -98,9 +103,11 @@ struct EdgeToEdgeImage: View {
         !thumb.traits.isCutOut && thumb.natural.width >= size.width * 0.75
     }
 
+    private func fillsArea(_ thumb: ThumbnailCache.Thumb) -> Bool { fills && !thumb.traits.isCutOut }
+
     private func canvas(_ size: CGSize) -> Color {
         if let thumb {
-            return isLarge(thumb, in: size) ? thumb.traits.edge.map(Color.init) ?? Theme.surfacePage : Theme.surfaceCard
+            return isLarge(thumb, in: size) || fillsArea(thumb) ? thumb.traits.edge.map(Color.init) ?? Theme.surfacePage : Theme.surfaceCard
         }
         if let url, let edge = ThumbnailCache.shared.edge(url) { return Color(edge) }
         return placeholder.map(Color.init) ?? Theme.surfaceCard
@@ -108,7 +115,14 @@ struct EdgeToEdgeImage: View {
 
     @ViewBuilder
     private func placed(_ thumb: ThumbnailCache.Thumb, in size: CGSize) -> some View {
-        if isLarge(thumb, in: size) {
+        if fillsArea(thumb) {
+            Image(nsImage: thumb.image)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fill)
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .clipped()
+        } else if isLarge(thumb, in: size) {
             let height = size.width * thumb.natural.height / max(thumb.natural.width, 1)
             let picture = Image(nsImage: thumb.image).resizable().interpolation(.high).frame(width: size.width, height: height)
             if height > size.height, height <= size.height * 1.4 {
@@ -272,7 +286,7 @@ struct MotionPreview: View {
                 posterLoaded = true
             }
         } else {
-            EdgeToEdgeImage(url: item.previewURL, kind: item.kind, placeholder: item.savedColour)
+            EdgeToEdgeImage(url: item.previewURL, kind: item.kind, placeholder: item.savedColour, fills: true)
         }
     }
 }
