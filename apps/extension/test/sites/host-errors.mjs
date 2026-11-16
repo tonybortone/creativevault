@@ -78,11 +78,10 @@ const CASES = [
 
 const text = (s) => (s ?? '').replace(/\s+/g, ' ').trim();
 const results = [];
-let port = 9361;
 for (const c of CASES) {
   const out = join(OUT, c.id);
   mkdirSync(out, { recursive: true });
-  const chrome = await startChrome({ out, host: HOST, port: port++, space: { name: 'Errors', folder: 'errors' }, hostSetup: c.hostSetup, otherCopy: c.otherCopy });
+  const chrome = await startChrome({ out, host: HOST, space: { name: 'Errors', folder: 'errors' }, hostSetup: c.hostSetup, otherCopy: c.otherCopy });
   const result = { id: c.id, what: c.what, extensionId: chrome.id };
   try {
     result.chromeSays = await chrome.worker.evaluate(

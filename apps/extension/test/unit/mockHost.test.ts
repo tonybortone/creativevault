@@ -243,4 +243,25 @@ describe('mock host process', () => {
     uninstallHost(dir);
     expect(existsSync(manifest)).toBe(false);
   });
+
+  it('with fixed, keeps its library even when the environment names another', async () => {
+    const base = temp();
+    const library = join(base, 'library');
+    const decoy = join(base, 'decoy');
+    const { launcher } = installHost({ dir: join(base, 'NativeMessagingHosts'), library, fixed: true, env: { CREATIVEVAULT_LIBRARY: library } });
+    expect(readFileSync(launcher, 'utf8')).toContain(`export CV_MOCK_LIBRARY='${library}'`);
+
+    const replies = await new Promise<unknown[]>((resolve, reject) => {
+      const child = spawn(launcher, ['chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/'], { env: { ...process.env, CV_MOCK_LIBRARY: decoy, CREATIVEVAULT_LIBRARY: decoy } });
+      const reader = new MessageReader();
+      const out: unknown[] = [];
+      child.stdout.on('data', (c: Buffer) => out.push(...reader.push(c).map((m: { value?: unknown }) => m.value)));
+      child.on('error', reject);
+      child.on('exit', () => resolve(out));
+      child.stdin.end(encodeMessage({ type: 'listSpaces' }));
+    });
+    expect(replies).toHaveLength(1);
+    expect(existsSync(join(library, '.mock', 'log.jsonl'))).toBe(true);
+    expect(existsSync(decoy)).toBe(false);
+  });
 });
