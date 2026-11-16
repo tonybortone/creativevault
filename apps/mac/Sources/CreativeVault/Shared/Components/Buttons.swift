@@ -1,3 +1,4 @@
+import CreativeVaultCore
 import SwiftUI
 
 /// Pill buttons from the Interaction kit.
@@ -69,7 +70,7 @@ private struct PillButtonBody: View {
 
 /// Round icon buttons (more, star, open). Always has an accessibility label.
 struct IconButton: View {
-    let symbol: String
+    let icon: AppIcon
     let label: String
     var size: CGFloat = 32
     var bordered = true
@@ -80,8 +81,7 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: size > 30 ? 14 : 13, weight: .semibold))
+            AppIconImage(icon, size: 16)
                 .foregroundStyle(tint)
                 .frame(width: size, height: size)
                 .background(hovering ? Theme.surfaceControl : (floating || bordered ? Theme.surfacePage : .clear), in: Circle())

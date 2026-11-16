@@ -35,12 +35,12 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    var symbol: String {
+    var icon: AppIcon {
         switch self {
-        case .general: "gearshape"
-        case .storage: "folder"
-        case .capture: "scope"
-        case .licence: "checkmark.circle"
+        case .general: .gearSix
+        case .storage: .folderSimple
+        case .capture: .crosshairSimple
+        case .licence: .checkCircle
         }
     }
 }
@@ -270,6 +270,7 @@ final class AppModel {
             siteFilter = launch.site
             selection = Set(launch.selection)
             if let id = launch.open { pendingLinkID = id; heroID = id }
+            expandedSpaces = Set(launch.expand)
         }
         refreshExtensionStatus()
         installChromeHelper()
@@ -1437,6 +1438,15 @@ final class AppModel {
         zip(space.url, to: destination, name: space.name)
     }
 
+    /// A folder of a space as a zip, like Export for a space.
+    func exportFolder(_ folder: SpaceFolder, in space: Space) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(folder.displayName).zip"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        show(Toast(style: .info, message: "Exporting \(folder.displayName)…"))
+        zip(space.url.appendingPathComponent(folder.name, isDirectory: true), to: destination, name: folder.displayName)
+    }
+
     /// The space new imports go to when the page is not a space: the first one.
     /// Spaces are only ever made by the user, so with none yet this asks for one.
     func defaultSpace(askIfNone: Bool = true) -> Space? {
@@ -1725,9 +1735,11 @@ struct LaunchOptions {
     var liveWidth: Int?
     var compare = false
     /// Debug builds only, for checking states: `--search <query>` opens ⌘K with it,
-    /// `--results <query>` opens its results grid.
+    /// `--results <query>` opens its results grid, `--expand <space>,<space>` opens those
+    /// spaces' folders in the sidebar.
     var search: String?
     var results: String?
+    var expand: [String] = []
 
     static var current: LaunchOptions {
         var options = LaunchOptions()
@@ -1751,6 +1763,7 @@ struct LaunchOptions {
         #if DEBUG
         options.search = value("--search")
         options.results = value("--results")
+        options.expand = value("--expand")?.split(separator: ",").map(String.init) ?? []
         #endif
         if let index = args.firstIndex(of: "--window-size"), index + 1 < args.count {
             let parts = args[index + 1].split(separator: "x").compactMap { Double($0) }

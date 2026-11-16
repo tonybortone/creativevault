@@ -121,7 +121,7 @@ struct LibraryPage: View {
                                     proxy.scrollTo(Self.pageTop, anchor: .top)
                                 }
                             } label: {
-                                Label(Formatting.plural(newAbove, "new save"), systemImage: "arrow.up")
+                                AppLabel(Formatting.plural(newAbove, "new save"), icon: .arrowUp)
                             }
                             .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
                             .floatShadow()
@@ -221,8 +221,7 @@ struct LibraryPage: View {
                 Menu {
                     SpaceMenuItems(space: space)
                 } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 14, weight: .semibold))
+                    AppIconImage(.dotsThree, size: 16)
                         .foregroundStyle(Theme.textPrimary)
                         .frame(width: 32, height: 32)
                         .background(Theme.surfacePage, in: Circle())
@@ -282,7 +281,7 @@ struct KindsFilterBar: View {
                 .accessibilityValue(Formatting.saves(counts[filter] ?? 0))
             }
             if let site = model.siteFilter {
-                Pill(title: site, isSelected: true, trailingSymbol: "xmark") { model.closePile() }
+                Pill(title: site, isSelected: true, trailingIcon: .x) { model.closePile() }
                     .help("Show every website again")
                     .accessibilityLabel("\(site), filter")
                     .accessibilityHint("Removes the filter and goes back to Stack")
@@ -455,7 +454,8 @@ struct CardPressStyle: ButtonStyle {
     }
 }
 
-/// Folder actions, on a folder row in the sidebar and on its pocket card.
+/// Folder actions, on a folder row in the sidebar (right click and its … button) and on its
+/// pocket card.
 struct FolderMenuItems: View {
     @Environment(AppModel.self) private var model
     let space: Space
@@ -463,9 +463,10 @@ struct FolderMenuItems: View {
 
     var body: some View {
         Button("Rename") { model.sidebarRename = .folder(space: space.folder, name: folder.name) }
+        Button("Export\u{2026}") { model.exportFolder(folder, in: space) }
         Button("Show in Finder") { model.showInFinder(folder, in: space) }
         Divider()
-        Button("Move Folder to Trash\u{2026}", role: .destructive) { model.requestTrashFolder(folder, in: space) }
+        Button("Move to Trash\u{2026}", role: .destructive) { model.requestTrashFolder(folder, in: space) }
     }
 }
 
@@ -490,9 +491,9 @@ private struct NoMatchesView: View {
                     .buttonStyle(PillButtonStyle(kind: .secondary))
             } else if filter == .all {
                 HStack(spacing: 12) {
-                    Button { model.startCapture() } label: { Label("Open \(model.browserName)", systemImage: "arrow.up.right.square") }
+                    Button { model.startCapture() } label: { AppLabel("Open \(model.browserName)", icon: .arrowSquareOut) }
                         .buttonStyle(PillButtonStyle(kind: .primary))
-                    Button { model.importWithPanel() } label: { Label("Import files", systemImage: "square.and.arrow.down") }
+                    Button { model.importWithPanel() } label: { AppLabel("Import files", icon: .downloadSimple) }
                         .buttonStyle(PillButtonStyle(kind: .secondary))
                 }
                 .padding(.top, 4)

@@ -2,7 +2,8 @@ import CreativeVaultCore
 import SwiftUI
 
 /// Kind colours from the Library kit: Section blue, Animation purple, Image green,
-/// Icon orange, Font indigo, Colour pink, Link teal, Post yellow.
+/// Icon orange, Font indigo, Colour pink, Link teal, Post yellow. Prompt, Code and Board reuse
+/// Post's, Section's and Image's tones.
 extension SaveKind {
     var tones: AccentTones {
         switch self {
@@ -15,23 +16,30 @@ extension SaveKind {
         case .link: .teal
         case .post: .yellow
         case .video: .red
+        // No new accent: Post's yellow, Section's blue and Image's green. The icon tells them apart.
+        case .prompt: .yellow
+        case .code: .blue
+        case .board: .green
         case .unknown: .neutral
         }
     }
 
-    var symbol: String {
+    var icon: AppIcon {
         switch self {
-        case .section: "rectangle.split.2x1"
-        case .page: "doc.richtext"
-        case .motion: "play"
-        case .image: "photo"
-        case .icon: "square.on.circle"
-        case .font: "textformat"
-        case .colours: "drop"
-        case .link: "link"
-        case .post: "text.bubble"
-        case .video: "video"
-        case .unknown: "square"
+        case .section: .layout
+        case .page: .fileText
+        case .motion: .play
+        case .image: .image
+        case .icon: .shapes
+        case .font: .textAa
+        case .colours: .drop
+        case .link: .link
+        case .post: .chatText
+        case .video: .videoCamera
+        case .prompt: .note
+        case .code: .code
+        case .board: .squaresFour
+        case .unknown: .square
         }
     }
 }

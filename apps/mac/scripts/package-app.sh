@@ -1,5 +1,6 @@
 #!/bin/sh
-# Wraps a SwiftPM bin folder in an unsigned CreativeVault.app, with the Chrome host and the app icon inside.
+# Wraps a SwiftPM bin folder in an unsigned CreativeVault.app, with the Chrome host, the app icon
+# and the third party notices inside.
 #
 #   scripts/package-app.sh <bin folder> <path/to/CreativeVault.app>
 #
@@ -43,6 +44,9 @@ else
     echo "warning: no Icon/Assets.car yet, so macOS 26 may show AppIcon.icns inside a grey tile (scripts/compile-icon.sh)" >&2
 fi
 cp "$ICON_DIR/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+
+# Third party notices: the MIT licence of Phosphor Icons, whose path data the app draws.
+cp "$SCRIPT_DIR/../ThirdParty/phosphor/LICENSE" "$APP/Contents/Resources/Phosphor-LICENSE.txt"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

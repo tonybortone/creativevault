@@ -90,14 +90,16 @@ Sources/
     Services/                 LibraryStore, FolderWatcher (FSEvents), SearchIndex, CopyForAI,
                               Exporters (CSS, Tailwind, JSON tokens, Figma, .ase, fonts CSS), Licence, FolderNames, ULID
     NativeMessaging/          MessageFraming, NativeHost, HostManifest
+    Icons/                    AppIcon: the app's icons, Phosphor path data (scripts/make-app-icons.py)
   CreativeVaultHost/          main.swift of creativevault-host
   CreativeVault/              the SwiftUI app, one folder per feature
     App/  Library/  Spaces/  SaveDetail/  Search/  Content/  Websites/  Settings/  Setup/  Licence/
     Shared/DesignSystem/      Theme (tokens), Tokens (type, radius, shadow, motion), kind and space colours
     Shared/Components/        buttons, pills, banners, settings rows, previews, toolbar
+ThirdParty/phosphor/          Phosphor Icons' MIT licence (the icons the app draws in its own views)
 Tests/CreativeVaultCoreTests/ swift-testing suites
   Fixtures/SampleLibrary/     tests only: a real library folder with 5 spaces, 13 saves, a subfolder, code, colours, fonts and a motion video
-scripts/                      make-app.sh, install-host.sh, compile-icon.sh, icon-source-hash.sh
+scripts/                      make-app.sh, install-host.sh, compile-icon.sh, icon-source-hash.sh, make-app-icons.py
 ```
 
 The library folder follows `docs/spec.md` section 1: `library.json`, `spaces/<space>/space.json`, one folder per save named `<date>-<slug>-<id>` with `save.json` written last in a staging folder and moved into place in one step. Staging happens on the library's volume but outside the library (the system's temporary items folder), so iCloud never uploads a half written save; `.creativevault/tmp` is only a fallback, and `prepare()` removes staging folders there that are older than a day. A folder inside a space that has no `save.json` is a folder of that space (`spaces/inspiration/heroes/`), unless its name is a save folder name or it holds `.save.json.icloud`: then it is a save still arriving from iCloud, shown as a Downloading card while the app asks iCloud for it. Symbolic links to folders are ignored, and a file path in `save.json` that leads outside its save folder, directly or through a link, is treated as missing. Imports copy the file (up to 500 MB) and keep only its name (`file:<name>`, domain "This Mac"). Deleting moves to the macOS Trash. The app rereads the folder when FSEvents reports a change, so Finder, the host and iCloud changes appear live; the code of a save is read again for search only when its files changed, and never while iCloud has not downloaded them.

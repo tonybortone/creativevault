@@ -22,13 +22,43 @@ public enum CopyForAI {
         public var hasScreenshot: Bool
         /// The save has its original image (an image save), attached in place of a screenshot.
         public var hasImage: Bool
+        /// The whole text of a prompt or a code save (`LibraryStore.readSaveText`).
+        public var text: String?
+        /// How many pictures a prompt made.
+        public var results: Int
+        /// A board's captions, in picture order, empty strings for pictures without one.
+        public var captions: [String]
+        /// The picture that goes on the clipboard with the text.
+        public var attachment: Attachment
 
-        public init(save: Save, html: String? = nil, css: String? = nil, hasScreenshot: Bool = false, hasImage: Bool = false) {
+        /// What goes on the clipboard next to the text. One item, since chats read only the
+        /// first.
+        public enum Attachment: Sendable, Hashable {
+            case none, screenshot, image
+            /// Several pictures on one numbered sheet (`ContactSheet`).
+            case contactSheet
+        }
+
+        public init(
+            save: Save,
+            html: String? = nil,
+            css: String? = nil,
+            hasScreenshot: Bool = false,
+            hasImage: Bool = false,
+            text: String? = nil,
+            results: Int = 0,
+            captions: [String] = [],
+            attachment: Attachment? = nil
+        ) {
             self.save = save
             self.html = html
             self.css = css
             self.hasScreenshot = hasScreenshot
             self.hasImage = hasImage
+            self.text = text
+            self.results = results
+            self.captions = captions
+            self.attachment = attachment ?? (hasImage ? .image : hasScreenshot ? .screenshot : .none)
         }
     }
 

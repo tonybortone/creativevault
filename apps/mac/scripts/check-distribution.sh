@@ -3,7 +3,8 @@
 #   - neither the app nor the Chrome host is an owner build (CREATIVEVAULT_OWNER), and
 #   - both are universal (arm64 and x86_64), since the app supports every Mac on macOS 14, and
 #   - it carries the app icon: Info.plist names AppIcon, AppIcon.icns is whole, and Assets.car holds
-#     the AppIcon icon stack and the images for macOS 14 and 15.
+#     the AppIcon icon stack and the images for macOS 14 and 15, and
+#   - it carries Phosphor Icons' MIT notice (Resources/Phosphor-LICENSE.txt).
 #
 #   scripts/check-distribution.sh <path/to/CreativeVault.app>
 #   ALLOW_SINGLE_ARCH=1 scripts/check-distribution.sh <app>    local builds only
@@ -108,6 +109,13 @@ if [ "${ALLOW_SINGLE_ARCH:-0}" != "1" ]; then
 fi
 
 check_icon
+
+# The app draws Phosphor Icons, whose MIT licence asks for its notice in every copy.
+NOTICE="$APP/Contents/Resources/Phosphor-LICENSE.txt"
+if [ ! -f "$NOTICE" ] || ! grep -q "MIT License" "$NOTICE" || ! grep -q "Phosphor Icons" "$NOTICE"; then
+    echo "error: $APP lacks Phosphor Icons' MIT notice (Resources/Phosphor-LICENSE.txt). Build it with scripts/make-app.sh." >&2
+    STATUS=1
+fi
 
 if [ "$STATUS" -eq 0 ]; then echo "$APP is fit to distribute"; fi
 exit "$STATUS"
