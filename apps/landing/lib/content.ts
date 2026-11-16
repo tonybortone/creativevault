@@ -28,6 +28,8 @@ export type SlotId =
 export type Slot = {
   id: SlotId;
   what: string;
+  /** A few words for the dev placeholder, where `what` would not fit (a small stage). */
+  short?: string;
   status: Clearance;
   /** True when the page reads right without it. A production build fails on a slot that is not cleared and not optional. */
   optional: boolean;
@@ -97,6 +99,7 @@ export const SLOTS: Record<SlotId, Slot> = {
   "capture.pending": {
     id: "capture.pending",
     what: "the real captures of the app and the extension (work item L3)",
+    short: "the real capture (L3)",
     status: "pending-decision",
     optional: true,
     fallback: "the stage keeps its height and shows nothing",

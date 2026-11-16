@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, useReducedMotion } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { ContentSlot } from "@/components/ui/content-slot";
@@ -12,6 +12,7 @@ import { cn } from "@/lib/cn";
 import { isCleared } from "@/lib/content";
 import { KIND_ROWS, type KindRow } from "@/lib/kinds";
 import { duration } from "@/lib/motion";
+import { useReducedMotionLive } from "@/lib/use-reduced-motion";
 
 /**
  * What you can save, as marked.dev's "Browse by what moves": the kinds on the left, one large real preview on the
@@ -64,7 +65,7 @@ function Media({ row }: { row: KindRow }) {
 export function KindTabs() {
   const [selected, setSelected] = useState(0);
   const wide = useWide();
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionLive();
   const list = useRef<HTMLDivElement>(null);
   const base = useId();
   const row = ROWS[selected];

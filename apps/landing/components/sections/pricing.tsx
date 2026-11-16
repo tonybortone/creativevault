@@ -1,6 +1,6 @@
 "use client";
 
-import { useInView, useReducedMotion } from "motion/react";
+import { useInView } from "motion/react";
 import * as m from "motion/react-m";
 import { CircleCheck } from "lucide-react";
 import { useRef } from "react";
@@ -9,6 +9,7 @@ import { ChromeCta, DownloadCta } from "@/components/ui/cta";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
 import { duration, ease, reducedFade, springs } from "@/lib/motion";
+import { useReducedMotionLive } from "@/lib/use-reduced-motion";
 
 const INCLUDED = ["Free for your first 20 saves", "Use it on up to 3 Macs", "Every 1.x update included", "No subscription"];
 
@@ -22,7 +23,8 @@ const INCLUDED = ["Free for your first 20 saves", "Use it on up to 3 Macs", "Eve
 export function Pricing() {
   const card = useRef<HTMLDivElement>(null);
   const inView = useInView(card, { once: true, amount: 0.3 });
-  const reduce = useReducedMotion();
+  // Read live, so hydration matches the server; MotionConfig reducedMotion="user" makes every move instant.
+  const reduce = useReducedMotionLive();
 
   return (
     <Section id="pricing" labelledBy="pricing-title">

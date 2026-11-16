@@ -12,11 +12,11 @@ export function ContentSlot({ id, children }: { id: SlotId; children?: ReactNode
   const message =
     slot.status === "needs-permission"
       ? `Placeholder: needs written permission${slot.who ? ` from ${slot.who}` : ""} for ${slot.what}`
-      : `Placeholder: waiting for the founder on ${slot.what}`;
+      : `Placeholder: ${slot.short ?? `waiting for the founder on ${slot.what}`}`;
   return (
     <span
       aria-hidden="true"
-      className="absolute inset-3 flex items-center justify-center rounded-[12px] border border-dashed border-line-strong p-3 text-center type-caption text-fg-3"
+      className="absolute inset-3 flex items-center justify-center overflow-hidden rounded-[12px] border border-dashed border-line-strong p-2 text-center type-caption text-fg-3"
     >
       {message}
     </span>
