@@ -241,16 +241,18 @@ struct SaveCard: View {
 
     private var card: some View {
         let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        let top = UnevenRoundedRectangle(topLeadingRadius: Self.radius, topTrailingRadius: Self.radius, style: .continuous)
+        // Only the picture is clipped, to the card's top corners, and the hero sits outside
+        // any clip of the card, so the open and close flight is never cut off by it.
         return VStack(alignment: .leading, spacing: 0) {
             SaveArtboard(item: item, playing: active && !reduceMotion)
                 .aspectRatio(16.0 / 10.0, contentMode: .fit)
-                .clipped()
+                .clipShape(top)
                 .heroGeometry(item.id, isSource: model.openSaveID != item.id)
                 .overlay(alignment: .topTrailing) { hoverActions }
             SaveCardMeta(item: item, reason: reason)
         }
-        .background(Theme.surfaceCard)
-        .clipShape(shape)
+        .background(Theme.surfaceCard, in: shape)
         .overlay(
             shape.strokeBorder(selected ? Theme.lineFocus : (active ? Theme.lineStrong : Theme.lineHairline), lineWidth: selected ? 2 : 1)
         )

@@ -221,7 +221,7 @@ struct LibraryPage: View {
                 Menu {
                     SpaceMenuItems(space: space)
                 } label: {
-                    AppIconImage(.dotsThree, size: 18)
+                    AppIconImage(.dotsThree, size: 16)
                         .foregroundStyle(Theme.textPrimary)
                         .frame(width: 32, height: 32)
                         .background(Theme.surfacePage, in: Circle())
@@ -454,7 +454,8 @@ struct CardPressStyle: ButtonStyle {
     }
 }
 
-/// Folder actions, on a folder row in the sidebar and on its pocket card.
+/// Folder actions, on a folder row in the sidebar (right click and its … button) and on its
+/// pocket card.
 struct FolderMenuItems: View {
     @Environment(AppModel.self) private var model
     let space: Space
@@ -462,9 +463,10 @@ struct FolderMenuItems: View {
 
     var body: some View {
         Button("Rename") { model.sidebarRename = .folder(space: space.folder, name: folder.name) }
+        Button("Export\u{2026}") { model.exportFolder(folder, in: space) }
         Button("Show in Finder") { model.showInFinder(folder, in: space) }
         Divider()
-        Button("Move Folder to Trash\u{2026}", role: .destructive) { model.requestTrashFolder(folder, in: space) }
+        Button("Move to Trash\u{2026}", role: .destructive) { model.requestTrashFolder(folder, in: space) }
     }
 }
 

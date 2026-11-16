@@ -24,7 +24,6 @@ ICONS = {
     "plus": "regular/plus",
     "gearSix": "regular/gear-six",
     "folderSimple": "regular/folder-simple",
-    "folderSimpleFill": "fill/folder-simple-fill",
     "folderSimplePlus": "regular/folder-simple-plus",
     "folderSimpleDashed": "regular/folder-simple-dashed",
     "caretRight": "regular/caret-right",

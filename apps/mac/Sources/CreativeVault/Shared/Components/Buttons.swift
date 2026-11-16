@@ -81,7 +81,7 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            AppIconImage(icon, size: size > 30 ? 18 : 16)
+            AppIconImage(icon, size: 16)
                 .foregroundStyle(tint)
                 .frame(width: size, height: size)
                 .background(hovering ? Theme.surfaceControl : (floating || bordered ? Theme.surfacePage : .clear), in: Circle())

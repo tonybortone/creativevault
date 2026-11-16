@@ -16,8 +16,16 @@ struct AppIconImage: View {
         AppIconShape(icon: icon)
             .fill(.foreground)
             .frame(width: size, height: size)
+            // A shape has no text baseline, so a baseline aligned row would set the icon on its
+            // bottom edge. This baseline puts the icon's middle on the middle of the capitals
+            // of text about 0.8 times its size, which is how the icons are sized next to text.
+            .alignmentGuide(.firstTextBaseline) { $0.height * Self.baseline }
+            .alignmentGuide(.lastTextBaseline) { $0.height * Self.baseline }
             .accessibilityHidden(true)
     }
+
+    /// The baseline as a share of the icon's height, from the top.
+    static let baseline: CGFloat = 0.78
 }
 
 /// An icon's path, scaled from Phosphor's 256 grid into the middle of its frame.

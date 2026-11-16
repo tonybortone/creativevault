@@ -96,23 +96,53 @@ private struct SidebarCount: View {
                 Text(verbatim: String(count))
                     .textStyle(.micro)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
                     .foregroundStyle(Theme.textTertiary)
                     .contentTransition(.numericText(value: Double(count)))
                     .accessibilityLabel(Formatting.saves(count))
             }
         }
-        .frame(width: SidebarMetrics.countColumn, alignment: .trailing)
+        // At least the column's width, right aligned; a count of 1000 or more widens it.
+        .frame(minWidth: SidebarMetrics.countColumn, alignment: .trailing)
     }
 }
 
-/// A space's folder icon in its own colour, the only coloured icon in the sidebar.
+/// A space's folder icon: the same outline folder as every other icon, in the space's colour,
+/// the only coloured icon in the sidebar.
 struct SpaceFolderIcon: View {
     let colour: SpaceColour
     var size: CGFloat = SidebarMetrics.iconSize
 
     var body: some View {
-        AppIconImage(.folderSimpleFill, size: size)
+        AppIconImage(.folderSimple, size: size)
             .foregroundStyle(colour.tones.solid)
+    }
+}
+
+/// The "…" button a hovered space or folder row shows in place of its count, like the sidebars
+/// of chat apps. It opens the row's own menu (the same as a right click). Not a Tab stop and
+/// hidden from VoiceOver: the row's custom actions reach the same commands.
+struct SidebarMoreButton<Items: View>: View {
+    let label: String
+    @ViewBuilder var items: Items
+
+    var body: some View {
+        Menu {
+            items
+        } label: {
+            AppIconImage(.dotsThree, size: 16)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: SidebarMetrics.countColumn, height: 24, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .focusable(false)
+        .help(label)
+        .accessibilityHidden(true)
     }
 }
 
@@ -225,14 +255,21 @@ private struct SpaceTreeRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: SidebarMetrics.gap) {
+            Group {
                 if model.sidebarRename == .space(space.folder) {
-                    SpaceFolderIcon(colour: space.colour).frame(width: SidebarMetrics.iconColumn)
-                    InlineRenameField(initial: space.name) { model.renameSpace(space, to: $0) }
+                    HStack(spacing: SidebarMetrics.gap) {
+                        SpaceFolderIcon(colour: space.colour).frame(width: SidebarMetrics.iconColumn)
+                        InlineRenameField(initial: space.name) { model.renameSpace(space, to: $0) }
+                    }
+                    .padding(.horizontal, SidebarMetrics.inset)
                 } else {
-                    leading.frame(width: SidebarMetrics.iconColumn)
+                    // One hit area for the whole row: the icon, the name and the count open the
+                    // space, and a double click anywhere on it renames it.
                     Button(action: open) {
                         HStack(spacing: SidebarMetrics.gap) {
+                            SpaceFolderIcon(colour: space.colour)
+                                .frame(width: SidebarMetrics.iconColumn)
+                                .opacity(showsChevron ? 0 : 1)
                             Text(space.name)
                                 .textStyle(.labelRegular)
                                 .foregroundStyle(Theme.textPrimary)
@@ -240,7 +277,10 @@ private struct SpaceTreeRow: View {
                                 .truncationMode(.tail)
                             Spacer(minLength: 4)
                             SidebarCount(count: space.saveCount)
+                                .opacity(hovering ? 0 : 1)
                         }
+                        .padding(.horizontal, SidebarMetrics.inset)
+                        .frame(height: 32)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -257,10 +297,22 @@ private struct SpaceTreeRow: View {
                         if !space.folders.isEmpty {
                             Button(expanded ? "Hide folders" : "Show folders") { toggleExpanded() }
                         }
+                        Button("Rename") { model.sidebarRename = .space(space.folder) }
+                        Button("New Folder") { model.requestNewFolder(in: space) }
+                        Button("Export") { model.exportSpace(space) }
+                        Button("Move to Trash") { model.requestTrashSpace(space) }
+                    }
+                    .overlay(alignment: .leading) {
+                        if showsChevron { chevron.padding(.leading, SidebarMetrics.inset) }
+                    }
+                    .overlay(alignment: .trailing) {
+                        if hovering {
+                            SidebarMoreButton(label: "More for \(space.name)") { SpaceMenuItems(space: space) }
+                                .padding(.trailing, SidebarMetrics.inset)
+                        }
                     }
                 }
             }
-            .padding(.horizontal, SidebarMetrics.inset)
             .frame(height: 32)
             .background { SidebarRowBackground(isSelected: isSelected, hovering: hovering, dropTones: dropTargeted ? space.colour.tones : nil) }
             .onHover { hovering = $0 }
@@ -290,30 +342,24 @@ private struct SpaceTreeRow: View {
         }
     }
 
-    /// The folder icon, or, like Notion, the disclosure chevron in its place while the
-    /// pointer is over a space with folders or while it is open. Both are hidden from
-    /// VoiceOver, which opens folders with the row's Show folders action.
-    @ViewBuilder private var leading: some View {
-        if !space.folders.isEmpty, hovering || expanded {
-            Button { toggleExpanded() } label: {
-                AppIconImage(.caretRight, size: 14)
-                    .foregroundStyle(Theme.textSecondary)
-                    .rotationEffect(.degrees(expanded ? 90 : 0))
-                    .frame(width: SidebarMetrics.iconColumn, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(expanded ? "Hide folders" : "Show folders")
-            .accessibilityHidden(true)
-        } else {
-            Button(action: open) {
-                SpaceFolderIcon(colour: space.colour)
-                    .frame(width: SidebarMetrics.iconColumn, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
+    /// Like Notion, the disclosure chevron takes the folder icon's place while the pointer is
+    /// over a space with folders, or while it is open.
+    private var showsChevron: Bool { !space.folders.isEmpty && (hovering || expanded) }
+
+    /// Not a Tab stop and hidden from VoiceOver, which opens folders with the row's Show
+    /// folders action.
+    private var chevron: some View {
+        Button { toggleExpanded() } label: {
+            AppIconImage(.caretRight, size: 14)
+                .foregroundStyle(Theme.textSecondary)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
+                .frame(width: SidebarMetrics.iconColumn, height: 24)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .help(expanded ? "Hide folders" : "Show folders")
+        .accessibilityHidden(true)
     }
 
     private func open() {
@@ -421,6 +467,7 @@ private struct FolderTreeRow: View {
                         Text(folder.displayName).textStyle(.labelRegular).foregroundStyle(Theme.textPrimary).lineLimit(1)
                         Spacer(minLength: 4)
                         SidebarCount(count: folder.saveCount)
+                            .opacity(hovering ? 0 : 1)
                     }
                     // Indented under its space's name on the left only; the count sits in the
                     // same column as every other row's.
@@ -438,6 +485,17 @@ private struct FolderTreeRow: View {
                     return .handled
                 }
                 .accessibilityLabel("\(folder.displayName), folder in \(space.name), \(Formatting.saves(folder.saveCount))")
+                .accessibilityActions {
+                    Button("Rename") { model.sidebarRename = .folder(space: space.folder, name: folder.name) }
+                    Button("Export") { model.exportFolder(folder, in: space) }
+                    Button("Move to Trash") { model.requestTrashFolder(folder, in: space) }
+                }
+                .overlay(alignment: .trailing) {
+                    if hovering {
+                        SidebarMoreButton(label: "More for \(folder.displayName)") { FolderMenuItems(space: space, folder: folder) }
+                            .padding(.trailing, SidebarMetrics.inset)
+                    }
+                }
             }
         }
         .onHover { hovering = $0 }
@@ -454,13 +512,13 @@ private struct FolderTreeRow: View {
     }
 }
 
-/// Space actions, shared by the sidebar context menu and the … button on a space page.
+/// Space actions, shared by the sidebar's right click and … menus and the … button on a space
+/// page: Rename, Colour, New Folder, Export first, then the rest.
 struct SpaceMenuItems: View {
     @Environment(AppModel.self) private var model
     let space: Space
 
     var body: some View {
-        Button("New Folder\u{2026}") { model.requestNewFolder(in: space) }
         Button("Rename") { model.sidebarRename = .space(space.folder) }
         Menu("Colour") {
             ForEach(SpaceColour.allCases, id: \.self) { colour in
@@ -471,13 +529,14 @@ struct SpaceMenuItems: View {
                 }
             }
         }
-        Button(space.info.pinned ? "Unpin" : "Pin") { model.togglePin(space) }
-        Divider()
-        Button("Import Files\u{2026}") { model.importWithPanel(into: space) }
-        Button("Show in Finder") { model.showInFinder(space) }
+        Button("New Folder\u{2026}") { model.requestNewFolder(in: space) }
         Button("Export\u{2026}") { model.exportSpace(space) }
         Divider()
-        Button("Move Space to Trash\u{2026}", role: .destructive) { model.requestTrashSpace(space) }
+        Button(space.info.pinned ? "Unpin" : "Pin") { model.togglePin(space) }
+        Button("Import Files\u{2026}") { model.importWithPanel(into: space) }
+        Button("Show in Finder") { model.showInFinder(space) }
+        Divider()
+        Button("Move to Trash\u{2026}", role: .destructive) { model.requestTrashSpace(space) }
     }
 }
 

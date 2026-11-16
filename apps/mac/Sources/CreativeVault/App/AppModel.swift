@@ -1438,6 +1438,15 @@ final class AppModel {
         zip(space.url, to: destination, name: space.name)
     }
 
+    /// A folder of a space as a zip, like Export for a space.
+    func exportFolder(_ folder: SpaceFolder, in space: Space) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(folder.displayName).zip"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        show(Toast(style: .info, message: "Exporting \(folder.displayName)…"))
+        zip(space.url.appendingPathComponent(folder.name, isDirectory: true), to: destination, name: folder.displayName)
+    }
+
     /// The space new imports go to when the page is not a space: the first one.
     /// Spaces are only ever made by the user, so with none yet this asks for one.
     func defaultSpace(askIfNone: Bool = true) -> Space? {

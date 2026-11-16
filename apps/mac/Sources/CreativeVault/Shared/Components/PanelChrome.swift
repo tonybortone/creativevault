@@ -201,7 +201,7 @@ struct SortMenu: View {
         Menu {
             SortMenuItems(filter: filter)
         } label: {
-            AppIconImage(.arrowsDownUp, size: 18)
+            AppIconImage(.arrowsDownUp, size: 16)
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: 32, height: 32)
                 .background(hovering ? Theme.surfaceControl : Theme.surfacePage, in: Circle())
