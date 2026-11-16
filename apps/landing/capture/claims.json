@@ -1,0 +1,30 @@
+{
+  "grid": ["hero", "palette", "start", "fonts", "contact", "steps"],
+  "phone": ["palette", "fonts", "contact", "steps"],
+  "steps": [
+    {
+      "kind": "colour",
+      "candidates": [
+        { "query": "#FE4A34", "target": "palette" },
+        { "query": "#F6F1E6", "target": "palette" },
+        { "query": "#0E0E0E", "target": "palette" }
+      ]
+    },
+    {
+      "kind": "font",
+      "candidates": [
+        { "query": "Anton", "target": "fonts" },
+        { "query": "Instrument", "target": "fonts" },
+        { "query": "Geist Mono", "target": "fonts" }
+      ]
+    },
+    {
+      "kind": "text",
+      "candidates": [
+        { "query": "no surprises", "target": "steps" },
+        { "query": "live estimate", "target": "contact" },
+        { "query": "go on air", "target": "contact" }
+      ]
+    }
+  ]
+}

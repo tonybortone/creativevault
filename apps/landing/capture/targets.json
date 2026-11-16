@@ -1,0 +1,16 @@
+{
+  "about": "What the capture saves with the real extension, oldest first, so the newest (the hero) leads the All saves grid. mode: section, motion, image or icon (picked), fonts or colours (the Fonts and colours panel), link (the popup's Save link). follow: a link on the page to open first, as a person would click it. title and folder: what prepare gives each save with the app's own Rename and Move to. Selectors were checked on the live pages on 16 Nov 2026.",
+  "targets": [
+    { "id": "post", "url": "https://dribbble.com/shots/popular", "follow": "/shots/\\d+", "mode": "link", "space": "Inspiration", "title": "Dribbble shot" },
+    { "id": "link", "url": "https://designcheer.com/", "mode": "link", "space": "Inspiration", "title": "DesignCheer link" },
+    { "id": "contact", "url": "https://designcheer.com/", "mode": "section", "selector": "section#contact", "space": "Inspiration", "title": "DesignCheer contact", "folder": "heroes" },
+    { "id": "steps", "url": "https://designcheer.com/", "mode": "section", "selector": "section#process", "space": "Inspiration", "title": "How it works steps", "folder": "heroes" },
+    { "id": "spark", "url": "https://designcheer.com/", "mode": "icon", "selector": "section[class*=ticker] img[src*=spark]", "space": "Inspiration", "title": "Spark icon" },
+    { "id": "photo", "url": "https://designcheer.com/", "mode": "image", "selector": "section#top [class*=__tv] img", "space": "Inspiration", "title": "Old TV photo" },
+    { "id": "fonts", "url": "https://designcheer.com/", "mode": "fonts", "space": "Type studies", "title": "DesignCheer fonts" },
+    { "id": "palette", "url": "https://designcheer.com/", "mode": "colours", "space": "Brand, DesignCheer", "title": "DesignCheer palette" },
+    { "id": "start", "url": "https://designcheer.com/", "mode": "motion", "selector": "section#studio a[class*=startButton]", "space": "Motion", "title": "Start button" },
+    { "id": "hero", "url": "https://designcheer.com/", "mode": "section", "selector": "section#top", "space": "Inspiration", "title": "DesignCheer hero", "folder": "heroes" }
+  ],
+  "crops": {}
+}

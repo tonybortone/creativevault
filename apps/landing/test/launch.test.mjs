@@ -22,24 +22,23 @@ test("Download and Add to Chrome point to real pages in a production build", { s
 
 /** The real captures and their budgets in kB (specs/landing-bento.md 6.1). Each picture also has a WebP twin. */
 const KB = 1024;
-const TARGETS = ["hero", "palette", "ticker", "fonts", "contact", "steps"];
+const TARGETS = ["hero", "palette", "start", "fonts", "contact", "steps"];
 const ASSETS = [
   ["images/real/hero-library.avif", 110],
   ["images/real/hero-library-1x.avif", 45],
   ...TARGETS.map((t) => [`images/real/thumb-${t}.avif`, 10]),
   ...TARGETS.map((t) => [`images/real/thumb-${t}-tiny.webp`, 1]),
-  ...["hero", "ticker", "spark"].map((t) => [`images/real/receipt-${t}.avif`, 4]),
+  ...["hero", "start", "spark"].map((t) => [`images/real/receipt-${t}.avif`, 4]),
   ["images/real/receipt-fonts-aa.avif", 3],
   ["images/real/sticker-section.avif", 4],
   ["images/real/sticker-animation.avif", 4],
   ["images/real/folder-pocket.avif", 15],
-  ...["animation", "colours", "fonts", "images", "links"].map((k) => [`images/real/kind-${k}.avif`, 80]),
+  ...["animation", "colours", "fonts", "images", "links", "posts"].map((k) => [`images/real/kind-${k}.avif`, 80]),
   // The 720 x 450 stills phones get through srcset (Picture with hasHalf in kind-tabs.tsx).
-  ...["animation", "colours", "fonts", "images", "links"].map((k) => [`images/real/kind-${k}-1x.avif`, 25]),
+  ...["animation", "colours", "fonts", "images", "links", "posts"].map((k) => [`images/real/kind-${k}-1x.avif`, 25]),
   ["media/kind-section.mp4", 1200],
   ["media/kind-section.webm", 900],
   ["media/kind-section-poster.webp", 90],
-  ["images/fav/designcheer.webp", 2],
 ];
 
 test("the real capture exists and every captured file is within its budget", { skip }, () => {
