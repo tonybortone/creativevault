@@ -175,6 +175,164 @@ struct VerifierAndConfigTests {
     }
 }
 
+/// The error a call threw, or nil when it succeeded. (Closures are not inferred as typed throws in
+/// the Swift 5 language mode, so the closure throws any Error and the cast checks the type.)
+func polarError<T>(_ body: () async throws -> T) async -> PolarError? {
+    do {
+        _ = try await body()
+        return nil
+    } catch let error as PolarError {
+        return error
+    } catch {
+        Issue.record("Expected a PolarError, got \(error)")
+        return nil
+    }
+}
+
+@Suite("Polar client")
+struct PolarClientTests {
+    static let key = "CV-TEST-KEY-0001"
+    static let machine = String(repeating: "a", count: 64)
+
+    func client(_ config: PolarConfig = .test, _ handler: @escaping StubURLProtocol.Handler) -> (PolarClient, StubLog) {
+        let (session, log) = StubURLProtocol.session(handler)
+        return (PolarClient(config: config, session: session), log)
+    }
+
+    /// Headers a request must never carry. The stub's own session header is not one of them.
+    func expectNoCredentials(_ request: URLRequest) {
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(request.value(forHTTPHeaderField: "Polar-Version") == nil)
+        #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
+    }
+
+    @Test("activate posts exactly the key, organization, label, the Mac's code and the app version")
+    func activateRequest() async throws {
+        let (client, log) = client { _ in Stub.activated() }
+        let activation = try await client.activate(key: Self.key, label: "Studio Mac", machine: Self.machine, appVersion: "1.0.0")
+        #expect(activation == PolarActivation(activationID: "00000000-0000-4000-8000-0000000000b1", licenceKeyID: "00000000-0000-4000-8000-0000000000c1", limitActivations: 3))
+        let request = try #require(log.requests.first)
+        #expect(log.requests.count == 1)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.absoluteString == "https://api.polar.sh/v1/customer-portal/license-keys/activate")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
+        #expect(request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("CreativeVault/") == true)
+        #expect(request.value(forHTTPHeaderField: "User-Agent")?.hasSuffix(" (Mac)") == true)
+        expectNoCredentials(request)
+        let body = try #require(log.bodies.first)
+        #expect(Set(body.keys) == ["key", "organization_id", "label", "conditions", "meta"])
+        #expect(body["key"] as? String == Self.key)
+        #expect(body["organization_id"] as? String == PolarConfig.test.organizationID)
+        #expect(body["label"] as? String == "Studio Mac")
+        #expect(body["conditions"] as? [String: String] == ["mac": Self.machine])
+        #expect(body["meta"] as? [String: String] == ["app_version": "1.0.0"])
+    }
+
+    @Test("a sandbox config talks to the sandbox server")
+    func sandbox() async throws {
+        var config = PolarConfig.test
+        config.environment = .sandbox
+        let (client, log) = client(config) { _ in Stub.validated() }
+        _ = try await client.validate(key: Self.key, activationID: nil, machine: nil)
+        #expect(log.requests.first?.url?.absoluteString == "https://sandbox-api.polar.sh/v1/customer-portal/license-keys/validate")
+    }
+
+    @Test("validate sends the activation and the same conditions, or leaves both out; deactivate takes a 204")
+    func validateAndDeactivate() async throws {
+        let id = ActivationRecord.testActivationID
+        let (client, log) = client { request in
+            switch request.url?.lastPathComponent {
+            case "validate":
+                let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+                return Stub.validated(activationID: body?["activation_id"] as? String)
+            default:
+                return Stub.deactivated()
+            }
+        }
+        let validation = try await client.validate(key: Self.key, activationID: id, machine: Self.machine)
+        #expect(validation == PolarValidation(licenceKeyID: "00000000-0000-4000-8000-0000000000c1", activationID: id, status: "granted"))
+        let keyOnly = try await client.validate(key: Self.key, activationID: nil, machine: nil)
+        #expect(keyOnly.activationID == nil)
+        try await client.deactivate(key: Self.key, activationID: id)
+
+        let bodies = log.bodies
+        #expect(log.actions == ["validate", "validate", "deactivate"])
+        #expect(Set(bodies[0].keys) == ["key", "organization_id", "activation_id", "conditions"])
+        #expect(bodies[0]["activation_id"] as? String == id)
+        #expect(bodies[0]["conditions"] as? [String: String] == ["mac": Self.machine])
+        #expect(Set(bodies[1].keys) == ["key", "organization_id"])
+        #expect(Set(bodies[2].keys) == ["key", "organization_id", "activation_id"])
+        #expect(bodies[2]["activation_id"] as? String == id)
+        log.requests.forEach(expectNoCredentials)
+    }
+
+    /// One answer, one call, one mapped error.
+    func mapped(_ reply: (HTTPURLResponse, Data), call: String = "activate") async -> PolarError? {
+        let (client, _) = client { _ in reply }
+        switch call {
+        case "validate": return await polarError { try await client.validate(key: Self.key, activationID: ActivationRecord.testActivationID, machine: Self.machine) }
+        case "deactivate": return await polarError { try await client.deactivate(key: Self.key, activationID: ActivationRecord.testActivationID) }
+        default: return await polarError { try await client.activate(key: Self.key, label: "Test Mac", machine: Self.machine, appVersion: "1.0.0") }
+        }
+    }
+
+    @Test("every Polar answer maps to its error")
+    func errorMapping() async {
+        // Activate, 403.
+        #expect(await mapped(Stub.notPermitted("License key is no longer active. This license key can not be activated.")) == .keyNotActive)
+        #expect(await mapped(Stub.notPermitted("License key has expired.")) == .keyExpired)
+        #expect(await mapped(Stub.notPermitted("This license key does not support activations. Use the /validate endpoint instead to check license validity.")) == .activationsNotSupported)
+        #expect(await mapped(Stub.notPermitted("License key activation limit already reached")) == .activationLimitReached)
+        #expect(await mapped(Stub.notPermitted("Not permitted")) == .notPermitted("Not permitted"))
+        #expect(await mapped(Stub.response(403)) == .notPermitted(nil))
+        // Validate, 404.
+        #expect(await mapped(Stub.notFound("License key is no longer active."), call: "validate") == .keyNotActive)
+        #expect(await mapped(Stub.notFound("License key has expired."), call: "validate") == .keyExpired)
+        #expect(await mapped(Stub.notFound("License key does not match required conditions"), call: "validate") == .conditionsMismatch)
+        #expect(await mapped(Stub.notFound(), call: "validate") == .notFound("Not found"))
+        #expect(await mapped(Stub.notFound("License key does not match given benefit."), call: "validate") == .notFound("License key does not match given benefit."))
+        // A 404 that is not Polar's (a proxy, a captive portal) is never a definite answer.
+        #expect(await mapped(Stub.text(404, "<html><body>Not Found</body></html>"), call: "validate") == .server(404))
+        #expect(await mapped(Stub.response(404, json: ["detail": "Not found"]), call: "validate") == .server(404))
+        #expect(await mapped(Stub.notFound(), call: "deactivate") == .notFound("Not found"))
+        // Everything else.
+        #expect(await mapped(Stub.polarError(422, "RequestValidationError", "invalid")) == .invalidRequest)
+        #expect(await mapped(Stub.response(429, headers: ["Retry-After": "30"])) == .rateLimited(retryAfter: 30))
+        #expect(await mapped(Stub.response(429)) == .rateLimited(retryAfter: nil))
+        #expect(await mapped(Stub.response(500)) == .server(500))
+        #expect(await mapped(Stub.text(502, "Bad gateway"), call: "validate") == .server(502))
+        #expect(await mapped(Stub.response(200, json: ["label": "Test Mac"])) == .unreadableResponse)
+        #expect(await mapped(Stub.text(200, "<html>Sign in to the Wi-Fi</html>"), call: "validate") == .unreadableResponse)
+        #expect(await mapped(Stub.validated(activationID: "00000000-0000-4000-8000-0000000000ff"), call: "validate") == .unreadableResponse)
+        #expect(await mapped(Stub.validated(), call: "validate") == .unreadableResponse)
+    }
+
+    @Test("a connection that fails is offline", arguments: [URLError.Code.notConnectedToInternet, .timedOut, .secureConnectionFailed, .cannotFindHost])
+    func offline(code: URLError.Code) async {
+        let (client, _) = client { _ in throw URLError(code) }
+        #expect(await polarError { try await client.validate(key: Self.key, activationID: nil, machine: nil) } == .offline)
+    }
+
+    @Test("with no Polar settings nothing is sent")
+    func unavailable() async {
+        let service = UnavailableLicenceService()
+        #expect(await polarError { try await service.activate(key: Self.key, label: "Mac", machine: Self.machine, appVersion: "1.0.0") } == .unavailable)
+        #expect(await polarError { try await service.validate(key: Self.key, activationID: nil, machine: nil) } == .unavailable)
+        #expect(await polarError { try await service.deactivate(key: Self.key, activationID: ActivationRecord.testActivationID) } == .unavailable)
+    }
+
+    @Test("a pasted key loses its line breaks, spaces and quotes; too short or too long is refused")
+    func cleanKey() {
+        #expect(LicenceKey.clean("  \"CV-1234-ABCD-EF56\"\n") == "CV-1234-ABCD-EF56")
+        #expect(LicenceKey.clean("\u{201C}CV-1234-\nABCD-EF56\u{201D}") == "CV-1234-ABCD-EF56")
+        #expect(LicenceKey.clean("short") == nil)
+        #expect(LicenceKey.clean("        ") == nil)
+        #expect(LicenceKey.clean(String(repeating: "K", count: 201)) == nil)
+        #expect(LicenceKey.clean(String(repeating: "K", count: 200))?.count == 200)
+    }
+}
+
 @Suite("Records")
 struct LicenceRecordTests {
     static let installID = "0F8FAD5B-D9CB-469F-A165-70867728950E"
