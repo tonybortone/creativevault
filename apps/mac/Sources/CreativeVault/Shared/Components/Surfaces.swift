@@ -203,36 +203,76 @@ struct FolderGlyph: View {
     private var tilt: Double { reduceMotion ? 0 : (isTargeted ? 34 : isOpen ? 22 : 0) }
 }
 
-/// The CreativeVault app icon, drawn in code: stacked cards on a gradient tile.
-/// `mono` is the black and white version used in the setup flow.
+/// The CreativeVault app icon, "Kept card": a save with a second save behind it and a
+/// bookmark in its top edge. Same drawing as apps/mac/Icon/AppIcon.icon, from the tile
+/// fractions in AppIconGeometry. Light: white tile, black glyph. Dark: black tile, white glyph.
+/// The hairline is the artwork's (black 10 percent, white 18 percent). The shadow is the app's
+/// float shadow: the artwork's drop shadow belongs to the Dock image, not to a page.
 struct AppIconView: View {
     var size: CGFloat = 80
-    var mono = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
-                .fill(mono ? AnyShapeStyle(Theme.surfaceInverse) : AnyShapeStyle(LinearGradient(colors: [Theme.accentBlueSolid, Theme.accentIndigoSolid], startPoint: .topLeading, endPoint: .bottomTrailing)))
-            if mono {
-                RoundedRectangle(cornerRadius: size * 0.09, style: .continuous)
-                    .fill(Theme.textOnInverse)
-                    .frame(width: size * 0.42, height: size * 0.52)
-            } else {
-                RoundedRectangle(cornerRadius: size * 0.08, style: .continuous)
-                    .fill(Theme.textOnInverse.opacity(0.55))
-                    .frame(width: size * 0.44, height: size * 0.56)
-                    .rotationEffect(.degrees(-8))
-                    .offset(x: -size * 0.04, y: size * 0.01)
-                RoundedRectangle(cornerRadius: size * 0.08, style: .continuous)
-                    .fill(Theme.markWhite)
-                    .frame(width: size * 0.42, height: size * 0.54)
-                    .offset(x: size * 0.02)
-                    .shadow(color: Shadows.floatColor, radius: 3, y: 2)
-            }
+        let g = AppIconGeometry.self
+        let tile = RoundedRectangle(cornerRadius: size * g.tileCornerRadius, style: .continuous)
+        let edge = scheme == .dark ? g.edgeOpacityDark : g.edgeOpacityLight
+        ZStack(alignment: .topLeading) {
+            tile.fill(Theme.textOnInverse)
+            KeptCardGlyph(size: size, ink: Theme.surfaceInverse, paper: Theme.textOnInverse)
+            tile.strokeBorder(Theme.surfaceInverse.opacity(edge), lineWidth: 1)
         }
         .frame(width: size, height: size)
-        .shadow(color: mono ? .clear : Shadows.floatColor, radius: 10, y: 6)
+        .floatShadow()
         .accessibilityHidden(true)
+    }
+}
+
+/// The icon's glyph: the back card; the front card, paper only up to the stroke's centre line
+/// (so its edge never shows as a light seam against the back card) under its stroke; the ribbon.
+struct KeptCardGlyph: View {
+    let size: CGFloat
+    let ink: Color
+    let paper: Color
+
+    var body: some View {
+        let g = AppIconGeometry.self
+        let card = RoundedRectangle(cornerRadius: size * g.cardCornerRadius, style: .continuous)
+        let x = size * g.card.minX, y = size * g.card.minY
+        let w = size * g.card.width, h = size * g.card.height
+        ZStack(alignment: .topLeading) {
+            card.fill(ink).frame(width: w, height: h)
+                .offset(x: x + size * g.backOffset.width, y: y + size * g.backOffset.height)
+            card.inset(by: size * g.stroke / 2).fill(paper).frame(width: w, height: h).offset(x: x, y: y)
+            card.strokeBorder(ink, lineWidth: size * g.stroke).frame(width: w, height: h).offset(x: x, y: y)
+            RibbonShape(notch: g.ribbonNotch / g.ribbonLength,
+                        cornerRadius: size * g.ribbonCornerRadius,
+                        notchRadius: size * g.ribbonNotchRadius)
+                .fill(ink)
+                .frame(width: size * g.ribbonWidth, height: size * g.ribbonLength)
+                .offset(x: size * (g.ribbonCentreX - g.ribbonWidth / 2), y: y)
+        }
+        .frame(width: size, height: size, alignment: .topLeading)
+    }
+}
+
+/// A bookmark ribbon: a rectangle with a V notch cut into its foot. `notch` is a share of its
+/// height. The two foot corners are rounded by `cornerRadius` and the notch by `notchRadius`
+/// (points), like the artwork; the top corners stay square under the card's stroke.
+struct RibbonShape: Shape {
+    var notch: CGFloat
+    var cornerRadius: CGFloat = 0
+    var notchRadius: CGFloat = 0
+
+    func path(in r: CGRect) -> Path {
+        let tip = CGPoint(x: r.midX, y: r.maxY - r.height * notch)
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.maxY), tangent2End: tip, radius: cornerRadius)
+        p.addArc(tangent1End: tip, tangent2End: CGPoint(x: r.minX, y: r.maxY), radius: notchRadius)
+        p.addArc(tangent1End: CGPoint(x: r.minX, y: r.maxY), tangent2End: CGPoint(x: r.minX, y: r.minY), radius: cornerRadius)
+        p.closeSubpath()
+        return p
     }
 }
 

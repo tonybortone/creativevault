@@ -1,5 +1,5 @@
 #!/bin/sh
-# Wraps a SwiftPM bin folder in an unsigned CreativeVault.app, with the Chrome host inside.
+# Wraps a SwiftPM bin folder in an unsigned CreativeVault.app, with the Chrome host and the app icon inside.
 #
 #   scripts/package-app.sh <bin folder> <path/to/CreativeVault.app>
 #
@@ -33,6 +33,17 @@ else
     echo "warning: no built extension at $EXTENSION_DIST; packaged without it (npm run build in apps/extension)" >&2
 fi
 
+# App icon. Assets.car is Icon/AppIcon.icon compiled by scripts/compile-icon.sh: the icon stack for
+# macOS 26 and later and the images actool generates for macOS 14 and 15. AppIcon.icns is read only
+# when a bundle has no Assets.car.
+ICON_DIR="$SCRIPT_DIR/../Icon"
+if [ -f "$ICON_DIR/Assets.car" ]; then
+    cp "$ICON_DIR/Assets.car" "$APP/Contents/Resources/Assets.car"
+else
+    echo "warning: no Icon/Assets.car yet, so macOS 26 may show AppIcon.icns inside a grey tile (scripts/compile-icon.sh)" >&2
+fi
+cp "$ICON_DIR/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -43,6 +54,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key><string>com.designcheer.creativevault</string>
     <key>CFBundleExecutable</key><string>CreativeVault</string>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
