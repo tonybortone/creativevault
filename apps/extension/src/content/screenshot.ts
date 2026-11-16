@@ -42,6 +42,29 @@ function floatingElements(part: Element, wholePage: boolean): HTMLElement[] {
   return out;
 }
 
+/**
+ * Hides the page's own scrollbars while a capture runs, so none is drawn into
+ * a picture: an overlay scrollbar shows over the page while it scrolls, which
+ * a stitched capture does screen by screen. Only overlay scrollbars, which
+ * take no room. Hiding a classic one would widen the page and move the part
+ * being captured, and a classic one sits outside the part anyway. Set on the
+ * <html> element's own style, which a page's Content Security Policy allows.
+ * Returns the undo. Exported for tests.
+ */
+export function hidePageScrollbars(doc: Document = document, win: Window = window): () => void {
+  const root = doc.documentElement;
+  if (!root) return () => {};
+  const overlay = win.innerWidth - root.clientWidth <= 0 && win.innerHeight - root.clientHeight <= 0;
+  if (!overlay) return () => {};
+  const value = root.style.getPropertyValue('scrollbar-width');
+  const priority = root.style.getPropertyPriority('scrollbar-width');
+  root.style.setProperty('scrollbar-width', 'none', 'important');
+  return () => {
+    if (value) root.style.setProperty('scrollbar-width', value, priority);
+    else root.style.removeProperty('scrollbar-width');
+  };
+}
+
 /** Where the element is in the window now, which is where it is on a capture taken now (SaveBox). */
 export function placeOnView(el: Element): PlacedBox {
   const r = el.getBoundingClientRect();
@@ -133,8 +156,9 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
     return reply.ok ? { screenshot: reply.screenshot, bytes: reply.bytes, box } : { bytes: 0, box };
   };
 
-  await options.hide();
+  const showScrollbars = hidePageScrollbars();
   try {
+    await options.hide();
     if (!wholePage && height <= vh) {
       const r0 = boxOf();
       // Off to a side: bring it in, centred, when the page scrolls that way.
@@ -230,6 +254,7 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       else h.el.style.removeProperty('visibility');
     }
     window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
+    showScrollbars();
     options.show();
   }
 }
@@ -241,8 +266,9 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
 export async function screenshotView(el: Element, options: ShotOptions): Promise<{ ok: true; screenshot?: string; bytes: number; box: PlacedBox } | { ok: false; error: string }> {
   const startX = window.scrollX;
   const startY = window.scrollY;
-  await options.hide();
+  const showScrollbars = hidePageScrollbars();
   try {
+    await options.hide();
     const r = el.getBoundingClientRect();
     // Picked a moment ago, so normally in view; if the page moved it away, bring it back.
     if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) {
@@ -255,14 +281,16 @@ export async function screenshotView(el: Element, options: ShotOptions): Promise
     return { ok: true, screenshot: reply.screenshot, bytes: reply.bytes, box };
   } finally {
     window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
+    showScrollbars();
     options.show();
   }
 }
 
 /** The visible window, as a screenshot of the page for link saves. */
 export async function screenshotViewport(options: ShotOptions): Promise<ShotReply> {
-  await options.hide();
+  const showScrollbars = hidePageScrollbars();
   try {
+    await options.hide();
     return await send<ShotReply>({
       type: 'shot:single',
       clip: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
@@ -270,6 +298,7 @@ export async function screenshotViewport(options: ShotOptions): Promise<ShotRepl
       viewportWidth: window.innerWidth,
     });
   } finally {
+    showScrollbars();
     options.show();
   }
 }
