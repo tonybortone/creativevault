@@ -9,6 +9,8 @@ import type { Page } from '@playwright/test';
 import { test, expect, readLibrary } from './fixtures';
 
 const BAND: [number, number, number] = [0, 160, 0];
+/** The sticky bar's height in tall-band.html, over the top of the band. */
+const BAR = 48;
 
 /**
  * The share of pixels, in the `columns` columns left of `right` (the image's
@@ -44,6 +46,7 @@ test.describe('captures with the page’s scrollbars drawn', () => {
     await page.goto(`${server.origin}/tall-band.html`);
     // The page's width without a classic scrollbar: an overlay one would be drawn over it, a classic one beside it.
     const contentWidth = await page.evaluate(() => document.documentElement.clientWidth);
+    const contentHeight = await page.evaluate(() => document.documentElement.clientHeight);
     const overlay = await page.evaluate(() => innerWidth === document.documentElement.clientWidth);
     // Proof that this Chrome draws a scrollbar over the page while it scrolls, so a strip would show.
     let drawn = false;
@@ -71,13 +74,15 @@ test.describe('captures with the page’s scrollbars drawn', () => {
     expect(item!.save.box).toMatchObject({ height: 2400 });
     // The preview is the band, stitched from three screens: green to its right edge.
     expect(await offBand(page, readFileSync(join(item!.dir, 'preview.webp')), 'image/webp', 24)).toBeLessThan(0.002);
-    // screenshot.png is the whole window: where the band shows in it, green up to the page's
-    // right edge. A classic scrollbar is part of the window, beside the page, so it stays.
+    // screenshot.png is the whole window: where the band shows in it, below the sticky bar
+    // (the page as it was keeps it), green up to the page's right edge. A classic scrollbar
+    // is part of the window, beside the page, so it stays.
     const box = item!.save.box!;
     const png = readFileSync(join(item!.dir, 'screenshot.png'));
     const scale = (png.readUInt32BE(16) as number) / box.viewportWidth!;
-    expect(await offBand(page, png, 'image/png', 12 * scale, { top: Math.max(0, box.y!) * scale, bottom: box.viewportHeight! * scale }, contentWidth * scale)).toBeLessThan(0.002);
-    // The page's own style is back as it was.
+    expect(await offBand(page, png, 'image/png', 12 * scale, { top: (Math.max(0, box.y!) + BAR) * scale, bottom: contentHeight * scale }, contentWidth * scale)).toBeLessThan(0.002);
+    // The page's own style is back as it was, also on the sticky bar the capture hid.
     expect(await page.evaluate(() => document.documentElement.getAttribute('style'))).toBeNull();
+    expect(await page.evaluate(() => document.getElementById('bar')!.getAttribute('style'))).toBeNull();
   });
 });

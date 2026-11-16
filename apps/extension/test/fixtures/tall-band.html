@@ -4,15 +4,22 @@
 <meta charset="utf-8">
 <title>Tall band</title>
 <style>
-  /* A full width part much taller than the window: its capture is stitched screen by screen. */
+  /*
+   * A part much taller than the window, as wide as the window (100vw reaches
+   * under a classic scrollbar): its capture is stitched screen by screen. A
+   * sticky bar over it is hidden while the slices are taken; it has no style
+   * attribute, and must not get one.
+   */
   body { margin: 0; font: 16px system-ui, sans-serif; }
   header { height: 120px; background: #ffffff; }
-  #band { height: 2400px; background: #00a000; }
+  #bar { position: sticky; top: 0; z-index: 1; height: 48px; margin-bottom: -48px; background: #ffffff; }
+  #band { width: 100vw; height: 2400px; background: #00a000; }
   footer { height: 600px; background: #ffffff; }
 </style>
 </head>
 <body>
   <header><p>Above the band</p></header>
+  <div id="bar">A sticky bar</div>
   <section id="band"></section>
   <footer><p>Below the band</p></footer>
 </body>
