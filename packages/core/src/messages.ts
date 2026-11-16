@@ -3,7 +3,9 @@
 // Host name: com.designcheer.creativevault
 //
 //   {"type":"ping","shortcut":"⌃⇧C"}
-//                          -> {"ok":true,"version":"1","freeSavesLeft":7}
+//                          -> {"ok":true,"version":"1","freeSavesLeft":7,"kinds":["section",...,"prompt","code"]}
+//                             kinds is optional: the save kinds the app writes. Without it
+//                             only the ten kinds of LEGACY_KINDS; board is never listed.
 //                             freeSavesLeft is an optional integer, left out once
 //                             licensed. ping succeeds even before a library is chosen.
 //                             shortcut is optional: the picker shortcut set in Chrome,
@@ -29,8 +31,9 @@
 //                             Anything else is bad_request. An app that does not know
 //                             open replies bad_request; the extension then opens the
 //                             link through Chrome.
-//   {"type":"save","save":<save.json>,"files":{"screenshot","preview","html","css","favicon","image","fonts"}}
+//   {"type":"save","save":<save.json>,"files":{"screenshot","preview","html","css","favicon","image","fonts","text","results"}}
 //                             image: the original image (20 MB), fonts: [{name, data}] (10 of 5 MB),
+//                             text: a prompt (1 MB) or code (2 MB) as plain text, results: [data URL] (12 of 20 MB),
 //                             50 MB in all (MB = 1 000 000 bytes); fitFiles keeps a save within them.
 //                          -> {"ok":true,"id":"...","path":"spaces/<space>/<folder>"}
 //                             save.id is an idempotency key within a space: the same
@@ -39,13 +42,14 @@
 //                             "This Mac" for file: pages.
 //   errors                 -> {"ok":false,"error":{"code":"...","message":"..."}}
 //                             library_missing | no_space | too_big | write_failed |
-//                             trial_ended | bad_request
+//                             trial_ended | bad_request. A board save is bad_request:
+//                             boards are made in the app.
 //
 // Chrome frames each message as a 32 bit length in native byte order followed
 // by UTF-8 JSON. Messages to the host can be up to 64 MiB, replies up to 1 MB.
 // The extension compares the version from ping and asks to update the older side.
 
-import { SPACE_COLOURS, type Save, type Space, type SpaceColour } from './types';
+import { LEGACY_KINDS, SPACE_COLOURS, type Save, type SaveKind, type Space, type SpaceColour } from './types';
 
 export const NATIVE_HOST = 'com.designcheer.creativevault';
 export const PROTOCOL_VERSION = '1';
@@ -58,7 +62,17 @@ export const HOST_ERROR_CODES = ['library_missing', 'no_space', 'too_big', 'writ
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];
 
 /** Errors the extension raises itself, never sent by the host. */
-export type ClientErrorCode = 'not_installed' | 'not_allowed' | 'other_copy' | 'disconnected' | 'bad_reply' | 'timeout' | 'update_app' | 'update_extension';
+export type ClientErrorCode =
+  | 'not_installed'
+  | 'not_allowed'
+  | 'other_copy'
+  | 'disconnected'
+  | 'bad_reply'
+  | 'timeout'
+  | 'update_app'
+  | 'update_extension'
+  | 'kind_unsupported'
+  | 'text_too_long';
 
 /**
  * The extension id the Mac app lets in (its host manifest's allowed_origins),
@@ -80,6 +94,10 @@ export interface SaveFilesPayload {
   image?: string;
   /** Font saves: the font files the page serves, at most 10 of 5 MB. Written as fonts/<name>. */
   fonts?: FontFile[];
+  /** Prompt and code saves: the text, plain (never a data URL). Written as prompt.txt, prompt.md or code/snippet.<ext>. */
+  text?: string;
+  /** Prompt saves: what the prompt made, image data URLs in order, at most 12 of 20 MB. Written as results/<n>.<ext>. */
+  results?: string[];
 }
 
 export interface FontFile {
@@ -90,7 +108,16 @@ export interface FontFile {
 }
 
 /** Limits on decoded bytes, docs/messaging.md. Here 1 MB is 1 000 000 bytes. */
-export const FILE_LIMITS = { total: 50_000_000, image: 20_000_000, font: 5_000_000, fonts: 10 } as const;
+export const FILE_LIMITS = { total: 50_000_000, image: 20_000_000, font: 5_000_000, fonts: 10, results: 12 } as const;
+
+/** The data URL types of an image file, and of a prompt's result. */
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/svg+xml', 'image/x-icon', 'image/vnd.microsoft.icon'] as const;
+
+/** True for a data URL of one of the image types. */
+export function isImageDataUrl(value: string): boolean {
+  const type = /^data:([^;,]+)[;,]/.exec(value)?.[1]?.toLowerCase();
+  return Boolean(type && (IMAGE_TYPES as readonly string[]).includes(type));
+}
 
 const FONT_TYPES: Record<string, string> = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
 
@@ -123,6 +150,7 @@ export function filesBytes(files: SaveFilesPayload): number {
   let total = 0;
   for (const [key, v] of Object.entries(files)) {
     if (key === 'fonts' && Array.isArray(v)) total += v.reduce((sum, f: FontFile) => sum + decodedBytes(f.data), 0);
+    else if (key === 'results' && Array.isArray(v)) total += v.reduce((sum, r: string) => sum + decodedBytes(r), 0);
     else if (typeof v === 'string') total += decodedBytes(v);
   }
   return total;
@@ -131,11 +159,21 @@ export function filesBytes(files: SaveFilesPayload): number {
 /**
  * Keeps a save within the limits: files over their own limit are left out,
  * then, while the total is over 50 MB, the screenshot goes first, then the
- * largest fonts, then the original image. Returns what was left out.
+ * largest results, then the largest fonts, then the original image. The text
+ * is never dropped. Returns what was left out.
  */
 export function fitFiles(input: SaveFilesPayload): { files: SaveFilesPayload; dropped: string[] } {
-  const files: SaveFilesPayload = { ...input, fonts: input.fonts ? [...input.fonts] : undefined };
+  const files: SaveFilesPayload = { ...input, fonts: input.fonts ? [...input.fonts] : undefined, results: input.results ? [...input.results] : undefined };
   const dropped: string[] = [];
+  if (files.results) {
+    // Each result keeps its place in the list it was sent in, as results/<n> follows that order.
+    files.results = files.results.filter((r, i) => {
+      const ok = typeof r === 'string' && isImageDataUrl(r) && decodedBytes(r) <= FILE_LIMITS.image;
+      if (!ok) dropped.push(`results/${i + 1}`);
+      return ok;
+    });
+    for (const _ of files.results.splice(FILE_LIMITS.results)) dropped.push('results');
+  }
   if (files.image && decodedBytes(files.image) > FILE_LIMITS.image) {
     delete files.image;
     dropped.push('image');
@@ -154,6 +192,11 @@ export function fitFiles(input: SaveFilesPayload): { files: SaveFilesPayload; dr
     delete files.screenshot;
     dropped.push('screenshot');
   }
+  while (filesBytes(files) > FILE_LIMITS.total && files.results?.length) {
+    const largest = files.results.reduce((best, r, i) => (decodedBytes(r) > decodedBytes(files.results![best]!) ? i : best), 0);
+    files.results.splice(largest, 1);
+    dropped.push('results');
+  }
   while (filesBytes(files) > FILE_LIMITS.total && files.fonts?.length) {
     files.fonts.sort((a, b) => decodedBytes(b.data) - decodedBytes(a.data));
     dropped.push(`fonts/${files.fonts.shift()!.name}`);
@@ -163,6 +206,7 @@ export function fitFiles(input: SaveFilesPayload): { files: SaveFilesPayload; dr
     dropped.push('image');
   }
   if (!files.fonts?.length) delete files.fonts;
+  if (!files.results?.length) delete files.results;
   return { files, dropped };
 }
 
@@ -178,7 +222,7 @@ export interface HostError {
   message: string;
 }
 
-export type PingReply = { ok: true; version: string; freeSavesLeft?: number };
+export type PingReply = { ok: true; version: string; freeSavesLeft?: number; kinds?: string[] };
 export type ListSpacesReply = { ok: true; spaces: Space[] };
 export type SaveReply = { ok: true; id: string; path: string };
 export type CreateSpaceReply = { ok: true; created: boolean; space: Space };
@@ -226,6 +270,8 @@ export const saveRequest = (save: Save, files: SaveFilesPayload): HostRequest =>
     if (typeof v === 'string' && v.length > 0) clean[key] = v;
   }
   if (fitted.fonts?.length) clean.fonts = fitted.fonts;
+  if (typeof fitted.text === 'string' && fitted.text.length > 0) clean.text = fitted.text;
+  if (fitted.results?.length) clean.results = fitted.results;
   return { type: 'save', save, files: clean };
 };
 
@@ -256,7 +302,19 @@ export function parsePingReply(reply: unknown): PingReply | ErrorReply {
   const out: PingReply = { ok: true, version: reply.version };
   // An integer while there is no licence; anything else is ignored.
   if (Number.isInteger(reply.freeSavesLeft) && (reply.freeSavesLeft as number) >= 0) out.freeSavesLeft = reply.freeSavesLeft as number;
+  // The kinds the app writes: strings only, at most 64; anything that is not a list is ignored.
+  if (Array.isArray(reply.kinds)) out.kinds = reply.kinds.filter((k): k is string => typeof k === 'string').slice(0, 64);
   return out;
+}
+
+/**
+ * Whether the app writes this kind: the kinds in its ping reply, or the ten
+ * every app writes when the reply has none. The extension never sends a save
+ * the app does not list.
+ */
+export function appAcceptsKind(ping: Pick<PingReply, 'kinds'>, kind: SaveKind | string): boolean {
+  const kinds: readonly string[] = ping.kinds ?? LEGACY_KINDS;
+  return kinds.includes(kind);
 }
 
 function parseSpace(s: unknown): Space | null {
@@ -318,8 +376,11 @@ export function parseSaveReply(reply: unknown): SaveReply | ErrorReply {
   return { ok: true, id: reply.id, path: reply.path };
 }
 
-/** Words for the user, per error code. Short, says what to do. */
-export function describeHostError(error: HostError): { title: string; detail: string } {
+/**
+ * Words for the user, per error code. Short, says what to do. `selection`
+ * is for saves of selected text, where ↓ (pick something smaller) does not apply.
+ */
+export function describeHostError(error: HostError, context: 'pick' | 'selection' = 'pick'): { title: string; detail: string } {
   // Voice (polish-decisions.md): what happened, then the one thing to do,
   // naming CreativeVault and the button as it appears. Never "we", never a
   // code or a raw message.
@@ -352,7 +413,12 @@ export function describeHostError(error: HostError): { title: string; detail: st
     case 'no_space':
       return { title: 'That space is gone', detail: 'Pick another space, or type its name to make it again.' };
     case 'too_big':
+      if (context === 'selection') return { title: 'This is too large to save', detail: 'Save it again with fewer pictures, or select less text.' };
       return { title: 'This part is too large', detail: 'Press ↓ to pick something smaller, or save the page as a link.' };
+    case 'kind_unsupported':
+      return { title: 'Update CreativeVault to save this', detail: 'CreativeVault on your Mac can’t keep prompts and code yet. Update it, then save again.' };
+    case 'text_too_long':
+      return { title: 'This text is too long', detail: 'A prompt can be up to 1 MB and code up to 2 MB. Select less, then try again.' };
     case 'write_failed':
       return { title: 'Couldn’t save to your library', detail: 'Your Mac may be out of space. Free some up, then click Try again.' };
     case 'bad_request':

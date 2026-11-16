@@ -8,7 +8,7 @@
   "properties": {
     "schemaVersion": { "const": 1 },
     "id": { "type": "string", "description": "ULID" },
-    "kind": { "enum": ["section", "image", "icon", "font", "colours", "link", "page", "motion", "post", "video"] },
+    "kind": { "enum": ["section", "image", "icon", "font", "colours", "link", "page", "motion", "post", "video", "prompt", "code", "board"] },
     "title": { "type": "string", "maxLength": 200 },
     "source": {
       "type": "object",
@@ -33,7 +33,9 @@
         "css": { "type": "string" },
         "video": { "type": "string" },
         "image": { "type": "string", "description": "Relative path to the original image, image.<ext>" },
-        "fonts": { "type": "array", "maxItems": 10, "items": { "type": "string" }, "description": "Relative paths to the font files, fonts/<name>" }
+        "fonts": { "type": "array", "maxItems": 10, "items": { "type": "string" }, "description": "Relative paths to the font files, fonts/<name>" },
+        "text": { "type": "string", "description": "Relative path to the text of a prompt (prompt.txt or prompt.md) or a code save (code/snippet.<ext>). Readers open this path" },
+        "results": { "type": "array", "maxItems": 12, "items": { "type": "string" }, "description": "Relative paths to what a prompt made, results/<n>.<ext>, in order" }
       }
     },
     "box": {
@@ -75,6 +77,81 @@
         "delay": { "type": "string" },
         "properties": { "type": "array", "items": { "type": "string" } },
         "trigger": { "type": "string" }
+      }
+    },
+    "prompt": {
+      "type": "object",
+      "description": "Prompt saves",
+      "properties": {
+        "tool": { "type": "string", "pattern": "^[a-z0-9]{1,32}$", "description": "midjourney, kling, veo, runway, sora, claude, chatgpt or other. Other values are kept and shown by toolName" },
+        "toolName": { "type": "string", "minLength": 1, "maxLength": 40, "description": "The name shown when tool is other or not known" },
+        "format": { "enum": ["text", "markdown"], "default": "text" },
+        "settings": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "required": ["key", "value"],
+            "properties": {
+              "key": { "type": "string", "minLength": 1, "maxLength": 60 },
+              "value": { "type": "string", "maxLength": 4000 }
+            }
+          }
+        },
+        "variables": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+              "default": { "type": "string", "maxLength": 4000 }
+            }
+          }
+        },
+        "skill": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string", "maxLength": 100 },
+            "description": { "type": "string", "maxLength": 1024 }
+          }
+        },
+        "nextResult": { "type": "integer", "minimum": 1, "description": "The number the next result file takes. Never goes down" }
+      }
+    },
+    "code": {
+      "type": "object",
+      "description": "Code saves",
+      "properties": {
+        "language": { "type": "string", "pattern": "^[a-z0-9]{1,24}$", "description": "An id from the language table in packages/core/src/code.ts; text when not known" },
+        "languageFrom": { "enum": ["page", "file", "detected", "user"] },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "lines": { "type": "integer", "minimum": 0 },
+        "partial": { "type": "boolean", "description": "Only the lines an editor had drawn were saved" }
+      }
+    },
+    "board": {
+      "type": "object",
+      "description": "Board saves",
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "type": "object",
+            "required": ["file"],
+            "properties": {
+              "file": { "type": "string", "description": "board/<n>.<ext>" },
+              "caption": { "type": "string", "maxLength": 500 },
+              "sourceURL": { "type": "string", "format": "uri", "description": "Where the picture came from, http or https only" },
+              "from": { "type": "string", "description": "ULID of the save it was copied from" },
+              "width": { "type": "number" },
+              "height": { "type": "number" }
+            }
+          }
+        },
+        "nextNumber": { "type": "integer", "minimum": 1, "description": "The number the next board picture takes. Never goes down" }
       }
     }
   },

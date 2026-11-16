@@ -22,6 +22,17 @@ CreativeVault/
           index.html
           styles.css
         fonts/              font files the page serves and allows to load, up to 10
+      2026-11-15-neon-fox-portrait-01JF3.../
+        save.json           a prompt save
+        prompt.txt          the prompt (prompt.md when it is Markdown)
+        results/            what the prompt made: 1.png, 2.png … up to 12
+      2026-11-15-usedebounce-01JF3.../
+        save.json           a code save
+        code/snippet.ts     the code, its extension from the language
+      2026-11-15-mira-character-sheet-01JF3.../
+        save.json           a board save
+        preview.jpg         the cover, drawn by the app from the first four pictures
+        board/              the pictures: 1.jpg, 2.png … up to 60
   .creativevault/           app cache and search index, safe to delete
 ```
 
@@ -29,6 +40,7 @@ Rules
 - A space is a folder. Moving a save between spaces moves its folder.
 - Save folder names start with the date and a slug, then a short unique id, so they sort well in Finder.
 - `save.json` is the only required file. Everything else is optional and listed in it.
+- The text of a prompt or a code save is a plain file next to `save.json`, UTF 8 with LF line ends, so it opens in any editor and an agent can read it. `files.text` names it, and readers open that path.
 - Deleting a save moves its folder to the macOS Trash.
 
 ## 2. What a save is
@@ -38,16 +50,19 @@ See `schema/save.schema.json`. Main fields:
 | Field | Meaning |
 | --- | --- |
 | `id` | Unique id (ULID) |
-| `kind` | `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, and in 1.1 `motion`, `post`, `video` |
+| `kind` | `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, and in 1.1 `motion`, `post`, `video`. Then `prompt` (a prompt for an AI tool, a skill file, any `.md` or `.txt`), `code` (a snippet) and `board` (several pictures with captions, made in the app) |
 | `title` | Short name, editable |
 | `source` | `url`, `domain` (never empty, `This Mac` for files and imports), `title` of the page, `favicon` file |
 | `space` | Space folder name |
 | `createdAt` | ISO date |
 | `starred` | true or false |
-| `files` | Paths of preview, screenshot, code, original image, fonts |
+| `files` | Paths of preview, screenshot, code, original image, fonts; `text` and `results` for prompts and code |
 | `colours` | List of `{ name, hex, role, coverage }` for colour saves |
 | `fonts` | List of `{ family, weights, usage }` for font saves |
 | `motion` | 1.1: `{ video, duration, easing, delay, properties, trigger }` |
+| `prompt` | `{ tool, toolName, format, settings, variables, skill, nextResult }` for prompt saves. `tool` is where the prompt was written (`midjourney`, `kling`, `veo`, `runway`, `sora`, `claude`, `chatgpt` or `other`), shown as text only |
+| `code` | `{ language, languageFrom, fileName, lines, partial }` for code saves |
+| `board` | `{ items: [{ file, caption, sourceURL, from, width, height }], nextNumber }` for board saves, at most 60 pictures |
 | `note` | Optional user note |
 
 ## 3. Extension
@@ -65,7 +80,8 @@ Pages Chrome does not allow (chrome:// pages, the Web Store, some protected vide
 ## 4. Mac app
 
 - Watches the library folder, so changes from Finder or another Mac appear live.
-- Builds a search index in `.creativevault/` (title, domain, kind, space, note, text found in code).
+- Builds a search index in `.creativevault/` (title, domain, kind, space, note, words in code, colours, fonts and the words in pictures). Each result says why it matched.
+- Makes boards from selected saves or dropped images. ⌘V with copied text makes a prompt or a code save; dragging a `.md`, `.txt`, skill or code file in imports it as one.
 - Copy for AI builds Markdown (format below) and puts it on the clipboard with the screenshot.
 - Exports: colours as CSS variables, Tailwind theme, JSON tokens, Adobe swatches (.ase); fonts as CSS.
 
@@ -83,6 +99,8 @@ Screenshot: attached
 ```
 
 What is included follows Settings › Copy for AI.
+
+A prompt adds its tool, settings, the variable names and the text in a fence, then `Results:` with the number of pictures attached (one, or several on one sheet). A skill reads `(skill)` with a `Description:` line. Code adds `Language:`, `File:` and the code in a fence of its language, always. A board lists its pictures numbered, with their captions and sites, the first 12 attached as one sheet. Keys and passwords in prompt and code text are masked (`[secret removed]`); the file on disk keeps the text as written.
 
 ## 6. MCP server (1.1)
 
