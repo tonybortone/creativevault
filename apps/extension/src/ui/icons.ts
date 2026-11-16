@@ -98,7 +98,7 @@ export function folderIcon(colour: string, size = 16): string {
 /** Illustrations from the How it works dialog, used as they are. */
 export const illustrations = { cursorArrow, previewSection, previewAnimation };
 
-/** The app icon (Figma "App icon"): brand gradient, drawn as an asset. */
+/** The app icon (Kept card): white tile, black glyph, drawn as an asset. */
 export function appIconSvg(size: number): string {
   return appIcon
     .replace('width="26"', `width="${size}"`)

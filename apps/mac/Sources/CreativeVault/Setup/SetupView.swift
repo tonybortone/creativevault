@@ -75,7 +75,7 @@ struct SetupView: View {
 
     private var libraryStep: some View {
         VStack(spacing: 0) {
-            AppIconView(size: 72, mono: true).padding(.bottom, 28)
+            AppIconView(size: 72).padding(.bottom, 28)
             Text("Welcome to CreativeVault")
                 .textStyle(.title)
                 .foregroundStyle(Theme.textPrimary)
