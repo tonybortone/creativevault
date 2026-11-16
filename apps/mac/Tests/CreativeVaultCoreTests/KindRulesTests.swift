@@ -373,3 +373,68 @@ struct ContactSheetTests {
         #expect(BoardCover.render(images: []) == nil)
     }
 }
+
+@Suite("Code highlighter")
+struct CodeHighlighterTests {
+    static let samples: [(String, String)] = [
+        ("typescript", ClipboardSaveTests.typeScript + "\n// done\n/* block */ const n = 0x1F + 1.5e-3; `tpl ${n}`"),
+        ("swift", "import SwiftUI\n@State var count = 0\nstruct Card: View { let title: String = \"Hi\" }"),
+        ("python", "@dataclass\nclass Fox:\n    \"\"\"Doc\nstring\"\"\"\n    def run(self): return 1 # note"),
+        ("shell", "#!/bin/zsh\nexport NAME=\"fox\"\necho $NAME ${HOME} # comment"),
+        ("sql", "SELECT id FROM saves -- comment\nWHERE title = 'fox' AND n > 2"),
+        ("html", "<!-- c --><section class=\"hero\" data-x='1'><h1>Hi</h1><br/></section>"),
+        ("css", ".hero, a:hover {\n  color: #5E6AD2;\n  margin: -4px 0 !important;\n}\n@media (max-width: 600px) { .a { padding: 2rem } }"),
+        ("scss", "$brand: #fff;\n.a { &:hover { color: $brand; } // line\n}"),
+        ("json", #"{"name": "fox", "n": -1.5e3, "ok": true, "list": [null, 2]}"#),
+        ("yaml", "# top\nname: fox\nlist:\n  - one\n  - \"two\"\nok: true\nport: 8080"),
+    ]
+
+    @Test("tokens stay inside the text, in order, never overlapping")
+    func tokensAreSane() {
+        for (language, text) in Self.samples {
+            let tokens = CodeHighlighter.tokens(in: text, language: language)
+            #expect(!tokens.isEmpty, "\(language)")
+            var end = text.startIndex
+            for token in tokens {
+                #expect(token.range.lowerBound >= end, "\(language) overlaps at \(text[token.range])")
+                #expect(token.range.upperBound <= text.endIndex)
+                end = token.range.upperBound
+            }
+        }
+    }
+
+    @Test("roles where they belong")
+    func roles() {
+        func role(_ word: String, in text: String, _ language: String) -> CodeToken.Role? {
+            CodeHighlighter.tokens(in: text, language: language).first { text[$0.range] == word }?.role
+        }
+        let ts = "export const n: number = 42 // done\nconst s = \"fox\"\nuser.name"
+        #expect(role("export", in: ts, "typescript") == .keyword)
+        #expect(role("42", in: ts, "typescript") == .number)
+        #expect(role("// done", in: ts, "typescript") == .comment)
+        #expect(role("\"fox\"", in: ts, "typescript") == .string)
+        #expect(role("name", in: ts, "typescript") == .property)
+        let html = "<a href=\"/x\">Hi</a>"
+        #expect(role("a", in: html, "html") == .tag)
+        #expect(role("href", in: html, "html") == .attribute)
+        #expect(role("\"/x\"", in: html, "html") == .string)
+        let css = ".hero {\n  color: #5E6AD2;\n}"
+        #expect(role(".hero", in: css, "css") == .tag)
+        #expect(role("color", in: css, "css") == .property)
+        #expect(role("#5E6AD2", in: css, "css") == .number)
+        let json = #"{"name": "fox"}"#
+        #expect(role("\"name\"", in: json, "json") == .property)
+        #expect(role("\"fox\"", in: json, "json") == .string)
+        #expect(role("name", in: "name: fox", "yaml") == .property)
+        #expect(CodeHighlighter.tokens(in: "plain words", language: "text").isEmpty)
+        #expect(CodeHighlighter.tokens(in: "", language: "typescript").isEmpty)
+    }
+
+    @Test("unfinished strings and comments end with the text")
+    func unfinished() {
+        for (language, text) in [("typescript", "const a = \"open"), ("typescript", "/* open"), ("html", "<a href=\"x"), ("css", "/* x"), ("python", "\"\"\"open"), ("json", "{\"a\": -")] {
+            let tokens = CodeHighlighter.tokens(in: text, language: language)
+            #expect(tokens.allSatisfy { $0.range.upperBound <= text.endIndex }, "\(language): \(text)")
+        }
+    }
+}
