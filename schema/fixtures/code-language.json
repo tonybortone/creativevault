@@ -240,6 +240,48 @@
       "check": "looksLikeCode",
       "input": "Write a function that adds two numbers together for me please.\nKeep the answer short and clear for a beginner reader.\nUse plain words and explain each step in one sentence.\n```js\nconst add = (a, b) => a + b;\n```",
       "expected": false
+    },
+    {
+      "name": "detect Swift with async throws",
+      "check": "detect",
+      "input": "func load() async throws -> Data {\n  try await fetch()\n}",
+      "expected": "swift"
+    },
+    {
+      "name": "detect Java's package line as text, not Go",
+      "check": "detect",
+      "input": "package com.example;\n\npublic class Main {\n  public static void main(String[] args) {}\n}",
+      "expected": "text"
+    },
+    {
+      "name": "impl in a comment is not Rust",
+      "check": "detect",
+      "input": "// default impl for the store\nconst store = createStore();",
+      "expected": "javascript"
+    },
+    {
+      "name": "detect an interface that extends",
+      "check": "detect",
+      "input": "interface Props extends Base {\n  onClick(): void;\n}",
+      "expected": "typescript"
+    },
+    {
+      "name": "a name that starts with number is not a type",
+      "check": "detect",
+      "input": "const x = { count: numberOfItems };",
+      "expected": "javascript"
+    },
+    {
+      "name": "language name of a known id",
+      "check": "languageName",
+      "input": "typescript",
+      "expected": "TypeScript"
+    },
+    {
+      "name": "language name of an id the table does not know",
+      "check": "languageName",
+      "input": "zig",
+      "expected": "Plain text"
     }
   ]
 }

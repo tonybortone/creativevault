@@ -141,6 +141,76 @@
       "text": "hello",
       "language": "text",
       "title": "Code snippet"
+    },
+    {
+      "name": "prompt: a # line inside a fence is not the heading",
+      "for": "prompt",
+      "text": "Write a setup script for me\n```bash\n# install deps\nnpm i\n```",
+      "format": "markdown",
+      "title": "Write a setup script for me"
+    },
+    {
+      "name": "prompt: the heading after a fence",
+      "for": "prompt",
+      "text": "```\n# not a title\n```\n# Title",
+      "format": "markdown",
+      "title": "Title"
+    },
+    {
+      "name": "prompt: an ordered list marker goes",
+      "for": "prompt",
+      "text": "1. Write a haiku about autumn",
+      "format": "text",
+      "title": "Write a haiku about autumn"
+    },
+    {
+      "name": "prompt: single asterisks go",
+      "for": "prompt",
+      "text": "*Moody* portrait of a fox",
+      "format": "text",
+      "title": "Moody portrait of a fox"
+    },
+    {
+      "name": "prompt: a word that ends at 60 stays whole",
+      "for": "prompt",
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbb ccccc",
+      "format": "text",
+      "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbb…"
+    },
+    {
+      "name": "code: a typed const",
+      "for": "code",
+      "text": "const debounce: Debounce = (fn, ms) => {}",
+      "language": "typescript",
+      "title": "debounce"
+    },
+    {
+      "name": "code: a typed const with a plain type",
+      "for": "code",
+      "text": "const total: number = 1",
+      "language": "typescript",
+      "title": "total"
+    },
+    {
+      "name": "code: a one line CSS rule",
+      "for": "code",
+      "text": ".btn { color: red; }",
+      "language": "css",
+      "title": ".btn"
+    },
+    {
+      "name": "code: an SCSS @function is not the selector",
+      "for": "code",
+      "text": "@function rem($px) {\n  @return $px / 16px * 1rem;\n}\n.card {\n  padding: rem(24px);\n}",
+      "language": "scss",
+      "title": ".card"
+    },
+    {
+      "name": "code: function in a comment is not a name",
+      "for": "code",
+      "text": "// this function handles input\nconst handle = () => {}",
+      "language": "javascript",
+      "title": "handle"
     }
   ]
 }

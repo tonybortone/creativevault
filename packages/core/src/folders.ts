@@ -61,7 +61,6 @@ export const LIBRARY_FILES = {
   screenshot: 'screenshot.png',
   html: 'code/index.html',
   css: 'code/styles.css',
-  cache: '.creativevault',
   promptText: 'prompt.txt',
   promptMarkdown: 'prompt.md',
   snippet: 'code/snippet',

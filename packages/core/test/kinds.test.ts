@@ -15,6 +15,7 @@ import {
   fitFiles,
   languageFromFileName,
   languageFromHint,
+  languageName,
   locateText,
   looksLikeCode,
   maskSecrets,
@@ -44,9 +45,9 @@ describe('shared fixtures', () => {
     if (c.fill) expect(fillPrompt(c.text, c.format, c.fill.values)).toBe(c.fill.text);
   });
 
-  type LanguageCase = { name: string; check: 'hint' | 'fileName' | 'detect' | 'looksLikeCode'; input: string; expected: string | boolean | null };
+  type LanguageCase = { name: string; check: 'hint' | 'fileName' | 'detect' | 'looksLikeCode' | 'languageName'; input: string; expected: string | boolean | null };
   it.each(fixture<LanguageCase>('code-language.json').map((c) => [c.name, c] as const))('code language: %s', (_name, c) => {
-    const run = { hint: languageFromHint, fileName: languageFromFileName, detect: detectLanguage, looksLikeCode }[c.check];
+    const run = { hint: languageFromHint, fileName: languageFromFileName, detect: detectLanguage, looksLikeCode, languageName }[c.check];
     expect(run(c.input)).toBe(c.expected);
   });
 
@@ -67,6 +68,11 @@ describe('shared fixtures', () => {
     // The spans are not part of the contract, but they never overlap.
     const spans = secretSpans(c.text);
     spans.forEach(([, end], i) => expect(i + 1 < spans.length ? end <= spans[i + 1]![0] : true).toBe(true));
+  });
+
+  type ToolCase = { name: string; prompt: { tool?: string; toolName?: string }; toolName: string | null };
+  it.each(fixture<ToolCase>('tool-names.json').map((c) => [c.name, c] as const))('tool name: %s', (_name, c) => {
+    expect(toolName({ prompt: c.prompt })).toBe(c.toolName);
   });
 
   type UrlCase = { name: string; url: string; unchanged?: boolean; params?: string[]; fragment?: boolean };

@@ -391,6 +391,24 @@
         },
         "text": "a {subject} portrait"
       }
+    },
+    {
+      "name": "triple braces are not a variable",
+      "text": "Hello {{{name}}}",
+      "format": "text",
+      "variables": []
+    },
+    {
+      "name": "a stray closing brace is not a variable",
+      "text": "Hello {{name}}}",
+      "format": "text",
+      "variables": []
+    },
+    {
+      "name": "an indented fence in Markdown is code",
+      "text": "- Step one\n  ```\n  {name}\n  ```",
+      "format": "markdown",
+      "variables": []
     }
   ]
 }

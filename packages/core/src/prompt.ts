@@ -61,16 +61,53 @@ export interface PromptVariable {
 
 export const MAX_PROMPT_VARIABLES = 40;
 
-/** The text with fenced blocks and inline code spans blanked out (same length), for Markdown prompts. */
-function outsideCode(text: string, format: PromptFormat): string {
-  if (format !== 'markdown') return text;
-  const blank = (s: string) => s.replace(/[^\n]/g, ' ');
-  let out = text.replace(/(^|\n)(```|~~~)[^\n]*\n[\s\S]*?(\n\2[^\n]*(?=\n|$)|$)/g, (m) => blank(m));
-  out = out.replace(/(`+)[^`\n][\s\S]*?\1/g, (m) => blank(m));
-  return out;
+const INLINE_CODE = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
+
+/**
+ * Where code is in a Markdown text, as [start, end) offsets: fenced blocks
+ * (``` or ~~~, three or more, indented up to three spaces, to a closing fence
+ * of the same character at least as long, or to the end) and inline code
+ * spans outside them. Variables and headings there do not count.
+ */
+export function codeRanges(text: string): [number, number][] {
+  const ranges: [number, number][] = [];
+  const outside: [number, number][] = [];
+  let open: { start: number; fence: string; length: number } | null = null;
+  let outsideStart = 0;
+  let lineStart = 0;
+  while (lineStart < text.length) {
+    const newline = text.indexOf('\n', lineStart);
+    const lineEnd = newline < 0 ? text.length : newline;
+    const next = newline < 0 ? text.length : newline + 1;
+    const line = text.slice(lineStart, lineEnd);
+    const indent = /^ */.exec(line)![0].length;
+    const rest = line.slice(indent);
+    const first = rest[0];
+    if (indent <= 3 && (first === '`' || first === '~')) {
+      const run = /^(`+|~+)/.exec(rest)![0].length;
+      if (open) {
+        if (first === open.fence && run >= open.length && rest.slice(run).trim() === '') {
+          ranges.push([open.start, next]);
+          open = null;
+          outsideStart = next;
+        }
+      } else if (run >= 3) {
+        outside.push([outsideStart, lineStart]);
+        open = { start: lineStart, fence: first, length: run };
+      }
+    }
+    lineStart = next;
+  }
+  if (open) ranges.push([open.start, text.length]);
+  else outside.push([outsideStart, text.length]);
+  for (const [from, to] of outside) {
+    if (to <= from) continue;
+    for (const m of text.slice(from, to).matchAll(INLINE_CODE)) ranges.push([from + m.index!, from + m.index! + m[0].length]);
+  }
+  return ranges.sort((x, y) => x[0] - y[0]);
 }
 
-const VARIABLE = /\{\{([^{}\n]*)\}\}|(?<!\{)\{([^{}\n]*)\}(?!\})/g;
+const VARIABLE = /(?<!\{)\{\{([^{}\n]*)\}\}(?!\})|(?<!\{)\{([^{}\n]*)\}(?!\})/g;
 const NAME = /^\p{L}[\p{L}\p{N} _-]{0,39}$/u;
 
 interface Found {
@@ -81,12 +118,16 @@ interface Found {
 }
 
 function findVariables(text: string, format: PromptFormat): Found[] {
-  const scan = outsideCode(text, format);
+  const skipped = format === 'markdown' ? codeRanges(text) : [];
   const found: Found[] = [];
-  for (const m of scan.matchAll(VARIABLE)) {
-    const raw = (m[1] ?? m[2] ?? '').trim().replace(/\s+/g, ' ');
-    if (!NAME.test(raw)) continue;
-    found.push({ start: m.index!, end: m.index! + m[0].length, key: raw.toLowerCase(), name: raw });
+  for (const m of text.matchAll(VARIABLE)) {
+    const start = m.index!;
+    const end = start + m[0].length;
+    if (skipped.some(([from, to]) => start < to && from < end)) continue;
+    const trimmed = (m[1] ?? m[2] ?? '').trim();
+    if (!NAME.test(trimmed)) continue;
+    const name = trimmed.split(/[ \t]+/).join(' ');
+    found.push({ start, end, key: name.toLowerCase(), name });
   }
   return found;
 }
@@ -185,9 +226,22 @@ function graphemes(text: string): string[] {
   return Array.from(text);
 }
 
-/** At most 60 code points, cut on the last space when there is one, never inside a character, with an ellipsis. */
+/** Collapses runs of white space to one space and trims. */
+const collapseWhite = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
+
+/**
+ * At most 60 code points: cut on the last space within the first 61 (so a
+ * word that ends at 60 stays whole); with no space, at 60 code points moved
+ * back so a character made of several is never split. Both end in an ellipsis.
+ */
 export function cutTitle(text: string): string {
-  if (Array.from(text).length <= TITLE_LIMIT) return text;
+  const scalars = Array.from(text);
+  if (scalars.length <= TITLE_LIMIT) return text;
+  const space = scalars.slice(0, TITLE_LIMIT + 1).lastIndexOf(' ');
+  if (space > 0) {
+    const kept = scalars.slice(0, space).join('').trim();
+    if (kept) return `${kept}…`;
+  }
   let cut = '';
   let used = 0;
   for (const g of graphemes(text)) {
@@ -196,33 +250,48 @@ export function cutTitle(text: string): string {
     cut += g;
     used += n;
   }
-  const space = cut.lastIndexOf(' ');
-  return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  return `${cut}…`;
+}
+
+const LEADING_MARKERS = /^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/;
+const INLINE_MARKERS = /\*\*|__|~~|`|\*/g;
+
+/** A line without Markdown markers (repeated leading ones, and **, __, ~~, ` and *), white space collapsed. */
+function cleanLine(line: string): string {
+  return collapseWhite(line.trim().replace(LEADING_MARKERS, '').replace(INLINE_MARKERS, ''));
 }
 
 /**
- * A prompt's title: the skill name; else, in Markdown, the first # heading;
- * else the first line that is not empty, without a leading /imagine prompt:
- * and Markdown markers. Never empty.
+ * A prompt's title: the skill name; else, in Markdown, the first # heading
+ * outside code; else the first line that is not empty, without a leading
+ * /imagine prompt: and Markdown markers. Never empty.
  */
 export function promptTitle(text: string, format: PromptFormat = 'text', skill?: SaveSkill | null): string {
-  if (skill?.name?.trim()) return cutTitle(skill.name.trim().replace(/\s+/g, ' '));
-  let lines = text.replace(/\r\n?/g, '\n').split('\n');
+  if (skill?.name?.trim()) return cutTitle(collapseWhite(skill.name));
+  let body = text.replace(/\r\n?/g, '\n');
   // The front matter is not the title.
-  if (lines[0]?.trim() === '---') {
+  if (readFrontMatter(body)) {
+    const lines = body.split('\n');
     const close = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
-    if (close > 0) lines = lines.slice(close + 1);
+    if (close > 0) body = lines.slice(close + 1).join('\n');
   }
-  const clean = (l: string) =>
-    l
-      .replace(/^\s*\/imagine\s+prompt:\s*/i, '')
-      .replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+)/, '')
-      .replace(/\*\*|__|`/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-  let line: string | undefined;
-  if (format === 'markdown') line = lines.find((l) => /^#\s+\S/.test(l));
-  line ??= lines.find((l) => clean(l) !== '');
-  const title = line ? clean(line) : '';
-  return title ? cutTitle(title) : 'Untitled prompt';
+  if (format === 'markdown') {
+    const code = codeRanges(body);
+    let at = 0;
+    for (const line of body.split('\n')) {
+      const start = at;
+      at += line.length + 1;
+      const trimmed = line.replace(/^ +/, '');
+      if (!trimmed.startsWith('# ') || code.some(([from, to]) => start >= from && start < to)) continue;
+      const heading = cleanLine(trimmed.slice(2));
+      if (heading) return cutTitle(heading);
+    }
+  }
+  for (const line of body.split('\n')) {
+    let cleaned = line.trim();
+    if (cleaned.toLowerCase().startsWith('/imagine prompt:')) cleaned = cleaned.slice('/imagine prompt:'.length);
+    cleaned = cleanLine(cleaned);
+    if (cleaned) return cutTitle(cleaned);
+  }
+  return 'Untitled prompt';
 }
