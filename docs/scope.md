@@ -38,6 +38,25 @@ Licence
 - Websites page.
 - Drag and drop files into the library.
 
+## Prompt, Code and Board saves
+
+They ship as soon as the core contract, the Mac app and the extension work for them are merged together, not held for a version number.
+
+Chrome extension
+- Select text, then press the shortcut or use the right click menu to save it as a prompt or code. The language of code is read from the page, the file name or the code.
+- A prompt can take the pictures next to it on the page as its results.
+
+Mac app
+- Prompt, Code and Board cards and details. Copy, Copy with variables, Edit, Open Text File.
+- ⌘V with copied text makes a prompt or a code save; dragging a `.md`, `.txt`, skill or code file in imports it.
+- Make a board from selected saves or dropped images, with captions and notes.
+- Search reads the text of prompts and code and the captions of boards.
+
+Copy for AI
+- Prompts with their tool, settings and results on one sheet, code with its language, boards as one numbered sheet.
+
+Later (phase B): video results, ⌘V for pictures and web addresses, reordering a board, Export Images.
+
 ## Not planned
 
 - Accounts, cloud sync of our own (iCloud folder sync is enough), AI features inside the app.

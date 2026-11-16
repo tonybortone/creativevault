@@ -7,3 +7,5 @@ export * from './save';
 export * from './privacy';
 export * from './messages';
 export * from './markdown';
+export * from './prompt';
+export * from './code';

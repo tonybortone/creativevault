@@ -1,0 +1,414 @@
+{
+  "about": "promptVariables and fillPrompt (packages/core/src/prompt.ts, PromptText.swift). variables: key, name, count in the order they first appear. fill: the values by key and the text it gives.",
+  "cases": [
+    {
+      "name": "single braces",
+      "text": "a {subject} portrait",
+      "format": "text",
+      "variables": [
+        {
+          "key": "subject",
+          "name": "subject",
+          "count": 1
+        }
+      ],
+      "fill": {
+        "values": {
+          "subject": "fox"
+        },
+        "text": "a fox portrait"
+      }
+    },
+    {
+      "name": "double braces",
+      "text": "a {{subject}} portrait",
+      "format": "text",
+      "variables": [
+        {
+          "key": "subject",
+          "name": "subject",
+          "count": 1
+        }
+      ],
+      "fill": {
+        "values": {
+          "subject": "fox"
+        },
+        "text": "a fox portrait"
+      }
+    },
+    {
+      "name": "both styles of one key",
+      "text": "{subject} meets {{subject}}",
+      "format": "text",
+      "variables": [
+        {
+          "key": "subject",
+          "name": "subject",
+          "count": 2
+        }
+      ],
+      "fill": {
+        "values": {
+          "subject": "fox"
+        },
+        "text": "fox meets fox"
+      }
+    },
+    {
+      "name": "case does not matter",
+      "text": "{Subject} and {subject}",
+      "format": "text",
+      "variables": [
+        {
+          "key": "subject",
+          "name": "Subject",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "name": "inner spaces collapse",
+      "text": "in {main  colour} light",
+      "format": "text",
+      "variables": [
+        {
+          "key": "main colour",
+          "name": "main colour",
+          "count": 1
+        }
+      ],
+      "fill": {
+        "values": {
+          "main colour": "blue"
+        },
+        "text": "in blue light"
+      }
+    },
+    {
+      "name": "Midjourney permutations are not variables",
+      "text": "a {red, blue} car --ar {16:9, 1:1}",
+      "format": "text",
+      "variables": []
+    },
+    {
+      "name": "JSON is not a variable",
+      "text": "send {\"a\": 1} as the body",
+      "format": "text",
+      "variables": []
+    },
+    {
+      "name": "a Handlebars block is not a variable",
+      "text": "{{#each items}}x{{/each}}",
+      "format": "text",
+      "variables": []
+    },
+    {
+      "name": "unmatched braces",
+      "text": "hello {{name} there",
+      "format": "text",
+      "variables": []
+    },
+    {
+      "name": "a name starts with a letter",
+      "text": "zoom {1x} please",
+      "format": "text",
+      "variables": []
+    },
+    {
+      "name": "code in Markdown is not a variable",
+      "text": "Use a {tone} voice.\n```\nconst a = {b}\n```\nand `{c}` stays",
+      "format": "markdown",
+      "variables": [
+        {
+          "key": "tone",
+          "name": "tone",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "the same braces in plain text are variables",
+      "text": "Use a {tone} voice.\n```\nconst a = {b}\n```\nand `{c}` stays",
+      "format": "text",
+      "variables": [
+        {
+          "key": "tone",
+          "name": "tone",
+          "count": 1
+        },
+        {
+          "key": "b",
+          "name": "b",
+          "count": 1
+        },
+        {
+          "key": "c",
+          "name": "c",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "at most 40 variables",
+      "text": "{v1} {v2} {v3} {v4} {v5} {v6} {v7} {v8} {v9} {v10} {v11} {v12} {v13} {v14} {v15} {v16} {v17} {v18} {v19} {v20} {v21} {v22} {v23} {v24} {v25} {v26} {v27} {v28} {v29} {v30} {v31} {v32} {v33} {v34} {v35} {v36} {v37} {v38} {v39} {v40} {v41}",
+      "format": "text",
+      "variables": [
+        {
+          "key": "v1",
+          "name": "v1",
+          "count": 1
+        },
+        {
+          "key": "v2",
+          "name": "v2",
+          "count": 1
+        },
+        {
+          "key": "v3",
+          "name": "v3",
+          "count": 1
+        },
+        {
+          "key": "v4",
+          "name": "v4",
+          "count": 1
+        },
+        {
+          "key": "v5",
+          "name": "v5",
+          "count": 1
+        },
+        {
+          "key": "v6",
+          "name": "v6",
+          "count": 1
+        },
+        {
+          "key": "v7",
+          "name": "v7",
+          "count": 1
+        },
+        {
+          "key": "v8",
+          "name": "v8",
+          "count": 1
+        },
+        {
+          "key": "v9",
+          "name": "v9",
+          "count": 1
+        },
+        {
+          "key": "v10",
+          "name": "v10",
+          "count": 1
+        },
+        {
+          "key": "v11",
+          "name": "v11",
+          "count": 1
+        },
+        {
+          "key": "v12",
+          "name": "v12",
+          "count": 1
+        },
+        {
+          "key": "v13",
+          "name": "v13",
+          "count": 1
+        },
+        {
+          "key": "v14",
+          "name": "v14",
+          "count": 1
+        },
+        {
+          "key": "v15",
+          "name": "v15",
+          "count": 1
+        },
+        {
+          "key": "v16",
+          "name": "v16",
+          "count": 1
+        },
+        {
+          "key": "v17",
+          "name": "v17",
+          "count": 1
+        },
+        {
+          "key": "v18",
+          "name": "v18",
+          "count": 1
+        },
+        {
+          "key": "v19",
+          "name": "v19",
+          "count": 1
+        },
+        {
+          "key": "v20",
+          "name": "v20",
+          "count": 1
+        },
+        {
+          "key": "v21",
+          "name": "v21",
+          "count": 1
+        },
+        {
+          "key": "v22",
+          "name": "v22",
+          "count": 1
+        },
+        {
+          "key": "v23",
+          "name": "v23",
+          "count": 1
+        },
+        {
+          "key": "v24",
+          "name": "v24",
+          "count": 1
+        },
+        {
+          "key": "v25",
+          "name": "v25",
+          "count": 1
+        },
+        {
+          "key": "v26",
+          "name": "v26",
+          "count": 1
+        },
+        {
+          "key": "v27",
+          "name": "v27",
+          "count": 1
+        },
+        {
+          "key": "v28",
+          "name": "v28",
+          "count": 1
+        },
+        {
+          "key": "v29",
+          "name": "v29",
+          "count": 1
+        },
+        {
+          "key": "v30",
+          "name": "v30",
+          "count": 1
+        },
+        {
+          "key": "v31",
+          "name": "v31",
+          "count": 1
+        },
+        {
+          "key": "v32",
+          "name": "v32",
+          "count": 1
+        },
+        {
+          "key": "v33",
+          "name": "v33",
+          "count": 1
+        },
+        {
+          "key": "v34",
+          "name": "v34",
+          "count": 1
+        },
+        {
+          "key": "v35",
+          "name": "v35",
+          "count": 1
+        },
+        {
+          "key": "v36",
+          "name": "v36",
+          "count": 1
+        },
+        {
+          "key": "v37",
+          "name": "v37",
+          "count": 1
+        },
+        {
+          "key": "v38",
+          "name": "v38",
+          "count": 1
+        },
+        {
+          "key": "v39",
+          "name": "v39",
+          "count": 1
+        },
+        {
+          "key": "v40",
+          "name": "v40",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "an emoji next to a variable",
+      "text": "🦊{subject}🦊",
+      "format": "text",
+      "variables": [
+        {
+          "key": "subject",
+          "name": "subject",
+          "count": 1
+        }
+      ],
+      "fill": {
+        "values": {
+          "subject": "fox"
+        },
+        "text": "🦊fox🦊"
+      }
+    },
+    {
+      "name": "an empty value keeps the braces",
+      "text": "a {subject} portrait",
+      "format": "text",
+      "variables": [
+        {
+          "key": "subject",
+          "name": "subject",
+          "count": 1
+        }
+      ],
+      "fill": {
+        "values": {
+          "subject": ""
+        },
+        "text": "a {subject} portrait"
+      }
+    },
+    {
+      "name": "triple braces are not a variable",
+      "text": "Hello {{{name}}}",
+      "format": "text",
+      "variables": []
+    },
+    {
+      "name": "a stray closing brace is not a variable",
+      "text": "Hello {{name}}}",
+      "format": "text",
+      "variables": []
+    },
+    {
+      "name": "an indented fence in Markdown is code",
+      "text": "- Step one\n  ```\n  {name}\n  ```",
+      "format": "markdown",
+      "variables": []
+    }
+  ]
+}

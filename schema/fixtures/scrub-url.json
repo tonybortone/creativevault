@@ -1,0 +1,57 @@
+{
+  "about": "scrubUrl (packages/core/src/privacy.ts, URLScrub.swift). unchanged: the output equals the input. Otherwise the query parameter names left, in order, and whether a fragment is left.",
+  "cases": [
+    {
+      "name": "a plain URL",
+      "url": "https://example.com/page",
+      "unchanged": true
+    },
+    {
+      "name": "an anchor stays",
+      "url": "https://example.com/#pricing",
+      "unchanged": true
+    },
+    {
+      "name": "a search stays",
+      "url": "https://example.com/search?q=shoes",
+      "unchanged": true
+    },
+    {
+      "name": "an upper case host with nothing to remove",
+      "url": "https://EXAMPLE.com/Page",
+      "unchanged": true
+    },
+    {
+      "name": "a token goes, q stays",
+      "url": "https://example.com/?token=abc&q=1",
+      "params": [
+        "q"
+      ],
+      "fragment": false
+    },
+    {
+      "name": "an access token fragment goes",
+      "url": "https://example.com/callback#access_token=xyz&state=1",
+      "params": [],
+      "fragment": false
+    },
+    {
+      "name": "a signed S3 address",
+      "url": "https://bucket.s3.amazonaws.com/a.png?X-Amz-Signature=abc&X-Amz-Date=1",
+      "params": [],
+      "fragment": false
+    },
+    {
+      "name": "an OAuth code and state",
+      "url": "https://example.com/callback?code=abc&state=xyz",
+      "params": [],
+      "fragment": false
+    },
+    {
+      "name": "an email",
+      "url": "https://example.com/?email=someone",
+      "params": [],
+      "fragment": false
+    }
+  ]
+}

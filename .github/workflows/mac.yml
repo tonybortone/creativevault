@@ -116,8 +116,9 @@ jobs:
     needs: [icon, check]
     # A job that never got a runner ends as cancelled, and so does a job that ran out of time. The
     # step reads the annotations of the cancelled jobs and starts the workflow again only in the
-    # runner case. Only push runs retry, so a retried run never retries again.
-    if: ${{ !cancelled() && github.event_name == 'push' && (needs.icon.result == 'cancelled' || needs.check.result == 'cancelled') }}
+    # runner case. Only push runs retry, so a retried run never retries again. A run where a job
+    # failed for real is never started again, so a flaky test can't turn a red run green.
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.icon.result != 'failure' && needs.check.result != 'failure' && (needs.icon.result == 'cancelled' || needs.check.result == 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -1,0 +1,216 @@
+{
+  "about": "Titles (promptTitle with promptSkill of the text, codeTitle). Lengths in code points; a cut ends in an ellipsis.",
+  "cases": [
+    {
+      "name": "prompt: the skill name",
+      "for": "prompt",
+      "text": "---\nname: brand-voice\ndescription: Writes in the brand voice\n---\nBody",
+      "format": "markdown",
+      "title": "brand-voice"
+    },
+    {
+      "name": "prompt: the first # heading in Markdown",
+      "for": "prompt",
+      "text": "An opening line\n# Landing copy\nMore",
+      "format": "markdown",
+      "title": "Landing copy"
+    },
+    {
+      "name": "prompt: /imagine prompt: goes",
+      "for": "prompt",
+      "text": "/imagine prompt: a neon fox portrait",
+      "format": "text",
+      "title": "a neon fox portrait"
+    },
+    {
+      "name": "prompt: bold markers go",
+      "for": "prompt",
+      "text": "**Bold** idea for a poster",
+      "format": "text",
+      "title": "Bold idea for a poster"
+    },
+    {
+      "name": "prompt: a long line is cut on a word",
+      "for": "prompt",
+      "text": "A cinematic portrait of a red fox in neon light, rim lit, shallow depth of field",
+      "format": "text",
+      "title": "A cinematic portrait of a red fox in neon light, rim lit,…"
+    },
+    {
+      "name": "prompt: one long word is cut at 60",
+      "for": "prompt",
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "format": "text",
+      "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+    },
+    {
+      "name": "prompt: a family emoji is never split",
+      "for": "prompt",
+      "text": "👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦",
+      "format": "text",
+      "title": "👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦…"
+    },
+    {
+      "name": "prompt: empty text",
+      "for": "prompt",
+      "text": "",
+      "format": "text",
+      "title": "Untitled prompt"
+    },
+    {
+      "name": "code: the file name",
+      "for": "code",
+      "text": "x",
+      "language": "typescript",
+      "fileName": "useDebounce.ts",
+      "title": "useDebounce.ts"
+    },
+    {
+      "name": "code: function name",
+      "for": "code",
+      "text": "function debounce(fn, ms) {}",
+      "language": "javascript",
+      "title": "debounce"
+    },
+    {
+      "name": "code: class Name",
+      "for": "code",
+      "text": "class Card {}",
+      "language": "javascript",
+      "title": "Card"
+    },
+    {
+      "name": "code: const name =",
+      "for": "code",
+      "text": "const total = 1;",
+      "language": "javascript",
+      "title": "total"
+    },
+    {
+      "name": "code: export default function Name",
+      "for": "code",
+      "text": "export default function Page() {}",
+      "language": "tsx",
+      "title": "Page"
+    },
+    {
+      "name": "code: def name",
+      "for": "code",
+      "text": "def greet(name):\n    pass",
+      "language": "python",
+      "title": "greet"
+    },
+    {
+      "name": "code: func name",
+      "for": "code",
+      "text": "func main() {}",
+      "language": "go",
+      "title": "main"
+    },
+    {
+      "name": "code: struct Name",
+      "for": "code",
+      "text": "struct Card: View {}",
+      "language": "swift",
+      "title": "Card"
+    },
+    {
+      "name": "code: fn name",
+      "for": "code",
+      "text": "fn main() {}",
+      "language": "rust",
+      "title": "main"
+    },
+    {
+      "name": "code: a CSS selector",
+      "for": "code",
+      "text": ".card {\n  color: red;\n}",
+      "language": "css",
+      "title": ".card"
+    },
+    {
+      "name": "code: TypeScript snippet",
+      "for": "code",
+      "text": "x = 1",
+      "language": "typescript",
+      "title": "TypeScript snippet"
+    },
+    {
+      "name": "code: Code snippet for plain text",
+      "for": "code",
+      "text": "hello",
+      "language": "text",
+      "title": "Code snippet"
+    },
+    {
+      "name": "prompt: a # line inside a fence is not the heading",
+      "for": "prompt",
+      "text": "Write a setup script for me\n```bash\n# install deps\nnpm i\n```",
+      "format": "markdown",
+      "title": "Write a setup script for me"
+    },
+    {
+      "name": "prompt: the heading after a fence",
+      "for": "prompt",
+      "text": "```\n# not a title\n```\n# Title",
+      "format": "markdown",
+      "title": "Title"
+    },
+    {
+      "name": "prompt: an ordered list marker goes",
+      "for": "prompt",
+      "text": "1. Write a haiku about autumn",
+      "format": "text",
+      "title": "Write a haiku about autumn"
+    },
+    {
+      "name": "prompt: single asterisks go",
+      "for": "prompt",
+      "text": "*Moody* portrait of a fox",
+      "format": "text",
+      "title": "Moody portrait of a fox"
+    },
+    {
+      "name": "prompt: a word that ends at 60 stays whole",
+      "for": "prompt",
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbb ccccc",
+      "format": "text",
+      "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbb…"
+    },
+    {
+      "name": "code: a typed const",
+      "for": "code",
+      "text": "const debounce: Debounce = (fn, ms) => {}",
+      "language": "typescript",
+      "title": "debounce"
+    },
+    {
+      "name": "code: a typed const with a plain type",
+      "for": "code",
+      "text": "const total: number = 1",
+      "language": "typescript",
+      "title": "total"
+    },
+    {
+      "name": "code: a one line CSS rule",
+      "for": "code",
+      "text": ".btn { color: red; }",
+      "language": "css",
+      "title": ".btn"
+    },
+    {
+      "name": "code: an SCSS @function is not the selector",
+      "for": "code",
+      "text": "@function rem($px) {\n  @return $px / 16px * 1rem;\n}\n.card {\n  padding: rem(24px);\n}",
+      "language": "scss",
+      "title": ".card"
+    },
+    {
+      "name": "code: function in a comment is not a name",
+      "for": "code",
+      "text": "// this function handles input\nconst handle = () => {}",
+      "language": "javascript",
+      "title": "handle"
+    }
+  ]
+}

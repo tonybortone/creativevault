@@ -1,16 +1,34 @@
 // Copy for AI Markdown, docs/spec.md section 5. Shared so the MCP server and
 // the extension produce the same text the Mac app does.
 
+import { languageName } from './code';
+import { maskSecrets } from './privacy';
+import { promptVariables, toolName } from './prompt';
 import type { Save } from './types';
 
 export interface CopyForAIOptions {
   html?: string;
   css?: string;
-  /** Include the code blocks. Default true. */
+  /** Include the code blocks. Default true. A code save's own code is always included. */
   code?: boolean;
-  /** Mention that a screenshot is attached. Default true when the save has one. */
+  /**
+   * Mention that a picture is attached: the screenshot, a prompt's result
+   * (one, or several on one sheet) or a board's sheet. Default true when the
+   * save has a screenshot, a result or board pictures.
+   */
   screenshot?: boolean;
+  /** The text of a prompt or a code save, read from files.text. Secrets are masked. */
+  text?: string;
+  /** How many results a prompt has. Default: files.results. */
+  results?: number;
+  /** A board's captions, in order. Default: from board.items. */
+  captions?: string[];
 }
+
+/** How many pictures one sheet holds. */
+const SHEET_MAX = 12;
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function fence(lang: string, body: string): string {
   // Use a fence longer than any backtick run inside the body.
@@ -19,7 +37,76 @@ function fence(lang: string, body: string): string {
   return `${ticks}${lang}\n${body.trimEnd()}\n${ticks}`;
 }
 
+/** The domain of a picture's address, for a board's list. */
+function domain(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./, '') || null;
+  } catch {
+    return null;
+  }
+}
+
+function promptMarkdown(save: Save, options: CopyForAIOptions): string[] {
+  const p = save.prompt ?? {};
+  const skill = Boolean(p.skill?.name);
+  const markdown = p.format === 'markdown' || skill;
+  const lines = [`## ${save.title} (${skill ? 'skill' : 'prompt'})`];
+  const tool = toolName(save);
+  if (tool) lines.push(`Tool: ${tool}`);
+  if (skill && p.skill?.description) lines.push(`Description: ${p.skill.description}`);
+  lines.push(`Source: ${save.source.url}`);
+  if (p.settings?.length) lines.push('Settings:', ...p.settings.map((x) => `- ${x.key}: ${x.value}`));
+  const text = options.text ?? '';
+  const names = promptVariables(text, markdown ? 'markdown' : 'text').map((v) => v.name);
+  if (names.length) lines.push(`Variables: ${names.join(', ')}`);
+  if (text) lines.push(fence(markdown ? 'markdown' : 'text', maskSecrets(text)));
+  const results = options.results ?? save.files?.results?.length ?? 0;
+  if (results > 0) {
+    const attached = options.screenshot ?? true;
+    lines.push(`Results: ${plural(results, 'image', 'images')}${attached ? (results === 1 ? ', attached' : ', attached as one sheet') : ''}`);
+  }
+  if (save.note) lines.push(`Note: ${save.note}`);
+  return lines;
+}
+
+function codeMarkdown(save: Save, options: CopyForAIOptions): string[] {
+  const c = save.code ?? {};
+  const language = c.language ?? 'text';
+  const lines = [`## ${save.title} (code)`, `Source: ${save.source.url}`, `Language: ${languageName(language)}`];
+  if (c.fileName) lines.push(`File: ${c.fileName}`);
+  if (options.text) lines.push(fence(language === 'text' ? 'text' : language, maskSecrets(options.text)));
+  if (save.note) lines.push(`Note: ${save.note}`);
+  return lines;
+}
+
+function boardMarkdown(save: Save, options: CopyForAIOptions): string[] {
+  const items = save.board?.items ?? [];
+  const captions = options.captions ?? items.map((i) => i.caption ?? '');
+  const count = Math.max(items.length, captions.length);
+  const lines = [`## ${save.title} (board)`];
+  // Only a board whose pictures all come from one website has a source.
+  if (!/^file:/i.test(save.source.url)) lines.push(`Source: ${save.source.url}`);
+  const attached = count > 0 && (options.screenshot ?? true);
+  if (count > 0) {
+    let line = `Images: ${count}`;
+    if (attached && count <= SHEET_MAX) line += `, attached as one sheet numbered 1 to ${count}`;
+    else if (attached) line += `, the first ${SHEET_MAX} attached as one sheet numbered 1 to ${SHEET_MAX}, ${count - SHEET_MAX} more not attached`;
+    lines.push(line);
+  }
+  for (let i = 0; i < count; i++) {
+    const caption = captions[i]?.trim();
+    const site = domain(items[i]?.sourceURL);
+    lines.push(`${i + 1}. ${caption ? (site ? `${caption} (${site})` : caption) : site ? `Picture from ${site}` : 'Picture'}`);
+  }
+  if (save.note) lines.push(`Note: ${save.note}`);
+  return lines;
+}
+
 export function copyForAI(save: Save, options: CopyForAIOptions = {}): string {
+  if (save.kind === 'prompt') return `${promptMarkdown(save, options).join('\n')}\n`;
+  if (save.kind === 'code') return `${codeMarkdown(save, options).join('\n')}\n`;
+  if (save.kind === 'board') return `${boardMarkdown(save, options).join('\n')}\n`;
   const lines: string[] = [`## ${save.title} (${save.kind})`, `Source: ${save.source.url}`];
   if (save.fonts?.length) {
     const fonts = save.fonts.flatMap((f) => (f.weights?.length ? f.weights.map((w) => `${f.family} ${w}`) : [f.family]));

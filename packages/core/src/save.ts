@@ -7,17 +7,36 @@ import {
   SAVE_KINDS,
   SCHEMA_VERSION,
   type Save,
+  type SaveBoard,
   type SaveBox,
+  type SaveCode,
   type SaveColour,
   type SaveFiles,
   type SaveFont,
   type SaveKind,
   type SaveMotion,
+  type SavePrompt,
 } from './types';
 import { scrubUrl } from './privacy';
 import { ulid } from './ulid';
 
 export const TITLE_MAX = 200;
+
+// Limits of the prompt, code and board kinds (save-kinds 1.2, 1.3). Text in UTF 8 bytes.
+export const PROMPT_TEXT_MAX = 1_000_000;
+export const CODE_TEXT_MAX = 2_000_000;
+export const MAX_RESULTS = 12;
+export const MAX_BOARD_ITEMS = 60;
+export const MAX_SETTINGS = 40;
+export const MAX_VARIABLES = 40;
+export const CAPTION_MAX = 500;
+
+/** True when a prompt's text is over 1 MB or a code save's over 2 MB (UTF 8). Other kinds have no text. */
+export function textTooLong(kind: SaveKind, text: string): boolean {
+  const max = kind === 'prompt' ? PROMPT_TEXT_MAX : kind === 'code' ? CODE_TEXT_MAX : Infinity;
+  if (text.length * 3 <= max) return false;
+  return new TextEncoder().encode(text).length > max;
+}
 
 /** The box fields that place a part on screenshot.png (see SaveBox). */
 export const BOX_PLACE = ['x', 'y', 'scrollX', 'scrollY', 'viewportWidth', 'viewportHeight'] as const;
@@ -36,6 +55,9 @@ export interface NewSave {
   colours?: SaveColour[];
   fonts?: SaveFont[];
   motion?: SaveMotion;
+  prompt?: SavePrompt;
+  code?: SaveCode;
+  board?: SaveBoard;
 }
 
 /** Domain shown for pages opened from a file, the same text the app uses for imports. */
@@ -147,6 +169,24 @@ export function createSave(input: NewSave): Save {
     const motion = compact(input.motion);
     if (Object.keys(motion).length) save.motion = motion;
   }
+  if (input.prompt) {
+    const p = input.prompt;
+    const prompt = compact({
+      ...p,
+      settings: p.settings?.map((x) => ({ key: x.key, value: x.value })),
+      variables: p.variables?.map((v) => compact({ name: v.name, default: v.default })),
+      skill: p.skill ? compact({ ...p.skill }) : undefined,
+    });
+    if (Object.keys(prompt).length) save.prompt = prompt;
+  }
+  if (input.code) {
+    const code = compact({ ...input.code });
+    if (Object.keys(code).length) save.code = code;
+  }
+  if (input.board) {
+    // A board with no pictures yet is still a board: board {} stays.
+    save.board = compact({ ...input.board, items: input.board.items?.map((i) => compact({ ...i })) });
+  }
   return save;
 }
 
@@ -172,6 +212,9 @@ const TOP_KEYS = new Set([
   'colours',
   'fonts',
   'motion',
+  'prompt',
+  'code',
+  'board',
 ]);
 const REQUIRED = ['schemaVersion', 'id', 'kind', 'title', 'source', 'space', 'createdAt'];
 const HEX = /^#[0-9A-Fa-f]{6}$/;
@@ -181,6 +224,9 @@ const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isString = (v: unknown): v is string => typeof v === 'string';
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isWhole = (v: unknown, min: number): v is number => Number.isInteger(v) && (v as number) >= min;
+/** Length as JSON Schema counts it: Unicode code points. */
+const within = (v: unknown, min: number, max: number) => isString(v) && [...v].length >= min && [...v].length <= max;
 
 /** Only the schemes a page can be saved from; never javascript: or data:. */
 function isUri(value: string): boolean {
@@ -228,10 +274,13 @@ export function validateSave(value: unknown): ValidationError[] {
     const f = value.files;
     if (!isObject(f)) err('files', 'must be an object');
     else {
-      for (const k of ['preview', 'screenshot', 'html', 'css', 'video'] as const) {
+      for (const k of ['preview', 'screenshot', 'html', 'css', 'video', 'image', 'text'] as const) {
         if (k in f && !isString(f[k])) err(`files.${k}`, 'must be a string');
       }
       if ('fonts' in f && !(Array.isArray(f.fonts) && f.fonts.every(isString))) err('files.fonts', 'must be a list of strings');
+      if ('results' in f && !(Array.isArray(f.results) && f.results.length <= MAX_RESULTS && f.results.every(isString))) {
+        err('files.results', `must be a list of at most ${MAX_RESULTS} strings`);
+      }
     }
   }
 
@@ -281,7 +330,75 @@ export function validateSave(value: unknown): ValidationError[] {
     }
   }
 
+  if ('prompt' in value) validatePrompt(value.prompt, err);
+  if ('code' in value) validateCode(value.code, err);
+  if ('board' in value) validateBoard(value.board, err);
+
   return errors;
+}
+
+type Report = (path: string, message: string) => void;
+
+function validatePrompt(p: unknown, err: Report) {
+  if (!isObject(p)) return err('prompt', 'must be an object');
+  if ('tool' in p && !(isString(p.tool) && /^[a-z0-9]{1,32}$/.test(p.tool))) err('prompt.tool', 'must be 1 to 32 lower case letters or digits');
+  if ('toolName' in p && !within(p.toolName, 1, 40)) err('prompt.toolName', 'must be 1 to 40 characters');
+  if ('format' in p && p.format !== 'text' && p.format !== 'markdown') err('prompt.format', 'must be text or markdown');
+  if ('settings' in p) {
+    if (!Array.isArray(p.settings) || p.settings.length > MAX_SETTINGS) err('prompt.settings', `must be a list of at most ${MAX_SETTINGS}`);
+    else
+      p.settings.forEach((x, i) => {
+        if (!isObject(x)) return err(`prompt.settings.${i}`, 'must be an object');
+        if (!within(x.key, 1, 60)) err(`prompt.settings.${i}.key`, 'must be 1 to 60 characters');
+        if (!within(x.value, 0, 4000)) err(`prompt.settings.${i}.value`, 'must be up to 4000 characters');
+      });
+  }
+  if ('variables' in p) {
+    if (!Array.isArray(p.variables) || p.variables.length > MAX_VARIABLES) err('prompt.variables', `must be a list of at most ${MAX_VARIABLES}`);
+    else
+      p.variables.forEach((v, i) => {
+        if (!isObject(v)) return err(`prompt.variables.${i}`, 'must be an object');
+        if (!within(v.name, 1, 40)) err(`prompt.variables.${i}.name`, 'must be 1 to 40 characters');
+        if ('default' in v && !within(v.default, 0, 4000)) err(`prompt.variables.${i}.default`, 'must be up to 4000 characters');
+      });
+  }
+  if ('skill' in p) {
+    const k = p.skill;
+    if (!isObject(k)) err('prompt.skill', 'must be an object');
+    else {
+      if ('name' in k && !within(k.name, 0, 100)) err('prompt.skill.name', 'must be up to 100 characters');
+      if ('description' in k && !within(k.description, 0, 1024)) err('prompt.skill.description', 'must be up to 1024 characters');
+    }
+  }
+  if ('nextResult' in p && !isWhole(p.nextResult, 1)) err('prompt.nextResult', 'must be a whole number from 1');
+}
+
+function validateCode(c: unknown, err: Report) {
+  if (!isObject(c)) return err('code', 'must be an object');
+  if ('language' in c && !(isString(c.language) && /^[a-z0-9]{1,24}$/.test(c.language))) err('code.language', 'must be 1 to 24 lower case letters or digits');
+  if ('languageFrom' in c && !['page', 'file', 'detected', 'user'].includes(c.languageFrom as string)) err('code.languageFrom', 'must be page, file, detected or user');
+  if ('fileName' in c && !within(c.fileName, 1, 100)) err('code.fileName', 'must be 1 to 100 characters');
+  if ('lines' in c && !isWhole(c.lines, 0)) err('code.lines', 'must be a whole number');
+  if ('partial' in c && typeof c.partial !== 'boolean') err('code.partial', 'must be true or false');
+}
+
+function validateBoard(b: unknown, err: Report) {
+  if (!isObject(b)) return err('board', 'must be an object');
+  if ('items' in b) {
+    if (!Array.isArray(b.items) || b.items.length > MAX_BOARD_ITEMS) err('board.items', `must be a list of at most ${MAX_BOARD_ITEMS}`);
+    else
+      b.items.forEach((item, i) => {
+        const p = `board.items.${i}`;
+        if (!isObject(item)) return err(p, 'must be an object');
+        if (!isString(item.file)) err(`${p}.file`, 'is required');
+        if ('caption' in item && !within(item.caption, 0, CAPTION_MAX)) err(`${p}.caption`, `must be up to ${CAPTION_MAX} characters`);
+        // Stricter than the schema's uri format: only web addresses.
+        if ('sourceURL' in item && !(isString(item.sourceURL) && /^https?:\/\//i.test(item.sourceURL) && isUri(item.sourceURL))) err(`${p}.sourceURL`, 'must be an http or https URL');
+        if ('from' in item && !isString(item.from)) err(`${p}.from`, 'must be a string');
+        for (const k of ['width', 'height'] as const) if (k in item && !isNumber(item[k])) err(`${p}.${k}`, 'must be a number');
+      });
+  }
+  if ('nextNumber' in b && !isWhole(b.nextNumber, 1)) err('board.nextNumber', 'must be a whole number from 1');
 }
 
 export function isValidSave(value: unknown): value is Save {

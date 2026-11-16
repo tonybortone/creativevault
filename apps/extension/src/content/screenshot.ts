@@ -42,6 +42,74 @@ function floatingElements(part: Element, wholePage: boolean): HTMLElement[] {
   return out;
 }
 
+/** Captures holding the page's scrollbar hidden, and how to put it back when the last one ends. */
+let scrollbarHolds = 0;
+let restoreScrollbars: (() => void) | null = null;
+
+/**
+ * Removes an inline style property, and the style attribute with it when the
+ * element had none before. The attribute is read first: Chrome writes a
+ * changed inline style back to the attribute lazily, and removed before that,
+ * an empty style="" would come back.
+ */
+function restoreStyle(el: Element & ElementCSSInlineStyle, property: string, value: string, priority: string, hadStyle: boolean) {
+  if (value) el.style.setProperty(property, value, priority);
+  else el.style.removeProperty(property);
+  if (!hadStyle && el.style.length === 0) {
+    el.getAttribute('style');
+    el.removeAttribute('style');
+  }
+}
+
+/**
+ * Hides the page's own scrollbars while a capture runs, so none is drawn into
+ * a picture: an overlay scrollbar shows over the page while it scrolls, which
+ * a stitched capture does screen by screen. Only overlay scrollbars, which
+ * take no room; a classic one sits beside the page, and every clip stops at
+ * the page's edge (pageSize). Set on the <html> element's own style, which a
+ * page's Content Security Policy allows. Captures that overlap share one hold:
+ * the first records the page's own value and the last one put it back.
+ * Returns the undo, which does nothing after its first call. Exported for tests.
+ */
+export function hidePageScrollbars(doc: Document = document, win: Window = window): () => void {
+  const root = doc.documentElement;
+  if (!root) return () => {};
+  if (scrollbarHolds === 0) {
+    const overlay = win.innerWidth - root.clientWidth <= 0 && win.innerHeight - root.clientHeight <= 0;
+    if (!overlay) return () => {};
+    const hadStyle = root.hasAttribute('style');
+    const value = root.style.getPropertyValue('scrollbar-width');
+    const priority = root.style.getPropertyPriority('scrollbar-width');
+    root.style.setProperty('scrollbar-width', 'none', 'important');
+    restoreScrollbars = () => restoreStyle(root, 'scrollbar-width', value, priority, hadStyle);
+  }
+  scrollbarHolds++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    scrollbarHolds--;
+    if (scrollbarHolds === 0) {
+      restoreScrollbars?.();
+      restoreScrollbars = null;
+    }
+  };
+}
+
+/**
+ * The part of the window the page shows: the window without a classic
+ * scrollbar (documentElement.clientWidth and clientHeight). Every clip stops
+ * there, so a classic scrollbar never enters a picture. A capture's bitmap is
+ * still the whole window, so its scale comes from innerWidth (viewportWidth).
+ */
+export function pageSize(doc: Document = document, win: Window = window): { width: number; height: number } {
+  // In quirks mode the body, not <html>, is the page's scroller.
+  const root = doc.compatMode === 'BackCompat' ? (doc.body ?? doc.documentElement) : doc.documentElement;
+  const width = root?.clientWidth || win.innerWidth;
+  const height = root?.clientHeight || win.innerHeight;
+  return { width: Math.min(width, win.innerWidth), height: Math.min(height, win.innerHeight) };
+}
+
 /** Where the element is in the window now, which is where it is on a capture taken now (SaveBox). */
 export function placeOnView(el: Element): PlacedBox {
   const r = el.getBoundingClientRect();
@@ -95,8 +163,9 @@ export function cropFor(el: Element): { pad: Insets; radii?: Corners } {
 export async function screenshotElement(el: Element, options: ShotOptions): Promise<ShotReply> {
   const startX = window.scrollX;
   const startY = window.scrollY;
-  const vh = window.innerHeight;
-  const vw = window.innerWidth;
+  // Bounds of every clip: the page area. viewportWidth (the bitmap's scale) stays the whole window.
+  const { width: vw, height: vh } = pageSize();
+  const windowWidth = window.innerWidth;
   const wholePage = el === document.documentElement || el === document.body;
   // The element alone: its border box and its shadow, nothing of the page around.
   const { pad, radii } = wholePage ? { pad: { top: 0, right: 0, bottom: 0, left: 0 }, radii: undefined } : cropFor(el);
@@ -108,10 +177,10 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
   const docTop = boxOf().y + window.scrollY;
   const fullHeight = boxOf().height;
   const height = Math.min(fullHeight, MAX_HEIGHT);
-  const hidden: { el: HTMLElement; value: string; priority: string }[] = [];
+  const hidden: { el: HTMLElement; value: string; priority: string; hadStyle: boolean }[] = [];
   const hideFloating = () => {
     for (const f of floatingElements(el, wholePage)) {
-      hidden.push({ el: f, value: f.style.getPropertyValue('visibility'), priority: f.style.getPropertyPriority('visibility') });
+      hidden.push({ el: f, value: f.style.getPropertyValue('visibility'), priority: f.style.getPropertyPriority('visibility'), hadStyle: f.hasAttribute('style') });
       f.style.setProperty('visibility', 'hidden', 'important');
     }
   };
@@ -133,8 +202,9 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
     return reply.ok ? { screenshot: reply.screenshot, bytes: reply.bytes, box } : { bytes: 0, box };
   };
 
-  await options.hide();
+  const showScrollbars = hidePageScrollbars();
   try {
+    await options.hide();
     if (!wholePage && height <= vh) {
       const r0 = boxOf();
       // Off to a side: bring it in, centred, when the page scrolls that way.
@@ -150,7 +220,7 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       const box = placeOnView(el);
       // Nothing fixed over the part: one capture is both the screenshot and the preview.
       if (!covering(floatingElements(el, false), boxOf()).length) {
-        const shot = await send<ShotReply>({ type: 'shot:single', clip: clip(), dpr: window.devicePixelRatio, viewportWidth: vw, radii, view: true });
+        const shot = await send<ShotReply>({ type: 'shot:single', clip: clip(), dpr: window.devicePixelRatio, viewportWidth: windowWidth, radii, view: true });
         return shot.ok ? { ...shot, box } : shot;
       }
       // A fixed or sticky header over the part: the screenshot shows the page
@@ -161,7 +231,7 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       // Let the page paint without them before the capture.
       await nextFrame();
       await nextFrame();
-      const shot = await send<ShotReply>({ type: 'shot:single', clip: clip(), dpr: window.devicePixelRatio, viewportWidth: vw, radii });
+      const shot = await send<ShotReply>({ type: 'shot:single', clip: clip(), dpr: window.devicePixelRatio, viewportWidth: windowWidth, radii });
       return shot.ok ? { ...shot, screenshot: page.screenshot, bytes: shot.bytes + page.bytes, box: page.box } : shot;
     }
 
@@ -206,7 +276,7 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
         type: 'shot:part',
         clip: { x: clipX, y: viewTop, width, height: sliceHeight },
         destY: y,
-        viewportWidth: vw,
+        viewportWidth: windowWidth,
       });
       if (!part.ok) return { ok: false, error: part.error ?? 'Capture failed' };
       y += sliceHeight;
@@ -225,11 +295,9 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
     document.removeEventListener('visibilitychange', onVisibility);
     // A failed slice still ends the stitch, so the worker drops its large canvas.
     if (stitching) void send({ type: 'shot:cancel' }).catch(() => undefined);
-    for (const h of hidden) {
-      if (h.value) h.el.style.setProperty('visibility', h.value, h.priority);
-      else h.el.style.removeProperty('visibility');
-    }
+    for (const h of hidden) restoreStyle(h.el, 'visibility', h.value, h.priority, h.hadStyle);
     window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
+    showScrollbars();
     options.show();
   }
 }
@@ -241,8 +309,9 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
 export async function screenshotView(el: Element, options: ShotOptions): Promise<{ ok: true; screenshot?: string; bytes: number; box: PlacedBox } | { ok: false; error: string }> {
   const startX = window.scrollX;
   const startY = window.scrollY;
-  await options.hide();
+  const showScrollbars = hidePageScrollbars();
   try {
+    await options.hide();
     const r = el.getBoundingClientRect();
     // Picked a moment ago, so normally in view; if the page moved it away, bring it back.
     if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) {
@@ -255,21 +324,25 @@ export async function screenshotView(el: Element, options: ShotOptions): Promise
     return { ok: true, screenshot: reply.screenshot, bytes: reply.bytes, box };
   } finally {
     window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
+    showScrollbars();
     options.show();
   }
 }
 
 /** The visible window, as a screenshot of the page for link saves. */
 export async function screenshotViewport(options: ShotOptions): Promise<ShotReply> {
-  await options.hide();
+  const showScrollbars = hidePageScrollbars();
   try {
+    await options.hide();
+    const page = pageSize();
     return await send<ShotReply>({
       type: 'shot:single',
-      clip: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
+      clip: { x: 0, y: 0, width: page.width, height: page.height },
       dpr: window.devicePixelRatio,
       viewportWidth: window.innerWidth,
     });
   } finally {
+    showScrollbars();
     options.show();
   }
 }

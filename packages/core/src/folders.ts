@@ -6,6 +6,9 @@
 // upper case, so they sort well in Finder. The same rules as the Mac app
 // (apps/mac/Sources/CreativeVaultCore/Services/FolderNames.swift).
 
+import { CODE_LANGUAGES, extensionFor } from './code';
+import type { Save } from './types';
+
 const MAX_SLUG = 48;
 const MAX_ID = 32;
 
@@ -58,5 +61,35 @@ export const LIBRARY_FILES = {
   screenshot: 'screenshot.png',
   html: 'code/index.html',
   css: 'code/styles.css',
-  cache: '.creativevault',
+  promptText: 'prompt.txt',
+  promptMarkdown: 'prompt.md',
+  snippet: 'code/snippet',
+  results: 'results',
+  board: 'board',
+  cover: 'preview.jpg',
 } as const;
+
+/**
+ * The name a new text gets when the store writes it or renames it (a format
+ * or language change): prompt.txt, prompt.md, code/snippet.<ext>. Null for a
+ * kind without text. Never used to read: readers open files.text (locateText).
+ */
+export function textPath(save: Pick<Save, 'kind' | 'prompt' | 'code'>): string | null {
+  if (save.kind === 'prompt') return save.prompt?.format === 'markdown' ? LIBRARY_FILES.promptMarkdown : LIBRARY_FILES.promptText;
+  if (save.kind === 'code') return `${LIBRARY_FILES.snippet}.${extensionFor(save.code?.language)}`;
+  return null;
+}
+
+/**
+ * Where a save's text is: files.text when that file is there; else
+ * prompt.md, then prompt.txt, then the snippet in code/ (its language's
+ * extension first, then any in the language table), so a save stopped halfway
+ * through a rename still opens. Null when none is there.
+ */
+export function locateText(save: Pick<Save, 'files' | 'code'>, exists: (path: string) => boolean): string | null {
+  const named = save.files?.text;
+  if (named && exists(named)) return named;
+  const snippets = [extensionFor(save.code?.language), ...CODE_LANGUAGES.map((l) => l.ext)].map((ext) => `${LIBRARY_FILES.snippet}.${ext}`);
+  for (const path of new Set([LIBRARY_FILES.promptMarkdown, LIBRARY_FILES.promptText, ...snippets])) if (exists(path)) return path;
+  return null;
+}
