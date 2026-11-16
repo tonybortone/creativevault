@@ -27,7 +27,6 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 const SCHEMA = JSON.parse(readFileSync(join(HERE, '../../../../schema/save.schema.json'), 'utf8'));
 const HOST = process.env.CV_REAL_HOST;
 const OUT = process.env.SITES_OUT;
-const PORT = Number(process.env.CDP_PORT || 9341);
 const SPACE = 'Real sites';
 
 if (!HOST || !OUT) {
@@ -72,7 +71,7 @@ let browser;
 
 try {
   // The test build with tabs (to open the popup as a page) and <all_urls> (each site's origin).
-  chrome = await launchChrome({ library, support, host: HOST, port: PORT });
+  chrome = await launchChrome({ library, support, host: HOST });
   ({ browser } = chrome);
   const { context, worker, version } = chrome;
   console.log(`Chrome ${browser.version()}, extension ${version}, host ${HOST}`);

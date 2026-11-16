@@ -21,9 +21,9 @@ export { CHROME, EXTENSION_ID, sleep };
  *     for the runs that check what happens when the app is not reachable.
  *   otherCopy: loads a copy without the manifest key, so it gets another id,
  *     like an old copy loaded from another folder.
- * @param {{ out: string, host?: string, port?: number, space: { name: string, folder: string, colour?: string }, size?: [number, number], hostSetup?: (dir: string, paths: { library: string, support: string }) => void, otherCopy?: boolean }} options
+ * @param {{ out: string, host?: string, space: { name: string, folder: string, colour?: string }, size?: [number, number], hostSetup?: (dir: string, paths: { library: string, support: string }) => void, otherCopy?: boolean }} options
  */
-export async function startChrome({ out, host, port = 9341, space, size = [1440, 900], hostSetup, otherCopy = false }) {
+export async function startChrome({ out, host, space, size = [1440, 900], hostSetup, otherCopy = false }) {
   const library = join(out, 'library');
   const support = join(out, 'support');
   for (const dir of [library, support]) mkdirSync(dir, { recursive: true });
@@ -35,7 +35,7 @@ export async function startChrome({ out, host, port = 9341, space, size = [1440,
     `${JSON.stringify({ name: space.name, colour: space.colour ?? 'indigo', created: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') }, null, 2)}\n`,
   );
 
-  const { browser, context, worker, version, id, close } = await launchChrome({ library, support, host, port, size, hostSetup, otherCopy });
+  const { browser, context, worker, version, id, close } = await launchChrome({ library, support, host, size, hostSetup, otherCopy });
 
   /** The tab id Chrome gave this page. */
   const tabIdOf = async (page) => {

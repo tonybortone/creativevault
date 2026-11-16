@@ -37,12 +37,14 @@ export function isMockManifest(dir) {
 }
 
 /**
- * @param {{ dir: string, library: string, node?: string, executable?: string, env?: Record<string,string>, force?: boolean }} options
+ * @param {{ dir: string, library: string, node?: string, executable?: string, env?: Record<string,string>, force?: boolean, fixed?: boolean }} options
  *   executable: run this host instead of the mock, for example the Swift
  *   creativevault-host in the end to end tests against the real app.
+ *   fixed: the launcher sets each variable to its value even when Chrome's
+ *   environment already has it. By default a variable Chrome already has wins.
  * @returns {{ manifest: string, launcher: string }}
  */
-export function installHost({ dir, library, node = process.execPath, executable, env = {}, force = false }) {
+export function installHost({ dir, library, node = process.execPath, executable, env = {}, force = false, fixed = false }) {
   if (!force && !isMockManifest(dir)) {
     throw new Error(`A different ${HOST_NAME} host is installed in ${dir}. Pass --force to replace it.`);
   }
@@ -50,7 +52,7 @@ export function installHost({ dir, library, node = process.execPath, executable,
   mkdirSync(library, { recursive: true });
   const launcher = join(dir, `${HOST_NAME}.mock.sh`);
   const exports = Object.entries({ CV_MOCK_LIBRARY: library, ...env })
-    .map(([k, v]) => `export ${k}="\${${k}:-${String(v).replace(/(["\\$`])/g, '\\$1')}}"`)
+    .map(([k, v]) => (fixed ? `export ${k}=${shellQuote(v)}` : `export ${k}="\${${k}:-${String(v).replace(/(["\\$`])/g, '\\$1')}}"`))
     .join('\n');
   const command = executable ? shellQuote(executable) : `${shellQuote(node)} ${shellQuote(HOST_SCRIPT)}`;
   writeFileSync(launcher, `#!/bin/sh\n# ${MARKER} launcher\n${exports}\nexec ${command} "$@"\n`);

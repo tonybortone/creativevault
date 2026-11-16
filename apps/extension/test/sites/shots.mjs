@@ -18,7 +18,6 @@ import { launchChrome, sleep, EXTENSION_ID } from './launch.mjs';
 const HOST = process.env.CV_REAL_HOST;
 const OUT = process.env.SHOTS_OUT;
 const LABEL = process.env.SHOTS_LABEL || 'shots';
-const PORT = Number(process.env.CDP_PORT || 9343);
 
 if (!HOST || !OUT) {
   console.error('Set CV_REAL_HOST to a built creativevault-host and SHOTS_OUT to a folder.');
@@ -48,7 +47,7 @@ let chrome;
 
 try {
   // The test build: tabs opens the popup as a page for a tab, <all_urls> stands in for activeTab (see run.mjs).
-  chrome = await launchChrome({ library, support, host: HOST, port: PORT });
+  chrome = await launchChrome({ library, support, host: HOST });
   const { context, worker } = chrome;
 
   const popupFor = async (page) => {

@@ -18,8 +18,11 @@
 // Only temporary folders: the profile (and so its NativeMessagingHosts folder,
 // where the host manifest goes) must be inside the system temporary folder,
 // and the library and support folder the host gets must not be the real ones.
-// Nothing here reads or writes the user's own Chrome profile, the user level
-// NativeMessagingHosts folder, ~/CreativeVault or the licence.
+// The host gets exactly those two folders: Chrome starts without the caller's
+// CREATIVEVAULT_* and mock host folder variables, and the host manifest's
+// launcher sets its folders as fixed values. Nothing here reads or writes the
+// user's own Chrome profile, the user level NativeMessagingHosts folder,
+// ~/CreativeVault or the licence.
 
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
@@ -88,6 +91,39 @@ export function assertTemporary(path, what) {
 }
 
 /**
+ * The environment Chrome starts with: the caller's, without the variables
+ * that would send the host's saves somewhere else (every CREATIVEVAULT_*
+ * override and the mock host's folders). The host inherits it from Chrome.
+ */
+export function chromeEnv(env = process.env) {
+  const out = { ...env };
+  for (const key of Object.keys(out)) {
+    if (key.startsWith('CREATIVEVAULT_') || key === 'CV_MOCK_LIBRARY' || key === 'CV_MOCK_SUPPORT_DIR') delete out[key];
+  }
+  return out;
+}
+
+/**
+ * Waits for Chrome's DevToolsActivePort file (written into the profile when
+ * Chrome is started with --remote-debugging-port=0) and returns the browser's
+ * WebSocket endpoint. Throws as soon as `failed()` returns an error.
+ */
+async function devToolsEndpoint(userData, failed, timeout = 20000) {
+  const file = join(userData, 'DevToolsActivePort');
+  const until = Date.now() + timeout;
+  while (Date.now() < until) {
+    const failure = failed();
+    if (failure) throw failure;
+    if (existsSync(file)) {
+      const [port, path] = readFileSync(file, 'utf8').split('\n').map((line) => line.trim());
+      if (/^\d+$/.test(port ?? '') && path?.startsWith('/devtools/browser/')) return `ws://127.0.0.1:${port}${path}`;
+    }
+    await sleep(100);
+  }
+  throw new Error(`Chrome wrote no ${file} in ${timeout / 1000} s`);
+}
+
+/**
  * Starts Google Chrome on a temporary profile and loads the extension.
  *
  * @param {object} options
@@ -97,7 +133,6 @@ export function assertTemporary(path, what) {
  * @param {'test' | 'release'} [options.build]  Default test.
  * @param {boolean} [options.headless]  Default true.
  * @param {string} [options.profile]  The --user-data-dir, inside the temporary folder. Default: a new one, deleted by close().
- * @param {number} [options.port]    The remote debugging port. Default 9341.
  * @param {[number, number]} [options.size]  The window size. Default 1440 by 900.
  * @param {number | null} [options.scale]  --force-device-scale-factor. Default 2 headless, the display's own headed.
  * @param {(dir: string, paths: { library: string, support: string }) => void} [options.hostSetup]
@@ -115,7 +150,6 @@ export async function launchChrome({
   build = 'test',
   headless = true,
   profile,
-  port = 9341,
   size = [1440, 900],
   scale,
   hostSetup,
@@ -123,65 +157,88 @@ export async function launchChrome({
   firstRun = false,
   url = 'about:blank',
 }) {
+  // Every check that needs no folder comes first, so a refusal leaves nothing behind.
   const dist = BUILDS[build];
   if (!dist) throw new Error(`build is test or release, got ${JSON.stringify(build)}`);
   if (!existsSync(join(dist, 'manifest.json'))) throw new Error(`No ${build} build in ${dist}. Run npm run ${build === 'test' ? 'build:test' : 'build'} first.`);
   assertNotReal(library, 'library');
   assertNotReal(support, 'support');
+  if (profile) assertTemporary(profile, 'profile');
 
-  const ownProfile = !profile;
-  const userData = ownProfile ? mkdtempSync(join(tmpdir(), 'cv-chrome-')) : profile;
-  assertTemporary(userData, 'profile');
-  for (const dir of [library, support, userData]) mkdirSync(dir, { recursive: true });
-
-  // A copy of the build, so a rebuild during the run changes nothing and the test copy can be edited.
-  const copies = mkdtempSync(join(tmpdir(), 'cv-extension-'));
-  const extension = join(copies, 'extension');
-  cpSync(dist, extension, { recursive: true });
-  if (build === 'test' || otherCopy) {
-    const manifest = JSON.parse(readFileSync(join(extension, 'manifest.json'), 'utf8'));
-    if (build === 'test') {
-      manifest.permissions = [...manifest.permissions, 'tabs'];
-      manifest.host_permissions = ['<all_urls>'];
-    }
-    if (otherCopy) delete manifest.key;
-    writeFileSync(join(extension, 'manifest.json'), JSON.stringify(manifest, null, 2));
-  }
-
-  const hostsDir = join(userData, 'NativeMessagingHosts');
-  if (hostSetup) hostSetup(hostsDir, { library, support });
-  else installHost({ dir: hostsDir, library, executable: host, env: { CREATIVEVAULT_LIBRARY: library, CREATIVEVAULT_SUPPORT_DIR: support } });
-
-  const factor = scale === undefined ? (headless ? 2 : null) : scale;
-  const args = [
-    `--user-data-dir=${userData}`,
-    ...(headless ? ['--headless=new'] : []),
-    `--remote-debugging-port=${port}`,
-    '--enable-unsafe-extension-debugging',
-    '--no-first-run',
-    '--no-default-browser-check',
-    `--window-size=${size[0]},${size[1]}`,
-    ...(factor ? [`--force-device-scale-factor=${factor}`] : []),
-    url,
-  ];
-  const chrome = spawn(CHROME, args, { stdio: 'ignore' });
-
+  const made = [];
+  let chrome;
   let browser;
   const close = async () => {
     await browser?.close().catch(() => undefined);
-    chrome.kill();
-    await sleep(1000);
-    // The profile is large and only this run used it; the library and support folder stay.
-    if (ownProfile) rmSync(userData, { recursive: true, force: true });
-    rmSync(copies, { recursive: true, force: true });
+    if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
+      const exited = new Promise((resolve) => chrome.once('exit', resolve));
+      chrome.kill();
+      await Promise.race([exited, sleep(5000)]);
+    }
+    // The profile (when the launcher made it) and the copy of the build go; the library and support folder stay.
+    // Chrome's helper processes can still write into the profile for a moment after it exits, so removal retries.
+    const left = [];
+    for (const dir of made) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+      } catch {
+        left.push(dir);
+      }
+    }
+    if (left.length) throw new Error(`Could not remove ${left.join(', ')}`);
   };
 
   try {
-    for (let i = 0; i < 60 && !browser; i++) {
-      await sleep(250);
-      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined);
+    const userData = profile ?? mkdtempSync(join(tmpdir(), 'cv-chrome-'));
+    if (!profile) made.push(userData);
+    assertTemporary(userData, 'profile');
+    for (const dir of [library, support, userData]) mkdirSync(dir, { recursive: true });
+    // A port file left by an earlier run on the same profile would point at a Chrome that is gone.
+    rmSync(join(userData, 'DevToolsActivePort'), { force: true });
+
+    // A copy of the build, so a rebuild during the run changes nothing and the test copy can be edited.
+    const copies = mkdtempSync(join(tmpdir(), 'cv-extension-'));
+    made.push(copies);
+    const extension = join(copies, 'extension');
+    cpSync(dist, extension, { recursive: true });
+    if (build === 'test' || otherCopy) {
+      const manifest = JSON.parse(readFileSync(join(extension, 'manifest.json'), 'utf8'));
+      if (build === 'test') {
+        manifest.permissions = [...manifest.permissions, 'tabs'];
+        manifest.host_permissions = ['<all_urls>'];
+      }
+      if (otherCopy) delete manifest.key;
+      writeFileSync(join(extension, 'manifest.json'), JSON.stringify(manifest, null, 2));
     }
-    if (!browser) throw new Error('Chrome did not start');
+
+    const hostsDir = join(userData, 'NativeMessagingHosts');
+    if (hostSetup) hostSetup(hostsDir, { library, support });
+    else installHost({ dir: hostsDir, library, executable: host, fixed: true, env: { CREATIVEVAULT_LIBRARY: library, CREATIVEVAULT_SUPPORT_DIR: support } });
+
+    const factor = scale === undefined ? (headless ? 2 : null) : scale;
+    const args = [
+      `--user-data-dir=${userData}`,
+      ...(headless ? ['--headless=new'] : []),
+      // Port 0: Chrome picks a free port and writes it to DevToolsActivePort, so no other browser can answer.
+      '--remote-debugging-port=0',
+      '--enable-unsafe-extension-debugging',
+      '--no-first-run',
+      '--no-default-browser-check',
+      `--window-size=${size[0]},${size[1]}`,
+      ...(factor ? [`--force-device-scale-factor=${factor}`] : []),
+      url,
+    ];
+    let failure;
+    chrome = spawn(CHROME, args, { stdio: 'ignore', env: chromeEnv() });
+    chrome.once('error', (e) => {
+      failure ??= new Error(`Chrome could not start (${CHROME}): ${e.message}`);
+    });
+    chrome.once('exit', (code, signal) => {
+      failure ??= new Error(`Chrome exited (${signal ?? `code ${code}`}) before it was ready`);
+    });
+
+    const endpoint = await devToolsEndpoint(userData, () => failure);
+    browser = await chromium.connectOverCDP(endpoint);
     const cdp = await browser.newBrowserCDPSession();
     const { id } = await cdp.send('Extensions.loadUnpacked', { path: extension });
     if (!otherCopy && id !== EXTENSION_ID) throw new Error(`Unexpected extension id ${id}`);
@@ -191,9 +248,10 @@ export async function launchChrome({
     const worker = context.serviceWorkers().find(isOurs) ?? (await context.waitForEvent('serviceworker', { predicate: isOurs, timeout: 15000 }));
     if (!firstRun) await worker.evaluate(() => chrome.storage.local.set({ firstRunDone: true }));
     const version = await worker.evaluate(() => chrome.runtime.getManifest().version);
-    return { browser, context, worker, id, version, pid: chrome.pid, profile: userData, extension, build, close };
+    return { browser, context, worker, id, version, pid: chrome.pid, profile: userData, extension, build, endpoint, close };
   } catch (e) {
-    await close();
+    // A failed clean up must not hide why the start failed.
+    await close().catch((c) => console.error(c.message));
     throw e;
   }
 }
