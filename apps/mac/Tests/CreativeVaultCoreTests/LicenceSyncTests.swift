@@ -473,3 +473,556 @@ struct LicenceRecordTests {
         #expect(library.licence(ownerBuild: true).status == .licensed)
     }
 }
+
+// MARK: The checker
+
+/// A clock the test moves by hand.
+final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: Date
+
+    init(_ start: Date = Sample.date) { current = start }
+
+    var now: Date {
+        lock.lock(); defer { lock.unlock() }
+        return current
+    }
+
+    func advance(hours: Double) {
+        lock.lock(); defer { lock.unlock() }
+        current = current.addingTimeInterval(hours * 3600)
+    }
+
+    var read: @Sendable () -> Date { { [self] in now } }
+}
+
+/// A checker on a file vault in a temporary folder, a stubbed Polar and a clock moved by hand.
+struct CheckerRig {
+    static let newActivation = "00000000-0000-4000-8000-0000000000b1"
+
+    let library: TempLibrary
+    let store: LicenceStore
+    let clock = TestClock()
+    let sleeps = SleepRecorder()
+    let queue: AnswerQueue
+    let log: StubLog
+    let checker: LicenceChecker
+
+    init(
+        machine: MachineIdentity = .test,
+        config: PolarConfig? = .test,
+        ownerBuild: Bool = false,
+        vault: (any LicenceVault)? = nil,
+        handler: StubURLProtocol.Handler? = nil
+    ) throws {
+        library = try TempLibrary(copyFixture: false)
+        let verifier = PolarRecordVerifier(config: .test)
+        if let vault {
+            store = LicenceStore(vault: vault, verifier: verifier, lockURL: library.support.appendingPathComponent("licence.lock"), ownerBuild: ownerBuild)
+        } else {
+            store = library.licence(verifier: verifier, ownerBuild: ownerBuild)
+        }
+        let queue = AnswerQueue([])
+        self.queue = queue
+        let (session, log) = handler.map { StubURLProtocol.session($0) } ?? StubURLProtocol.session(queue)
+        self.log = log
+        checker = LicenceChecker(
+            store: store,
+            service: PolarClient(config: config ?? .test, session: session),
+            config: config,
+            machine: machine,
+            appVersion: "1.0.0",
+            now: clock.read,
+            sleep: sleeps.sleep
+        )
+    }
+
+    /// Stores `record` as this Mac's activation, checked now unless it says otherwise.
+    @discardableResult
+    func seed(_ record: ActivationRecord = .test(), checkedNow: Bool = true) throws -> ActivationRecord {
+        var record = record
+        if checkedNow, record.lastAttemptAt == nil {
+            record.lastAttemptAt = clock.now
+            record.lastValidatedAt = clock.now
+        }
+        try store.storeActivation(record)
+        return record
+    }
+
+    func answer(_ reply: (HTTPURLResponse, Data)) { queue.add(reply) }
+    func answer(failing code: URLError.Code) { queue.add(.fail(code)) }
+
+    var record: ActivationRecord? { store.load().activation }
+}
+
+@Suite("Activation")
+struct ActivationTests {
+    @Test("a 200 stores this Mac's activation and unlocks, and the Chrome host sees it")
+    func activates() async throws {
+        let rig = try CheckerRig()
+        rig.answer(Stub.activated())
+        let record = try await rig.checker.activate(key: "CV-TEST-KEY-0001")
+        #expect(record.activationID == CheckerRig.newActivation)
+        #expect(record.label == "Test Mac")
+        #expect(record.machine == MachineIdentity.test.fingerprint)
+        #expect(record.environment == .production)
+        #expect(record.organizationID == PolarConfig.test.organizationID)
+        #expect(record.lastValidatedAt == rig.clock.now)
+        #expect(rig.record == record)
+        #expect(rig.store.status == .licensed)
+        let ping = try Sample.jsonObject(rig.library.host(licence: rig.store).handle(Sample.request(["type": "ping"])))
+        #expect(ping["ok"] as? Bool == true)
+        #expect(ping["freeSavesLeft"] == nil)
+    }
+
+    @Test("a key too short or only spaces is refused and nothing is sent; a pasted key is cleaned first")
+    func cleansKeys() async throws {
+        let rig = try CheckerRig()
+        await #expect(throws: LicenceActionError.invalidKey) { try await rig.checker.activate(key: "CV-12") }
+        await #expect(throws: LicenceActionError.invalidKey) { try await rig.checker.activate(key: "          ") }
+        #expect(rig.log.requests.isEmpty)
+        rig.answer(Stub.activated())
+        _ = try await rig.checker.activate(key: "  \"CV-1234-ABCD-EF56\"\n")
+        #expect(rig.log.bodies.first?["key"] as? String == "CV-1234-ABCD-EF56")
+    }
+
+    @Test("all 3 Macs in use is thrown and nothing is stored")
+    func limitReached() async throws {
+        let rig = try CheckerRig()
+        rig.answer(Stub.notPermitted("License key activation limit already reached"))
+        await #expect(throws: LicenceActionError.polar(.activationLimitReached)) { try await rig.checker.activate(key: "CV-TEST-KEY-0001") }
+        #expect(rig.record == nil)
+        #expect(rig.store.status == .trial(used: 0, left: 20))
+    }
+
+    @Test("the same key already active on this Mac is validated, never activated again")
+    func sameKeyHere() async throws {
+        let rig = try CheckerRig()
+        let old = try rig.seed()
+        rig.clock.advance(hours: 2)
+        rig.answer(Stub.validated(activationID: old.activationID))
+        let record = try await rig.checker.activate(key: old.key)
+        #expect(rig.log.actions == ["validate"])
+        #expect(rig.log.bodies.first?["activation_id"] as? String == old.activationID)
+        #expect(record.activationID == old.activationID)
+        #expect(record.lastValidatedAt == rig.clock.now)
+    }
+
+    @Test("a benefit with no activation limit falls back to validating the key alone")
+    func noActivations() async throws {
+        let rig = try CheckerRig()
+        rig.answer(Stub.notPermitted("This license key does not support activations. Use the /validate endpoint instead to check license validity."))
+        rig.answer(Stub.validated())
+        let record = try await rig.checker.activate(key: "CV-TEST-KEY-0001")
+        #expect(record.activationID == nil)
+        #expect(rig.log.actions == ["activate", "validate"])
+        #expect(Set(rig.log.bodies[1].keys) == ["key", "organization_id"])
+        #expect(rig.store.status == .licensed)
+    }
+
+    @Test("a Keychain write that fails twice gives the new activation back and says so")
+    func storeFails() async throws {
+        let rig = try CheckerRig(vault: FailingVault())
+        rig.answer(Stub.activated())
+        rig.answer(Stub.deactivated())
+        await #expect(throws: LicenceActionError.storeUnavailable) { try await rig.checker.activate(key: "CV-TEST-KEY-0001") }
+        #expect(rig.log.actions == ["activate", "deactivate"])
+        #expect(rig.log.bodies[1]["activation_id"] as? String == CheckerRig.newActivation)
+        #expect(rig.sleeps.durations.contains(.milliseconds(200)))
+    }
+
+    @Test("a new key frees the old activation made on this Mac, one second later, and never another Mac's")
+    func replacesKey() async throws {
+        let here = try CheckerRig()
+        let old = try here.seed(.test(key: "CV-OLD-KEY-0001"))
+        here.answer(Stub.activated())
+        here.answer(Stub.deactivated())
+        let record = try await here.checker.activate(key: "CV-NEW-KEY-0002")
+        #expect(record.key == "CV-NEW-KEY-0002")
+        #expect(here.log.actions == ["activate", "deactivate"])
+        #expect(here.log.bodies[1]["key"] as? String == "CV-OLD-KEY-0001")
+        #expect(here.log.bodies[1]["activation_id"] as? String == old.activationID)
+        #expect(here.sleeps.durations.contains { $0 >= .seconds(1) })
+
+        let copied = try CheckerRig()
+        try copied.seed(.test(key: "CV-OLD-KEY-0001", machine: MachineIdentity.otherMac.fingerprint))
+        copied.answer(Stub.activated())
+        _ = try await copied.checker.activate(key: "CV-NEW-KEY-0002")
+        #expect(copied.log.actions == ["activate"])
+    }
+
+    @Test("a short 429 waits and tries once more; a long one is thrown after one request")
+    func rateLimited() async throws {
+        let short = try CheckerRig()
+        short.answer(Stub.response(429, headers: ["Retry-After": "2"]))
+        short.answer(Stub.activated())
+        _ = try await short.checker.activate(key: "CV-TEST-KEY-0001")
+        #expect(short.log.actions == ["activate", "activate"])
+        #expect(short.sleeps.durations == [.seconds(2)])
+
+        let long = try CheckerRig()
+        long.answer(Stub.response(429, headers: ["Retry-After": "30"]))
+        await #expect(throws: LicenceActionError.polar(.rateLimited(retryAfter: 30))) { try await long.checker.activate(key: "CV-TEST-KEY-0001") }
+        #expect(long.log.actions == ["activate"])
+        #expect(long.sleeps.durations.isEmpty)
+    }
+
+    @Test("with no Polar settings, activation sends nothing")
+    func noConfig() async throws {
+        let rig = try CheckerRig(config: nil)
+        await #expect(throws: LicenceActionError.polar(.unavailable)) { try await rig.checker.activate(key: "CV-0000-0000-0000") }
+        #expect(rig.log.requests.isEmpty)
+    }
+}
+
+@Suite("Daily check and offline grace")
+struct DailyCheckTests {
+    @Test("not due before 24 hours, due at 24 hours, and due when the clock moved back")
+    func due() async throws {
+        let rig = try CheckerRig()
+        let record = try rig.seed()
+        #expect(rig.checker.nextCheck(for: rig.store.load()) == rig.clock.now.addingTimeInterval(24 * 3600))
+        rig.clock.advance(hours: 23)
+        #expect(await rig.checker.checkIfDue() == .notDue)
+        rig.clock.advance(hours: 1)
+        rig.answer(Stub.validated(activationID: record.activationID))
+        #expect(await rig.checker.checkIfDue() == .confirmed)
+        #expect(rig.record?.lastValidatedAt == rig.clock.now)
+
+        let back = try CheckerRig()
+        try back.seed(.test(lastAttemptAt: back.clock.now.addingTimeInterval(3600)))
+        #expect(back.checker.nextCheck(for: back.store.load()) == back.clock.now)
+        back.answer(Stub.validated(activationID: ActivationRecord.testActivationID))
+        #expect(await back.checker.checkIfDue() == .confirmed)
+    }
+
+    @Test("400 days offline: still licensed, and only lastAttemptAt moves")
+    func offlineForever() async throws {
+        let rig = try CheckerRig()
+        let record = try rig.seed()
+        for _ in 0..<400 {
+            rig.clock.advance(hours: 24)
+            rig.answer(failing: .notConnectedToInternet)
+            #expect(await rig.checker.checkIfDue() == .unreachable)
+        }
+        var expected = record
+        expected.lastAttemptAt = rig.clock.now
+        #expect(rig.record == expected)
+        #expect(rig.store.status == .licensed)
+    }
+
+    @Test("busy, broken or odd answers never count against the licence")
+    func oddAnswers() async throws {
+        let rig = try CheckerRig()
+        try rig.seed()
+        let answers = [
+            Stub.response(429, headers: ["Retry-After": "30"]),
+            Stub.response(500),
+            Stub.text(404, "<html>Not Found</html>"),
+            Stub.text(200, "<html>Sign in to the Wi-Fi</html>"),
+            Stub.validated(activationID: "00000000-0000-4000-8000-0000000000ff"),
+            Stub.polarError(422, "RequestValidationError", "invalid"),
+            Stub.notPermitted("Not permitted"),
+        ]
+        for reply in answers {
+            rig.clock.advance(hours: 24)
+            rig.answer(reply)
+            #expect(await rig.checker.checkIfDue() == .unreachable)
+            #expect(rig.record?.pendingRejection == nil)
+        }
+        #expect(rig.store.status == .licensed)
+    }
+
+    @Test("definite answers turn the licence off only at 3 over at least 72 hours, keeping the key")
+    func strikes() async throws {
+        let rig = try CheckerRig()
+        try rig.seed()
+        rig.answer(Stub.notFound())
+        #expect(await rig.checker.checkNow() == .strike(count: 1))
+        rig.clock.advance(hours: 1)
+        rig.answer(Stub.notFound("License key is no longer active."))
+        #expect(await rig.checker.checkNow() == .strike(count: 2))
+        #expect(rig.record?.pendingRejection?.count == 2)
+        #expect(rig.store.status == .licensed)
+
+        // Three over 71 hours: still licensed.
+        rig.clock.advance(hours: 70)
+        rig.answer(Stub.notFound("License key has expired."))
+        #expect(await rig.checker.checkNow() == .strike(count: 3))
+        #expect(rig.store.status == .licensed)
+
+        // The next one makes 4, spread over 72 hours: turned off.
+        rig.clock.advance(hours: 1)
+        rig.answer(Stub.notFound())
+        #expect(await rig.checker.checkNow() == .turnedOff(.notActive))
+        let state = rig.store.load()
+        #expect(state.activation == nil)
+        #expect(state.turnedOff == TurnedOff(at: rig.clock.now, reason: .notActive, key: "CV-TEST-KEY-0001"))
+    }
+
+    @Test("turned off falls back to the free save counter", arguments: [(25, LicenceStatus.trialEnded), (5, .trial(used: 5, left: 15))])
+    func fallsBack(saves: Int, status: LicenceStatus) async throws {
+        let rig = try CheckerRig()
+        try rig.seed()
+        for _ in 0..<saves { try rig.store.recordSave() }
+        for hours in [0.0, 36, 36] {
+            rig.clock.advance(hours: hours)
+            rig.answer(Stub.notFound())
+            _ = await rig.checker.checkNow()
+        }
+        #expect(rig.store.load().turnedOff != nil)
+        #expect(rig.store.status == status)
+    }
+
+    @Test("while an answer is pending, the next check is due 12 hours after it, not sooner")
+    func pendingInterval() async throws {
+        let rig = try CheckerRig()
+        try rig.seed()
+        rig.answer(Stub.notFound())
+        #expect(await rig.checker.checkNow() == .strike(count: 1))
+        let answeredAt = rig.clock.now
+        #expect(rig.checker.nextCheck(for: rig.store.load()) == answeredAt.addingTimeInterval(12 * 3600))
+        rig.clock.advance(hours: 11)
+        #expect(await rig.checker.checkIfDue() == .notDue)
+        rig.clock.advance(hours: 1)
+        rig.answer(Stub.notFound())
+        #expect(await rig.checker.checkIfDue() == .strike(count: 2))
+    }
+
+    @Test("a 200 between definite answers clears them, and the count starts again")
+    func confirmationClears() async throws {
+        let rig = try CheckerRig()
+        let record = try rig.seed()
+        rig.answer(Stub.notFound())
+        rig.answer(Stub.notFound())
+        rig.answer(Stub.validated(activationID: record.activationID))
+        rig.answer(Stub.notFound())
+        #expect(await rig.checker.checkNow() == .strike(count: 1))
+        rig.clock.advance(hours: 40)
+        #expect(await rig.checker.checkNow() == .strike(count: 2))
+        rig.clock.advance(hours: 40)
+        #expect(await rig.checker.checkNow() == .confirmed)
+        #expect(rig.record?.pendingRejection == nil)
+        rig.clock.advance(hours: 40)
+        #expect(await rig.checker.checkNow() == .strike(count: 1))
+    }
+
+    @Test("does not match required conditions never adds a strike")
+    func conditionsNeverStrike() async throws {
+        let rig = try CheckerRig()
+        try rig.seed()
+        rig.answer(Stub.notFound("License key does not match required conditions"))
+        rig.answer(Stub.activated())
+        rig.answer(Stub.deactivated())
+        #expect(await rig.checker.checkNow() == .confirmed)
+        #expect(rig.record?.pendingRejection == nil)
+        #expect(rig.record?.activationID == CheckerRig.newActivation)
+        #expect(rig.store.status == .licensed)
+    }
+
+    @Test("a record with no activation is checked by its key alone, and turned off like any other")
+    func keyOnly() async throws {
+        let rig = try CheckerRig()
+        try rig.seed(.test(activationID: nil))
+        rig.answer(Stub.validated())
+        #expect(await rig.checker.checkNow() == .confirmed)
+        #expect(Set(rig.log.bodies[0].keys) == ["key", "organization_id"])
+        for hours in [0.0, 36, 36] {
+            rig.clock.advance(hours: hours)
+            rig.answer(Stub.notFound())
+            _ = await rig.checker.checkNow()
+        }
+        #expect(rig.store.load().turnedOff?.reason == .notActive)
+        #expect(rig.record == nil)
+    }
+
+    @Test("a record of another organization is never checked and never changed")
+    func otherOrganization() async throws {
+        let rig = try CheckerRig()
+        let record = try rig.seed(.test(organizationID: "00000000-0000-4000-8000-0000000000ff"))
+        rig.clock.advance(hours: 48)
+        #expect(rig.checker.nextCheck(for: rig.store.load()) == nil)
+        #expect(await rig.checker.checkIfDue() == .skipped)
+        #expect(rig.log.requests.isEmpty)
+        #expect(rig.record == record)
+        #expect(rig.store.status == .licensed)
+    }
+
+    @Test("an answer is dropped when the activation changed while the request ran")
+    func dropped() async throws {
+        let holder = StoreHolder()
+        let replacement = ActivationRecord.test(key: "CV-OTHER-KEY-0009", activationID: "00000000-0000-4000-8000-0000000000d1")
+        let rig = try CheckerRig { _ in
+            // The person restored another key while the check was on its way.
+            try holder.store?.storeActivation(replacement)
+            return Stub.notFound()
+        }
+        holder.store = rig.store
+        try rig.seed()
+        #expect(await rig.checker.checkNow() == .skipped)
+        #expect(rig.record == replacement)
+    }
+
+    @Test("the owner build never checks")
+    func ownerBuild() async throws {
+        let rig = try CheckerRig(ownerBuild: true)
+        try rig.seed()
+        rig.clock.advance(hours: 48)
+        #expect(rig.checker.nextCheck(for: rig.store.load()) == nil)
+        #expect(await rig.checker.checkIfDue() == .skipped)
+        #expect(rig.log.requests.isEmpty)
+    }
+}
+
+/// Lets a stub handler reach the store of the rig it belongs to.
+final class StoreHolder: @unchecked Sendable {
+    var store: LicenceStore?
+}
+
+@Suite("Check gate")
+struct CheckGateTests {
+    @Test("becoming active or waking before the launch check is refused; then at most once in 10 minutes")
+    func gate() {
+        var gate = LicenceCheckGate()
+        let start = Sample.date
+        let steps: [(LicenceCheckTrigger, TimeInterval)] = [
+            (.becameActive, 0), (.wake, 0), // before the launch check
+            (.launch, 30), (.launch, 3600), // launch passes once
+            (.becameActive, 60), // 30 seconds after the launch pass
+            (.becameActive, 630), (.wake, 930), (.wake, 1230),
+        ]
+        let passed = steps.map { gate.allows($0.0, now: start.addingTimeInterval($0.1)) }
+        #expect(passed == [false, false, true, false, false, true, false, true])
+    }
+}
+
+@Suite("Moved Mac")
+struct MovedMacTests {
+    @Test("a record from another Mac is licensed offline, then added as this Mac without touching the other")
+    func moves() async throws {
+        let rig = try CheckerRig()
+        let copied = try rig.seed(.test(machine: MachineIdentity.otherMac.fingerprint))
+        #expect(rig.store.status == .licensed)
+        #expect(rig.checker.nextCheck(for: rig.store.load()) == rig.clock.now.addingTimeInterval(6 * 3600))
+        rig.answer(Stub.activated())
+        #expect(await rig.checker.checkNow() == .movedHere)
+        #expect(rig.log.actions == ["activate"])
+        #expect(rig.log.bodies[0]["key"] as? String == copied.key)
+        #expect(rig.log.bodies[0]["label"] as? String == "Test Mac")
+        #expect(rig.log.bodies[0]["conditions"] as? [String: String] == ["mac": MachineIdentity.test.fingerprint])
+        #expect(rig.record?.activationID == CheckerRig.newActivation)
+        #expect(rig.record?.machine == MachineIdentity.test.fingerprint)
+        #expect(rig.checker.canDeactivateThisMac(rig.store.load()))
+    }
+
+    @Test("all 3 Macs in use keeps the licence, retries after 12 hours, and turns off only after 3 answers over 7 days")
+    func macsInUse() async throws {
+        let rig = try CheckerRig()
+        try rig.seed(.test(machine: MachineIdentity.otherMac.fingerprint))
+        for _ in 0..<4 { rig.answer(Stub.notPermitted("License key activation limit already reached")) }
+        #expect(await rig.checker.checkNow() == .macsInUse)
+        #expect(rig.record?.pendingRejection?.reason == .macsInUse)
+        #expect(rig.checker.nextCheck(for: rig.store.load()) == rig.clock.now.addingTimeInterval(12 * 3600))
+        rig.clock.advance(hours: 12)
+        #expect(await rig.checker.checkIfDue() == .macsInUse)
+        rig.clock.advance(hours: 12)
+        #expect(await rig.checker.checkIfDue() == .macsInUse)
+        #expect(rig.record?.pendingRejection?.count == 3)
+        #expect(rig.store.status == .licensed)
+        rig.clock.advance(hours: 24 * 7 - 24)
+        #expect(await rig.checker.checkIfDue() == .turnedOff(.macsInUse))
+        #expect(rig.store.load().turnedOff?.reason == .macsInUse)
+    }
+
+    @Test("an install id identity validates with the record's own Mac and never activates")
+    func installID() async throws {
+        let identity = MachineIdentity(fingerprint: String(repeating: "d", count: 64), name: "Test Mac", source: .installID)
+        let rig = try CheckerRig(machine: identity)
+        let record = try rig.seed(.test(machine: MachineIdentity.otherMac.fingerprint))
+        #expect(rig.checker.nextCheck(for: rig.store.load()) == rig.clock.now.addingTimeInterval(24 * 3600))
+        rig.answer(Stub.notFound("License key does not match required conditions"))
+        #expect(await rig.checker.checkNow() == .unreachable)
+        #expect(rig.log.actions == ["validate"])
+        #expect(rig.log.bodies[0]["conditions"] as? [String: String] == ["mac": record.machine])
+        #expect(!rig.checker.canDeactivateThisMac(rig.store.load()))
+    }
+
+    @Test("a changed fingerprint on this Mac's own record activates anew, then frees the old activation")
+    func changedFingerprint() async throws {
+        let rig = try CheckerRig()
+        let old = try rig.seed()
+        rig.answer(Stub.notFound("License key does not match required conditions"))
+        rig.answer(Stub.activated())
+        rig.answer(Stub.deactivated())
+        _ = await rig.checker.checkNow()
+        #expect(rig.log.actions == ["validate", "activate", "deactivate"])
+        #expect(rig.log.bodies[2]["activation_id"] as? String == old.activationID)
+        #expect(rig.sleeps.durations.contains { $0 >= .seconds(1) })
+        #expect(rig.record?.activationID == CheckerRig.newActivation)
+    }
+
+    @Test("a moved activate that timed out is not tried again before 6 hours")
+    func timeout() async throws {
+        let rig = try CheckerRig()
+        try rig.seed(.test(machine: MachineIdentity.otherMac.fingerprint))
+        rig.answer(failing: .timedOut)
+        #expect(await rig.checker.checkNow() == .unreachable)
+        #expect(rig.checker.nextCheck(for: rig.store.load()) == rig.clock.now.addingTimeInterval(6 * 3600))
+        rig.clock.advance(hours: 5)
+        #expect(await rig.checker.checkIfDue() == .notDue)
+        #expect(rig.log.requests.count == 1)
+        #expect(rig.record?.machine == MachineIdentity.otherMac.fingerprint)
+    }
+}
+
+@Suite("Deactivate")
+struct DeactivateTests {
+    @Test("a 204 or a plain 404 removes the activation and the key, with no turned off notice", arguments: [204, 404])
+    func removes(status: Int) async throws {
+        let rig = try CheckerRig()
+        try rig.seed()
+        rig.answer(status == 204 ? Stub.deactivated() : Stub.notFound())
+        try await rig.checker.deactivateThisMac()
+        let state = rig.store.load()
+        #expect(state.activation == nil)
+        #expect(state.turnedOff == nil)
+        #expect(rig.store.status == .trial(used: 0, left: 20))
+        #expect(rig.log.bodies[0]["activation_id"] as? String == ActivationRecord.testActivationID)
+    }
+
+    @Test("offline keeps everything, and the Mac stays active")
+    func offline() async throws {
+        let rig = try CheckerRig()
+        let record = try rig.seed()
+        rig.answer(failing: .notConnectedToInternet)
+        await #expect(throws: LicenceActionError.polar(.offline)) { try await rig.checker.deactivateThisMac() }
+        #expect(rig.record == record)
+        #expect(rig.store.status == .licensed)
+    }
+
+    @Test("another Mac's activation cannot be deactivated from here, and nothing is sent")
+    func notThisMac() async throws {
+        let rig = try CheckerRig()
+        try rig.seed(.test(machine: MachineIdentity.otherMac.fingerprint))
+        #expect(!rig.checker.canDeactivateThisMac(rig.store.load()))
+        await #expect(throws: LicenceActionError.notThisMac) { try await rig.checker.deactivateThisMac() }
+        #expect(rig.log.requests.isEmpty)
+        #expect(rig.store.status == .licensed)
+    }
+
+    @Test("a record with no activation is removed here, with no call")
+    func keyOnly() async throws {
+        let rig = try CheckerRig()
+        try rig.seed(.test(activationID: nil))
+        try await rig.checker.deactivateThisMac()
+        #expect(rig.record == nil)
+        #expect(rig.log.requests.isEmpty)
+    }
+
+    @Test("the owner build offers no Deactivate")
+    func ownerBuild() throws {
+        let rig = try CheckerRig(ownerBuild: true)
+        try rig.seed()
+        #expect(!rig.checker.canDeactivateThisMac(rig.store.load()))
+    }
+}

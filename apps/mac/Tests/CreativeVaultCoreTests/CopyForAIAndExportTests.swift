@@ -287,10 +287,17 @@ struct LicenceTests {
         #expect(licence.status == .licensed)
     }
 
-    @Test("activation is not available until payments open")
-    func activation() async {
-        await #expect(throws: LicenceError.invalidKey) { try await UnavailableLicenceActivator().activate(key: "short") }
-        await #expect(throws: LicenceError.activationUnavailable) { try await UnavailableLicenceActivator().activate(key: "CV-0000-0000-0000") }
+    @Test("activation is not available until the build has Polar settings")
+    func activation() async throws {
+        let service = UnavailableLicenceService()
+        await #expect(throws: PolarError.unavailable) { try await service.activate(key: "CV-0000-0000-0000", label: "Mac", machine: String(repeating: "a", count: 64), appVersion: "1.0.0") }
+        await #expect(throws: PolarError.unavailable) { try await service.validate(key: "CV-0000-0000-0000", activationID: nil, machine: nil) }
+        await #expect(throws: PolarError.unavailable) { try await service.deactivate(key: "CV-0000-0000-0000", activationID: ActivationRecord.testActivationID) }
+        let library = try TempLibrary(copyFixture: false)
+        let checker = LicenceChecker(store: library.licence, service: service, config: nil, machine: .test, appVersion: "1.0.0")
+        await #expect(throws: LicenceActionError.invalidKey) { try await checker.activate(key: "short") }
+        await #expect(throws: LicenceActionError.polar(.unavailable)) { try await checker.activate(key: "CV-0000-0000-0000") }
+        #expect(library.licence.status == .trial(used: 0, left: 20))
     }
 
     @Test("ping leaves freeSavesLeft out once licensed")
