@@ -56,12 +56,20 @@ export function hidePageScrollbars(doc: Document = document, win: Window = windo
   if (!root) return () => {};
   const overlay = win.innerWidth - root.clientWidth <= 0 && win.innerHeight - root.clientHeight <= 0;
   if (!overlay) return () => {};
+  const hadStyle = root.hasAttribute('style');
   const value = root.style.getPropertyValue('scrollbar-width');
   const priority = root.style.getPropertyPriority('scrollbar-width');
   root.style.setProperty('scrollbar-width', 'none', 'important');
   return () => {
     if (value) root.style.setProperty('scrollbar-width', value, priority);
     else root.style.removeProperty('scrollbar-width');
+    // The page as it was: no empty style attribute left on a page that had none.
+    if (!hadStyle && root.style.length === 0) {
+      // Read it first: Chrome writes a changed inline style back to the attribute
+      // lazily, and removed before that, an empty attribute would come back.
+      root.getAttribute('style');
+      root.removeAttribute('style');
+    }
   };
 }
 
