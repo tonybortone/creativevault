@@ -5,6 +5,8 @@ name: Mac app
 # apps/mac/Package.swift first, so no macOS runner starts while the folder has no code.
 # A job compiles apps/mac/Icon/AppIcon.icon with the Xcode named in Icon/xcode-major when the
 # committed Assets.car is missing or out of date, and uploads it as AppIcon-Assets to commit.
+# GitHub sometimes finds no free macOS runner and cancels the job. On a push, the retry job then
+# starts this workflow once more on the same branch, so a busy runner pool does not leave it red.
 on:
   push:
     paths:
@@ -13,6 +15,11 @@ on:
       - 'scripts/check.mjs'
       - '.github/workflows/mac.yml'
   workflow_dispatch:
+    inputs:
+      retry:
+        description: Started by the retry job after GitHub found no macOS runner
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,7 +66,7 @@ jobs:
   icon:
     name: Compile the app icon
     needs: detect
-    if: needs.detect.outputs.icon-stale == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.detect.outputs.icon-stale == 'true' || (github.event_name == 'workflow_dispatch' && !inputs.retry)
     runs-on: macos-26
     timeout-minutes: 15
     steps:
@@ -103,3 +110,34 @@ jobs:
         run: node scripts/check.mjs mac
       - name: Distribution build and guard
         run: node scripts/check.mjs mac-release
+
+  retry:
+    name: Retry when GitHub found no macOS runner
+    needs: [icon, check]
+    # A job that never got a runner ends as cancelled, and so does a job that ran out of time. The
+    # step reads the annotations of the cancelled jobs and starts the workflow again only in the
+    # runner case. Only push runs retry, so a retried run never retries again.
+    if: ${{ !cancelled() && github.event_name == 'push' && (needs.icon.result == 'cancelled' || needs.check.result == 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      - name: Start the workflow again when no runner was found
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          REF: ${{ github.ref_name }}
+        run: |
+          JOBS="$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" --paginate -q '.jobs[] | select(.conclusion == "cancelled") | .id')"
+          for JOB in $JOBS; do
+            if gh api "repos/$REPO/check-runs/$JOB/annotations" -q '.[].message' | grep -q 'not acquired by Runner'; then
+              echo "::warning title=no macOS runner::GitHub found no macOS runner, so Mac app starts again on $REF."
+              gh workflow run mac.yml --repo "$REPO" --ref "$REF" -f retry=true
+              exit 0
+            fi
+          done
+          echo "No job was cancelled for lack of a runner, so nothing is retried."
