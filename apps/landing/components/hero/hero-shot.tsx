@@ -32,7 +32,7 @@ export function HeroShot() {
   const { kind } = useHero();
   const reduce = useReducedMotionLive();
   const rings = useRef<HTMLDivElement>(null);
-  const first = useRef(true);
+  const lastKind = useRef(kind);
   const data = CAPTURED;
 
   if (data) {
@@ -45,12 +45,11 @@ export function HeroShot() {
     });
   }
 
-  // The arrival ring on the card for the new kind. Not on the first render: nothing has arrived yet.
+  // The arrival ring on the card for the new kind, only when the kind changes: not on the first render (nothing has
+  // arrived yet), and not when Reduce motion is switched while the page is open.
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    if (kind === lastKind.current) return;
+    lastKind.current = kind;
     const ring = rings.current?.querySelector(`[data-card="${KIND_CARD[kind]}"]`);
     if (!ring || reduce || typeof ring.animate !== "function") return;
     ring.animate(
