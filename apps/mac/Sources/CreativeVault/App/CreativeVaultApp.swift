@@ -31,22 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
-        // No .icns yet: draw the icon for the Dock.
-        if Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") == nil {
-            NSApp.applicationIconImage = AppIconRenderer.image()
-        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-}
-
-@MainActor
-enum AppIconRenderer {
-    static func image() -> NSImage? {
-        let renderer = ImageRenderer(content: AppIconView(size: 512).padding(56).environment(\.colorScheme, .light))
-        renderer.scale = 1
-        return renderer.nsImage
-    }
 }
 
 struct AppCommands: Commands {

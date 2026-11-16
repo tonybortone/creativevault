@@ -54,6 +54,9 @@ pkill -x -f "$DEST/Contents/MacOS/CreativeVault" 2>/dev/null || true
 sleep 1
 rm -rf "$DEST"
 ditto "$APP" "$DEST"
+# Refresh Finder and the Dock so the new icon shows at once.
+touch "$DEST"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST"
 open "$DEST"
 
 echo "Installed $DEST (owner build). It writes the Chrome host manifest when it opens."

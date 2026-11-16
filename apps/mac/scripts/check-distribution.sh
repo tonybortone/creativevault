@@ -1,10 +1,13 @@
 #!/bin/sh
 # Fails unless a packaged CreativeVault.app is fit to distribute:
 #   - neither the app nor the Chrome host is an owner build (CREATIVEVAULT_OWNER), and
-#   - both are universal (arm64 and x86_64), since the app supports every Mac on macOS 14.
+#   - both are universal (arm64 and x86_64), since the app supports every Mac on macOS 14, and
+#   - it carries the app icon: Info.plist names AppIcon, AppIcon.icns is whole, and Assets.car holds
+#     the AppIcon icon stack and the images for macOS 14 and 15.
 #
 #   scripts/check-distribution.sh <path/to/CreativeVault.app>
 #   ALLOW_SINGLE_ARCH=1 scripts/check-distribution.sh <app>    local builds only
+#   ALLOW_NO_ASSET_CATALOG=1 scripts/check-distribution.sh <app>    local builds only, before Icon/Assets.car exists
 #   scripts/check-distribution.sh --self-test                  checks the architecture test itself
 set -eu
 
@@ -50,6 +53,47 @@ check_edition() {
     esac
 }
 
+# True when assetutil's JSON lists a top level asset of type $2 named AppIcon.
+has_app_icon() {
+    awk -v want="$2" '/^    "AssetType" :/ { type = $0 } /^    "Name" : "AppIcon",/ { if (index(type, "\"" want "\"")) found = 1 } END { exit found ? 0 : 1 }' "$1"
+}
+
+check_icon() {
+    TMP="$(mktemp -d)"
+    trap 'rm -rf "$TMP"' EXIT
+    for KEY in CFBundleIconFile CFBundleIconName; do
+        VALUE="$(/usr/libexec/PlistBuddy -c "Print :$KEY" "$APP/Contents/Info.plist" 2>/dev/null || true)"
+        if [ "$VALUE" != "AppIcon" ]; then
+            echo "error: $APP has no $KEY of AppIcon in its Info.plist (has: ${VALUE:-nothing}). Build it with scripts/make-app.sh." >&2
+            STATUS=1
+        fi
+    done
+    ICNS="$APP/Contents/Resources/AppIcon.icns"
+    if [ ! -f "$ICNS" ]; then
+        echo "error: $APP has no AppIcon.icns, so Macs that cannot read Assets.car show a generic icon. Build it with scripts/make-app.sh." >&2
+        STATUS=1
+    elif ! iconutil -c iconset "$ICNS" -o "$TMP/AppIcon.iconset" 2>/dev/null \
+        || [ ! -f "$TMP/AppIcon.iconset/icon_16x16.png" ] || [ ! -f "$TMP/AppIcon.iconset/icon_512x512@2x.png" ]; then
+        echo "error: AppIcon.icns in $APP is damaged or lacks its 16 or 1024 px image. Export it again with packages/tokens/assets/icon/make-icon.sh." >&2
+        STATUS=1
+    fi
+    CAR="$APP/Contents/Resources/Assets.car"
+    if [ -f "$CAR" ]; then
+        assetutil --info "$CAR" > "$TMP/car.json" 2>/dev/null || true
+        if ! has_app_icon "$TMP/car.json" IconImageStack; then
+            echo "error: Assets.car in $APP has no AppIcon icon stack, so macOS 26 cannot draw the icon. Compile it again with scripts/compile-icon.sh." >&2
+            STATUS=1
+        fi
+        if ! has_app_icon "$TMP/car.json" "Icon Image"; then
+            echo "error: Assets.car in $APP has no AppIcon images for macOS 14 and 15. Compile it again with scripts/compile-icon.sh, which targets macOS 14." >&2
+            STATUS=1
+        fi
+    elif [ "${ALLOW_NO_ASSET_CATALOG:-0}" != "1" ]; then
+        echo "error: $APP has no Assets.car, so macOS 26 may show the icon inside a grey tile. Commit apps/mac/Icon/Assets.car (from scripts/compile-icon.sh or the AppIcon-Assets artifact) and build again." >&2
+        STATUS=1
+    fi
+}
+
 check_edition "creativevault-host" "$("$APP/Contents/MacOS/creativevault-host" --version)"
 check_edition "CreativeVault" "$("$APP/Contents/MacOS/CreativeVault" --build-info)"
 
@@ -62,6 +106,8 @@ if [ "${ALLOW_SINGLE_ARCH:-0}" != "1" ]; then
         fi
     done
 fi
+
+check_icon
 
 if [ "$STATUS" -eq 0 ]; then echo "$APP is fit to distribute"; fi
 exit "$STATUS"

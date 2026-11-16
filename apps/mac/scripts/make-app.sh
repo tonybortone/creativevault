@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the distribution CreativeVault.app: release, universal (arm64 and x86_64), with the
-# Chrome host inside, then checks it with check-distribution.sh (never an owner build).
+# Chrome host inside, then checks it with check-distribution.sh (never an owner build); debug and
+# single architecture builds may lack Icon/Assets.car.
 # Unsigned until an Xcode project takes over signing and notarisation.
 #
 #   scripts/make-app.sh                      release, universal -> build/CreativeVault.app
@@ -28,10 +29,13 @@ done
 
 APP="build/CreativeVault.app"
 scripts/package-app.sh "$UNIVERSAL" "$APP"
-if [ "$ARCHS" = "arm64 x86_64" ] || [ "$ARCHS" = "x86_64 arm64" ]; then
-    scripts/check-distribution.sh "$APP"
-else
-    ALLOW_SINGLE_ARCH=1 scripts/check-distribution.sh "$APP"
-fi
+# Release and universal is the distribution build, so every check applies. Debug and single
+# architecture builds stay on this Mac: they may be one architecture and lack Icon/Assets.car.
+case "$ARCHS" in
+    "arm64 x86_64"|"x86_64 arm64") SINGLE=0 ;;
+    *) SINGLE=1 ;;
+esac
+if [ "$CONFIG" = "release" ] && [ "$SINGLE" = "0" ]; then NO_CAR=0; else NO_CAR=1; fi
+ALLOW_SINGLE_ARCH="$SINGLE" ALLOW_NO_ASSET_CATALOG="$NO_CAR" scripts/check-distribution.sh "$APP"
 
 echo "Built $APP ($CONFIG, $ARCHS)"
