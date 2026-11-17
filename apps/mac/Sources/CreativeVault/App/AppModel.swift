@@ -184,10 +184,13 @@ final class AppModel {
     }
     var openSaveID: String? {
         didSet {
-            // A prompt edit and the focus inside the detail belong to the save that was open.
+            // A prompt edit, the focus inside the detail and a Quick Look of its pictures belong
+            // to the save that was open. Quick Look closes with it, so its panel never stays on
+            // top of the next page (or hidden behind the app, holding the keyboard).
             guard oldValue != openSaveID else { return }
             editingPromptID = nil
             detailFocus = .none
+            quickLookURL = nil
         }
     }
     /// A board just made: its title field takes focus with the text selected, once.
@@ -746,6 +749,9 @@ final class AppModel {
     /// How many of a page's saves each kinds chip would show, for VoiceOver. Cached per
     /// snapshot and page.
     func kindCounts(for filter: LibraryFilter) -> [KindFilter: Int] {
+        // Read before the cache, as shownItems does: a view drawn from the cache alone would stop
+        // observing the library, and its chips would keep the old counts after the next save.
+        _ = snapshot
         if let kindCountCache, kindCountCache.generation == snapshotGeneration, kindCountCache.filter == filter {
             return kindCountCache.counts
         }

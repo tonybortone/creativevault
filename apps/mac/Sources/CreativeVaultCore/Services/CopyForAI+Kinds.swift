@@ -57,7 +57,7 @@ extension CopyForAI {
         var lines = ["## \(save.displayTitle) (\(skill ? "skill" : "prompt"))"]
         if let tool = PromptTool.name(of: save.prompt) { lines.append("Tool: \(tool)") }
         if skill, let description = save.prompt?.skill?.description, !description.isEmpty { lines.append("Description: \(description)") }
-        if settings.sourceLink { lines.append("Source: \(save.source.url)") }
+        if settings.sourceLink, let source = sourceURL(save) { lines.append("Source: \(source)") }
         if let settingsList = save.prompt?.settings, !settingsList.isEmpty {
             lines.append("Settings:")
             lines.append(contentsOf: settingsList.map { "- \($0.key): \($0.value)" })
@@ -82,7 +82,7 @@ extension CopyForAI {
         let save = input.save
         let language = save.code?.language ?? CodeLanguage.plainText
         var lines = ["## \(save.displayTitle) (code)"]
-        if settings.sourceLink { lines.append("Source: \(save.source.url)") }
+        if settings.sourceLink, let source = sourceURL(save) { lines.append("Source: \(source)") }
         lines.append("Language: \(CodeLanguage.languageName(language))")
         if let fileName = nonEmpty(save.code?.fileName) { lines.append("File: \(fileName)") }
         // A code save's own code is always included, whatever the Code setting.
@@ -142,7 +142,7 @@ extension CopyForAI {
     static func kindJSON(_ input: Input, settings: CopyForAISettings) -> [String: Any]? {
         let save = input.save
         var object: [String: Any] = ["title": save.displayTitle, "kind": isSkill(save) ? "skill" : save.kind.rawValue]
-        if settings.sourceLink { object["source"] = save.source.url }
+        if settings.sourceLink { object["source"] = sourceURL(save) }
         if let note = nonEmpty(save.note) { object["note"] = note }
         switch save.kind {
         case .prompt:

@@ -69,12 +69,21 @@ public enum CopyForAI {
         }
     }
 
+    /// The source to name, or nil for the app's own stand ins: `file:clipboard` (a paste),
+    /// `file:board` and `file:<name>` (an import). They say only "This Mac", so the line is left
+    /// out. A page opened from a file keeps its real `file://` address.
+    static func sourceURL(_ save: Save) -> String? {
+        let url = save.source.url
+        guard url.lowercased().hasPrefix("file:") else { return url }
+        return url.lowercased().hasPrefix("file://") ? url : nil
+    }
+
     public static func markdown(_ input: Input, settings: CopyForAISettings) -> String {
         if let lines = kindMarkdown(input, settings: settings) { return lines.joined(separator: "\n") }
         let save = input.save
         var lines = ["## \(save.displayTitle) (\(save.kind.rawValue))"]
-        if settings.sourceLink {
-            lines.append("Source: \(save.source.url)")
+        if settings.sourceLink, let source = sourceURL(save) {
+            lines.append("Source: \(source)")
         }
         if settings.fontsAndColours {
             if let fonts = fontsLine(save.fonts) { lines.append("Fonts: \(fonts)") }
@@ -101,8 +110,8 @@ public enum CopyForAI {
         if let object = kindJSON(input, settings: settings) { return serialised(object) }
         let save = input.save
         var object: [String: Any] = ["title": save.displayTitle, "kind": save.kind.rawValue]
-        if settings.sourceLink {
-            object["source"] = save.source.url
+        if settings.sourceLink, let source = sourceURL(save) {
+            object["source"] = source
         }
         if settings.fontsAndColours {
             if let fonts = save.fonts, !fonts.isEmpty {
