@@ -1660,9 +1660,6 @@ final class AppModel {
 
     /// True when the licence stops a save, after saying why: the trial ended dialog, or, when
     /// the licence could not be read, an error with Retry (never "trial ended" for that).
-    /// Reads the licence again after a counted save.
-    func refreshLicence() { licence = licenceStore.load() }
-
     func licenceBlocksSaving() -> Bool {
         refreshLicence()
         switch licenceStatus {
