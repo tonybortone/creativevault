@@ -122,8 +122,18 @@ export function pageClip(box: Rect, pad: Insets, scroll: { x: number; y: number 
 }
 
 /**
+ * A rect in CSS pixels as the DevTools protocol takes it: device independent
+ * pixels, which browser zoom makes larger (125 % zoom: 1 CSS px is 1.25).
+ */
+export function scaleRect(r: Rect, zoom: number): Rect {
+  const z = zoom > 0 ? zoom : 1;
+  return { x: r.x * z, y: r.y * z, width: r.width * z, height: r.height * z };
+}
+
+/**
  * The scale to ask Chrome for: its capture comes at the device pixel ratio
- * times this, so 1 unless a side would pass maxSide image pixels.
+ * times this, so 1 unless a side would pass maxSide image pixels. The clip is
+ * in CSS pixels and dpr is the page's own ratio, browser zoom included.
  */
 export function captureScale(clip: Rect, dpr: number, maxSide: number): number {
   const d = dpr > 0 ? dpr : 1;

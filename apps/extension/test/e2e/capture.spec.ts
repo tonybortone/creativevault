@@ -53,6 +53,7 @@ async function pixels(page: Page, file: string, points: [number, number][]): Pro
 }
 const isBlue = ([r, g, b]: number[]) => r! < 60 && g! < 60 && b! > 200;
 const isWhite = ([r, g, b]: number[]) => r! > 230 && g! > 230 && b! > 230;
+const isRed = ([r, g, b]: number[]) => r! > 200 && g! < 60 && b! < 60;
 
 async function waitSaved(page: Page) {
   const card = page.getByTestId('cv-progress');
@@ -161,32 +162,36 @@ test.describe('capture', () => {
     expect(await cta.evaluate((el) => el.matches(':hover'))).toBe(false);
   });
 
-  test('a long capture stops cleanly when the user switches tabs', async ({ page, worker, startPicker, library }) => {
-    // Only a stitched capture scrolls, and so takes long enough to switch tabs in.
-    await holdDebugger(worker, page, true);
-    await startPicker(page);
-    await page.locator('#tall h2').hover({ force: true });
-    await page.keyboard.press('ArrowUp');
-    await page.keyboard.press('Enter');
-    await saveTo(page, 'Landing pages');
-    // The tall part takes several captures; open another tab in the same
-    // window as soon as the stitch starts scrolling the page.
-    const startY = await page.evaluate(() => scrollY);
-    await page.waitForFunction((y) => Math.abs(scrollY - y) > 50, startY, { timeout: 20000, polling: 20 });
-    await worker.evaluate(async (url) => {
-      const tab = (await chrome.tabs.query({})).find((t) => t.url === url)!;
-      const other = await chrome.tabs.create({ windowId: tab.windowId, url: 'data:text/html,<body style="background:magenta">Another tab</body>', active: true });
-      await new Promise((r) => setTimeout(r, 2500));
-      await chrome.tabs.update(tab.id!, { active: true });
-      await chrome.tabs.remove(other.id!);
-    }, page.url());
-    const card = page.getByTestId('cv-progress');
-    await expect(card).toHaveAttribute('data-state', 'error');
-    await expect(card).toContainText('You switched tabs');
-    // Nothing was saved, so nothing from the other tab can be in a save.
-    expect(readLibrary(library)).toEqual([]);
-    await holdDebugger(worker, page, false);
-  });
+  for (const path of ['stitched', 'one render'] as const) {
+    test(`a long capture stops cleanly when the user switches tabs (${path})`, async ({ page, worker, startPicker, library }) => {
+      // A stitched capture scrolls screen by screen; one render scrolls the part through once first.
+      if (path === 'stitched') await holdDebugger(worker, page, true);
+      const before = await fullCaptures(worker);
+      await startPicker(page);
+      await page.locator('#tall h2').hover({ force: true });
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Landing pages');
+      // Open another tab in the same window as soon as the capture starts scrolling the page.
+      const startY = await page.evaluate(() => scrollY);
+      await page.waitForFunction((y) => Math.abs(scrollY - y) > 50, startY, { timeout: 20000, polling: 20 });
+      await worker.evaluate(async (url) => {
+        const tab = (await chrome.tabs.query({})).find((t) => t.url === url)!;
+        const other = await chrome.tabs.create({ windowId: tab.windowId, url: 'data:text/html,<body style="background:magenta">Another tab</body>', active: true });
+        await new Promise((r) => setTimeout(r, 2500));
+        await chrome.tabs.update(tab.id!, { active: true });
+        await chrome.tabs.remove(other.id!);
+      }, page.url());
+      const card = page.getByTestId('cv-progress');
+      await expect(card).toHaveAttribute('data-state', 'error');
+      await expect(card).toContainText('You switched tabs');
+      // Nothing was saved, so nothing from the other tab can be in a save.
+      expect(readLibrary(library)).toEqual([]);
+      // The debugger was never lent for a capture that would be thrown away.
+      if (path === 'one render') expect((await fullCaptures(worker)).attached).toBe(before.attached);
+      if (path === 'stitched') await holdDebugger(worker, page, false);
+    });
+  }
 
   test('a page address with a token never reaches the saved files', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/landing.html?token=s3cret&ref=mail#access_token=xyz`);
@@ -378,12 +383,11 @@ test.describe('capture', () => {
     await startPicker(page);
     await page.locator('#moving').hover({ position: { x: 400, y: 400 }, force: true });
     await expect(page.getByTestId('cv-label')).toContainText('800 × 2400');
-    await page.evaluate(() => ((window as unknown as { scrolls: number }).scrolls = 0));
     await page.keyboard.press('Enter');
     await saveTo(page, 'Inspiration');
     await waitSaved(page);
-    // The page was never scrolled, so the strip stayed where the person saw it.
-    expect(await page.evaluate(() => (window as unknown as { scrolls: number }).scrolls)).toBe(0);
+    // The part was scrolled through once for what loads on scroll, then put back before the one render.
+    expect(await page.evaluate(() => scrollY)).toBe(0);
     const [item] = readLibrary(library);
     const preview = join(item!.dir, 'preview.webp');
     const { width } = webpSize(preview);
@@ -421,6 +425,74 @@ test.describe('capture', () => {
       await holdDebugger(worker, page, false);
     }
   });
+
+  test('stitches without touching its device size when another client, as DevTools, is on the tab', async ({ page, server, worker, context, startPicker, library }) => {
+    await page.goto(`${server.origin}/scroll-moves.html`);
+    // Another client holding a device size, as the DevTools device toolbar does.
+    const devtools = await context.newCDPSession(page);
+    await devtools.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 700, deviceScaleFactor: 0, mobile: false });
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1100);
+    await worker.evaluate(() => (globalThis as unknown as { __cvTest: { respectOtherClients(on: boolean): void } }).__cvTest.respectOtherClients(true));
+    try {
+      const before = await fullCaptures(worker);
+      await startPicker(page);
+      await page.locator('#moving').hover({ position: { x: 400, y: 300 }, force: true });
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      await waitSaved(page);
+      const after = await fullCaptures(worker);
+      expect(after.refused).toBe(before.refused + 1);
+      expect(after.attached).toBe(before.attached);
+      // The other client's device size is still there.
+      expect(await page.evaluate(() => [innerWidth, innerHeight])).toEqual([1100, 700]);
+      const [item] = readLibrary(library);
+      const preview = webpSize(join(item!.dir, 'preview.webp'));
+      expect(Math.abs(preview.width / preview.height - 800 / 2400)).toBeLessThan(0.01);
+    } finally {
+      await worker.evaluate(() => (globalThis as unknown as { __cvTest: { respectOtherClients(on: boolean): void } }).__cvTest.respectOtherClients(false));
+      await devtools.send('Emulation.clearDeviceMetricsOverride');
+      await devtools.detach();
+    }
+  });
+
+  for (const zoom of [1.5, 0.9]) {
+    test(`captures a tall part whole at ${Math.round(zoom * 100)} % browser zoom`, async ({ page, server, worker, startPicker, library }) => {
+      await page.goto(`${server.origin}/scroll-moves.html`);
+      await worker.evaluate(
+        async ([url, z]) => {
+          const tab = (await chrome.tabs.query({})).find((t) => t.url === url)!;
+          await chrome.tabs.setZoom(tab.id!, z);
+        },
+        [page.url(), zoom] as const,
+      );
+      await expect.poll(() => page.evaluate(() => Math.round(devicePixelRatio * 100))).toBe(Math.round(2 * zoom * 100));
+      const before = await fullCaptures(worker);
+      await startPicker(page);
+      await page.locator('#moving').hover({ position: { x: 400, y: 200 }, force: true });
+      await expect(page.getByTestId('cv-label')).toContainText('800 × 2400');
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      await waitSaved(page);
+      expect((await fullCaptures(worker)).captured).toBe(before.captured + 1);
+      const [item] = readLibrary(library);
+      expect(item!.save.box).toMatchObject({ width: 800, height: 2400 });
+      // The whole part, framed right: its shape, the strip at its top left, white beside it, the red foot at its very bottom.
+      const preview = join(item!.dir, 'preview.webp');
+      const { width, height } = webpSize(preview);
+      expect(Math.abs(width / height - 800 / 2400)).toBeLessThan(0.01);
+      const k = width / 800;
+      const [strip, beside, bottom, above] = await pixels(page, preview, [
+        [Math.round(20 * k), Math.round(20 * k)],
+        [Math.round(400 * k), Math.round(50 * k)],
+        [Math.round(400 * k), height - 3],
+        [Math.round(400 * k), height - Math.round(80 * k)],
+      ]);
+      expect(isBlue(strip!), `strip at the top left: ${strip}`).toBe(true);
+      expect(isWhite(beside!), `white beside the strip: ${beside}`).toBe(true);
+      expect(isRed(bottom!), `the red foot at the very bottom: ${bottom}`).toBe(true);
+      expect(isWhite(above!), `white just above the foot: ${above}`).toBe(true);
+    });
+  }
 
   test('captures a tall part that does not start at the left edge', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/fixed-header.html`);

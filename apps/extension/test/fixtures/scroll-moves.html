@@ -9,12 +9,14 @@
       /* A part taller than the window, with a strip the page moves as it scrolls, like notion.com's logo strip. */
       #moving { position: relative; width: 800px; height: 2400px; background: #ffffff; }
       #strip { position: absolute; top: 0; left: 0; width: 200px; height: 100px; background: #0000ff; }
+      /* Marks the part's bottom edge, so a capture framed too short or too long shows. */
+      #foot { position: absolute; bottom: 0; left: 0; width: 800px; height: 60px; background: #e00000; }
       .below { height: 600px; }
     </style>
   </head>
   <body>
     <div class="above"></div>
-    <section id="moving"><div id="strip"></div></section>
+    <section id="moving"><div id="strip"></div><div id="foot"></div></section>
     <div class="below"></div>
     <script>
       window.scrolls = 0;

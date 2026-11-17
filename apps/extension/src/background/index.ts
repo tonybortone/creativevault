@@ -19,6 +19,7 @@ import {
   forgetDebugger,
   fullCaptureCounts,
   fullShot,
+  setRespectOtherClients,
   singleShot,
   stitchPart,
   viewShot,
@@ -131,6 +132,8 @@ if (__TEST_HOOKS__) {
       handleCommand: (command: string, tab: chrome.tabs.Tab) => handleCommand(command, tab, actionDeps),
       handleMenuClick: (info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab) => handleMenuClick(info, tab, actionDeps),
       fullCaptures: () => ({ ...fullCaptureCounts }),
+      // Playwright is a debugging client on every page it drives; the tests that check the stitch turn this back on.
+      respectOtherClients: (on: boolean) => setRespectOtherClients(on),
     },
   });
 }
@@ -165,8 +168,8 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
       return viewShot(tab.id, tab.windowId);
     case 'shot:full':
-      if (!tab?.id) return Promise.resolve({ ok: false, error: 'No tab' });
-      return fullShot(tab.id, message.clip, message.dpr, message.viewport, message.radii);
+      if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
+      return fullShot(tab.id, tab.windowId, message.clip, message.dpr, message.radii);
     case 'shot:begin':
       if (!tab?.id) return Promise.resolve({ ok: false });
       beginStitch(tab.id, message.width, message.height, message.dpr, { radii: message.radii, previewHeight: message.previewHeight, whole: message.whole });

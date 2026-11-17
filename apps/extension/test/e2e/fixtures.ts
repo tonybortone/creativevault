@@ -291,6 +291,9 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
     // Let onInstalled run first, then set the first run flag the test wants.
     await worker.evaluate(() => new Promise((r) => setTimeout(r, 100)));
     await worker.evaluate((done) => chrome.storage.local.set({ firstRunDone: done }), firstRunDone);
+    // Playwright is a debugging client on every page it drives, which would make every tall capture
+    // stitch; the tests of that rule turn it back on. The production build has no hooks.
+    await worker.evaluate(() => (globalThis as unknown as { __cvTest?: { respectOtherClients(on: boolean): void } }).__cvTest?.respectOtherClients(false));
     await use(worker);
   },
 

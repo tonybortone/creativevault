@@ -247,6 +247,9 @@ export async function launchChrome({
     const isOurs = (w) => w.url().startsWith(`chrome-extension://${id}/`);
     const worker = context.serviceWorkers().find(isOurs) ?? (await context.waitForEvent('serviceworker', { predicate: isOurs, timeout: 15000 }));
     if (!firstRun) await worker.evaluate(() => chrome.storage.local.set({ firstRunDone: true }));
+    // This harness drives Chrome as a debugging client, which a person never does; without this,
+    // every tall part would stitch. Only the test build has the hook.
+    await worker.evaluate(() => globalThis.__cvTest?.respectOtherClients(false));
     const version = await worker.evaluate(() => chrome.runtime.getManifest().version);
     return { browser, context, worker, id, version, pid: chrome.pid, profile: userData, extension, build, endpoint, close };
   } catch (e) {

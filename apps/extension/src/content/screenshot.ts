@@ -14,8 +14,10 @@ import { nextFrame, wait } from '../ui/dom';
 
 const MAX_HEIGHT = 12000; // CSS pixels; taller parts are cut at this height.
 const SETTLE_MS = 120;
-/** Pictures in a tall part that load only when scrolled to get this long to load, as the full capture never scrolls. */
-const LAZY_MS = 1500;
+/** Content in a tall part that loads when scrolled to gets this long to load before the one render capture. */
+const LOAD_MS = 1500;
+/** Between the steps of the scroll through: a frame to paint, and a moment for loaders to start. */
+const STEP_MS = 60;
 
 function send<T>(message: ToBackground): Promise<T> {
   return chrome.runtime.sendMessage(message) as Promise<T>;
@@ -28,22 +30,47 @@ async function settle() {
 }
 
 /**
- * Pictures in the part that wait to be scrolled to (loading="lazy") load
- * now, for a moment at most. Returns the undo, which puts their loading
- * attribute back as it was.
+ * Makes a tall part's content load before the one render capture, which
+ * itself never scrolls. Pictures and frames marked loading="lazy" turn eager;
+ * then the part is scrolled through once, a window at a time, for loaders
+ * that watch the scroll (an IntersectionObserver swapping in a picture), and
+ * put back exactly where it was, so whatever moves with the scroll moves
+ * back. Waits for those pictures and frames, for a moment at most. Returns
+ * the undo for the loading attributes.
  */
-async function loadLazyPictures(part: Element, ms: number): Promise<() => void> {
-  const lazy = [...part.querySelectorAll('img')].filter((img) => img.loading === 'lazy' && !img.complete);
-  if (!lazy.length) return () => {};
-  const had = lazy.map((img) => img.getAttribute('loading'));
-  for (const img of lazy) img.loading = 'eager';
-  await Promise.race([Promise.all(lazy.map((img) => img.decode().catch(() => undefined))), wait(ms)]);
-  return () =>
-    lazy.forEach((img, i) => {
+async function loadTallPart(part: Element, isLeft: () => boolean): Promise<() => void> {
+  const startX = window.scrollX;
+  const startY = window.scrollY;
+  const lazy = [...part.querySelectorAll<HTMLImageElement | HTMLIFrameElement>('img[loading="lazy"], iframe[loading="lazy"]')];
+  const had = lazy.map((e) => e.getAttribute('loading'));
+  const frames = lazy
+    .filter((e): e is HTMLIFrameElement => e instanceof HTMLIFrameElement)
+    .map((f) => new Promise<void>((resolve) => f.addEventListener('load', () => resolve(), { once: true })));
+  for (const e of lazy) e.setAttribute('loading', 'eager');
+  const undo = () =>
+    lazy.forEach((e, i) => {
       const value = had[i];
-      if (value === null || value === undefined) img.removeAttribute('loading');
-      else img.setAttribute('loading', value);
+      if (value === null || value === undefined) e.removeAttribute('loading');
+      else e.setAttribute('loading', value);
     });
+
+  const r = part.getBoundingClientRect();
+  const bottom = startY + Math.min(r.bottom, r.top + MAX_HEIGHT);
+  const last = bottom - window.innerHeight;
+  if (last > startY) {
+    const step = Math.max(200, Math.round(window.innerHeight * 0.9));
+    for (let y = startY + step; !isLeft(); y += step) {
+      scrollToY(Math.min(y, last), startX);
+      await nextFrame();
+      await wait(STEP_MS);
+      if (y >= last) break;
+    }
+    window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
+  }
+  const pictures = [...part.querySelectorAll('img')].filter((img) => !img.complete).map((img) => img.decode().catch(() => undefined));
+  await Promise.race([Promise.all([...pictures, ...frames]), wait(LOAD_MS)]);
+  await settle();
+  return undo;
 }
 
 function scrollToY(y: number, x: number = window.scrollX) {
@@ -279,18 +306,18 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       if (page === TAB_LEFT) return { ok: false, error: TAB_LEFT };
       // A fixed or sticky site header would sit over the part.
       hideFloating();
-      restoreLazy = await loadLazyPictures(el, LAZY_MS);
-      await nextFrame();
-      await nextFrame();
-      // Then Chrome draws the part whole, in one render at this window size, with nothing scrolled.
-      const clip = pageClip(borderBox(), pad, { x: window.scrollX, y: window.scrollY }, { width: vw, height: vh }, MAX_HEIGHT);
-      const full = await send<ShotReply>({ type: 'shot:full', clip, dpr: window.devicePixelRatio, viewport: { width: windowWidth, height: window.innerHeight }, radii });
+      // What loads when scrolled to loads now; the page is back where it was after.
+      restoreLazy = await loadTallPart(el, () => left);
+      // Then Chrome draws the part whole, in one render at the window size the person saw.
       if (left) return { ok: false, error: TAB_LEFT };
+      const clip = pageClip(borderBox(), pad, { x: window.scrollX, y: window.scrollY }, { width: vw, height: vh }, MAX_HEIGHT);
+      const full = await send<ShotReply>({ type: 'shot:full', clip, dpr: window.devicePixelRatio, radii });
+      if (left || (!full.ok && full.error === TAB_LEFT)) return { ok: false, error: TAB_LEFT };
       if (full.ok) {
         options.onProgress?.(1);
         return { ...full, ...(page.screenshot ? { screenshot: page.screenshot, bytes: full.bytes + page.bytes } : {}), box: page.box };
       }
-      // Chrome would not lend its debugger (DevTools or another debugger on the tab): stitch, without a word.
+      // DevTools or another client is on the tab, or Chrome would not lend its debugger: stitch, without a word.
       // Its debugging bar may still show from a capture that failed, so the window is measured again.
       ({ width: vw, height: vh } = pageSize());
       windowWidth = window.innerWidth;
