@@ -63,6 +63,12 @@ enum Dialog: Identifiable {
     case renameSave(SavedItem)
     case newFolder(Space)
     case trashFolder(Space, SpaceFolder)
+    /// Copy prompt on a prompt with variables: one field per variable.
+    case fillVariables(SavedItem)
+    /// Tool › Other… in the inspector: the name of the tool.
+    case otherTool(SavedItem)
+    /// Done on a prompt whose file changed while it was edited.
+    case editConflict(SavedItem, text: String, save: Save)
 
     var id: String {
         switch self {
@@ -76,6 +82,9 @@ enum Dialog: Identifiable {
         case .renameSave(let item): "rename-save-\(item.id)"
         case .newFolder(let space): "new-folder-\(space.folder)"
         case .trashFolder(let space, let folder): "trash-folder-\(space.folder)-\(folder.name)"
+        case .fillVariables(let item): "fill-variables-\(item.id)"
+        case .otherTool(let item): "other-tool-\(item.id)"
+        case .editConflict(let item, _, _): "edit-conflict-\(item.id)"
         }
     }
 }
@@ -144,6 +153,16 @@ final class AppModel {
     private var watcher: FolderWatcher?
     private var reloadGeneration = 0
     @ObservationIgnored private var codeCache = CodeTextCache()
+    /// The text of prompts, code and boards, for search.
+    @ObservationIgnored private var bodyTextCache = BodyTextCache()
+    /// What has keyboard focus inside the detail, set by the prompt, code and board views.
+    var detailFocus: DetailFocus = .none
+    /// The prompt being edited in the detail, if any.
+    var editingPromptID: String?
+    /// ← and → on a board tile or a result: the detail asks its tiles to move focus.
+    var detailFocusMove = DetailFocusMove()
+    /// The values typed in the variables dialog, per save, for this session.
+    @ObservationIgnored var variableValues: [String: [String: String]] = [:]
 
     // Navigation
     var route: Route = .library(.all) {
@@ -417,6 +436,7 @@ final class AppModel {
         reloadGeneration += 1
         let generation = reloadGeneration
         let codeCache = self.codeCache
+        let bodyCache = self.bodyTextCache
         let indexer = self.indexer
         Task.detached(priority: .userInitiated) {
             guard store.exists else {
@@ -432,8 +452,14 @@ final class AppModel {
             indexer?.loadFromDisk()
             let derived = indexer?.all ?? [:]
             // Only saves whose code files changed are read again.
-            let index = SearchIndex(snapshot: snapshot, codeText: { codeCache.text(for: $0, store: store) }, derived: { derived[$0.id] })
+            let index = SearchIndex(
+                snapshot: snapshot,
+                codeText: { codeCache.text(for: $0, store: store) },
+                bodyText: { bodyCache.body(for: $0, store: store) },
+                derived: { derived[$0.id] }
+            )
             codeCache.keepOnly(snapshot.items)
+            bodyCache.keepOnly(snapshot.items)
             let manifest = store.loadManifest()
             let usage = store.diskUsage()
             let space = DiskSpace.of(store.root)
@@ -857,7 +883,7 @@ final class AppModel {
         registerUndo("Note") { model in if let current = model.item(id: item.id) { model.mutate(current) { $0.note = old } } }
     }
 
-    fileprivate func mutate(_ item: SavedItem, _ change: (inout Save) -> Void) {
+    func mutate(_ item: SavedItem, _ change: (inout Save) -> Void) {
         guard let store else { return }
         var save = item.save
         change(&save)
@@ -923,7 +949,7 @@ final class AppModel {
     // MARK: Undo
 
     /// Registers an undo on the window's undo manager. The handler runs on the main actor.
-    private func registerUndo(_ name: String, _ handler: @escaping @MainActor (AppModel) -> Void) {
+    func registerUndo(_ name: String, _ handler: @escaping @MainActor (AppModel) -> Void) {
         guard let undoManager else { return }
         undoManager.registerUndo(withTarget: self) { model in
             MainActor.assumeIsolated { handler(model) }
@@ -931,7 +957,7 @@ final class AppModel {
         undoManager.setActionName(name)
     }
 
-    private func replace(_ item: SavedItem) {
+    func replace(_ item: SavedItem) {
         if let index = snapshot.items.firstIndex(where: { $0.id == item.id }) {
             snapshot.items[index] = item
         }
@@ -1083,7 +1109,7 @@ final class AppModel {
     }
 
     /// The ways the app adds saves, each checked and counted.
-    private func countedWrites(_ store: LibraryStore) -> CountedWrites {
+    func countedWrites(_ store: LibraryStore) -> CountedWrites {
         CountedWrites(store: store, licence: licenceStore)
     }
 
@@ -1119,21 +1145,38 @@ final class AppModel {
         return CopyForAI.build(copyForAIInput(item, settings: settings), settings: settings)
     }
 
-    private func copyForAIInput(_ item: SavedItem, settings: CopyForAISettings) -> CopyForAI.Input {
-        let html = settings.code ? store?.readText(item.htmlURL) : nil
-        let css = settings.code ? store?.readText(item.cssURL) : nil
-        return CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.previewURL != nil, hasImage: item.imageURL != nil)
+    func copyForAIInput(_ item: SavedItem, settings: CopyForAISettings) -> CopyForAI.Input {
+        switch item.kind {
+        case .prompt, .code, .board:
+            // The whole text, up to 1 or 2 MB, never readText's 512 KB.
+            let results = item.resultURLs.count
+            let pictures = item.kind == .board ? item.boardImageURLs.count : results
+            let attachment: CopyForAI.Input.Attachment = item.kind == .code || pictures == 0 || !settings.screenshot
+                ? .none : (pictures == 1 && item.kind == .prompt ? .image : .contactSheet)
+            return CopyForAI.Input(
+                save: item.save,
+                text: item.kind == .board ? nil : store?.readSaveText(item),
+                results: results,
+                captions: (item.save.board?.items ?? []).map { $0.caption ?? "" },
+                attachment: attachment
+            )
+        default:
+            let html = settings.code ? store?.readText(item.htmlURL) : nil
+            let css = settings.code ? store?.readText(item.cssURL) : nil
+            return CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.previewURL != nil, hasImage: item.imageURL != nil)
+        }
     }
 
     /// Puts the Markdown (or JSON) on the clipboard, plus the original image of an image save
     /// (or else the screenshot) as a second item.
     /// The save whose Copy for AI button reads "Copied" for a moment.
-    private(set) var copiedID: String?
+    var copiedID: String?
 
     /// `inline`: from a Copy for AI button, which also confirms in place ("Copied" with a
     /// check for 1.5 s). The short toast always shows, since Copy for AI often runs from a
     /// menu or the keyboard.
     func copyForAI(_ item: SavedItem, inline: Bool = false) {
+        if [.prompt, .code, .board].contains(item.kind) { return copyKindForAI(item, inline: inline) }
         let options = settings.copyForAI
         let input = copyForAIInput(item, settings: options)
         // One clipboard item with both the text and the image, so a single paste in a
@@ -1467,9 +1510,12 @@ final class AppModel {
         guard let store, let target = space ?? defaultSpace() else { return }
         var saved = 0
         var skipped = 0
+        var skills = 0
         for url in urls {
             guard !licenceBlocksSaving() else { break }
-            guard LibraryStore.ImportKind.of(url) != nil else { skipped += 1; continue }
+            let skillFolder = LibraryStore.skillFile(in: url) != nil
+            guard LibraryStore.ImportKind.of(url) != nil || skillFolder else { skipped += 1; continue }
+            if skillFolder { skills += 1 }
             do {
                 // Counted only when the file was read and written.
                 if try countedWrites(store).importFile(url, into: target.folder) != nil { saved += 1 } else { skipped += 1 }
@@ -1478,12 +1524,19 @@ final class AppModel {
                 licence = licenceStore.load()
                 dialog = .trialEnded
                 break
+            } catch let error as LibraryError {
+                // Too long or too big: the store's own sentence names the file and what to do.
+                showError(Self.message(for: error, otherwise: "Couldn\u{2019}t import \(url.lastPathComponent). Check that it opens on your Mac, then try again."))
             } catch {
                 showError("Couldn\u{2019}t import \(url.lastPathComponent). Check that it opens on your Mac, then try again.")
             }
         }
-        if saved > 0 { show(Toast(style: .success, message: "Saved \(Formatting.plural(saved, "file")) to \(target.name)")) }
-        if skipped > 0 { show(Toast(style: .info, message: "Skipped \(Formatting.plural(skipped, "file")). CreativeVault imports images, icons, fonts and videos.")) }
+        if skills > 0, saved > 0 {
+            show(Toast(style: .success, message: "Saved SKILL.md as a skill. The rest of the folder wasn\u{2019}t kept."))
+        } else if saved > 0 {
+            show(Toast(style: .success, message: "Saved \(Formatting.plural(saved, "file")) to \(target.name)"))
+        }
+        if skipped > 0 { show(Toast(style: .info, message: "Skipped \(Formatting.plural(skipped, "file")). CreativeVault imports images, icons, fonts, videos, text and code.")) }
         reload()
     }
 
@@ -1492,7 +1545,7 @@ final class AppModel {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.prompt = "Import"
-        panel.message = "Images, icons, fonts and videos become saves"
+        panel.message = "Images, icons, fonts, videos, text and code files become saves"
         guard panel.runModal() == .OK else { return }
         importFiles(panel.urls, into: space)
     }
@@ -1502,6 +1555,8 @@ final class AppModel {
         guard let store, let target = space ?? defaultSpace() else { return false }
         var text = string.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.contains("://") { text = "https://" + text }
+        // Magic links, ?token= and signed addresses never reach save.json or Copy for AI.
+        text = URLScrub.scrub(text)
         guard let url = URL(string: text), let host = url.host(), url.scheme == "https" || url.scheme == "http" else {
             showError("That doesn\u{2019}t look like a link. Copy the address from your browser and paste it here.")
             return false
@@ -1605,7 +1660,10 @@ final class AppModel {
 
     /// True when the licence stops a save, after saying why: the trial ended dialog, or, when
     /// the licence could not be read, an error with Retry (never "trial ended" for that).
-    private func licenceBlocksSaving() -> Bool {
+    /// Reads the licence again after a counted save.
+    func refreshLicence() { licence = licenceStore.load() }
+
+    func licenceBlocksSaving() -> Bool {
         refreshLicence()
         switch licenceStatus {
         case .trialEnded:
@@ -1671,7 +1729,8 @@ final class AppModel {
     /// Apple's words.
     nonisolated static func message(for error: Error, otherwise: String) -> String {
         switch error as? LibraryError {
-        case .spaceExists, .folderExists, .invalidName, .diskFull, .spaceNotFound, .fileTooBig: error.localizedDescription
+        case .spaceExists, .folderExists, .invalidName, .diskFull, .spaceNotFound, .fileTooBig, .textTooLong, .changedElsewhere, .missingText:
+            error.localizedDescription
         default: otherwise
         }
     }

@@ -5,13 +5,15 @@ import SwiftUI
 /// The kind of a save. Not clickable, so it has no hover state.
 struct KindTag: View {
     let kind: SaveKind
+    /// Another name for the kind: Skill for a prompt, "Board · 6".
+    var title: String? = nil
 
     var body: some View {
         HStack(spacing: 8) {
             AppIconImage(kind.icon, size: 14)
                 .foregroundStyle(kind.tones.solid)
                 .accessibilityHidden(true)
-            Text(kind.displayName)
+            Text(title ?? kind.displayName)
                 .textStyle(.caption)
                 .foregroundStyle(kind.tones.text)
         }
@@ -19,7 +21,7 @@ struct KindTag: View {
         .padding(.vertical, 8)
         .background(kind.tones.tint, in: RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Type: \(kind.displayName)")
+        .accessibilityLabel("Type: \(title ?? kind.displayName)")
     }
 }
 

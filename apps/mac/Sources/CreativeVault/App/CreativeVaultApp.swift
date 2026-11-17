@@ -52,6 +52,7 @@ struct AppCommands: Commands {
             Button("Import Files…") { Task { @MainActor in model.importWithPanel() } }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
             Button("Add a Post…") { Task { @MainActor in model.dialog = .addPost } }
+            Button("New Save from Clipboard") { Task { @MainActor in model.pasteAsNewSave() } }
         }
         CommandMenu("Library") {
             Button("Search") { Task { @MainActor in model.isSearchOpen = true } }
@@ -65,6 +66,10 @@ struct AppCommands: Commands {
             Button("Starred") { Task { @MainActor in model.route = .library(.starred) } }
             Button("Content") { Task { @MainActor in model.route = .library(.content) } }
             Button("Websites") { Task { @MainActor in model.route = .websites } }
+            Divider()
+            Button("Make Board from Selection") { Task { @MainActor in model.makeBoard(from: model.selectedItems) } }
+                .disabled(AppModel.boardPictures(model.selectedItems).count < 2)
+                .help("Select two or more saves with pictures")
             Divider()
             Button("Reload Library") { Task { @MainActor in model.reload() } }
                 .keyboardShortcut("r", modifiers: .command)

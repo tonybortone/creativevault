@@ -27,6 +27,9 @@ struct SaveArtboard: View {
             case .font?: FontSpecimenPreview(item: item).padding(12)
             case .motion?: MotionPreview(item: item, playing: playing)
             case .site?: SitePreview(item: item)
+            case .promptSheet?: PromptSheetPreview(item: item)
+            case .codeExcerpt?: CodeExcerptPreview(item: item)
+            case .collage?: BoardCollagePreview(item: item)
             case nil: EdgeToEdgeImage(url: item.previewURL, kind: item.kind, placeholder: item.savedColour, fills: true)
             }
         }
@@ -34,7 +37,7 @@ struct SaveArtboard: View {
         .accessibilityHidden(true)
     }
 
-    private enum Drawn { case colours, font, motion, site }
+    private enum Drawn { case colours, font, motion, site, promptSheet, codeExcerpt, collage }
 
     /// Saves drawn from their data rather than a picture.
     private var drawnKind: Drawn? {
@@ -43,6 +46,10 @@ struct SaveArtboard: View {
         case .font: .font
         case .motion: .motion
         case .link, .post, .video, .page: item.previewURL == nil ? .site : nil
+        // A prompt with a result shows that picture; without one, its first lines.
+        case .prompt: item.previewURL == nil ? .promptSheet : nil
+        case .code: .codeExcerpt
+        case .board: .collage
         default: nil
         }
     }
@@ -413,7 +420,7 @@ struct SaveCardMeta: View {
             }
             HStack(spacing: 6) {
                 Favicon(url: item.faviconURL, domain: item.domain, size: 14)
-                Text("\(item.domain) \u{00B7} \(item.kind.displayName)")
+                Text("\(item.domain) \u{00B7} \(item.kindName)")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)

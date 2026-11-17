@@ -65,6 +65,12 @@ enum CVFonts {
         }
         return .system(size: size, weight: weight, design: .monospaced)
     }
+
+    /// SF Mono, the system's own monospaced face, always. Every code surface of a code save
+    /// uses it: the card excerpt, the highlighted code and the code detail.
+    static func systemMono(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: .monospaced)
+    }
 }
 
 extension View {
