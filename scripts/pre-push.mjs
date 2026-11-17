@@ -63,11 +63,14 @@ function workflows() {
 
 // The files a pushed ref changes compared with what the remote already has.
 function changedFiles(remote, localSha, remoteSha) {
+  // Commits the remote already has were checked when they were pushed, so a push made only of them
+  // (a branch fast forwarded to integration, say) has nothing new to check.
+  if (!git(['rev-list', '-n', '1', localSha, '--not', `--remotes=${remote}`]).out) return [];
   if (!ZERO.test(remoteSha) && git(['cat-file', '-e', `${remoteSha}^{commit}`]).ok) {
     return git(['diff', '--name-only', remoteSha, localSha]).out.split('\n').filter(Boolean);
   }
-  // A new branch: every file touched by a commit the remote does not have yet.
-  const log = git(['log', '--format=', '--name-only', localSha, '--not', `--remotes=${remote}`]);
+  // A new branch: every file its new commits touch, a merge compared with its first parent.
+  const log = git(['log', '--format=', '--name-only', '--diff-merges=first-parent', localSha, '--not', `--remotes=${remote}`]);
   return [...new Set(log.out.split('\n').filter(Boolean))];
 }
 
