@@ -187,6 +187,8 @@ export class Controller {
   private progress: ProgressCard | null = null;
   /** Code blocks are targets in Section mode only once the app has said it writes code saves. */
   private codeBlocks = false;
+  /** Where the pointer last was while picking, to outline again once the app says code blocks count. */
+  private lastPointer: { x: number; y: number } | null = null;
   /** The code block under the outline, read when the outline lands on one. */
   private currentCode: CodeBlockCapture | null = null;
   private readonly listeners: [string, EventListener][] = [];
@@ -262,11 +264,16 @@ export class Controller {
     this.reset();
     this.state = 'picking';
     this.mode = mode;
+    this.lastPointer = null;
     // Ask for the spaces now: Save to opens at once, and a problem shows before anyone picks.
     const prefetch = this.prefetchSpaces();
     void prefetch.then((p) => {
       if (this.state !== 'picking' || this.prefetch !== prefetch) return;
-      this.codeBlocks = appAcceptsKind({ kinds: p.kinds }, 'code');
+      const codeBlocks = appAcceptsKind({ kinds: p.kinds }, 'code');
+      if (codeBlocks !== this.codeBlocks) {
+        this.codeBlocks = codeBlocks;
+        this.outlineCodeAgain();
+      }
       const blocked = !p.result.ok ? p.result.error : p.freeSavesLeft === 0 ? { code: 'trial_ended', message: '' } : null;
       if (blocked) this.blockPicking(blocked, () => this.startPicking(mode));
     });
@@ -378,8 +385,25 @@ export class Controller {
     return this.overlay.owns(e) && !this.overlay.onShield(e);
   }
 
+  /**
+   * The pointer may reach a code block before the app has answered: once code
+   * blocks count, outline again what is under it. Only while the outline is
+   * still what that point gave, never over a part chosen with the keys.
+   */
+  private outlineCodeAgain() {
+    const at = this.lastPointer ?? { x: window.innerWidth / 2, y: window.innerHeight / 3 };
+    const stack = this.overlay.pageElementsAt(at.x, at.y);
+    if (!this.current || this.current !== targetInStack(stack, this.mode, { codeBlocks: !this.codeBlocks })) return;
+    const el = targetInStack(stack, this.mode, { codeBlocks: this.codeBlocks });
+    if (el && el !== this.current) {
+      this.downStack = [];
+      this.setCurrent(el);
+    }
+  }
+
   private onMove(e: MouseEvent) {
     if (!e.isTrusted || this.state !== 'picking' || this.ownUi(e)) return;
+    this.lastPointer = { x: e.clientX, y: e.clientY };
     const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks });
     if (el && el !== this.current) {
       this.downStack = [];

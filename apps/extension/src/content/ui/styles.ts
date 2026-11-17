@@ -453,8 +453,16 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-buttons { display: flex; gap: 8px; }
 .cv-fineprint { font: var(--cv-text-caption); color: var(--cv-text-tertiary); }
 
-/* Save to for a selection or a code block: the kind, the text, Save as, results. */
-.cv-picker-head { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 4px; }
+/* Save to for a selection or a code block: the kind, the text, Save as, results. A card of its own, like the list. */
+.cv-picker-head {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px;
+  border-radius: 16px;
+  border: 1px solid var(--cv-line-hairline);
+  background: var(--cv-surface-page);
+  box-shadow: var(--cv-shadow-panel);
+}
+/* At the bar the field stays at the bottom, where the bar was, and the header goes on top. */
+.cv-picker[data-place="bar"] .cv-picker-head { order: 1; }
 .cv-kind-chip {
   align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
   padding: 2px 8px 2px 6px; border-radius: 999px;
@@ -477,7 +485,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-results input { width: 16px; height: 16px; margin: 0; accent-color: var(--cv-accent-blue-solid); }
 .cv-results-thumbs { display: inline-flex; gap: 4px; margin-left: auto; }
 .cv-results-thumbs img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; border: 1px solid var(--cv-line-hairline); }
-.cv-link { align-self: flex-start; min-height: 24px; font: var(--cv-text-caption); color: var(--cv-accent-blue-solid); text-decoration: underline; text-underline-offset: 2px; }
+.cv-link { align-self: flex-start; min-height: 24px; font: var(--cv-text-caption); color: var(--cv-accent-blue-text); text-decoration: underline; text-underline-offset: 2px; }
 .cv-saved-thumb .cv-text-tile { padding: 4px; font: var(--cv-text-micro); color: var(--cv-text-secondary); overflow: hidden; line-height: 1.2; }
 .cv-saved-thumb .cv-code-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; font: 400 10px/1.2 ${CODE_FONT_FAMILY}; color: var(--cv-accent-blue-solid); }
 
