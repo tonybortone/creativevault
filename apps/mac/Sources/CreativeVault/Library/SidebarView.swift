@@ -108,15 +108,14 @@ private struct SidebarCount: View {
     }
 }
 
-/// A space's folder icon: the same outline folder as every other icon, in the space's colour,
-/// the only coloured icon in the sidebar.
+/// A space's or a folder's icon: a small glass folder in the space's colour with its saves
+/// peeking out (`GlassFolderIcon`), the only coloured icon in the sidebar.
 struct SpaceFolderIcon: View {
     let colour: SpaceColour
     var size: CGFloat = SidebarMetrics.iconSize
 
     var body: some View {
-        AppIconImage(.folderSimple, size: size)
-            .foregroundStyle(colour.tones.solid)
+        GlassFolderIcon(colour: colour, size: size)
     }
 }
 

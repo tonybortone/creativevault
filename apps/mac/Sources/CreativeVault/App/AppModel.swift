@@ -202,19 +202,6 @@ final class AppModel {
     /// A save a `creativevault://save/<id>` link asked for before it was in the library.
     @ObservationIgnored private var pendingLinkID: String?
 
-    /// The three newest saves of each folder, keyed "space/folder", for the pocket cards.
-    /// Worked out with the snapshot, so a card never filters thousands of saves.
-    private(set) var folderPeeks: [String: [SavedItem]] = [:]
-
-    nonisolated static func folderPeeks(_ items: [SavedItem]) -> [String: [SavedItem]] {
-        var groups: [String: [SavedItem]] = [:]
-        for item in items {
-            guard let folder = item.subfolder else { continue }
-            groups["\(item.spaceFolder)/\(folder)", default: []].append(item)
-        }
-        return groups.mapValues { Array($0.sorted { $0.createdAt > $1.createdAt }.prefix(3)) }
-    }
-
     /// Every site saved from, worked out with the snapshot instead of on every render.
     private(set) var websites: [Website] = []
 
@@ -499,7 +486,6 @@ final class AppModel {
             let manifest = store.loadManifest()
             let usage = store.diskUsage()
             let space = DiskSpace.of(store.root)
-            let peeks = AppModel.folderPeeks(snapshot.items)
             let websites = snapshot.websites
             await MainActor.run { [weak self] in
                 guard let self, generation == self.reloadGeneration else { return }
@@ -527,7 +513,6 @@ final class AppModel {
                 self.websites = websites
                 self.hasLoadedOnce = true
                 self.searchIndex = index
-                self.folderPeeks = peeks
                 self.manifest = manifest
                 self.diskUsage = usage
                 self.librarySpace = space

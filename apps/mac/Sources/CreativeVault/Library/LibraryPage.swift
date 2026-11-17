@@ -313,32 +313,29 @@ struct PageMenuItems: View {
     }
 }
 
-/// The folders inside a space, as pocket cards on the same columns as the saves below.
+/// The folders inside a space, as a compact row of chips that wraps.
 private struct FoldersSection: View {
-    @Environment(AppModel.self) private var model
     let space: Space
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionLabel(title: "Folders")
-            // Folders are smaller than saves: their own column of about 200 to 260 pt.
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 260), spacing: 24, alignment: .top)], alignment: .leading, spacing: 24) {
+            WrapRow(spacing: 8) {
                 ForEach(space.folders) { folder in
-                    FolderPocketCard(space: space, folder: folder, peek: model.folderPeeks["\(space.folder)/\(folder.name)"] ?? [])
+                    FolderChip(space: space, folder: folder)
                 }
             }
         }
     }
 }
 
-/// A folder inside a space: a glass folder in the space's colour (`GlassFolder`), with its three
-/// newest saves peeking out. Hover raises them; dropping saves or files on it opens the flap and
-/// moves them in; the name and count sit underneath, like a save card's title row.
-struct FolderPocketCard: View {
+/// A folder inside a space: its small glass folder icon, its name and its count, one click target
+/// that opens it. Dropping saves or files on it moves them in; a right click shows its menu.
+struct FolderChip: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.cvReduceMotion) private var reduceMotion
     let space: Space
     let folder: SpaceFolder
-    let peek: [SavedItem]
     @ViewState private var hovering = false
     @ViewState private var targeted = false
 
@@ -346,22 +343,32 @@ struct FolderPocketCard: View {
         Button {
             withCVAnimation { model.route = .library(.folder(space: space.folder, name: folder.name)) }
         } label: {
-            VStack(alignment: .leading, spacing: 14) {
-                GlassFolder(colour: space.colour, peek: peek, raised: hovering, open: targeted)
-                HStack(spacing: 8) {
-                    Text(folder.displayName).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(folder.saveCount == 0 ? "Empty" : "\(folder.saveCount)")
-                        .font(CVFonts.mono(size: 12))
-                        .foregroundStyle(Theme.textTertiary)
-                        .contentTransition(.numericText(value: Double(folder.saveCount)))
-                }
-                .padding(.horizontal, 4)
+            HStack(spacing: 8) {
+                SpaceFolderIcon(colour: space.colour, size: 20)
+                Text(folder.displayName)
+                    .textStyle(.label)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                Text(folder.saveCount == 0 ? "Empty" : "\(folder.saveCount)")
+                    .font(CVFonts.mono(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
+                    .contentTransition(.numericText(value: Double(folder.saveCount)))
             }
-            .contentShape(Rectangle())
+            .padding(.leading, 10)
+            .padding(.trailing, 12)
+            .frame(height: 36)
+            .background(targeted ? space.colour.tones.tint : hovering ? Theme.surfaceControl : Theme.surfaceCard,
+                        in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                    .strokeBorder(targeted ? space.colour.tones.solid : Theme.lineHairline, lineWidth: targeted ? 1.5 : 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(CardPressStyle())
         .onHover { hovering = $0 }
+        .animation(Motion.animation(reduceMotion), value: hovering)
+        .animation(Motion.animation(reduceMotion), value: targeted)
         .onDrop(of: [.creativeVaultSave, .fileURL], isTargeted: $targeted) { providers in
             model.drop(providers, on: space, folder: folder.name)
             return true
