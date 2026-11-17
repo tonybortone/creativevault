@@ -191,8 +191,17 @@ const DETACH_AFTER_MS = 30000;
 const LAYOUT_MS = 250;
 /** Why a capture stitched: DevTools or another debugging client already on the tab. */
 export const OTHER_CLIENT = 'Another debugging client is on this tab';
-/** Tabs this extension attached to for a capture, with the timer that lets each go. */
-const debugged = new Map<number, ReturnType<typeof setTimeout>>();
+/** Runs fn after ms and returns its cancel. The real clock in Chrome; tests pass their own, so they never wait. */
+export type Schedule = (fn: () => void, ms: number) => () => void;
+const realSchedule: Schedule = (fn, ms) => {
+  const handle = setTimeout(fn, ms);
+  return () => clearTimeout(handle);
+};
+/** Waits ms. Real in Chrome; tests pass one that resolves at once. */
+export type Wait = (ms: number) => Promise<void>;
+const realWait: Wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Tabs this extension attached to for a capture, with the cancel of the timer that lets each go. */
+const debugged = new Map<number, () => void>();
 /** How often the debugger was lent and refused, for the end to end tests. */
 export const fullCaptureCounts = { attached: 0, refused: 0, captured: 0 };
 /**
@@ -228,7 +237,7 @@ async function tabInFront(tabId: number, windowId: number, tabs: TabsApi) {
  * a capture already uses it there, or Chrome keeps the page to itself; the
  * content script then stitches instead.
  */
-export async function attachForCapture(tabId: number, api: DebuggerApi = chrome.debugger): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function attachForCapture(tabId: number, api: DebuggerApi = chrome.debugger, schedule: Schedule = realSchedule): Promise<{ ok: true } | { ok: false; error: string }> {
   // One capture at a time on a tab; another one stitches.
   if (debugged.has(tabId)) {
     fullCaptureCounts.refused++;
@@ -241,15 +250,15 @@ export async function attachForCapture(tabId: number, api: DebuggerApi = chrome.
     return { ok: false, error: errorText(e) };
   }
   fullCaptureCounts.attached++;
-  debugged.set(tabId, setTimeout(() => void detachAfterCapture(tabId, api), DETACH_AFTER_MS));
+  debugged.set(tabId, schedule(() => void detachAfterCapture(tabId, api), DETACH_AFTER_MS));
   return { ok: true };
 }
 
 /** Lets the tab go at once. Only a debugger this extension attached, and only once. */
 export async function detachAfterCapture(tabId: number, api: DebuggerApi = chrome.debugger): Promise<void> {
-  const timer = debugged.get(tabId);
-  if (timer === undefined) return;
-  clearTimeout(timer);
+  const cancel = debugged.get(tabId);
+  if (cancel === undefined) return;
+  cancel();
   debugged.delete(tabId);
   await api.detach({ tabId }).catch(() => undefined);
 }
@@ -257,8 +266,7 @@ export async function detachAfterCapture(tabId: number, api: DebuggerApi = chrom
 /** Chrome or the person let the tab go already: the bar's Cancel, a closed tab. */
 export function forgetDebugger(tabId: number | undefined): void {
   if (tabId === undefined) return;
-  const timer = debugged.get(tabId);
-  if (timer !== undefined) clearTimeout(timer);
+  debugged.get(tabId)?.();
   debugged.delete(tabId);
 }
 
@@ -296,9 +304,9 @@ export async function captureWithDebugger(
   windowId: number,
   clip: Rect,
   dpr: number,
-  deps: { api: DebuggerApi; tabs: TabsApi } = { api: chrome.debugger, tabs: chrome.tabs },
+  deps: { api: DebuggerApi; tabs: TabsApi; wait?: Wait; schedule?: Schedule } = { api: chrome.debugger, tabs: chrome.tabs },
 ): Promise<string> {
-  const { api, tabs } = deps;
+  const { api, tabs, wait = realWait, schedule = realSchedule } = deps;
   // Its size before the debugging bar shows, in device independent pixels, as the person saw it.
   const tab = await tabInFront(tabId, windowId, tabs);
   if (respectOtherClients && otherClientOn(await api.getTargets(), tabId)) {
@@ -307,11 +315,11 @@ export async function captureWithDebugger(
   }
   if (!tab.width || !tab.height) throw new Error('The tab has no size');
   const zoom = await tabs.getZoom(tabId).catch(() => 1);
-  const attach = await attachForCapture(tabId, api);
+  const attach = await attachForCapture(tabId, api, schedule);
   if (!attach.ok) throw new Error(attach.error);
   try {
     await api.sendCommand({ tabId }, 'Emulation.setDeviceMetricsOverride', { width: tab.width, height: tab.height, deviceScaleFactor: 0, mobile: false });
-    await new Promise((r) => setTimeout(r, LAYOUT_MS));
+    await wait(LAYOUT_MS);
     await tabInFront(tabId, windowId, tabs);
     return await captureFull(tabId, clip, dpr, zoom, api);
   } finally {
