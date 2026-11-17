@@ -180,7 +180,8 @@ struct LibraryStoreTests {
     func importsFiles() throws {
         let library = try TempLibrary()
         let png = library.base.appendingPathComponent("hero_shot.png")
-        let text = library.base.appendingPathComponent("notes.txt")
+        // A text file is a prompt now; a file of no kind the app knows is still skipped.
+        let text = library.base.appendingPathComponent("notes.pages")
         try Sample.png.write(to: png)
         try Data("hello".utf8).write(to: text)
         let result = try library.store().importFiles([png, text], into: "inspiration", now: Sample.date)

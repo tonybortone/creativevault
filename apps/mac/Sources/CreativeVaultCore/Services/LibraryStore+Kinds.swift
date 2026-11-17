@@ -396,7 +396,7 @@ extension LibraryStore {
     }
 
     /// The `SKILL.md` inside a dropped folder, when there is one.
-    static func skillFile(in url: URL) -> URL? {
+    public static func skillFile(in url: URL) -> URL? {
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue else { return nil }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
@@ -540,7 +540,7 @@ extension LibraryStore {
     /// Puts a file back from the Trash inside the save folder, at its path or, when another
     /// file sits there, at `<n>-2.<ext>` and so on. Returns the path it now has.
     private func restoreFile(_ trashed: URL, to path: String, in item: SavedItem) throws -> String {
-        guard fm.fileExists(atPath: trashed.path), let original = item.fileURL(path) else { throw LibraryError.notFound(path) }
+        guard fm.fileExists(atPath: trashed.path), let original = Self.destination(path, in: item.folderURL) else { throw LibraryError.notFound(path) }
         let folder = (path as NSString).deletingLastPathComponent
         let ext = (path as NSString).pathExtension
         let stem = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
@@ -549,7 +549,7 @@ extension LibraryStore {
         var n = 2
         while fm.fileExists(atPath: url.path) {
             candidate = (folder.isEmpty ? "" : folder + "/") + "\(stem)-\(n)" + (ext.isEmpty ? "" : ".\(ext)")
-            guard let next = item.fileURL(candidate) else { throw LibraryError.notFound(path) }
+            guard let next = Self.destination(candidate, in: item.folderURL) else { throw LibraryError.notFound(path) }
             url = next
             n += 1
         }
@@ -590,6 +590,15 @@ extension LibraryStore {
             width: width,
             height: height
         )
+    }
+
+    /// Where a file that is not there yet goes inside a save folder: a relative path with no
+    /// `..`. `SavedItem.fileURL` checks a file that exists, through its links; a missing one
+    /// cannot be resolved that way, so it is checked by its parts.
+    static func destination(_ path: String, in folder: URL) -> URL? {
+        let parts = path.split(separator: "/")
+        guard !path.isEmpty, !path.hasPrefix("/"), !parts.contains(".."), !parts.contains("."), !parts.isEmpty else { return nil }
+        return folder.appendingPathComponent(path)
     }
 
     /// The address when it is http or https, else nil.
