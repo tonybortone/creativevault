@@ -631,6 +631,18 @@ struct ActivationTests {
         #expect(rig.sleeps.durations.contains(.milliseconds(200)))
     }
 
+    @Test("a failed write while restoring the same key never gives back the activation this Mac uses")
+    func storeFailsSameKey() async throws {
+        let record = ActivationRecord.test(lastAttemptAt: Sample.date)
+        let stored = try JSONEncoder().encode(LicenceState(savesMade: 3, activation: record))
+        let rig = try CheckerRig(vault: FailingVault(stored: stored))
+        rig.answer(Stub.validated(activationID: record.activationID))
+        await #expect(throws: LicenceActionError.storeUnavailable) { try await rig.checker.activate(key: record.key) }
+        #expect(rig.log.actions == ["validate"])
+        #expect(rig.record == record)
+        #expect(rig.store.status == .licensed)
+    }
+
     @Test("a new key frees the old activation made on this Mac, one second later, and never another Mac's")
     func replacesKey() async throws {
         let here = try CheckerRig()
@@ -915,6 +927,17 @@ struct MovedMacTests {
         #expect(rig.checker.canDeactivateThisMac(rig.store.load()))
     }
 
+    @Test("only a record of this build's organization counts as moved here")
+    func movedHereNeedsOrganization() throws {
+        let rig = try CheckerRig()
+        try rig.seed(.test(machine: MachineIdentity.otherMac.fingerprint))
+        #expect(rig.checker.isMovedHere(rig.store.load()))
+        try rig.seed(.test(machine: MachineIdentity.otherMac.fingerprint, organizationID: "00000000-0000-4000-8000-0000000000ff"))
+        #expect(!rig.checker.isMovedHere(rig.store.load()))
+        try rig.seed(.test(machine: MachineIdentity.test.fingerprint))
+        #expect(!rig.checker.isMovedHere(rig.store.load()))
+    }
+
     @Test("all 3 Macs in use keeps the licence, retries after 12 hours, and turns off only after 3 answers over 7 days")
     func macsInUse() async throws {
         let rig = try CheckerRig()
@@ -1008,6 +1031,26 @@ struct DeactivateTests {
         await #expect(throws: LicenceActionError.notThisMac) { try await rig.checker.deactivateThisMac() }
         #expect(rig.log.requests.isEmpty)
         #expect(rig.store.status == .licensed)
+    }
+
+    @Test("a record of another organization cannot be deactivated from here, and nothing is sent")
+    func otherOrganization() async throws {
+        let rig = try CheckerRig()
+        let record = try rig.seed(.test(organizationID: "00000000-0000-4000-8000-0000000000ff"))
+        #expect(!rig.checker.canDeactivateThisMac(rig.store.load()))
+        await #expect(throws: LicenceActionError.notThisMac) { try await rig.checker.deactivateThisMac() }
+        #expect(rig.log.requests.isEmpty)
+        #expect(rig.record == record)
+        #expect(rig.store.status == .licensed)
+
+        // A record of the other environment, or a build with no Polar settings: no Deactivate either.
+        let sandbox = try CheckerRig()
+        var config = PolarConfig.test
+        config.environment = .sandbox
+        try sandbox.seed()
+        let other = LicenceChecker(store: sandbox.store, service: UnavailableLicenceService(), config: config, machine: .test, appVersion: "1.0.0")
+        #expect(!other.canDeactivateThisMac(sandbox.store.load()))
+        #expect(!LicenceChecker(store: sandbox.store, service: UnavailableLicenceService(), config: nil, machine: .test, appVersion: "1.0.0").canDeactivateThisMac(sandbox.store.load()))
     }
 
     @Test("a record with no activation is removed here, with no call")

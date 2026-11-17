@@ -142,7 +142,8 @@ public struct LicenceChecker: Sendable {
                 record.lastValidatedAt = stamp
                 record.lastAttemptAt = stamp
                 record.pendingRejection = nil
-                try await keep(record)
+                // The activation is the one this Mac already uses: never given back.
+                try await keep(record, giveBack: nil)
                 return record
             case .failure(.conditionsMismatch):
                 // This Mac's fingerprint changed: activate anew, then free the old activation.
@@ -180,7 +181,7 @@ public struct LicenceChecker: Sendable {
             lastValidatedAt: stamp,
             lastAttemptAt: stamp
         )
-        try await keep(record)
+        try await keep(record, giveBack: activation?.activationID)
 
         // Free the activation this Mac made with the key it replaced. One copied from another Mac is
         // never touched: that would turn the other Mac off.
@@ -191,9 +192,10 @@ public struct LicenceChecker: Sendable {
         return record
     }
 
-    /// Stores a new or refreshed record, retrying once after 0.2 s. When it still fails, a new
-    /// activation is given back to Polar at once, so the slot is not lost.
-    private func keep(_ record: ActivationRecord) async throws(LicenceActionError) {
+    /// Stores a new or refreshed record, retrying once after 0.2 s. When it still fails, `giveBack`
+    /// (an activation made in this call, never one already in use) is deactivated at once, so the
+    /// slot is not lost.
+    private func keep(_ record: ActivationRecord, giveBack: String?) async throws(LicenceActionError) {
         do {
             try store.storeActivation(record)
             return
@@ -202,8 +204,8 @@ public struct LicenceChecker: Sendable {
         do {
             try store.storeActivation(record)
         } catch {
-            if let id = record.activationID {
-                _ = await attempt { try await service.deactivate(key: record.key, activationID: id) }
+            if let giveBack {
+                _ = await attempt { try await service.deactivate(key: record.key, activationID: giveBack) }
             }
             throw .storeUnavailable
         }
@@ -386,10 +388,24 @@ public struct LicenceChecker: Sendable {
     // MARK: Deactivate this Mac
 
     /// True when Settings › Licence may offer Deactivate this Mac: not the owner build, an
-    /// activation the verifier accepts, made on this Mac.
+    /// activation the verifier accepts, made on this Mac, for this build's organization and
+    /// environment. A record of another organization (a build packaged with the wrong id) is never
+    /// checked and never removed, so it cannot be deactivated from here either.
     public func canDeactivateThisMac(_ state: LicenceState) -> Bool {
-        guard !store.ownerBuild, let record = state.activation else { return false }
-        return store.verifier.isValid(record) && record.machine == machine.fingerprint
+        guard !store.ownerBuild, let config, let record = state.activation else { return false }
+        return store.verifier.isValid(record)
+            && record.machine == machine.fingerprint
+            && record.organizationID == config.organizationID
+            && record.environment == config.environment
+    }
+
+    /// True when the record came from another Mac and joins the licence as this Mac at the next
+    /// check (Settings › Licence states 4 and 5). Never for another organization's record, an
+    /// install id identity, or a record with no activation.
+    public func isMovedHere(_ state: LicenceState) -> Bool {
+        guard let config, let record = state.activation,
+              record.organizationID == config.organizationID, record.environment == config.environment else { return false }
+        return isMovedHere(record)
     }
 
     /// Frees this Mac's slot. The record is removed only when Polar agrees (204) or the activation

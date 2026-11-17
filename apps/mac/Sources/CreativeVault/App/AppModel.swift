@@ -253,6 +253,9 @@ final class AppModel {
 
     // Overlays
     var dialog: Dialog?
+    /// Restore purchase or Deactivate is waiting for Polar: its Cancel and Esc wait too, and the
+    /// answer closes only that dialog, never one opened meanwhile.
+    var dialogBusy = false
     var isSearchOpen = false
     var toasts: [Toast] = []
     var dropTarget: String?
@@ -1610,10 +1613,13 @@ final class AppModel {
         case .settings:
             withCVAnimation { route = .settings(.general) }
         case .licence:
-            // From a checkout success page: Settings › Licence with Restore purchase.
+            // From a checkout success page: Settings › Licence with Restore purchase. A build with
+            // no Polar settings has nothing to restore yet, so it shows the Licence page alone.
             withCVAnimation { route = .settings(.licence) }
             refreshLicence()
-            if !licenceStore.ownerBuild, licenceStatus != .licensed { dialog = .restorePurchase(afterUnlock: true) }
+            if purchasePageURL != nil, !licenceStore.ownerBuild, licenceStatus != .licensed, !dialogBusy {
+                dialog = .restorePurchase(afterUnlock: true)
+            }
         case .save(let id):
             if case .library = route {} else { route = .library(.all) }
             if snapshot.item(id: id) != nil {
@@ -1690,10 +1696,7 @@ final class AppModel {
     var canDeactivateThisMac: Bool { licenceChecker?.canDeactivateThisMac(licence) ?? false }
 
     /// The record came from another Mac and joins the licence at the next check (states 4 and 5).
-    var licenceMovedHere: Bool {
-        guard let record = licence.activation, let machine, record.activationID != nil else { return false }
-        return record.machine != machine.fingerprint && machine.source != .installID
-    }
+    var licenceMovedHere: Bool { licenceChecker?.isMovedHere(licence) ?? false }
 
     /// The buyer's purchase page at Polar, when this build has Polar settings.
     var purchasePageURL: URL? { PolarConfig.current?.portalURL }

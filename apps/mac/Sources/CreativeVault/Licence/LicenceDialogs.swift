@@ -94,7 +94,8 @@ struct RestorePurchaseDialog: View {
             DialogIcon(icon: .key, tones: .blue).padding(.bottom, 16)
             Text("Restore your purchase")
                 .textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 12)
-            if afterUnlock {
+            // The line names Find my key, so it shows only when that link does.
+            if afterUnlock, model.purchasePageURL != nil {
                 Text(LicenceDisplay.restoreAfterUnlock)
                     .textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -128,6 +129,7 @@ struct RestorePurchaseDialog: View {
                 Button("Cancel") { withCVAnimation { model.dialog = nil } }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
                     .keyboardShortcut(.cancelAction)
+                    .disabled(checking)
                 Button(checking ? "Checking\u{2026}" : "Activate", action: activate)
                     .buttonStyle(PillButtonStyle(kind: .primary))
                     .keyboardShortcut(.defaultAction)
@@ -155,6 +157,7 @@ struct RestorePurchaseDialog: View {
                 Button("Cancel") { withCVAnimation { model.dialog = nil } }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
                     .keyboardShortcut(.cancelAction)
+                    .disabled(checking)
                 if model.purchasePageURL != nil {
                     Button("Open purchase page") { model.openPurchasePage() }
                         .buttonStyle(PillButtonStyle(kind: .secondary))
@@ -182,13 +185,16 @@ struct RestorePurchaseDialog: View {
     private func activate() {
         guard !checking else { return }
         checking = true
+        model.dialogBusy = true
         error = nil
         Task {
             let result = await model.activateLicence(key: key)
             checking = false
+            model.dialogBusy = false
             switch result {
             case .unlocked:
-                withCVAnimation { model.dialog = nil }
+                // Close this dialog only, never one opened meanwhile.
+                if case .restorePurchase? = model.dialog { withCVAnimation { model.dialog = nil } }
                 model.show(Toast(style: .success, message: "CreativeVault is unlocked. Thank you."))
             case .macsInUse:
                 withCVAnimation { macsInUse = true }
@@ -230,6 +236,7 @@ struct DeactivateMacDialog: View {
                     .buttonStyle(PillButtonStyle(kind: .secondary))
                     .keyboardShortcut(.cancelAction)
                     .focused($focus)
+                    .disabled(working)
                 Button("Deactivate", action: deactivate)
                     .buttonStyle(PillButtonStyle(kind: .primary))
                     .disabled(working)
@@ -241,14 +248,17 @@ struct DeactivateMacDialog: View {
     private func deactivate() {
         guard !working else { return }
         working = true
+        model.dialogBusy = true
         error = nil
         Task {
             let message = await model.deactivateThisMac()
             working = false
+            model.dialogBusy = false
             if let message {
                 error = message
             } else {
-                withCVAnimation { model.dialog = nil }
+                // Close this dialog only, never one opened meanwhile.
+                if case .deactivateMac? = model.dialog { withCVAnimation { model.dialog = nil } }
                 model.show(Toast(style: .success, message: LicenceDisplay.deactivatedToast))
             }
         }

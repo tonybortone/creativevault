@@ -30,6 +30,11 @@ struct DialogView: View {
     }
 
     private func close() {
+        // Restore purchase or Deactivate waiting for Polar stays until the answer lands.
+        switch dialog {
+        case .restorePurchase, .deactivateMac: if model.dialogBusy { return }
+        default: break
+        }
         withCVAnimation { model.dialog = nil }
     }
 }

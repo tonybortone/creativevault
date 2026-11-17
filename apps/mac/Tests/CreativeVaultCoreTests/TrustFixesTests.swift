@@ -4,7 +4,7 @@ import ImageIO
 import Testing
 @testable import CreativeVaultCore
 
-@Suite("creativevault:// links")
+@Suite("App links")
 struct AppLinkTests {
     @Test("open, settings and save/<id> are understood, in any case")
     func routes() throws {

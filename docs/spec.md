@@ -113,8 +113,12 @@ Optional write tool, off by default: `add_save(url, space)`.
 
 ## 7. Licence
 
-- Count saves locally. After 20 the app shows the Trial ended dialog, the library stays readable.
-- A licence key unlocks it, checked once online at activation, then offline. Up to 3 Macs.
+- Count saves locally, on each Mac. After 20 the app shows the Trial ended dialog, the library stays readable (open, search, Copy for AI, export).
+- Paying 49 € once at Polar gives one Polar licence key with 3 activations: it works on up to 3 Macs. Settings › Licence › Restore purchase activates this Mac with it. The key is on the buyer's purchase page (Polar's customer portal), where they can also free a Mac.
+- The key is checked with Polar when Activate is clicked, then about once a day while the app is used. Each check sends the key, this Mac's name, a code made from this Mac (a hash, never its hardware id itself) and the app version, and nothing about the saves. No token is ever in the app.
+- Offline, the Mac stays licensed, with no time limit. Only definite answers count against it (the key is no longer active, has expired, or its activation is gone): 3 of them over at least 72 hours, with no confirmation between, turn this Mac off. The key is kept so Restore purchase opens filled in, and the free save counter applies again.
+- A Mac set up with Migration Assistant stays licensed and joins the licence as a new Mac at its next check. When all 3 Macs are in use it keeps working, and turns off only after 3 such answers over 7 days.
+- Settings › Licence › Deactivate this Mac frees its place on the licence. The library stays.
 
 ## 8. Accessibility
 
