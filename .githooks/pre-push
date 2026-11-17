@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs the checks for the parts this push changes. See scripts/pre-push.mjs.
+exec node scripts/pre-push.mjs "$@"
