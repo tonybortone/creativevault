@@ -9,7 +9,21 @@ import { getSettings, setSettings } from '../shared/storage';
 import { handleCommand, handleMenuClick, installMenu, type ActionDeps } from './actions';
 import { NativeHost } from './native';
 import { checkSave, senderAllowed } from './senders';
-import { beginStitch, cancelStitch, endStitch, fetchFavicon, fetchImage, fetchOriginal, singleShot, stitchPart, viewShot } from './screenshot';
+import {
+  beginStitch,
+  cancelStitch,
+  endStitch,
+  fetchFavicon,
+  fetchImage,
+  fetchOriginal,
+  forgetDebugger,
+  fullCaptureCounts,
+  fullShot,
+  setRespectOtherClients,
+  singleShot,
+  stitchPart,
+  viewShot,
+} from './screenshot';
 
 const host = new NativeHost();
 
@@ -106,6 +120,8 @@ const actionDeps: ActionDeps = {
 };
 
 chrome.commands.onCommand.addListener((command, tab) => void handleCommand(command, tab, actionDeps));
+// The bar's Cancel, a closed tab or DevTools taking over: the capture's debugger is gone.
+chrome.debugger.onDetach.addListener((source) => forgetDebugger(source.tabId));
 chrome.contextMenus.onClicked.addListener((info, tab) => void handleMenuClick(info, tab, actionDeps));
 
 // Playwright can neither press a chrome.commands shortcut nor click Chrome's own menu, so the
@@ -115,6 +131,9 @@ if (__TEST_HOOKS__) {
     __cvTest: {
       handleCommand: (command: string, tab: chrome.tabs.Tab) => handleCommand(command, tab, actionDeps),
       handleMenuClick: (info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab) => handleMenuClick(info, tab, actionDeps),
+      fullCaptures: () => ({ ...fullCaptureCounts }),
+      // Playwright is a debugging client on every page it drives; the tests that check the stitch turn this back on.
+      respectOtherClients: (on: boolean) => setRespectOtherClients(on),
     },
   });
 }
@@ -148,6 +167,9 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
     case 'shot:view':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
       return viewShot(tab.id, tab.windowId);
+    case 'shot:full':
+      if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
+      return fullShot(tab.id, tab.windowId, message.clip, message.dpr, message.radii);
     case 'shot:begin':
       if (!tab?.id) return Promise.resolve({ ok: false });
       beginStitch(tab.id, message.width, message.height, message.dpr, { radii: message.radii, previewHeight: message.previewHeight, whole: message.whole });

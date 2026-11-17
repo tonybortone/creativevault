@@ -10,7 +10,7 @@ Change if: we need Windows soon. Then Tauri with a web UI is the fallback.
 
 ## Chrome extension: TypeScript, Manifest V3
 
-Required by Chrome. Uses `activeTab` and `scripting` to read the selected element, `tabs.captureVisibleTab` for screenshots, and an offscreen document with `tabCapture` for motion recording in version 1.1.
+Required by Chrome. Uses `activeTab` and `scripting` to read the selected element, `tabs.captureVisibleTab` for screenshots, `debugger` for one full size capture of a part taller than the window (`Page.captureScreenshot` beyond the window, attached for that capture only, stitching when DevTools or another client is on the tab or Chrome refuses), and an offscreen document with `tabCapture` for motion recording in version 1.1.
 
 ## Extension to app: Chrome native messaging
 

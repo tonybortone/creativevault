@@ -4,7 +4,7 @@
 import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Page } from '@playwright/test';
+import type { Page, Worker } from '@playwright/test';
 import { test, expect, expectPlaced, pngSize, readLibrary, realHost, savesSent, validateSchema, webpSize } from './fixtures';
 
 const FIXTURES = fileURLToPath(new URL('../fixtures/', import.meta.url));
@@ -17,6 +17,43 @@ async function saveTo(page: Page, name: string) {
   await expect(picker.getByRole('option')).toHaveCount(1);
   await page.keyboard.press('Enter');
 }
+
+type CaptureCounts = { attached: number; refused: number; captured: number };
+const fullCaptures = (worker: Worker) => worker.evaluate(() => (globalThis as unknown as { __cvTest: { fullCaptures(): CaptureCounts } }).__cvTest.fullCaptures());
+
+/** Holds Chrome's debugger on the page's tab, as DevTools would, so a tall capture has to stitch. */
+async function holdDebugger(worker: Worker, page: Page, hold: boolean) {
+  await worker.evaluate(
+    async ([url, on]) => {
+      const tab = (await chrome.tabs.query({})).find((t) => t.url === url)!;
+      if (on) await chrome.debugger.attach({ tabId: tab.id! }, '1.3');
+      else await chrome.debugger.detach({ tabId: tab.id! }).catch(() => undefined);
+    },
+    [page.url(), hold] as const,
+  );
+}
+
+/** RGB of points of a WebP file, decoded by Chrome. */
+async function pixels(page: Page, file: string, points: [number, number][]): Promise<number[][]> {
+  const data = readFileSync(file).toString('base64');
+  return page.evaluate(
+    async ({ data, points }) => {
+      const img = new Image();
+      img.src = `data:image/webp;base64,${data}`;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      return points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)]);
+    },
+    { data, points },
+  );
+}
+const isBlue = ([r, g, b]: number[]) => r! < 60 && g! < 60 && b! > 200;
+const isWhite = ([r, g, b]: number[]) => r! > 230 && g! > 230 && b! > 230;
+const isRed = ([r, g, b]: number[]) => r! > 200 && g! < 60 && b! < 60;
 
 async function waitSaved(page: Page) {
   const card = page.getByTestId('cv-progress');
@@ -125,29 +162,36 @@ test.describe('capture', () => {
     expect(await cta.evaluate((el) => el.matches(':hover'))).toBe(false);
   });
 
-  test('a long capture stops cleanly when the user switches tabs', async ({ page, worker, startPicker, library }) => {
-    await startPicker(page);
-    await page.locator('#tall h2').hover({ force: true });
-    await page.keyboard.press('ArrowUp');
-    await page.keyboard.press('Enter');
-    await saveTo(page, 'Landing pages');
-    // The tall part takes several captures; open another tab in the same
-    // window as soon as the stitch starts scrolling the page.
-    const startY = await page.evaluate(() => scrollY);
-    await page.waitForFunction((y) => Math.abs(scrollY - y) > 50, startY, { timeout: 20000, polling: 20 });
-    await worker.evaluate(async (url) => {
-      const tab = (await chrome.tabs.query({})).find((t) => t.url === url)!;
-      const other = await chrome.tabs.create({ windowId: tab.windowId, url: 'data:text/html,<body style="background:magenta">Another tab</body>', active: true });
-      await new Promise((r) => setTimeout(r, 2500));
-      await chrome.tabs.update(tab.id!, { active: true });
-      await chrome.tabs.remove(other.id!);
-    }, page.url());
-    const card = page.getByTestId('cv-progress');
-    await expect(card).toHaveAttribute('data-state', 'error');
-    await expect(card).toContainText('You switched tabs');
-    // Nothing was saved, so nothing from the other tab can be in a save.
-    expect(readLibrary(library)).toEqual([]);
-  });
+  for (const path of ['stitched', 'one render'] as const) {
+    test(`a long capture stops cleanly when the user switches tabs (${path})`, async ({ page, worker, startPicker, library }) => {
+      // A stitched capture scrolls screen by screen; one render scrolls the part through once first.
+      if (path === 'stitched') await holdDebugger(worker, page, true);
+      const before = await fullCaptures(worker);
+      await startPicker(page);
+      await page.locator('#tall h2').hover({ force: true });
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Landing pages');
+      // Open another tab in the same window as soon as the capture starts scrolling the page.
+      const startY = await page.evaluate(() => scrollY);
+      await page.waitForFunction((y) => Math.abs(scrollY - y) > 50, startY, { timeout: 20000, polling: 20 });
+      await worker.evaluate(async (url) => {
+        const tab = (await chrome.tabs.query({})).find((t) => t.url === url)!;
+        const other = await chrome.tabs.create({ windowId: tab.windowId, url: 'data:text/html,<body style="background:magenta">Another tab</body>', active: true });
+        await new Promise((r) => setTimeout(r, 2500));
+        await chrome.tabs.update(tab.id!, { active: true });
+        await chrome.tabs.remove(other.id!);
+      }, page.url());
+      const card = page.getByTestId('cv-progress');
+      await expect(card).toHaveAttribute('data-state', 'error');
+      await expect(card).toContainText('You switched tabs');
+      // Nothing was saved, so nothing from the other tab can be in a save.
+      expect(readLibrary(library)).toEqual([]);
+      // The debugger was never lent for a capture that would be thrown away.
+      if (path === 'one render') expect((await fullCaptures(worker)).attached).toBe(before.attached);
+      if (path === 'stitched') await holdDebugger(worker, page, false);
+    });
+  }
 
   test('a page address with a token never reaches the saved files', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/landing.html?token=s3cret&ref=mail#access_token=xyz`);
@@ -312,7 +356,8 @@ test.describe('capture', () => {
     expect(svg).toContain('stroke: rgb(94, 106, 210)');
   });
 
-  test('stitches a part taller than the window', async ({ page, startPicker, library }) => {
+  test('captures a part taller than the window whole, in one render', async ({ page, worker, startPicker, library }) => {
+    const before = await fullCaptures(worker);
     await startPicker(page);
     await page.locator('#tall h2').hover({ force: true });
     await page.keyboard.press('ArrowUp');
@@ -321,7 +366,10 @@ test.describe('capture', () => {
     await waitSaved(page);
     const [item] = readLibrary(library);
     const box = await page.locator('#tall').boundingBox();
-    // 2600 px is more than three windows, so this took several captures; the preview has its whole shape.
+    // 2600 px is more than three windows: Chrome drew it whole through its debugger, and let go.
+    const after = await fullCaptures(worker);
+    expect(after.captured).toBe(before.captured + 1);
+    expect(after.refused).toBe(before.refused);
     const preview = webpSize(join(item!.dir, 'preview.webp'));
     expect(Math.abs(preview.width / preview.height - box!.width / box!.height)).toBeLessThan(0.01);
     expect(item!.save.box.height).toBe(Math.round(box!.height));
@@ -330,7 +378,123 @@ test.describe('capture', () => {
     expect(placed.y + placed.height).toBeGreaterThan(placed.viewportHeight);
   });
 
-  test('stitches a tall part that does not start at the left edge', async ({ page, server, startPicker, library }) => {
+  test('nothing on the page moves while a tall part is captured', async ({ page, server, worker, startPicker, library }) => {
+    await page.goto(`${server.origin}/scroll-moves.html`);
+    await startPicker(page);
+    await page.locator('#moving').hover({ position: { x: 400, y: 400 }, force: true });
+    await expect(page.getByTestId('cv-label')).toContainText('800 × 2400');
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    // The part was scrolled through once for what loads on scroll, then put back before the one render.
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    const [item] = readLibrary(library);
+    const preview = join(item!.dir, 'preview.webp');
+    const { width } = webpSize(preview);
+    const k = width / 800;
+    const [left, right] = await pixels(page, preview, [
+      [Math.round(50 * k), Math.round(50 * k)],
+      [Math.round(250 * k), Math.round(50 * k)],
+    ]);
+    expect(isBlue(left!), `strip where it was: ${left}`).toBe(true);
+    expect(isWhite(right!), `no strip where scrolling would have moved it: ${right}`).toBe(true);
+    expect((await fullCaptures(worker)).captured).toBeGreaterThan(0);
+  });
+
+  test('stitches a tall part when another debugger holds the tab, and says nothing', async ({ page, server, worker, startPicker, library }) => {
+    await page.goto(`${server.origin}/scroll-moves.html`);
+    await holdDebugger(worker, page, true);
+    try {
+      const before = await fullCaptures(worker);
+      await startPicker(page);
+      await page.locator('#moving').hover({ position: { x: 400, y: 400 }, force: true });
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      const card = await waitSaved(page);
+      await expect(card).toContainText('Saved to Inspiration');
+      const after = await fullCaptures(worker);
+      expect(after.refused).toBe(before.refused + 1);
+      expect(after.captured).toBe(before.captured);
+      // Stitched: the page scrolled screen by screen, and came back.
+      expect(await page.evaluate(() => (window as unknown as { scrolls: number }).scrolls)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      const [item] = readLibrary(library);
+      const preview = webpSize(join(item!.dir, 'preview.webp'));
+      expect(Math.abs(preview.width / preview.height - 800 / 2400)).toBeLessThan(0.01);
+    } finally {
+      await holdDebugger(worker, page, false);
+    }
+  });
+
+  test('stitches without touching its device size when another client, as DevTools, is on the tab', async ({ page, server, worker, context, startPicker, library }) => {
+    await page.goto(`${server.origin}/scroll-moves.html`);
+    // Another client holding a device size, as the DevTools device toolbar does.
+    const devtools = await context.newCDPSession(page);
+    await devtools.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 700, deviceScaleFactor: 0, mobile: false });
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1100);
+    await worker.evaluate(() => (globalThis as unknown as { __cvTest: { respectOtherClients(on: boolean): void } }).__cvTest.respectOtherClients(true));
+    try {
+      const before = await fullCaptures(worker);
+      await startPicker(page);
+      await page.locator('#moving').hover({ position: { x: 400, y: 300 }, force: true });
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      await waitSaved(page);
+      const after = await fullCaptures(worker);
+      expect(after.refused).toBe(before.refused + 1);
+      expect(after.attached).toBe(before.attached);
+      // The other client's device size is still there.
+      expect(await page.evaluate(() => [innerWidth, innerHeight])).toEqual([1100, 700]);
+      const [item] = readLibrary(library);
+      const preview = webpSize(join(item!.dir, 'preview.webp'));
+      expect(Math.abs(preview.width / preview.height - 800 / 2400)).toBeLessThan(0.01);
+    } finally {
+      await worker.evaluate(() => (globalThis as unknown as { __cvTest: { respectOtherClients(on: boolean): void } }).__cvTest.respectOtherClients(false));
+      await devtools.send('Emulation.clearDeviceMetricsOverride');
+      await devtools.detach();
+    }
+  });
+
+  for (const zoom of [1.5, 0.9]) {
+    test(`captures a tall part whole at ${Math.round(zoom * 100)} % browser zoom`, async ({ page, server, worker, startPicker, library }) => {
+      await page.goto(`${server.origin}/scroll-moves.html`);
+      await worker.evaluate(
+        async ([url, z]) => {
+          const tab = (await chrome.tabs.query({})).find((t) => t.url === url)!;
+          await chrome.tabs.setZoom(tab.id!, z);
+        },
+        [page.url(), zoom] as const,
+      );
+      await expect.poll(() => page.evaluate(() => Math.round(devicePixelRatio * 100))).toBe(Math.round(2 * zoom * 100));
+      const before = await fullCaptures(worker);
+      await startPicker(page);
+      await page.locator('#moving').hover({ position: { x: 400, y: 200 }, force: true });
+      await expect(page.getByTestId('cv-label')).toContainText('800 × 2400');
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      await waitSaved(page);
+      expect((await fullCaptures(worker)).captured).toBe(before.captured + 1);
+      const [item] = readLibrary(library);
+      expect(item!.save.box).toMatchObject({ width: 800, height: 2400 });
+      // The whole part, framed right: its shape, the strip at its top left, white beside it, the red foot at its very bottom.
+      const preview = join(item!.dir, 'preview.webp');
+      const { width, height } = webpSize(preview);
+      expect(Math.abs(width / height - 800 / 2400)).toBeLessThan(0.01);
+      const k = width / 800;
+      const [strip, beside, bottom, above] = await pixels(page, preview, [
+        [Math.round(20 * k), Math.round(20 * k)],
+        [Math.round(400 * k), Math.round(50 * k)],
+        [Math.round(400 * k), height - 3],
+        [Math.round(400 * k), height - Math.round(80 * k)],
+      ]);
+      expect(isBlue(strip!), `strip at the top left: ${strip}`).toBe(true);
+      expect(isWhite(beside!), `white beside the strip: ${beside}`).toBe(true);
+      expect(isRed(bottom!), `the red foot at the very bottom: ${bottom}`).toBe(true);
+      expect(isWhite(above!), `white just above the foot: ${above}`).toBe(true);
+    });
+  }
+
+  test('captures a tall part that does not start at the left edge', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/fixed-header.html`);
     await page.locator('#side').scrollIntoViewIfNeeded();
     await startPicker(page);

@@ -181,7 +181,8 @@ describe('restrictedReason', () => {
 
 describe('manifest', () => {
   it('asks for the smallest set of permissions', () => {
-    expect([...manifest.permissions].sort()).toEqual(['activeTab', 'contextMenus', 'nativeMessaging', 'scripting', 'storage']);
+    // debugger: only for one full size capture of a part taller than the window, then let go.
+    expect([...manifest.permissions].sort()).toEqual(['activeTab', 'contextMenus', 'debugger', 'nativeMessaging', 'scripting', 'storage']);
     expect(manifest.host_permissions).toBeUndefined();
     expect(manifest.content_scripts).toBeUndefined();
     expect(manifest.externally_connectable).toBeUndefined();

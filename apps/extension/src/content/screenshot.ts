@@ -1,17 +1,23 @@
-// Content side of screenshots: scrolls the part into view, hides our UI,
-// asks the background to capture, and stitches tall parts screen by screen.
+// Content side of screenshots: scrolls the part into view, hides our UI and
+// asks the background to capture. A part taller than the window is drawn
+// whole by Chrome in one render, with nothing scrolled; when Chrome will not
+// lend its debugger, it is stitched screen by screen instead.
 //
 // A part gives two images and a box. preview.webp is the element alone,
 // without the fixed headers or banners that cover it. screenshot.png is the
 // visible tab as it was at that moment, headers and all, and the box says
 // where the element is on it (SaveBox), so the app can outline it there.
 
-import { centredClip, cornerRadii, expandRect, noInsets, overlaps, shadowExtents, symmetric, type Insets } from '../shared/crop';
+import { centredClip, cornerRadii, expandRect, noInsets, overlaps, pageClip, shadowExtents, symmetric, type Insets } from '../shared/crop';
 import { TAB_LEFT, type Corners, type PlacedBox, type Rect, type ShotReply, type ToBackground, type ViewReply } from '../shared/messages';
 import { nextFrame, wait } from '../ui/dom';
 
 const MAX_HEIGHT = 12000; // CSS pixels; taller parts are cut at this height.
 const SETTLE_MS = 120;
+/** Content in a tall part that loads when scrolled to gets this long to load before the one render capture. */
+const LOAD_MS = 1500;
+/** Between the steps of the scroll through: a frame to paint, and a moment for loaders to start. */
+const STEP_MS = 60;
 
 function send<T>(message: ToBackground): Promise<T> {
   return chrome.runtime.sendMessage(message) as Promise<T>;
@@ -21,6 +27,50 @@ async function settle() {
   await nextFrame();
   await nextFrame();
   await wait(SETTLE_MS);
+}
+
+/**
+ * Makes a tall part's content load before the one render capture, which
+ * itself never scrolls. Pictures and frames marked loading="lazy" turn eager;
+ * then the part is scrolled through once, a window at a time, for loaders
+ * that watch the scroll (an IntersectionObserver swapping in a picture), and
+ * put back exactly where it was, so whatever moves with the scroll moves
+ * back. Waits for those pictures and frames, for a moment at most. Returns
+ * the undo for the loading attributes.
+ */
+async function loadTallPart(part: Element, isLeft: () => boolean): Promise<() => void> {
+  const startX = window.scrollX;
+  const startY = window.scrollY;
+  const lazy = [...part.querySelectorAll<HTMLImageElement | HTMLIFrameElement>('img[loading="lazy"], iframe[loading="lazy"]')];
+  const had = lazy.map((e) => e.getAttribute('loading'));
+  const frames = lazy
+    .filter((e): e is HTMLIFrameElement => e instanceof HTMLIFrameElement)
+    .map((f) => new Promise<void>((resolve) => f.addEventListener('load', () => resolve(), { once: true })));
+  for (const e of lazy) e.setAttribute('loading', 'eager');
+  const undo = () =>
+    lazy.forEach((e, i) => {
+      const value = had[i];
+      if (value === null || value === undefined) e.removeAttribute('loading');
+      else e.setAttribute('loading', value);
+    });
+
+  const r = part.getBoundingClientRect();
+  const bottom = startY + Math.min(r.bottom, r.top + MAX_HEIGHT);
+  const last = bottom - window.innerHeight;
+  if (last > startY) {
+    const step = Math.max(200, Math.round(window.innerHeight * 0.9));
+    for (let y = startY + step; !isLeft(); y += step) {
+      scrollToY(Math.min(y, last), startX);
+      await nextFrame();
+      await wait(STEP_MS);
+      if (y >= last) break;
+    }
+    window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
+  }
+  const pictures = [...part.querySelectorAll('img')].filter((img) => !img.complete).map((img) => img.decode().catch(() => undefined));
+  await Promise.race([Promise.all([...pictures, ...frames]), wait(LOAD_MS)]);
+  await settle();
+  return undo;
 }
 
 function scrollToY(y: number, x: number = window.scrollX) {
@@ -142,11 +192,6 @@ export interface ShotOptions {
 }
 
 /**
- * Screenshot of an element. Parts that fit the window are captured once;
- * taller parts are captured screen by screen and stitched (two captures a
- * second is Chrome's limit, so a very tall part takes a few seconds).
- */
-/**
  * What the preview crops to: the border box plus the reach of its box
  * shadow, and the corner radii to cut out when no shadow paints outside it.
  */
@@ -160,12 +205,21 @@ export function cropFor(el: Element): { pad: Insets; radii?: Corners } {
   return { pad, radii: radii.some((v) => v > 0) ? radii : undefined };
 }
 
+/**
+ * Screenshot of an element. Parts that fit the window are captured once.
+ * A taller part is drawn whole by Chrome in one capture through its
+ * debugger, so nothing on the page moves while it is taken; when Chrome will
+ * not lend the debugger, it is captured screen by screen and stitched (two
+ * captures a second is Chrome's limit, so a very tall part takes a few
+ * seconds). The whole page is always stitched: it keeps its header once, in
+ * its first screen.
+ */
 export async function screenshotElement(el: Element, options: ShotOptions): Promise<ShotReply> {
   const startX = window.scrollX;
   const startY = window.scrollY;
   // Bounds of every clip: the page area. viewportWidth (the bitmap's scale) stays the whole window.
-  const { width: vw, height: vh } = pageSize();
-  const windowWidth = window.innerWidth;
+  let { width: vw, height: vh } = pageSize();
+  let windowWidth = window.innerWidth;
   const wholePage = el === document.documentElement || el === document.body;
   // The element alone: its border box and its shadow, nothing of the page around.
   const { pad, radii } = wholePage ? { pad: { top: 0, right: 0, bottom: 0, left: 0 }, radii: undefined } : cropFor(el);
@@ -184,6 +238,10 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       f.style.setProperty('visibility', 'hidden', 'important');
     }
   };
+  const showFloating = () => {
+    for (const h of hidden.splice(0)) restoreStyle(h.el, 'visibility', h.value, h.priority, h.hadStyle);
+  };
+  let restoreLazy = () => {};
   let stitching = false;
   // Hidden even for a moment means the user went to another tab: the capture
   // stops there. A hidden tab also pauses animation frames, so a check at one
@@ -235,8 +293,8 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       return shot.ok ? { ...shot, screenshot: page.screenshot, bytes: shot.bytes + page.bytes, box: page.box } : shot;
     }
 
-    // A part taller than the window: the screenshot shows its top, as the
-    // stitch starts there, unless some of it is in view already.
+    // A part taller than the window: the screenshot shows it as the person
+    // saw it, or its top when none of it is in view.
     let page: Awaited<ReturnType<typeof view>> | null = null;
     if (!wholePage) {
       const r0 = boxOf();
@@ -246,10 +304,23 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       }
       page = await view();
       if (page === TAB_LEFT) return { ok: false, error: TAB_LEFT };
-      // A fixed or sticky site header would sit over the part in every slice.
+      // A fixed or sticky site header would sit over the part.
       hideFloating();
-      await nextFrame();
-      await nextFrame();
+      // What loads when scrolled to loads now; the page is back where it was after.
+      restoreLazy = await loadTallPart(el, () => left);
+      // Then Chrome draws the part whole, in one render at the window size the person saw.
+      if (left) return { ok: false, error: TAB_LEFT };
+      const clip = pageClip(borderBox(), pad, { x: window.scrollX, y: window.scrollY }, { width: vw, height: vh }, MAX_HEIGHT);
+      const full = await send<ShotReply>({ type: 'shot:full', clip, dpr: window.devicePixelRatio, radii });
+      if (left || (!full.ok && full.error === TAB_LEFT)) return { ok: false, error: TAB_LEFT };
+      if (full.ok) {
+        options.onProgress?.(1);
+        return { ...full, ...(page.screenshot ? { screenshot: page.screenshot, bytes: full.bytes + page.bytes } : {}), box: page.box };
+      }
+      // DevTools or another client is on the tab, or Chrome would not lend its debugger: stitch, without a word.
+      // Its debugging bar may still show from a capture that failed, so the window is measured again.
+      ({ width: vw, height: vh } = pageSize());
+      windowWidth = window.innerWidth;
     }
 
     // Across, the same centred cut as a part that fits; down, the stitch covers it all.
@@ -295,7 +366,8 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
     document.removeEventListener('visibilitychange', onVisibility);
     // A failed slice still ends the stitch, so the worker drops its large canvas.
     if (stitching) void send({ type: 'shot:cancel' }).catch(() => undefined);
-    for (const h of hidden) restoreStyle(h.el, 'visibility', h.value, h.priority, h.hadStyle);
+    showFloating();
+    restoreLazy();
     window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
     showScrollbars();
     options.show();

@@ -54,14 +54,16 @@ Test data (the three spaces of the end to end tests, fixture pages) lives only i
 popup ─┐                                   ┌─ content script (on demand, activeTab)
 ⌃⇧C ───┴─> background service worker ──────┤    picker, capture bar, Save to, Found on this page,
                 │                          │    How it works, progress, HTML and CSS extraction
-                │  captureVisibleTab ◀─────┘    (asks the worker for screenshots)
+                │  captureVisibleTab ◀─────┘    (asks the worker for screenshots;
+                │  debugger, one capture         a part taller than the window
+                │                                is drawn whole by Chrome)
                 ▼
      native messaging: com.designcheer.creativevault ──> Mac app ──> library folder
 ```
 
 | Folder | What is in it |
 | --- | --- |
-| `src/background` | Service worker: routes messages, injects the content script, screenshots (crop and stitch), native messaging client |
+| `src/background` | Service worker: routes messages, injects the content script, screenshots (crop, full size capture, stitch), native messaging client |
 | `src/content` | Content script: `controller.ts` runs the flows; `extract/` reads HTML, CSS, fonts, colours and motion; `ui/` draws the overlay in one shadow root |
 | `src/popup` | Toolbar popup: ready, app missing, Can't capture |
 | `src/shared` | Messages between the parts, restricted pages, settings |
@@ -108,7 +110,9 @@ The extension tells `other_copy` from `not_allowed` by its own ID: Chrome gives 
 
 ### Permissions
 
-`activeTab`, `scripting`, `storage`, `nativeMessaging`. No host permissions and no content scripts on every page: the extension only reads a page after the user clicks the toolbar button or presses the shortcut. A unit test keeps it that way.
+`activeTab`, `scripting`, `storage`, `nativeMessaging`, `contextMenus` and `debugger`. No host permissions and no content scripts on every page: the extension only reads a page after the user clicks the toolbar button, presses the shortcut or chooses Save selection to CreativeVault. A unit test keeps it that way.
+
+`debugger` is used only while a part taller than the window is captured, on the tab in front: the extension attaches to that tab, holds the page at the window size the person saw (`Emulation.setDeviceMetricsOverride` with the tab's own size, since Chrome's "started debugging this browser" bar makes the window shorter for that moment), asks for one `Page.captureScreenshot` of the part beyond the window (the clip in device independent pixels, so browser zoom is covered), then puts the size back and lets go at once, also when the capture fails. Chrome lets several debugging clients share a tab, so before attaching the extension asks `chrome.debugger.getTargets()`: when DevTools or another client is on the tab, it stitches instead and never touches the device size that client may hold. It also stitches when Chrome refuses to attach. The person is told nothing either way. Store listing note: the debugger permission is used only during a capture, on the tab being saved, to draw the part the person picked; it reads nothing from the page through it.
 
 ## Previews, screenshot and box
 
@@ -116,7 +120,7 @@ The Mac app shows every save as a card: a neutral canvas with the preview inside
 
 | Kind | `preview.webp` | `screenshot.png` | `box` |
 | --- | --- | --- | --- |
-| Section, motion | The part at the device pixel ratio, cropped to its border box plus an even margin for its box shadow, so it sits in the centre of the file. Where the window cuts one side, the other side is cut as much. Rounded corners are transparent when there is no shadow. Stitched when taller than the window. At most 2400 px on the long side, quality 0.92. Never the picker outline, a hover state or a fixed site header | The visible tab at the moment of capture, at its full pixel size, with the page's fixed headers and banners as they were and none of our UI. For a part that fits the window, after it was scrolled into view if needed; for a taller part, with its top in view | Placed (see below) |
+| Section, motion | The part at the device pixel ratio, cropped to its border box plus an even margin for its box shadow, so it sits in the centre of the file. Where the window cuts one side, the other side is cut as much. Rounded corners are transparent when there is no shadow. Taller than the window: drawn whole by Chrome in one render through its debugger (up to 12000 CSS px tall). Before it, the part is scrolled through once, a window at a time, so what loads when scrolled to (lazy pictures and frames, pictures swapped in by an IntersectionObserver) is there, and put back exactly where it was, so what moves with the scroll is drawn where the person saw it. Reveals that play once on scroll stay as they ended. Stitched screen by screen when DevTools or another client is on the tab, or Chrome will not lend the debugger. At most 2400 px on the long side, quality 0.92. Never the picker outline, a hover state or a fixed site header | The visible tab at the moment of capture, at its full pixel size, with the page's fixed headers and banners as they were and none of our UI. For a part that fits the window, after it was scrolled into view if needed; for a taller part, with its top in view | Placed (see below) |
 | Image | Made from the original file: the widest `srcset` candidate, at its own size up to 4096 px. An SVG file is drawn at vector size. The original itself is `image.<ext>` | The visible tab, as for a section | Placed |
 | Icon | Rendered from its SVG at twice its size or more (512 px on the long side at least). `code/index.html` holds the SVG, with the page's colours and strokes inlined and sprites resolved | The visible tab, as for a section | Placed |
 | Page | The first screen | The whole page, stitched (up to 12000 CSS px tall) | `width` and `height` of the page only |

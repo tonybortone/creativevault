@@ -105,6 +105,41 @@ export function centredClip(box: Rect, pad: Insets, view: { width: number; heigh
   return { x, y, width: Math.max(1, x2 - x), height: Math.max(1, y2 - y) };
 }
 
+/**
+ * The clip of a part taller than the window for Chrome's full size capture
+ * (Page.captureScreenshot with captureBeyondViewport), in page coordinates:
+ * CSS pixels from the top left of the document. Across, the same centred cut
+ * as a part that fits, so it stops at the page's edges; down, the whole part
+ * with its shadow, from the top of the document at most, cut at maxHeight.
+ */
+export function pageClip(box: Rect, pad: Insets, scroll: { x: number; y: number }, view: { width: number; height: number }, maxHeight: number): Rect {
+  const across = centredClip(box, pad, view);
+  const p = symmetric(pad);
+  const top = box.y - p.top + scroll.y;
+  const y = Math.max(0, top);
+  const height = Math.max(1, Math.min(box.height + p.top + p.bottom - (y - top), maxHeight));
+  return { x: across.x + scroll.x, y, width: across.width, height };
+}
+
+/**
+ * A rect in CSS pixels as the DevTools protocol takes it: device independent
+ * pixels, which browser zoom makes larger (125 % zoom: 1 CSS px is 1.25).
+ */
+export function scaleRect(r: Rect, zoom: number): Rect {
+  const z = zoom > 0 ? zoom : 1;
+  return { x: r.x * z, y: r.y * z, width: r.width * z, height: r.height * z };
+}
+
+/**
+ * The scale to ask Chrome for: its capture comes at the device pixel ratio
+ * times this, so 1 unless a side would pass maxSide image pixels. The clip is
+ * in CSS pixels and dpr is the page's own ratio, browser zoom included.
+ */
+export function captureScale(clip: Rect, dpr: number, maxSide: number): number {
+  const d = dpr > 0 ? dpr : 1;
+  return Math.min(1, maxSide / (clip.width * d), maxSide / (clip.height * d));
+}
+
 /** True when nothing paints outside the border box. */
 export const noInsets = (i: Insets) => i.top === 0 && i.right === 0 && i.bottom === 0 && i.left === 0;
 

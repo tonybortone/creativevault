@@ -33,7 +33,7 @@ Chrome for Testing 159, headless. Five fixture parts from `test/fixtures` and th
 | tailwindcss.com | rules | 74 of 5862 | 131 KB | 26 KB | 300 KB, 24 KB | 9.1 % | 250 ms |
 | www.apple.com | rules | 119 of 5067 | 19 KB | 43 KB | 2.9 MB, 39 KB | 13.1 % | 71 ms |
 
-Capture time is the content script work (read sheets, clean HTML, CSS, fonts, colours, motion). The screenshot comes on top: about 0.2 s for a part that fits the window, plus 0.5 s for every extra screen of a tall part, because Chrome allows two `captureVisibleTab` calls a second.
+Capture time is the content script work (read sheets, clean HTML, CSS, fonts, colours, motion). The screenshot comes on top: about 0.2 s for a part that fits the window. A taller part is one capture through Chrome's debugger, about 0.5 s more for attaching and the debugging bar; only when Chrome refuses the debugger is it stitched, at 0.5 s for every extra screen, because Chrome allows two `captureVisibleTab` calls a second.
 
 | Motion | Read as a recipe | Duration | Easing | Trigger | Style changes in 0.8 s |
 | --- | --- | --- | --- | --- | --- |
