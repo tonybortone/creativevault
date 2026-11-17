@@ -387,7 +387,7 @@ export class Controller {
 
   /**
    * The pointer may reach a code block before the app has answered: once code
-   * blocks count, outline again what is under it. Only while the outline is
+   * blocks count, outline again what is under it, and say Code. Only while the outline is
    * still what that point gave, never over a part chosen with the keys.
    */
   private outlineCodeAgain() {
@@ -395,10 +395,10 @@ export class Controller {
     const stack = this.overlay.pageElementsAt(at.x, at.y);
     if (!this.current || this.current !== targetInStack(stack, this.mode, { codeBlocks: !this.codeBlocks })) return;
     const el = targetInStack(stack, this.mode, { codeBlocks: this.codeBlocks });
-    if (el && el !== this.current) {
-      this.downStack = [];
-      this.setCurrent(el);
-    }
+    if (!el) return;
+    if (el !== this.current) this.downStack = [];
+    // Section mode may pick the same pre either way; its outline still turns into Code.
+    this.setCurrent(el);
   }
 
   private onMove(e: MouseEvent) {
