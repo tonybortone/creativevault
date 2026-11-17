@@ -326,12 +326,12 @@ struct KindStoreTests {
         }
         let skill = try file("SKILL.md", "---\nname: \(String(repeating: "n", count: 150))\ndescription: >\n  Reads PDFs\n  and fills forms.\n---\n# PDF\n")
         let notes = try file("notes.txt", "Buy film\nCall the lab")
-        let json = try file("theme.json", #"{"accent": "#5E6AD2"}"#)
+        let json = try file("theme.json", ##"{"accent": "#5E6AD2"}"##)
         let swift = try file("Card.swift", "struct Card {}\n")
         let result = try kinds.store.importFiles([skill, notes, json, swift], into: "inspiration", now: Sample.date)
         #expect(result.skipped.isEmpty)
         let saved = result.saved
-        #expect(saved.map(\.kind) == [.prompt, .prompt, .code, .code])
+        #expect(saved.map(\.kind) == [SaveKind.prompt, .prompt, .code, .code])
         #expect(saved[0].save.prompt?.skill?.name?.count == 100)
         #expect(saved[0].save.prompt?.skill?.description == "Reads PDFs and fills forms.")
         #expect(saved[0].save.prompt?.tool == "claude")
