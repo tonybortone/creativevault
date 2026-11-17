@@ -1,3 +1,4 @@
+import AppKit
 import AVKit
 import CreativeVaultCore
 import SwiftUI
@@ -231,6 +232,16 @@ struct InspectorView: View {
         .padding(.horizontal, 24)
         .onAppear(perform: load)
         .onChange(of: item) { load() }
+        // A board just made opens with its title focused and selected, ready to type over.
+        .task(id: item.id) {
+            guard model.renameOnOpenID == item.id else { return }
+            model.renameOnOpenID = nil
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            focus = .title
+            try? await Task.sleep(for: .milliseconds(50))
+            (NSApp.keyWindow?.firstResponder as? NSTextView)?.selectAll(nil)
+        }
         .task(id: "\(item.id)#\(model.searchRevision)") {
             guard item.kind == .prompt, !item.isSkill, let store = model.store else { hasVariables = false; return }
             let item = self.item

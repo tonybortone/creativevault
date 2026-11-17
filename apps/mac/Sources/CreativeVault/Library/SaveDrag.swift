@@ -40,6 +40,8 @@ struct SaveDrag: Codable, Transferable {
             // A drag often lands in an AI chat: secret keys stay behind.
             return Data(SecretText.mask(String(decoding: data, as: UTF8.self)).utf8)
         }
+        // Only a prompt or code save offers text; any other card goes straight to its picture.
+        .exportingCondition { $0.textURL != nil }
         DataRepresentation(exportedContentType: .png) { drag in
             guard let url = drag.imageURL, let png = AppModel.pastePNG(url) else { throw CocoaError(.fileReadNoSuchFile) }
             return png

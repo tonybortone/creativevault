@@ -234,6 +234,9 @@ public struct NativeHost: Sendable {
         let payload: SaveFilesPayload
         do {
             payload = try Self.files(from: request["files"] as? [String: Any] ?? [:])
+        } catch DataURL.DecodeError.tooBig(slot: DataURL.Slot.result.rawValue, _) {
+            // save-kinds.md 6.1 fixes this one string.
+            return Self.error(.tooBig, "A result is over 20 MB.")
         } catch DataURL.DecodeError.tooBig(let slot, let limit) {
             return Self.error(.tooBig, "The \(slot) is over \(DataURL.sizeText(limit)).")
         } catch DataURL.DecodeError.tooMany(let slot, let limit) {
