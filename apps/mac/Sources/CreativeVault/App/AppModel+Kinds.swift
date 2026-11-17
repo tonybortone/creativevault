@@ -103,6 +103,8 @@ extension AppModel {
     func copyKindForAI(_ item: SavedItem, inline: Bool) {
         let options = settings.copyForAI
         let base = copyForAIInput(item, settings: options)
+        // A prompt or code save whose text cannot be read says so, never copies without it.
+        if item.kind != .board, base.text == nil, saveText(item) == nil { return }
         let urls = item.kind == .board ? item.boardImageURLs : item.resultURLs
         let attachment = base.attachment
         let id = item.id
@@ -262,6 +264,7 @@ extension AppModel {
                 ? "Made a board from \(pictures.count) saves in \(name)"
                 : "Made a board from \(pictures.count) saves. \(left) had no picture, so \(left == 1 ? "it" : "they") stayed out."))
             reload()
+            renameOnOpenID = board.id
             open(board)
         } catch LicenceError.trialEnded {
             refreshLicence()
@@ -363,9 +366,25 @@ extension AppModel {
         return writePromptEdit(item, text: text, save: save, expected: expected)
     }
 
-    /// Keep mine in the conflict dialog: writes over the other version.
+    /// Keep mine in the conflict dialog: the edited text, settings and defaults on top of the
+    /// save as it is now, so what changed elsewhere meanwhile (results, the tool, the note,
+    /// the counters) stays.
     func keepMine(_ item: SavedItem, text: String, save: Save) {
-        _ = writePromptEdit(item, text: text, save: save, expected: nil)
+        let current = self.item(id: item.id) ?? item
+        _ = writePromptEdit(current, text: text, save: Self.applyingEdit(of: save, to: current.save), expected: nil)
+    }
+
+    /// The fields an edit of a prompt changes, from `edit`, on top of `base`.
+    nonisolated static func applyingEdit(of edit: Save, to base: Save) -> Save {
+        var save = base
+        var prompt = base.prompt ?? Save.PromptInfo()
+        prompt.format = edit.prompt?.format
+        prompt.settings = edit.prompt?.settings
+        prompt.variables = edit.prompt?.variables
+        prompt.skill = edit.prompt?.skill
+        if prompt.tool == nil { prompt.tool = edit.prompt?.tool }
+        save.prompt = prompt
+        return save
     }
 
     private func writePromptEdit(_ item: SavedItem, text: String, save: Save, expected: Date?) -> Bool {
@@ -377,9 +396,14 @@ extension AppModel {
             replace(updated)
             editingPromptID = nil
             if let oldText {
+                // Undo puts back the earlier text and the fields Done changed, on top of the
+                // save as it is then, and only if the file is still the one Done wrote.
+                let written = store.textModificationDate(updated)
                 registerUndo("Edit Prompt") { model in
                     guard let store = model.store, let current = model.item(id: item.id) else { return }
-                    model.apply(store) { try store.updateText(current, text: oldText, with: oldSave, expected: nil) }
+                    model.apply(store) {
+                        try store.updateText(current, text: oldText, with: AppModel.applyingEdit(of: oldSave, to: current.save), expected: written)
+                    }
                 }
             }
             reload()
@@ -402,7 +426,17 @@ extension AppModel {
             prompt.toolName = tool == .other ? name?.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40).description : nil
             save.prompt = prompt
         }
-        registerUndo("Tool") { model in if let current = model.item(id: item.id) { model.mutate(current) { $0.prompt = old } } }
+        // Undo puts back the tool alone: the counter and the other fields stay as they are now.
+        registerUndo("Tool") { model in
+            if let current = model.item(id: item.id) {
+                model.mutate(current) { save in
+                    var prompt = save.prompt ?? Save.PromptInfo()
+                    prompt.tool = old?.tool
+                    prompt.toolName = old?.toolName
+                    save.prompt = prompt
+                }
+            }
+        }
     }
 
     func setPromptFormat(_ item: SavedItem, to format: TextFormat) {
@@ -435,10 +469,11 @@ extension AppModel {
             guard let store = model.store, let current = model.item(id: item.id) else { return }
             model.apply(store) { try store.convertText(current, to: back) }
         }
-        registerUndo(kind == .code ? "Change to Code" : "Change to Prompt", undo)
+        let name = kind == .code ? "Change to Code" : "Change to Prompt"
+        registerUndo(name, undo)
         show(Toast(style: .success, message: kind == .code ? "Changed to code" : "Changed to a prompt", actionTitle: "Undo", action: { [weak self] in
             guard let self else { return }
-            undo(self)
+            if self.undoManager?.undoActionName == name, self.undoManager?.canUndo == true { self.undoManager?.undo() } else { undo(self) }
         }))
     }
 
