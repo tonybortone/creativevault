@@ -313,68 +313,61 @@ struct PageMenuItems: View {
     }
 }
 
-/// The folders inside a space, as pocket cards on the same columns as the saves below.
+/// The folders inside a space, as a compact row of chips that wraps.
 private struct FoldersSection: View {
-    @Environment(AppModel.self) private var model
     let space: Space
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionLabel(title: "Folders")
-            // Folders are smaller than saves: their own column of about 200 to 260 pt.
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 260), spacing: 24, alignment: .top)], alignment: .leading, spacing: 24) {
+            WrapRow(spacing: 8) {
                 ForEach(space.folders) { folder in
-                    FolderPocketCard(space: space, folder: folder, peek: model.folderPeeks["\(space.folder)/\(folder.name)"] ?? [])
+                    FolderChip(space: space, folder: folder)
                 }
             }
         }
     }
 }
 
-/// A folder inside a space: a folder shaped card in the space's colour, with its three newest
-/// saves peeking out of the pocket. Hover lifts and fans them; dropping saves or files on it
-/// moves them in; the name and count sit underneath, like a save card's title row.
-struct FolderPocketCard: View {
+/// A folder inside a space: its folder icon in the space colour, its name and its count, one click target
+/// that opens it. Dropping saves or files on it moves them in; a right click shows its menu.
+struct FolderChip: View {
     @Environment(AppModel.self) private var model
     @Environment(\.cvReduceMotion) private var reduceMotion
     let space: Space
     let folder: SpaceFolder
-    let peek: [SavedItem]
     @ViewState private var hovering = false
     @ViewState private var targeted = false
-
-    /// Where each sheet sits, front to back: centre, left, right (share of the width, degrees).
-    private static let slots: [(x: CGFloat, angle: Double)] = [(0, 0), (-0.15, -5), (0.15, 5)]
-    /// A softer, lower tab than the sidebar glyph's.
-    private static let back = FolderBackShape(tab: 0.30, lip: 0.06, radius: Radius.panel)
 
     var body: some View {
         Button {
             withCVAnimation { model.route = .library(.folder(space: space.folder, name: folder.name)) }
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                pocket
-                    .aspectRatio(16.0 / 10.0, contentMode: .fit)
-                    // The shadow is a plain folder shape that only fades, never a blur of
-                    // the sheets on every frame.
-                    .background {
-                        Self.back
-                            .fill(Theme.surfaceCard)
-                            .shadow(color: Shadows.floatColor, radius: 10, y: 6)
-                            .opacity(hovering && !reduceMotion ? 1 : 0)
-                    }
-                    .offset(y: Motion.liftOffset(active: hovering, reduceMotion))
-                HStack(spacing: 8) {
-                    Text(folder.displayName).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(folder.saveCount == 0 ? "Empty" : "\(folder.saveCount)")
-                        .font(CVFonts.mono(size: 12))
-                        .foregroundStyle(Theme.textTertiary)
-                        .contentTransition(.numericText(value: Double(folder.saveCount)))
-                }
-                .padding(.horizontal, 4)
+            HStack(spacing: 8) {
+                SpaceFolderIcon(colour: space.colour)
+                Text(folder.displayName)
+                    .textStyle(.label)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(folder.saveCount == 0 ? "Empty" : "\(folder.saveCount)")
+                    .font(CVFonts.mono(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
+                    .contentTransition(.numericText(value: Double(folder.saveCount)))
+                    .fixedSize()
             }
-            .contentShape(Rectangle())
+            .padding(.leading, 10)
+            .padding(.trailing, 12)
+            // A long name ends in "…" at 260 pt; the count always shows.
+            .frame(maxWidth: 260, alignment: .leading)
+            .frame(height: 36)
+            .background(targeted ? space.colour.tones.tint : hovering ? Theme.surfaceControl : Theme.surfaceCard,
+                        in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                    .strokeBorder(targeted ? space.colour.tones.solid : Theme.lineHairline, lineWidth: targeted ? 1.5 : 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(CardPressStyle())
         .onHover { hovering = $0 }
@@ -387,59 +380,6 @@ struct FolderPocketCard: View {
         .contextMenu { FolderMenuItems(space: space, folder: folder) }
         .accessibilityLabel("\(folder.displayName), folder, \(folder.saveCount == 0 ? "empty" : Formatting.saves(folder.saveCount))")
         .accessibilityHint("Opens the folder")
-    }
-
-    /// How far the sheets fan out and how much of each shows above the pocket.
-    private var spread: CGFloat { reduceMotion ? 1 : targeted ? 1.3 : hovering ? 1.15 : 1 }
-    private var shown: CGFloat { reduceMotion ? 0.45 : targeted ? 0.58 : hovering ? 0.52 : 0.45 }
-
-    /// A light folder: a neutral back with a low tab in the space's colour, the three newest
-    /// saves peeking out clearly, and a quiet pocket over the lower 45 percent, so the saves
-    /// carry the colour. An empty folder is the back and an empty pocket.
-    private var pocket: some View {
-        GeometryReader { proxy in
-            let w = proxy.size.width, h = proxy.size.height
-            let tones = space.colour.tones
-            let pocketHeight = (h * 0.45).rounded()
-            let pocketTop = h - pocketHeight
-            let sheet = CGSize(width: (w * 0.64).rounded(), height: (w * 0.64 * 0.66).rounded())
-            ZStack(alignment: .topLeading) {
-                // A neutral back with only a breath of the space's colour.
-                Self.back
-                    .fill(Theme.surfaceCard)
-                    .overlay(Self.back.fill(tones.tint.opacity(targeted ? 1 : 0.45)))
-                    .overlay(Self.back.stroke(Theme.lineHairline))
-                ForEach(Array(peek.prefix(3).enumerated()).reversed(), id: \.element.id) { index, item in
-                    SavePreview(item: item, iconSize: 16)
-                        .frame(width: sheet.width, height: sheet.height)
-                        .background(Theme.surfacePage)
-                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.lineHairline))
-                        .hairlineShadow()
-                        // The back two a touch smaller, so the newest leads.
-                        .scaleEffect(index == 0 ? 1 : 0.94, anchor: .bottom)
-                        .rotationEffect(.degrees(reduceMotion ? 0 : Self.slots[index].angle * spread), anchor: .bottom)
-                        // `shown` of each sheet rises above the pocket's edge; the back ones a
-                        // touch lower, so the front one leads.
-                        .position(
-                            x: w / 2 + (reduceMotion ? w * Self.slots[index].x * 0.6 : w * Self.slots[index].x * spread),
-                            y: pocketTop - sheet.height * shown + sheet.height / 2 + CGFloat(index) * 3
-                        )
-                }
-                RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-                    .fill(tones.tint)
-                    .overlay(alignment: .top) {
-                        Rectangle().fill(tones.soft).frame(height: 1).padding(.horizontal, Radius.panel / 2)
-                    }
-                    .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
-                    .frame(width: w, height: pocketHeight)
-                    .offset(y: pocketTop)
-            }
-            .frame(width: w, height: h)
-            .clipShape(Self.back)
-            .accessibilityHidden(true)
-        }
-        .contentShape(.focusEffect, Self.back)
     }
 }
 

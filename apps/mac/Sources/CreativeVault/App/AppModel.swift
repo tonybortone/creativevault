@@ -202,19 +202,6 @@ final class AppModel {
     /// A save a `creativevault://save/<id>` link asked for before it was in the library.
     @ObservationIgnored private var pendingLinkID: String?
 
-    /// The three newest saves of each folder, keyed "space/folder", for the pocket cards.
-    /// Worked out with the snapshot, so a card never filters thousands of saves.
-    private(set) var folderPeeks: [String: [SavedItem]] = [:]
-
-    nonisolated static func folderPeeks(_ items: [SavedItem]) -> [String: [SavedItem]] {
-        var groups: [String: [SavedItem]] = [:]
-        for item in items {
-            guard let folder = item.subfolder else { continue }
-            groups["\(item.spaceFolder)/\(folder)", default: []].append(item)
-        }
-        return groups.mapValues { Array($0.sorted { $0.createdAt > $1.createdAt }.prefix(3)) }
-    }
-
     /// Every site saved from, worked out with the snapshot instead of on every render.
     private(set) var websites: [Website] = []
 
@@ -499,7 +486,6 @@ final class AppModel {
             let manifest = store.loadManifest()
             let usage = store.diskUsage()
             let space = DiskSpace.of(store.root)
-            let peeks = AppModel.folderPeeks(snapshot.items)
             let websites = snapshot.websites
             await MainActor.run { [weak self] in
                 guard let self, generation == self.reloadGeneration else { return }
@@ -527,7 +513,6 @@ final class AppModel {
                 self.websites = websites
                 self.hasLoadedOnce = true
                 self.searchIndex = index
-                self.folderPeeks = peeks
                 self.manifest = manifest
                 self.diskUsage = usage
                 self.librarySpace = space
@@ -1391,11 +1376,12 @@ final class AppModel {
 
     // MARK: Spaces
 
+    /// A new space, in `colour` or the next colour not used yet.
     @discardableResult
-    func createSpace(named name: String) -> Space? {
+    func createSpace(named name: String, colour: SpaceColour? = nil) -> Space? {
         guard let store else { return nil }
         do {
-            let space = try store.createSpace(name: name)
+            let space = try store.createSpace(name: name, colour: colour)
             reload()
             withCVAnimation { route = .library(.space(space.folder)) }
             return space
@@ -1477,11 +1463,30 @@ final class AppModel {
         NSWorkspace.shared.activateFileViewerSelecting([space.url.appendingPathComponent(folder.name, isDirectory: true)])
     }
 
+    /// Changes a space's colour at once; ⌘Z puts the old one back.
     func setColour(_ colour: SpaceColour, for space: Space) {
         guard let store else { return }
-        var info = space.info
+        // The space a menu holds may be older than the library: read it again.
+        let current = snapshot.spaces.first { $0.folder == space.folder } ?? space
+        guard colour != current.colour else { return }
+        let before = current.colour
+        var info = current.info
         info.colour = colour
-        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(Self.message(for: error, otherwise: "Couldn\u{2019}t update \(space.name). Try again.")) }
+        do {
+            try store.updateSpace(current.folder, info: info)
+            // Shown at once, as rename and star are, so an Undo pressed before the reload lands
+            // compares against the new colour and puts the old one back.
+            if let index = snapshot.spaces.firstIndex(where: { $0.folder == current.folder }) {
+                snapshot.spaces[index].info.colour = colour
+            }
+            reload()
+            registerUndo("Change Colour") { model in
+                guard let now = model.snapshot.spaces.first(where: { $0.folder == current.folder }) else { return }
+                model.setColour(before, for: now)
+            }
+        } catch {
+            showError(Self.message(for: error, otherwise: "Couldn\u{2019}t update \(current.name). Try again."))
+        }
     }
 
     func togglePin(_ space: Space) {

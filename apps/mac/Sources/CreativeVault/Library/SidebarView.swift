@@ -108,14 +108,14 @@ private struct SidebarCount: View {
     }
 }
 
-/// A space's folder icon: the same outline folder as every other icon, in the space's colour,
-/// the only coloured icon in the sidebar.
+/// A space's or a folder's icon: Phosphor's flat filled folder in the space's colour, the only
+/// coloured icon in the sidebar.
 struct SpaceFolderIcon: View {
     let colour: SpaceColour
     var size: CGFloat = SidebarMetrics.iconSize
 
     var body: some View {
-        AppIconImage(.folderSimple, size: size)
+        AppIconImage(.folderSimpleFill, size: size)
             .foregroundStyle(colour.tones.solid)
     }
 }
@@ -520,14 +520,18 @@ struct SpaceMenuItems: View {
 
     var body: some View {
         Button("Rename") { model.sidebarRename = .space(space.folder) }
+        // The nine colours as a row of circles, the space's own ringed, like Finder's tags.
         Menu("Colour") {
-            ForEach(SpaceColour.allCases, id: \.self) { colour in
-                Button {
-                    model.setColour(colour, for: space)
-                } label: {
-                    Label { Text(colour.displayName) } icon: { Image(nsImage: ColourDot.image(colour)) }
+            Picker("Colour", selection: Binding(get: { space.colour }, set: { model.setColour($0, for: space) })) {
+                ForEach(SpaceColour.allCases, id: \.self) { colour in
+                    Label { Text(colour.displayName) } icon: {
+                        Image(nsImage: ColourDot.image(colour, selected: colour == space.colour, size: 18))
+                    }
+                    .tag(colour)
                 }
             }
+            .pickerStyle(.palette)
+            .paletteSelectionEffect(.custom)
         }
         Button("New Folder\u{2026}") { model.requestNewFolder(in: space) }
         Button("Export\u{2026}") { model.exportSpace(space) }
@@ -540,15 +544,25 @@ struct SpaceMenuItems: View {
     }
 }
 
-/// A filled circle in a space colour, for menus (menus draw images, not SwiftUI shapes).
+/// A filled circle in a space colour, for menus (menus draw images, not SwiftUI shapes). The
+/// selected one is smaller inside a ring of the same colour.
 enum ColourDot {
-    @MainActor static func image(_ colour: SpaceColour) -> NSImage {
-        let size = NSSize(width: 12, height: 12)
-        let image = NSImage(size: size, flipped: false) { rect in
-            NSColor(colour.tones.solid).setFill()
-            NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+    @MainActor static func image(_ colour: SpaceColour, selected: Bool = false, size: CGFloat = 12) -> NSImage {
+        let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            let fill = NSColor(colour.tones.solid)
+            fill.setFill()
+            if selected {
+                let ring = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
+                ring.lineWidth = 1.5
+                fill.setStroke()
+                ring.stroke()
+                NSBezierPath(ovalIn: rect.insetBy(dx: size * 0.22, dy: size * 0.22)).fill()
+            } else {
+                NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+            }
             return true
         }
+        image.accessibilityDescription = colour.displayName
         return image
     }
 }
