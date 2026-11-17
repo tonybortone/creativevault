@@ -130,6 +130,40 @@ struct KindCopyForAITests {
         #expect(images.first?["number"] as? Int == 1)
         #expect(board["attached"] as? Bool == true)
         #expect(board["source"] == nil)
+
+        let skill = try object(input("brand-voice"))
+        #expect(skill["kind"] as? String == "skill")
+        #expect(skill["tool"] as? String == "Claude")
+        let skillBody = try #require(skill["prompt"] as? [String: Any])
+        #expect(skillBody["format"] as? String == "markdown")
+        #expect(skillBody["description"] as? String == "Writes copy in the brand voice: warm, plain and short.")
+
+        // A code save changed from a skill keeps the skill's fields, but it is code.
+        var changed = try #require(items["brand-voice"]).save
+        changed.kind = .code
+        changed.code = .init(language: "markdown")
+        #expect(try object(.init(save: changed, text: "# Voice"))["kind"] as? String == "code")
+    }
+
+    @Test("a board names its website only while every picture comes from it")
+    func boardWebsite() throws {
+        var save = try #require(items["Mira character sheet"]).save
+        save.source = .init(url: "https://www.artstation.com/artwork/abc", domain: "artstation.com")
+        save.board?.items = (1...2).map { .init(file: "board/\($0).png", sourceURL: "https://www.artstation.com/artwork/\($0)") }
+        #expect(CopyForAI.markdown(.init(save: save), settings: settings).contains("Source: https://www.artstation.com/artwork/abc"))
+        #expect(try Sample.jsonObject(Data(CopyForAI.json(.init(save: save), settings: settings).utf8))["source"] as? String == "https://www.artstation.com/artwork/abc")
+
+        save.board?.items.append(.init(file: "board/3.png", sourceURL: "https://www.pinterest.com/pin/1"))
+        #expect(!CopyForAI.markdown(.init(save: save), settings: settings).contains("Source:"), "a picture from another site")
+        #expect(try Sample.jsonObject(Data(CopyForAI.json(.init(save: save), settings: settings).utf8))["source"] == nil)
+    }
+
+    @Test("a result this release cannot show is never counted as an image")
+    func resultsThatAreNotPictures() throws {
+        var save = try #require(items["Neon fox portrait"]).save
+        save.files?.results = ["results/1.mp4"]
+        save.files?.preview = nil
+        #expect(!CopyForAI.markdown(.init(save: save, text: "a fox"), settings: settings).contains("Results:"))
     }
 
     @Test("1.5 MB of code goes into Copy for AI whole")
@@ -150,7 +184,9 @@ struct KindCopyForAITests {
         let twenty = Array(repeating: item.boardImageURLs, count: 7).flatMap { $0 }.prefix(20)
         #expect(twenty.count == 20)
         let data = try #require(await ContactSheet.render(images: Array(twenty), numbered: true))
-        #expect(!data.isEmpty)
+        let twelve = try #require(await ContactSheet.render(images: Array(twenty.prefix(12)), numbered: true))
+        let size = try #require(ContactSheetTests.size(of: data))
+        #expect(size == ContactSheetTests.size(of: twelve), "the sheet that is drawn: 4 columns by 3 rows, not 5 by 4")
         #expect(ContactSheet.grid(for: min(20, ContactSheet.maxCells)) == (4, 3))
     }
 }

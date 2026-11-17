@@ -232,6 +232,59 @@ struct KindStoreTests {
         #expect(kinds.exists(undone, "results/3.png") && kinds.exists(undone, "results/4.png"))
     }
 
+    @Test("Undo at 12 results leaves the picture in the Trash and the save as it is")
+    func restoreAtTheLimit() throws {
+        let kinds = try Kinds()
+        let full = try kinds.store.addResults(kinds.item(Self.foxID), files: kinds.pictures(10))
+        #expect(full.save.files?.results?.count == 12)
+        let (removed, file) = try kinds.store.removeResult(full, path: "results/1.png")
+        let refilled = try kinds.store.addResults(removed, files: kinds.pictures(1, name: "again"))
+        #expect(refilled.save.files?.results?.count == 12)
+        #expect(throws: SaveValidationError.tooManyResults) { try kinds.store.restoreResult(refilled, removed: file) }
+        let trashed = try #require(file.trashed)
+        #expect(FileManager.default.fileExists(atPath: trashed.path), "the picture is still in the Trash")
+        #expect(!kinds.exists(refilled, "results/1.png"))
+        #expect(try kinds.item(Self.foxID).save.files?.results == refilled.save.files?.results)
+    }
+
+    @Test("a result number whose file is already on disk is skipped, never replaced")
+    func skipsTakenNumbers() throws {
+        let kinds = try Kinds()
+        let item = try kinds.item(Self.foxID) // results 1 and 2, next 3
+        // Another Mac's result 3, synced before its save.json.
+        let theirs = item.folderURL.appendingPathComponent("results/3.png")
+        let data = Self.png(99)
+        try data.write(to: theirs)
+        let added = try kinds.store.addResults(item, files: kinds.pictures(1))
+        #expect(added.save.files?.results?.last == "results/4.png")
+        #expect(added.save.prompt?.nextResult == 5)
+        #expect(try Data(contentsOf: theirs) == data, "the other Mac's file is as it was")
+    }
+
+    @Test("a result whose file is gone still comes off, and Undo puts back the entry")
+    func removeMissingResult() throws {
+        let kinds = try Kinds()
+        let item = try kinds.item(Self.foxID)
+        try FileManager.default.removeItem(at: item.folderURL.appendingPathComponent("results/2.png"))
+        let (removed, file) = try kinds.store.removeResult(item, path: "results/2.png")
+        #expect(file.trashed == nil)
+        #expect(removed.save.files?.results == ["results/1.png"])
+        let undone = try kinds.store.restoreResult(removed, removed: file)
+        #expect(undone.save.files?.results == ["results/1.png", "results/2.png"])
+        #expect(undone.save.prompt?.nextResult == 3, "the counter never goes down")
+    }
+
+    @Test("a save that would not be written leaves the text file as it was")
+    func updateTextValidatesFirst() throws {
+        let kinds = try Kinds()
+        let item = try kinds.item(Self.foxID)
+        let before = try #require(kinds.store.readSaveText(item))
+        var save = item.save
+        save.prompt?.settings = (0...Save.Limits.settings).map { Save.PromptInfo.Setting(key: "k\($0)", value: "v") }
+        #expect(throws: SaveValidationError.tooManySettings) { try kinds.store.updateText(item, text: "new text", with: save, expected: nil) }
+        #expect(kinds.store.readSaveText(item) == before)
+    }
+
     // MARK: Boards
 
     @Test("board pictures stop at 60, and Undo puts the caption, source and place back")
@@ -254,6 +307,34 @@ struct KindStoreTests {
         let captioned = try kinds.store.setCaption(restored, path: "board/2.png", caption: "  " + String(repeating: "c", count: 600))
         #expect(captioned.save.board?.items[1].caption?.count == 500)
         #expect(try kinds.store.setCaption(captioned, path: "board/2.png", caption: " ").save.board?.items[1].caption == nil)
+    }
+
+    @Test("a board picture number is never used twice: add, remove the last, add again, then Undo")
+    func boardNumbering() throws {
+        let kinds = try Kinds()
+        func images(_ urls: [URL]) -> [BoardImage] { urls.map { BoardImage(blob: FileBlob(copying: $0, fileExtension: "png")) } }
+        let four = try kinds.store.addBoardImages(kinds.item(Self.boardID), images: images(kinds.pictures(1))) // three pictures, next 4
+        #expect(four.save.board?.items.last?.file == "board/4.png")
+        let (removed, entry) = try kinds.store.removeBoardImage(four, path: "board/4.png")
+        let again = try kinds.store.addBoardImages(removed, images: images(kinds.pictures(1, name: "again")))
+        #expect(again.save.board?.items.last?.file == "board/5.png", "number 5, not 4")
+        let undone = try kinds.store.restoreBoardImage(again, removed: entry)
+        #expect(undone.save.board?.items.map(\.file) == ["board/1.png", "board/2.png", "board/3.png", "board/4.png", "board/5.png"])
+        #expect(kinds.exists(undone, "board/4.png") && kinds.exists(undone, "board/5.png"), "nothing overwritten")
+    }
+
+    @Test("Undo at 60 board pictures leaves the picture in the Trash")
+    func restoreBoardAtTheLimit() throws {
+        let kinds = try Kinds()
+        func images(_ urls: [URL]) -> [BoardImage] { urls.map { BoardImage(blob: FileBlob(copying: $0, fileExtension: "png")) } }
+        let full = try kinds.store.addBoardImages(kinds.item(Self.boardID), images: images(kinds.pictures(57)))
+        #expect(full.save.board?.items.count == 60)
+        let (removed, entry) = try kinds.store.removeBoardImage(full, path: "board/2.png")
+        let refilled = try kinds.store.addBoardImages(removed, images: images(kinds.pictures(1, name: "again")))
+        #expect(throws: SaveValidationError.tooManyBoardItems) { try kinds.store.restoreBoardImage(refilled, removed: entry) }
+        let trashed = try #require(entry.trashed)
+        #expect(FileManager.default.fileExists(atPath: trashed.path), "the picture is still in the Trash")
+        #expect(!kinds.exists(refilled, "board/2.png"))
     }
 
     @Test("the cover is drawn again only when the first four pictures change")
