@@ -636,6 +636,8 @@ struct ActivationTests {
         let record = ActivationRecord.test(lastAttemptAt: Sample.date)
         let stored = try JSONEncoder().encode(LicenceState(savesMade: 3, activation: record))
         let rig = try CheckerRig(vault: FailingVault(stored: stored))
+        // Later than the stored check, so the refreshed record must be written (and the write fails).
+        rig.clock.advance(hours: 2)
         rig.answer(Stub.validated(activationID: record.activationID))
         await #expect(throws: LicenceActionError.storeUnavailable) { try await rig.checker.activate(key: record.key) }
         #expect(rig.log.actions == ["validate"])
