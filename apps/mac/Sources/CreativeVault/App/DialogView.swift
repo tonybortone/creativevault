@@ -225,11 +225,13 @@ struct DeleteAllDialog: View {
     }
 }
 
-/// New space and Rename space.
+/// New space (with its colour) and Rename space.
 struct SpaceNameDialog: View {
     @Environment(AppModel.self) private var model
     let space: Space?
     @ViewState private var name = ""
+    /// New space only: the next colour no space uses yet, until the person picks one.
+    @ViewState private var colour: SpaceColour = .blue
     @FocusState private var focus: Bool
 
     var body: some View {
@@ -241,7 +243,11 @@ struct SpaceNameDialog: View {
             CVTextField(placeholder: "Space name", text: $name, focused: focus)
                 .focused($focus)
                 .onSubmit(submit)
-                .padding(.bottom, 20)
+                .padding(.bottom, space == nil ? 16 : 20)
+            if space == nil {
+                SpaceColourSwatches(selection: $colour)
+                    .padding(.bottom, 20)
+            }
             HStack(spacing: 12) {
                 Spacer()
                 Button("Cancel") { withCVAnimation { model.dialog = nil } }
@@ -255,6 +261,7 @@ struct SpaceNameDialog: View {
         }
         .onAppear {
             name = space?.name ?? ""
+            colour = SpaceColour.next(after: model.snapshot.spaces.map(\.colour))
             focus = true
         }
     }
@@ -263,7 +270,7 @@ struct SpaceNameDialog: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         withCVAnimation { model.dialog = nil }
-        if let space { model.renameSpace(space, to: trimmed) } else { model.createSpace(named: trimmed) }
+        if let space { model.renameSpace(space, to: trimmed) } else { model.createSpace(named: trimmed, colour: colour) }
     }
 }
 

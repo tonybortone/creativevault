@@ -1391,11 +1391,12 @@ final class AppModel {
 
     // MARK: Spaces
 
+    /// A new space, in `colour` or the next colour not used yet.
     @discardableResult
-    func createSpace(named name: String) -> Space? {
+    func createSpace(named name: String, colour: SpaceColour? = nil) -> Space? {
         guard let store else { return nil }
         do {
-            let space = try store.createSpace(name: name)
+            let space = try store.createSpace(name: name, colour: colour)
             reload()
             withCVAnimation { route = .library(.space(space.folder)) }
             return space
@@ -1477,11 +1478,25 @@ final class AppModel {
         NSWorkspace.shared.activateFileViewerSelecting([space.url.appendingPathComponent(folder.name, isDirectory: true)])
     }
 
+    /// Changes a space's colour at once; ⌘Z puts the old one back.
     func setColour(_ colour: SpaceColour, for space: Space) {
         guard let store else { return }
-        var info = space.info
+        // The space a menu holds may be older than the library: read it again.
+        let current = snapshot.spaces.first { $0.folder == space.folder } ?? space
+        guard colour != current.colour else { return }
+        let before = current.colour
+        var info = current.info
         info.colour = colour
-        do { try store.updateSpace(space.folder, info: info); reload() } catch { showError(Self.message(for: error, otherwise: "Couldn\u{2019}t update \(space.name). Try again.")) }
+        do {
+            try store.updateSpace(current.folder, info: info)
+            reload()
+            registerUndo("Change Colour") { model in
+                guard let now = model.snapshot.spaces.first(where: { $0.folder == current.folder }) else { return }
+                model.setColour(before, for: now)
+            }
+        } catch {
+            showError(Self.message(for: error, otherwise: "Couldn\u{2019}t update \(current.name). Try again."))
+        }
     }
 
     func togglePin(_ space: Space) {

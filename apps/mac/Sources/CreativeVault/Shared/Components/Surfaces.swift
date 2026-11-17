@@ -142,32 +142,6 @@ struct DialogIcon: View {
     }
 }
 
-/// The back of a folder: the body with a tab on the top left and a soft S shoulder.
-struct FolderBackShape: Shape {
-    /// Tab width, as a share of the width.
-    var tab: CGFloat = 0.40
-    /// Tab height, as a share of the height.
-    var lip: CGFloat = 0.16
-    var radius: CGFloat
-
-    func path(in r: CGRect) -> Path {
-        let tw = r.width * tab, th = r.height * lip, s = th * 0.9
-        let corner = min(radius, r.height / 2, r.width / 2)
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: r.minY + corner))
-        p.addArc(tangent1End: CGPoint(x: r.minX, y: r.minY), tangent2End: CGPoint(x: r.minX + tw, y: r.minY), radius: corner * 0.8)
-        p.addLine(to: CGPoint(x: r.minX + tw - s, y: r.minY))
-        p.addCurve(to: CGPoint(x: r.minX + tw + s, y: r.minY + th),
-                   control1: CGPoint(x: r.minX + tw, y: r.minY),
-                   control2: CGPoint(x: r.minX + tw, y: r.minY + th))
-        p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.minY + th), tangent2End: CGPoint(x: r.maxX, y: r.maxY), radius: corner)
-        p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.maxY), tangent2End: CGPoint(x: r.minX, y: r.maxY), radius: corner)
-        p.addArc(tangent1End: CGPoint(x: r.minX, y: r.maxY), tangent2End: CGPoint(x: r.minX, y: r.minY), radius: corner)
-        p.closeSubpath()
-        return p
-    }
-}
-
 /// The CreativeVault app icon, "Kept card": a save with a second save behind it and a
 /// bookmark in its top edge. Same drawing as apps/mac/Icon/AppIcon.icon, from the tile
 /// fractions in AppIconGeometry. Light: white tile, black glyph. Dark: black tile, white glyph.
