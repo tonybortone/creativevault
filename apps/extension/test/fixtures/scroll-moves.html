@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Moves while you scroll</title>
+    <style>
+      body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #fff; }
+      .above { height: 100px; }
+      /* A part taller than the window, with a strip the page moves as it scrolls, like notion.com's logo strip. */
+      #moving { position: relative; width: 800px; height: 2400px; background: #ffffff; }
+      #strip { position: absolute; top: 0; left: 0; width: 200px; height: 100px; background: #0000ff; }
+      .below { height: 600px; }
+    </style>
+  </head>
+  <body>
+    <div class="above"></div>
+    <section id="moving"><div id="strip"></div></section>
+    <div class="below"></div>
+    <script>
+      window.scrolls = 0;
+      addEventListener('scroll', () => {
+        window.scrolls++;
+        document.getElementById('strip').style.transform = `translateX(${scrollY}px)`;
+      });
+    </script>
+  </body>
+</html>

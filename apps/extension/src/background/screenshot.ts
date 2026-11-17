@@ -1,12 +1,14 @@
-// Screenshots: capture the visible tab, crop to the element, and stitch
-// several captures when the element is taller than the window.
-// Chrome allows two captureVisibleTab calls per second, so calls are spaced.
+// Screenshots: capture the visible tab and crop to the element. An element
+// taller than the window is drawn whole by Chrome through its debugger, in
+// one render (fullShot); when Chrome will not lend the debugger, several
+// captures are stitched instead. Chrome allows two captureVisibleTab calls
+// per second, so those calls are spaced.
 //
 // Two images come out of a capture: preview.webp is the element alone, and
 // screenshot.png is the whole visible tab as it was (the whole page for a
 // page save), so the app can show where the element came from.
 
-import { PREVIEW_QUALITY, previewSize } from '../shared/crop';
+import { PREVIEW_QUALITY, captureScale, previewSize } from '../shared/crop';
 import { FAVICON_SIZE, fitSquare } from '../shared/favicon';
 import { TAB_LEFT, type Corners, type FaviconReply, type OriginalReply, type Rect, type ShotReply, type ViewReply } from '../shared/messages';
 import { FILE_LIMITS } from '@creativevault/core';
@@ -171,6 +173,114 @@ export async function stitchPart(tabId: number, windowId: number, clip: Rect, de
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** What the full size capture needs of chrome.debugger; tests pass their own. */
+export type DebuggerApi = Pick<typeof chrome.debugger, 'attach' | 'detach' | 'sendCommand'>;
+
+const DEBUGGER_VERSION = '1.3';
+/** A capture that never says it is done still lets the tab go after this long. */
+const DETACH_AFTER_MS = 30000;
+/** After the window size is held, a moment for the page to lay out and paint at it. */
+const LAYOUT_MS = 250;
+/** Tabs this extension attached to for a capture, with the timer that lets each go. */
+const debugged = new Map<number, ReturnType<typeof setTimeout>>();
+/** How often the debugger was lent and refused, for the end to end tests. */
+export const fullCaptureCounts = { attached: 0, refused: 0, captured: 0 };
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Attaches the debugger to the tab for one full size capture. Refused when
+ * DevTools or another debugger is on the tab, or Chrome keeps the page to
+ * itself; the content script then stitches instead.
+ */
+export async function attachForCapture(tabId: number, api: DebuggerApi = chrome.debugger): Promise<{ ok: true } | { ok: false; error: string }> {
+  // One capture at a time on a tab; another one stitches.
+  if (debugged.has(tabId)) {
+    fullCaptureCounts.refused++;
+    return { ok: false, error: 'A capture is using the debugger on this tab' };
+  }
+  try {
+    await api.attach({ tabId }, DEBUGGER_VERSION);
+  } catch (e) {
+    fullCaptureCounts.refused++;
+    return { ok: false, error: errorText(e) };
+  }
+  fullCaptureCounts.attached++;
+  debugged.set(tabId, setTimeout(() => void detachAfterCapture(tabId, api), DETACH_AFTER_MS));
+  return { ok: true };
+}
+
+/** Lets the tab go at once. Only a debugger this extension attached, and only once. */
+export async function detachAfterCapture(tabId: number, api: DebuggerApi = chrome.debugger): Promise<void> {
+  const timer = debugged.get(tabId);
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  debugged.delete(tabId);
+  await api.detach({ tabId }).catch(() => undefined);
+}
+
+/** Chrome or the person let the tab go already: the bar's Cancel, a closed tab. */
+export function forgetDebugger(tabId: number | undefined): void {
+  if (tabId === undefined) return;
+  const timer = debugged.get(tabId);
+  if (timer !== undefined) clearTimeout(timer);
+  debugged.delete(tabId);
+}
+
+/**
+ * The part as Chrome draws it beyond the window, in one render: the clip is
+ * in page coordinates, the PNG comes at the device pixel ratio unless a side
+ * would pass MAX_SIDE. Returns the PNG as base64.
+ */
+export async function captureFull(tabId: number, clip: Rect, dpr: number, api: DebuggerApi = chrome.debugger): Promise<string> {
+  if (!debugged.has(tabId)) throw new Error('The capture lost its debugger');
+  const scale = captureScale(clip, dpr, MAX_SIDE);
+  const reply = (await api.sendCommand({ tabId }, 'Page.captureScreenshot', {
+    format: 'png',
+    captureBeyondViewport: true,
+    fromSurface: true,
+    clip: { x: clip.x, y: clip.y, width: clip.width, height: clip.height, scale },
+  })) as { data?: string } | undefined;
+  if (!reply?.data) throw new Error('Chrome returned no capture');
+  return reply.data;
+}
+
+/**
+ * The whole capture through the debugger: attach, hold the window at the
+ * size the person saw (Chrome's debugging bar makes it shorter, and pages
+ * that place things from the bottom of the window would move), capture,
+ * then put the size back and let go, whatever happens. Throws when Chrome
+ * will not lend the debugger or the capture fails.
+ */
+export async function captureWithDebugger(tabId: number, clip: Rect, dpr: number, viewport: { width: number; height: number }, api: DebuggerApi = chrome.debugger): Promise<string> {
+  const attach = await attachForCapture(tabId, api);
+  if (!attach.ok) throw new Error(attach.error);
+  try {
+    await api.sendCommand({ tabId }, 'Emulation.setDeviceMetricsOverride', { width: Math.round(viewport.width), height: Math.round(viewport.height), deviceScaleFactor: 0, mobile: false });
+    await new Promise((r) => setTimeout(r, LAYOUT_MS));
+    return await captureFull(tabId, clip, dpr, api);
+  } finally {
+    if (debugged.has(tabId)) await api.sendCommand({ tabId }, 'Emulation.clearDeviceMetricsOverride').catch(() => undefined);
+    await detachAfterCapture(tabId, api);
+  }
+}
+
+/** A tall part in one capture, as preview.webp. The caller stitches instead when it fails. */
+export async function fullShot(tabId: number, clip: Rect, dpr: number, viewport: { width: number; height: number }, radii?: Corners): Promise<ShotReply> {
+  try {
+    const data = await captureWithDebugger(tabId, clip, dpr, viewport);
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    fullCaptureCounts.captured++;
+    return encode(canvas, { scale: canvas.width / clip.width, radii });
+  } catch (e) {
+    return { ok: false, error: errorText(e) };
   }
 }
 

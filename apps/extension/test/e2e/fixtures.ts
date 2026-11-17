@@ -111,10 +111,16 @@ export function pngSize(path: string): { width: number; height: number } {
   return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
 }
 
+/** How much shorter Chrome's "started debugging this browser" bar makes the window, at most, in CSS pixels. */
+const DEBUG_BAR = 80;
+
 /**
  * screenshot.png is the visible page when the part was saved, and save.box
  * places the part on it (SaveBox): its page position is x + scrollX and
- * y + scrollY, and the image is the window at the capture's scale.
+ * y + scrollY, and the image is the window at the capture's scale. The
+ * window's height is the one at the capture: Chrome's debugging bar, shown
+ * while a tall part is captured and for a few seconds after, makes it
+ * shorter, so it may differ from the window now by that bar.
  */
 export async function expectPlaced(page: Page, item: SavedItem, selector: string) {
   const part = await page.locator(selector).evaluate((e) => {
@@ -122,12 +128,14 @@ export async function expectPlaced(page: Page, item: SavedItem, selector: string
     return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio };
   });
   const box = item.save.box;
-  expect(box).toMatchObject({ width: Math.round(part.width), height: Math.round(part.height), viewportWidth: part.vw, viewportHeight: part.vh });
+  expect(box).toMatchObject({ width: Math.round(part.width), height: Math.round(part.height), viewportWidth: part.vw });
+  expect(Math.abs(box.viewportHeight - part.vh), 'the window height, give or take the debugging bar').toBeLessThanOrEqual(DEBUG_BAR);
   expect(Math.abs(box.x + box.scrollX - part.x), `${selector} across the page`).toBeLessThanOrEqual(1);
   expect(Math.abs(box.y + box.scrollY - part.y), `${selector} down the page`).toBeLessThanOrEqual(1);
+  // The screenshot is the window the box was placed on.
   const png = pngSize(join(item.dir, 'screenshot.png'));
-  expect(Math.abs(png.width - part.vw * part.dpr)).toBeLessThanOrEqual(2);
-  expect(Math.abs(png.height - part.vh * part.dpr)).toBeLessThanOrEqual(2);
+  expect(Math.abs(png.width - box.viewportWidth * part.dpr)).toBeLessThanOrEqual(2);
+  expect(Math.abs(png.height - box.viewportHeight * part.dpr)).toBeLessThanOrEqual(2);
   return { box, png, dpr: part.dpr };
 }
 

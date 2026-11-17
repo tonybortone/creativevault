@@ -45,6 +45,12 @@ export type ToBackground =
   | { type: 'image:original'; url: string }
   | { type: 'favicon:fetch'; urls: string[] }
   | { type: 'shot:part'; clip: Rect; destY: number; viewportWidth: number }
+  /**
+   * A part taller than the window, in one capture through Chrome's debugger, laid out at
+   * viewport (the window as the person saw it). clip in page coordinates: CSS pixels from
+   * the document's top left. Fails when Chrome will not lend the debugger; the page stitches then.
+   */
+  | { type: 'shot:full'; clip: Rect; dpr: number; viewport: { width: number; height: number }; radii?: Corners }
   | { type: 'shot:end' }
   | { type: 'shot:cancel' }
   | { type: 'shortcut:get' }

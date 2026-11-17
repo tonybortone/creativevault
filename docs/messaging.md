@@ -162,7 +162,7 @@ Rules
 | `files` key | Written to | Format |
 | --- | --- | --- |
 | `screenshot` | `screenshot.png` | PNG data URL |
-| `preview` | `preview.webp` | WebP data URL of the element alone: cropped tightly to its border box plus its shadow, centred, captured at the device pixel ratio (2x minimum), up to 2400 px on the long side |
+| `preview` | `preview.webp` | WebP data URL of the element alone: cropped tightly to its border box plus its shadow, centred, captured at the device pixel ratio (2x minimum), up to 2400 px on the long side. A part taller than the window is one full size capture by Chrome, stitched only when Chrome refuses its debugger |
 | `html` | `code/index.html` | Plain text |
 | `css` | `code/styles.css` | Plain text |
 | `image` | `image.<ext>` | Data URL of the original image bytes, as the page serves them, up to 20 MB. Any web image type; the extension follows the type: `png`, `jpg` (`image/jpeg`), `gif`, `webp`, `avif`, `svg` (`image/svg+xml`), `ico` (`image/x-icon`, `image/vnd.microsoft.icon`) |
