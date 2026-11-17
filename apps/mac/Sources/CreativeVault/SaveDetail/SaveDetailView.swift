@@ -15,14 +15,15 @@ struct SaveDetailView: View {
             PanelToolbar(title: model.pageTitle, onBack: { model.closeDetail() }, titleIsBack: true) {
                 // Previous and next save on the page, like Mail.
                 HStack(spacing: 4) {
+                    // While a prompt is edited nothing leaves the unsaved edit.
                     IconButton(icon: .caretUp, label: "Previous save", size: 28, bordered: false, tint: Theme.textSecondary) {
                         model.showNeighbour(forward: false)
                     }
-                    .disabled(model.neighbour(forward: false) == nil)
+                    .disabled(model.neighbour(forward: false) == nil || editing)
                     IconButton(icon: .caretDown, label: "Next save", size: 28, bordered: false, tint: Theme.textSecondary) {
                         model.showNeighbour(forward: true)
                     }
-                    .disabled(model.neighbour(forward: true) == nil)
+                    .disabled(model.neighbour(forward: true) == nil || editing)
                 }
                 if item.isLocal || item.webURL != nil {
                     IconButton(
@@ -62,23 +63,23 @@ struct SaveDetailView: View {
                     .modifier(Chrome(appeared: appeared))
             }
         }
-        .onExitCommand { model.closeDetail() }
-        .onDeleteCommand { model.delete(item) }
+        .onExitCommand { handle(.escape) }
+        .onDeleteCommand { handle(.delete) }
         .background {
             // Escape closes even when nothing has keyboard focus; dialogs and search keep theirs.
-            Button("Close") { model.closeDetail() }
+            Button("Close") { handle(.escape) }
                 .keyboardShortcut(.cancelAction)
                 .disabled(model.dialog != nil || model.isSearchOpen)
                 .opacity(0)
                 .accessibilityHidden(true)
             // ← and → step through the page's saves. In a text field (the note, a rename)
             // the arrow still moves the caret.
-            Button("Previous save") { step(forward: false) }
+            Button("Previous save") { handle(.left) }
                 .keyboardShortcut(.leftArrow, modifiers: [])
                 .disabled(model.dialog != nil || model.isSearchOpen)
                 .opacity(0)
                 .accessibilityHidden(true)
-            Button("Next save") { step(forward: true) }
+            Button("Next save") { handle(.right) }
                 .keyboardShortcut(.rightArrow, modifiers: [])
                 .disabled(model.dialog != nil || model.isSearchOpen)
                 .opacity(0)
@@ -89,12 +90,28 @@ struct SaveDetailView: View {
         }
     }
 
-    private func step(forward: Bool) {
-        if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
-            if forward { text.moveRight(nil) } else { text.moveLeft(nil) }
-            return
+    private var editing: Bool { model.editingPromptID == item.id }
+
+    /// ←, →, Esc and Delete in the detail, routed by what has focus (`DetailKeys`): ← on a
+    /// board tile moves between tiles, Esc while editing cancels the edit, Delete on a tile
+    /// removes that picture, never the whole save.
+    private func handle(_ key: DetailKey) {
+        let text = NSApp.keyWindow?.firstResponder as? NSTextView
+        let focus: DetailFocus = text != nil ? .text : model.detailFocus
+        switch DetailKeys.action(for: key, focus: focus, editing: editing) {
+        case .previousSave: model.showNeighbour(forward: false)
+        case .nextSave: model.showNeighbour(forward: true)
+        case .moveCaretLeft: text?.moveLeft(nil)
+        case .moveCaretRight: text?.moveRight(nil)
+        case .focusPrevious: model.detailFocusMove = DetailFocusMove(tick: model.detailFocusMove.tick + 1, forward: false)
+        case .focusNext: model.detailFocusMove = DetailFocusMove(tick: model.detailFocusMove.tick + 1, forward: true)
+        case .closeDetail: model.closeDetail()
+        case .cancelEdit: withCVAnimation { model.editingPromptID = nil }
+        case .trashSave: model.delete(item)
+        case .removeBoardImage(let path): model.removeBoardImage(item, path: path)
+        case .removeResult(let path): model.removeResult(item, path: path)
+        case .nothing: break
         }
-        model.showNeighbour(forward: forward)
     }
 
     /// The toolbar, inspector and source strip fade in and slide 12 pt from the trailing
@@ -148,6 +165,12 @@ struct SaveDetailView: View {
             SectionDetail(item: item)
         case .link, .post, .video:
             WebsitePanel(item: item)
+        case .prompt:
+            PromptDetail(item: item)
+        case .code:
+            CodeSnippetDetail(item: item)
+        case .board:
+            BoardDetail(item: item)
         default:
             PreviewCard(item: item)
         }
@@ -242,6 +265,15 @@ struct CodeBlock: View {
     let title: String
     let fileName: String
     let code: String
+    /// Colours the code (`HighlightedCode`) when set.
+    var language: String? = nil
+    /// Line numbers in their own column, when lines do not wrap.
+    var showsLineNumbers = false
+    var wraps = false
+    var font: Font = CVFonts.mono(size: 13, weight: .regular)
+    /// What Copy does; by default it copies `code` with "<title> copied".
+    var copy: (() -> Void)? = nil
+    @ViewState private var highlighted: AttributedString?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -249,23 +281,54 @@ struct CodeBlock: View {
                 Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary)
                 Text(fileName).font(CVFonts.mono(size: 12)).foregroundStyle(Theme.textTertiary)
                 Spacer()
-                Button { model.copyText(code, confirmation: "\(title) copied") } label: { AppLabel("Copy", icon: .copy) }
+                Button { if let copy { copy() } else { model.copyText(code, confirmation: "\(title) copied") } } label: { AppLabel("Copy", icon: .copy) }
                     .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             Rectangle().fill(Theme.lineHairline).frame(height: 1)
-            ScrollView(.horizontal) {
-                Text(code)
-                    .font(CVFonts.mono(size: 13, weight: .regular))
-                    .foregroundStyle(Theme.textPrimary)
-                    .textSelection(.enabled)
-                    .lineSpacing(3)
+            if wraps {
+                codeText(code).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 16) {
+                        if showsLineNumbers {
+                            Text((1...max(1, TextFiles.lineCount(code))).map(String.init).joined(separator: "\n"))
+                                .font(font)
+                                .foregroundStyle(Theme.textTertiary)
+                                .multilineTextAlignment(.trailing)
+                                .lineSpacing(3)
+                                .accessibilityHidden(true)
+                        }
+                        codeText(code)
+                    }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
+        .task(id: "\(language ?? "")#\(code.hashValue)") {
+            guard let language else { highlighted = nil; return }
+            let text = code
+            highlighted = await Task.detached(priority: .userInitiated) {
+                HighlightedCode.attributed(text, language: language, size: 13)
+            }.value
+        }
+    }
+
+    @ViewBuilder
+    private func codeText(_ code: String) -> some View {
+        Group {
+            if let highlighted {
+                Text(highlighted)
+            } else {
+                Text(code).font(font).foregroundStyle(Theme.textPrimary)
+            }
+        }
+        .textSelection(.enabled)
+        .lineSpacing(3)
+        .fixedSize(horizontal: !wraps, vertical: false)
     }
 }
 

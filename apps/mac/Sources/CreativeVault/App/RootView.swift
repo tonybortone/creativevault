@@ -9,6 +9,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @ViewState private var window: NSWindow?
+    @ViewState private var paste = PasteShortcut()
 
     var body: some View {
         Group {
@@ -22,7 +23,11 @@ struct RootView: View {
         }
         .background(WindowAccessor { window = $0 })
         .environment(\.cvReduceMotion, systemReduceMotion || Motion.forcedReduce)
-        .onAppear { model.applyAppearance() }
+        .onAppear {
+            model.applyAppearance()
+            paste.install(model: model)
+        }
+        .onDisappear { paste.remove() }
         .onChange(of: model.config.setupComplete, initial: true) { _, done in
             resize(window, forLibrary: done)
         }

@@ -51,6 +51,10 @@ struct NothingSavedYet: View {
                     .buttonStyle(PillButtonStyle(kind: .secondary))
             }
             .padding(.top, 4)
+            Text("Drop files here, or press \u{2318}V to paste text or code.")
+                .textStyle(.caption)
+                .fontWeight(.regular)
+                .foregroundStyle(Theme.textTertiary)
             // The tip only works once Chrome can reach the app.
             Group {
                 if model.extensionConnected {

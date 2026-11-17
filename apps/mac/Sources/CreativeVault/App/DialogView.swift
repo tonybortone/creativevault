@@ -26,6 +26,9 @@ struct DialogView: View {
         case .newFolder(let space): FolderNameDialog(space: space)
         case .trashFolder(let space, let folder): TrashFolderDialog(space: space, folder: folder)
         case .renameSave(let item): RenameSaveDialog(item: item)
+        case .fillVariables(let item): FillVariablesDialog(item: item)
+        case .otherTool(let item): OtherToolDialog(item: item)
+        case .editConflict(let item, let text, let save): EditConflictDialog(item: item, text: text, save: save)
         }
     }
 

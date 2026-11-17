@@ -46,7 +46,8 @@ public enum PromptTool: String, CaseIterable, Sendable {
     }
 
     /// The name to show for a prompt's tool: the table's name, else `toolName`, else the raw
-    /// id with its first letter in upper case. Nil when the prompt names no tool.
+    /// id with its first letter in upper case. Nil when the prompt names no tool, or `other`
+    /// with no name of its own.
     public static func name(of prompt: Save.PromptInfo?) -> String? {
         guard let prompt else { return nil }
         let own = prompt.toolName?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -55,7 +56,8 @@ public enum PromptTool: String, CaseIterable, Sendable {
         }
         if let known = PromptTool(rawValue: tool), known != .other { return known.displayName }
         if let own, !own.isEmpty { return own }
-        if tool == PromptTool.other.rawValue { return PromptTool.other.displayName }
+        // `other` without its own name names nothing: no tool on the card or in Copy for AI.
+        if tool == PromptTool.other.rawValue { return nil }
         return tool.prefix(1).uppercased() + tool.dropFirst()
     }
 }

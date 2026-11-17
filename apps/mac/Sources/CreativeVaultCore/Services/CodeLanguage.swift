@@ -62,11 +62,10 @@ public struct CodeLanguage: Hashable, Sendable {
     /// The language of an id, or nil for an id the table does not know.
     public static func language(_ id: String) -> CodeLanguage? { byID[id] }
 
-    /// The name shown for a language id. An id the table does not know (from a newer app)
-    /// shows as written, with its first letter in upper case.
+    /// The name shown for a language id. An id the table does not know is plain text, as the
+    /// schema reads it.
     public static func languageName(_ id: String) -> String {
-        if let known = byID[id] { return known.name }
-        return id.prefix(1).uppercased() + id.dropFirst()
+        byID[id]?.name ?? byID[plainText]!.name
     }
 
     /// The extension of `code/snippet.<ext>`: `txt` for a language not known.
@@ -143,7 +142,7 @@ public struct CodeLanguage: Hashable, Sendable {
         if let firstCodeLine, Patterns.goPackage.matches(firstCodeLine) { return "go" }
         if trimmed.contains("func "), trimmed.contains(":=") { return "go" }
         // 8. Rust.
-        if Patterns.rustFn.matches(trimmed) || ["let mut ", "impl ", "pub fn ", "use std::"].contains(where: trimmed.contains) {
+        if Patterns.rustFn.matches(trimmed) || Patterns.rustImpl.matches(trimmed) || ["let mut ", "pub fn ", "use std::"].contains(where: trimmed.contains) {
             return "rust"
         }
         // 9. GLSL and WGSL.
@@ -167,7 +166,7 @@ public struct CodeLanguage: Hashable, Sendable {
         // 12. TypeScript, or TSX.
         let returnsMarkup = Patterns.returnsMarkup.matches(trimmed)
         if Patterns.tsInterface.matches(trimmed) || Patterns.tsType.matches(trimmed)
-            || [": string", ": number", ": boolean", "as const"].contains(where: trimmed.contains) {
+            || Patterns.tsAnnotation.matches(trimmed) || trimmed.contains("as const") {
             return returnsMarkup ? "tsx" : "typescript"
         }
         // 13. JavaScript, or JSX.
@@ -274,38 +273,41 @@ public struct CodeLanguage: Hashable, Sendable {
 }
 
 /// The patterns of the shared rules, compiled once.
+/// `\w` is spelled `[A-Za-z0-9_]`, as JavaScript reads it, so core and Swift agree.
 enum Patterns {
     static let closingTag = TextPattern(#"</[A-Za-z][A-Za-z0-9:-]*\s*>"#)
     static let yamlKey = TextPattern(#"^[\p{L}\p{N}_.\-"']+:(\s.*)?$"#)
     static let cssDeclaration = TextPattern(#"^\s*[-A-Za-z]+\s*:\s*[^;]+;\s*$"#)
-    static let scssVariable = TextPattern(#"\$[\w-]+\s*:"#)
-    static let swiftView = TextPattern(#"struct\s+\w+\s*:\s*View\b"#)
-    static let swiftFunc = TextPattern(#"func\s+\w+\s*(<[^>]*>)?\s*\([^)]*\)\s*(async\s+)?(throws\s+)?->"#)
-    static let goPackage = TextPattern(#"^\s*package\s+\w+\s*$"#)
-    static let rustFn = TextPattern(#"\bfn\s+\w+\s*[(<]"#)
+    static let scssVariable = TextPattern(#"\$[A-Za-z0-9_-]+\s*:"#)
+    static let swiftView = TextPattern(#"struct\s+[A-Za-z0-9_]+\s*:\s*View\b"#)
+    static let swiftFunc = TextPattern(#"func\s+[A-Za-z0-9_]+\s*(<[^>]*>)?\s*\([^)]*\)\s*(async\s+)?(throws\s+)?->"#)
+    static let goPackage = TextPattern(#"^\s*package\s+[A-Za-z0-9_]+\s*$"#)
+    static let rustFn = TextPattern(#"\bfn\s+[A-Za-z0-9_]+\s*[(<]"#)
+    static let rustImpl = TextPattern(#"^\s*impl\b"#, options: [.anchorsMatchLines])
+    static let tsAnnotation = TextPattern(#":\s*(string|number|boolean)\b"#)
     static let glslUniform = TextPattern(#"\buniform\s+(vec|float|mat|sampler)"#)
-    static let pythonDef = TextPattern(#"^\s*(async\s+)?def\s+\w+\s*\(.*\)\s*(->\s*[^:\n]+)?:\s*$"#, options: [.anchorsMatchLines])
-    static let pythonFrom = TextPattern(#"^\s*from\s+[\w.]+\s+import\s+\S"#, options: [.anchorsMatchLines])
-    static let pythonClass = TextPattern(#"^\s*class\s+\w+\s*(\([^)\n]*\))?\s*:\s*$"#, options: [.anchorsMatchLines])
+    static let pythonDef = TextPattern(#"^\s*(async\s+)?def\s+[A-Za-z0-9_]+\s*\(.*\)\s*(->\s*[^:\n]+)?:\s*$"#, options: [.anchorsMatchLines])
+    static let pythonFrom = TextPattern(#"^\s*from\s+[A-Za-z0-9_.]+\s+import\s+\S"#, options: [.anchorsMatchLines])
+    static let pythonClass = TextPattern(#"^\s*class\s+[A-Za-z0-9_]+\s*(\([^)\n]*\))?\s*:\s*$"#, options: [.anchorsMatchLines])
     static let shebang = TextPattern(#"^#!\s*/(bin/|usr/bin/env\s+)(ba|z)?sh\b"#)
     static let returnsMarkup = TextPattern(#"(\breturn\s*\(?\s*|=>\s*\(?\s*)<[A-Za-z]"#)
-    static let tsInterface = TextPattern(#"\binterface\s+\w+(\s*<[^>]*>)?(\s+extends\s+[^{]+)?\s*\{"#)
-    static let tsType = TextPattern(#"\btype\s+\w+(\s*<[^>]*>)?\s*="#)
-    static let jsDeclaration = TextPattern(#"^\s*(export\s+)?(const|let|var)\s+[\w$]+\s*="#, options: [.anchorsMatchLines])
-    static let jsFunction = TextPattern(#"\bfunction\s*\*?\s*[\w$]+\s*\("#)
+    static let tsInterface = TextPattern(#"\binterface\s+[A-Za-z0-9_]+(\s*<[^>]*>)?(\s+extends\s+[^{]+)?\s*\{"#)
+    static let tsType = TextPattern(#"\btype\s+[A-Za-z0-9_]+(\s*<[^>]*>)?\s*="#)
+    static let jsDeclaration = TextPattern(#"^\s*(export\s+)?(const|let|var)\s+[A-Za-z0-9_$]+\s*="#, options: [.anchorsMatchLines])
+    static let jsFunction = TextPattern(#"\bfunction\s*\*?\s*[A-Za-z0-9_$]+\s*\("#)
     static let jsImport = TextPattern(#"\bimport\s+[^;\n]+\s+from\s+['"]"#)
-    static let sql = TextPattern(#"\bselect\b[\s\S]+?\bfrom\b|\bcreate\s+table\b|\binsert\s+into\b|\bupdate\s+\w+\s+set\b"#, options: [.caseInsensitive])
+    static let sql = TextPattern(#"\bselect\b[\s\S]+?\bfrom\b|\bcreate\s+table\b|\binsert\s+into\b|\bupdate\s+[A-Za-z0-9_]+\s+set\b"#, options: [.caseInsensitive])
     static let midjourneyParameter = TextPattern(#"(?<!\S)--[A-Za-z]+(?:[ \t]+(?!--)\S+)?"#)
     /// Declared names, in the order of `codeTitle`; the earliest in the text wins.
     static let declarations: [TextPattern] = [
-        TextPattern(#"\bexport\s+default\s+function\s+([A-Za-z_$][\w$]*)"#),
-        TextPattern(#"\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)\s*[(<]"#),
-        TextPattern(#"\bclass\s+([A-Za-z_$][\w$]*)"#),
-        TextPattern(#"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?="#),
-        TextPattern(#"\bdef\s+([A-Za-z_]\w*)"#),
-        TextPattern(#"\bfunc\s+([A-Za-z_]\w*)"#),
-        TextPattern(#"\bstruct\s+([A-Za-z_]\w*)"#),
-        TextPattern(#"\bfn\s+([A-Za-z_]\w*)"#),
+        TextPattern(#"\bexport\s+default\s+function\s+([A-Za-z_$][A-Za-z0-9_$]*)"#),
+        TextPattern(#"\bfunction\s*\*?\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*[(<]"#),
+        TextPattern(#"\bclass\s+([A-Za-z_$][A-Za-z0-9_$]*)"#),
+        TextPattern(#"\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::[^=\n]+)?="#),
+        TextPattern(#"\bdef\s+([A-Za-z_][A-Za-z0-9_]*)"#),
+        TextPattern(#"\bfunc\s+([A-Za-z_][A-Za-z0-9_]*)"#),
+        TextPattern(#"\bstruct\s+([A-Za-z_][A-Za-z0-9_]*)"#),
+        TextPattern(#"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)"#),
     ]
 }
 

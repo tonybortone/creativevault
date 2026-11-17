@@ -1,0 +1,44 @@
+{
+  "createdAt": "2026-11-15T10:04:00.000Z",
+  "files": {
+    "preview": "results/1.png",
+    "results": [
+      "results/1.png",
+      "results/2.png"
+    ],
+    "text": "prompt.txt"
+  },
+  "id": "01JF3K8V2Q9M4T7B5N1R6C0D8E",
+  "kind": "prompt",
+  "note": "For the March campaign",
+  "prompt": {
+    "format": "text",
+    "nextResult": 3,
+    "settings": [
+      {
+        "key": "aspect ratio",
+        "value": "16:9"
+      },
+      {
+        "key": "seed",
+        "value": "1234"
+      }
+    ],
+    "tool": "midjourney",
+    "variables": [
+      {
+        "default": "fox",
+        "name": "subject"
+      }
+    ]
+  },
+  "schemaVersion": 1,
+  "source": {
+    "domain": "midjourney.com",
+    "pageTitle": "Midjourney",
+    "url": "https://www.midjourney.com/jobs/7c1e"
+  },
+  "space": "inspiration",
+  "starred": false,
+  "title": "Neon fox portrait"
+}

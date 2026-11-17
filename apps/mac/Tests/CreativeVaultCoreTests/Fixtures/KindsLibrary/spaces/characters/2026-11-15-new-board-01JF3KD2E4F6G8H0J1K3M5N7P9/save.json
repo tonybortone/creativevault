@@ -1,0 +1,14 @@
+{
+  "board": {},
+  "createdAt": "2026-11-15T10:10:00.000Z",
+  "id": "01JF3KD2E4F6G8H0J1K3M5N7P9",
+  "kind": "board",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "This Mac",
+    "url": "file:board"
+  },
+  "space": "characters",
+  "starred": false,
+  "title": "New board"
+}

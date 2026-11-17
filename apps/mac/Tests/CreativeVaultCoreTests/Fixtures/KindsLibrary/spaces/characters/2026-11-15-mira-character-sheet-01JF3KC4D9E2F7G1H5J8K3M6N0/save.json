@@ -1,0 +1,43 @@
+{
+  "board": {
+    "items": [
+      {
+        "caption": "Front view",
+        "file": "board/1.png",
+        "from": "01JF2ZQ8R4S6T1V3W5X7Y9Z0A2",
+        "height": 10,
+        "sourceURL": "https://www.artstation.com/artwork/abc",
+        "width": 16
+      },
+      {
+        "caption": "Side view",
+        "file": "board/2.png",
+        "from": "01JF2ZR1B3C5D7E9F2G4H6J8K0",
+        "height": 10,
+        "width": 16
+      },
+      {
+        "file": "board/3.png",
+        "height": 10,
+        "sourceURL": "https://pinterest.com/pin/1",
+        "width": 16
+      }
+    ],
+    "nextNumber": 4
+  },
+  "createdAt": "2026-11-15T10:09:00.000Z",
+  "files": {
+    "preview": "preview.jpg"
+  },
+  "id": "01JF3KC4D9E2F7G1H5J8K3M6N0",
+  "kind": "board",
+  "note": "Mira, 24. Always the yellow scarf.",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "This Mac",
+    "url": "file:board"
+  },
+  "space": "characters",
+  "starred": false,
+  "title": "Mira character sheet"
+}

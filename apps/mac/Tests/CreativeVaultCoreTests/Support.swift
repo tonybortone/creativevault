@@ -18,13 +18,17 @@ final class TempLibrary {
     static let fixture = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/SampleLibrary", isDirectory: true)
+    /// Prompts, a skill, code and boards, apart from `SampleLibrary` so its counts stay.
+    static let kindsFixture = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/KindsLibrary", isDirectory: true)
 
     let base: URL
     let root: URL
     let trash: URL
     let support: URL
 
-    init(copyFixture: Bool = true) throws {
+    init(copyFixture: Bool = true, fixture: URL = TempLibrary.fixture) throws {
         base = FileManager.default.temporaryDirectory
             .appendingPathComponent("cv-tests-\(UUID().uuidString)", isDirectory: true)
         root = base.appendingPathComponent("Library", isDirectory: true)
@@ -37,7 +41,7 @@ final class TempLibrary {
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         if copyFixture {
-            try FileManager.default.copyItem(at: Self.fixture, to: root)
+            try FileManager.default.copyItem(at: fixture, to: root)
         } else {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         }

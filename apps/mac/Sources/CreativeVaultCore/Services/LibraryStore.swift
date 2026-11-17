@@ -10,6 +10,12 @@ public enum LibraryError: Error, Equatable, LocalizedError {
     case folderExists(String)
     /// The disk that holds the library has no room for the save.
     case diskFull(needed: Int64, free: Int64)
+    /// A prompt or code save came without its text.
+    case missingText
+    /// A text file over its kind's limit: 1 MB for a prompt, 2 MB for code.
+    case textTooLong(name: String, limitMB: Int)
+    /// The text file changed while it was being edited (another app, another Mac).
+    case changedElsewhere
 
     public var errorDescription: String? {
         switch self {
@@ -22,6 +28,10 @@ public enum LibraryError: Error, Equatable, LocalizedError {
         case .fileTooBig(let name): "\(name) is over \(LibraryStore.maxImportBytes / (1024 * 1024)) MB, too big to import."
         case .diskFull(let needed, let free):
             "The disk with your library is almost full, \(DiskSpace.text(free)) left. Free up some space, then save again."
+        case .missingText: "There\u{2019}s no text in this save, so it wasn\u{2019}t kept. Copy or select the text again, then save."
+        case .textTooLong(let name, let limitMB):
+            "\(name) is over \(limitMB) MB, too long for one save. Split it into smaller files, then import them."
+        case .changedElsewhere: "This prompt changed in another app. Open it again to see the new version."
         }
     }
 }
@@ -75,8 +85,18 @@ public struct SaveFilesPayload: Sendable {
     public var fonts: [String: FileBlob]
     /// The original image of an image save, written to `image.<ext>`.
     public var image: FileBlob?
+    /// The text of a prompt or a code save, written to `TextFiles.path(for:)`.
+    public var text: String?
+    /// What a prompt made, written to `results/<n>.<ext>` in order.
+    public var results: [FileBlob]
+    /// A board's pictures, written to `board/<n>.<ext>` in order.
+    public var board: [BoardImage]
 
-    public init(preview: FileBlob? = nil, screenshot: FileBlob? = nil, html: String? = nil, css: String? = nil, video: FileBlob? = nil, favicon: FileBlob? = nil, fonts: [String: FileBlob] = [:], image: FileBlob? = nil) {
+    public init(
+        preview: FileBlob? = nil, screenshot: FileBlob? = nil, html: String? = nil, css: String? = nil, video: FileBlob? = nil,
+        favicon: FileBlob? = nil, fonts: [String: FileBlob] = [:], image: FileBlob? = nil,
+        text: String? = nil, results: [FileBlob] = [], board: [BoardImage] = []
+    ) {
         self.preview = preview
         self.screenshot = screenshot
         self.html = html
@@ -85,11 +105,36 @@ public struct SaveFilesPayload: Sendable {
         self.favicon = favicon
         self.fonts = fonts
         self.image = image
+        self.text = text
+        self.results = results
+        self.board = board
     }
 
     public var byteCount: Int {
         [preview?.byteCount, screenshot?.byteCount, video?.byteCount, favicon?.byteCount, image?.byteCount].compactMap { $0 }.reduce(0, +)
             + (html?.utf8.count ?? 0) + (css?.utf8.count ?? 0) + fonts.values.reduce(0) { $0 + $1.byteCount }
+            + (text?.utf8.count ?? 0) + results.reduce(0) { $0 + $1.byteCount } + board.reduce(0) { $0 + $1.blob.byteCount }
+    }
+}
+
+/// One picture for a board, with what the board keeps about it.
+public struct BoardImage: Sendable, Hashable {
+    public var blob: FileBlob
+    public var caption: String?
+    /// Where it came from, kept only when it is an http or https address.
+    public var sourceURL: String?
+    /// The id of the save it was copied from.
+    public var from: String?
+    public var width: Double?
+    public var height: Double?
+
+    public init(blob: FileBlob, caption: String? = nil, sourceURL: String? = nil, from: String? = nil, width: Double? = nil, height: Double? = nil) {
+        self.blob = blob
+        self.caption = caption
+        self.sourceURL = sourceURL
+        self.from = from
+        self.width = width
+        self.height = height
     }
 }
 
@@ -107,8 +152,8 @@ public final class LibraryStore: @unchecked Sendable {
     public typealias Trasher = @Sendable (URL) throws -> URL?
 
     public let root: URL
-    private let trasher: Trasher
-    private let fm = FileManager.default
+    let trasher: Trasher
+    let fm = FileManager.default
 
     public var spacesURL: URL { root.appendingPathComponent("spaces", isDirectory: true) }
     public var manifestURL: URL { root.appendingPathComponent("library.json") }
@@ -318,9 +363,17 @@ public final class LibraryStore: @unchecked Sendable {
         guard spaceExists(save.space) else { throw LibraryError.spaceNotFound(save.space) }
         if let subfolder, !FolderNames.isSafeComponent(subfolder) { throw LibraryError.invalidName(subfolder) }
 
+        if save.kind == .prompt || save.kind == .code {
+            // A prompt or code save is its text: without it nothing is kept.
+            guard let text = files.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw LibraryError.missingText }
+            if TextFiles.tooLong(TextFiles.normaliseLineEnds(text), for: save.kind) {
+                throw LibraryError.textTooLong(name: save.displayTitle, limitMB: TextFiles.limit(for: save.kind) / 1_000_000)
+            }
+        }
+
         var save = save
         // File paths are the store's to set, from what it writes below. Whatever the caller put
-        // in `files`, `source.favicon` or `motion.video` is dropped.
+        // in `files`, `source.favicon`, `motion.video` or `board.items[].file` is dropped.
         save.files = nil
         save.source.favicon = nil
         save.motion?.video = nil
@@ -375,6 +428,7 @@ public final class LibraryStore: @unchecked Sendable {
                 }
                 written.fonts = paths.isEmpty ? nil : paths
             }
+            try writeKindFiles(&save, written: &written, files: files, in: staging.folder)
             save.files = written.isEmpty ? nil : written
             try writeSaveJSON(save, in: staging.folder)
 
@@ -545,14 +599,28 @@ public final class LibraryStore: @unchecked Sendable {
 
     public enum ImportKind: Sendable {
         case image, icon, font, video
+        /// `.md`, `.markdown` and `.txt`: a prompt.
+        case text
+        /// A file of code: a code save.
+        case code
+
+        /// The code files imported as code saves. Not `svg` (an icon), nor `plist`, `sqlite` or
+        /// any other alias that is not a file of text.
+        public static let codeExtensions: Set<String> = [
+            "html", "htm", "xml", "css", "scss", "sass", "less", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "json",
+            "jsonc", "swift", "py", "rb", "go", "rs", "java", "kt", "kts", "c", "h", "cpp", "cc", "hpp", "cs", "php", "sh",
+            "bash", "zsh", "sql", "yaml", "yml", "graphql", "gql", "glsl", "frag", "vert", "wgsl", "vue", "svelte", "dart",
+        ]
 
         public static func of(_ url: URL) -> ImportKind? {
-            switch url.pathExtension.lowercased() {
-            case "png", "jpg", "jpeg", "gif", "webp", "heic", "tif", "tiff", "avif": .image
-            case "svg": .icon
-            case "ttf", "otf", "woff", "woff2": .font
-            case "mp4", "mov", "m4v", "webm": .video
-            default: nil
+            let ext = url.pathExtension.lowercased()
+            switch ext {
+            case "png", "jpg", "jpeg", "gif", "webp", "heic", "tif", "tiff", "avif": return .image
+            case "svg": return .icon
+            case "ttf", "otf", "woff", "woff2": return .font
+            case "mp4", "mov", "m4v", "webm": return .video
+            case "md", "markdown", "txt": return .text
+            default: return codeExtensions.contains(ext) ? .code : nil
             }
         }
     }
@@ -560,21 +628,32 @@ public final class LibraryStore: @unchecked Sendable {
     /// Largest file that can be imported.
     public static let maxImportBytes = 500 * 1024 * 1024
 
-    /// Turns dropped files into saves (Drop files, Import files). Files are copied, never read
-    /// into memory. Unknown types and files that cannot be read are skipped; a file over
-    /// `maxImportBytes` throws `fileTooBig`. Only the file name is kept, never its path.
+    /// Turns dropped files into saves (Drop files, Import files). Pictures, fonts and videos
+    /// are copied, never read into memory. Text and code files become prompts and code saves;
+    /// a folder with a `SKILL.md` gives that skill. Unknown types and files that cannot be read
+    /// are skipped; a file over `maxImportBytes` throws `fileTooBig`, a text over its kind's
+    /// limit `textTooLong`. Only the file name is kept, never its path.
     public func importFiles(_ urls: [URL], into space: String, now: Date = Date()) throws -> (saved: [SavedItem], skipped: [URL]) {
         var saved: [SavedItem] = []
         var skipped: [URL] = []
-        for (offset, url) in urls.enumerated() {
+        for (offset, original) in urls.enumerated() {
+            let url = Self.skillFile(in: original) ?? original
             guard let kind = ImportKind.of(url), fm.isReadableFile(atPath: url.path) else {
-                skipped.append(url)
+                skipped.append(original)
+                continue
+            }
+            let created = now.addingTimeInterval(Double(offset) / 1000)
+            if kind == .text || kind == .code {
+                guard let item = try importText(url, kind: kind, into: space, created: created) else {
+                    skipped.append(original)
+                    continue
+                }
+                saved.append(item)
                 continue
             }
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard size <= Self.maxImportBytes else { throw LibraryError.fileTooBig(url.lastPathComponent) }
             let data = FileBlob(copying: url, fileExtension: url.pathExtension.lowercased())
-            let created = now.addingTimeInterval(Double(offset) / 1000)
             let title = Self.title(fromFileName: url.deletingPathExtension().lastPathComponent)
             var save = Save(
                 id: ULID.make(date: created),
@@ -598,6 +677,8 @@ public final class LibraryStore: @unchecked Sendable {
                 save.kind = .motion
                 save.motion = Save.Motion()
                 files.video = data
+            case .text, .code:
+                continue
             }
             saved.append(try write(save, files: files))
         }
@@ -636,7 +717,7 @@ public final class LibraryStore: @unchecked Sendable {
 
     /// Stages on the library's volume but outside the library, so iCloud never uploads a half
     /// written save. Falls back to `.creativevault/tmp` when the volume has no such folder.
-    private func makeStaging() -> Staging {
+    func makeStaging() -> Staging {
         if let container = try? fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: root, create: true) {
             return Staging(folder: container.appendingPathComponent(UUID().uuidString, isDirectory: true), container: container)
         }
@@ -667,7 +748,7 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
-    private func writeSaveJSON(_ save: Save, in folder: URL) throws {
+    func writeSaveJSON(_ save: Save, in folder: URL) throws {
         try JSONFiles.write(save, to: folder.appendingPathComponent("save.json"))
     }
 
@@ -713,7 +794,7 @@ public final class LibraryStore: @unchecked Sendable {
         (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date(timeIntervalSince1970: 0)
     }
 
-    private func uniqueURL(in parent: URL, name: String) -> URL {
+    func uniqueURL(in parent: URL, name: String) -> URL {
         var candidate = parent.appendingPathComponent(name, isDirectory: true)
         var n = 2
         while fm.fileExists(atPath: candidate.path) {
@@ -723,7 +804,7 @@ public final class LibraryStore: @unchecked Sendable {
         return candidate
     }
 
-    private func safeExtension(_ ext: String, fallback: String) -> String {
+    func safeExtension(_ ext: String, fallback: String) -> String {
         let cleaned = ext.lowercased().filter { $0.isLetter || $0.isNumber }
         return cleaned.isEmpty || cleaned.count > 5 ? fallback : cleaned
     }

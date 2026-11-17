@@ -137,6 +137,9 @@ private struct SaveInteraction: ViewModifier {
             .accessibilityActions {
                 Button("Quick Look") { model.quickLook(item) }
                 Button(item.save.starred ? "Unstar" : "Star") { model.toggleStar(item) }
+                if item.kind == .prompt || item.kind == .code {
+                    Button(AppModel.primaryCopyTitle(item)) { model.copyPrimary(item) }
+                }
                 Button("Copy for AI") { model.copyForAI(item) }
                 if item.webURL != nil { Button("Open website") { model.openSource(item) } }
                 Button("Move to Trash") { model.requestDelete(item) }
@@ -151,9 +154,19 @@ private struct SaveInteraction: ViewModifier {
 }
 
 extension SavedItem {
-    /// "Linear hero, Section from linear.app, saved 2 hours ago, starred".
+    /// "Linear hero, Section from linear.app, saved 2 hours ago, starred". A prompt names its
+    /// tool ("Prompt for Midjourney"), code its language, a board how many pictures it has.
     var spokenSummary: String {
-        let label = "\(title), \(kind.displayName) from \(domain), saved \(Formatting.spokenAge(createdAt))"
+        var kindText = kindName
+        if let detail = kindDetail {
+            switch kind {
+            case .prompt: kindText += " for \(detail)"
+            case .code: kindText += " in \(detail)"
+            case .board: kindText += " of \(Formatting.plural(Int(detail) ?? 0, "picture"))"
+            default: break
+            }
+        }
+        let label = "\(title), \(kindText) from \(domain), saved \(Formatting.spokenAge(createdAt))"
         return save.starred ? label + ", starred" : label
     }
 }
@@ -211,8 +224,9 @@ struct SaveCard: View {
                 model.toggleStar(item)
             }
             .focusable(false)
-            Button { model.copyForAI(item, inline: true) } label: {
-                CopyForAILabel(copied: model.copiedID == item.id)
+            // Copy prompt, Copy skill or Copy code on those kinds; Copy for AI stays in the menus.
+            Button { model.copyPrimary(item) } label: {
+                CopyForAILabel(copied: model.copiedID == item.id, title: AppModel.primaryCopyTitle(item))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .padding(.horizontal, 12)
@@ -311,16 +325,18 @@ struct SaveDragPreview: View {
     }
 }
 
-/// "Copy for AI", or "Copied" with a check for a moment after a click.
+/// "Copy for AI" (or Copy prompt, Copy skill, Copy code), or "Copied" with a check for a
+/// moment after a click.
 struct CopyForAILabel: View {
     let copied: Bool
+    var title = "Copy for AI"
 
     var body: some View {
         Label {
-            Text(copied ? "Copied" : "Copy for AI")
+            Text(copied ? "Copied" : title)
                 .contentTransition(.opacity)
         } icon: {
-            AppIconImage(copied ? .check : .code, size: 15)
+            AppIconImage(copied ? .check : (title == "Copy for AI" ? .code : .copy), size: 15)
         }
     }
 }
@@ -559,10 +575,32 @@ struct ItemMenuItems: View {
             Button("Quick Look") { model.quickLook(item) }
             if item.webURL != nil { Button("Open Website") { model.openSource(item) } }
             Divider()
-            Button("Copy for AI") { model.copyForAI(item) }
-            if AppModel.peekURL(item) != nil { Button("Copy Image") { model.copyImage(item) } }
-            if item.kind == .section, item.htmlURL != nil { Button("Copy Code") { model.copyCode(item) } }
-            if item.webURL != nil { Button("Copy Link") { model.copyLink(item) } }
+            switch item.kind {
+            case .prompt:
+                Button(item.isSkill ? "Copy Skill" : "Copy Prompt") { model.copyPrompt(item) }
+                if !item.isSkill { Button("Copy as Written") { model.copyAsWritten(item) } }
+                Button("Copy for AI") { model.copyForAI(item) }
+                if item.webURL != nil { Button("Copy Link") { model.copyLink(item) } }
+                Button("Open Text File") { model.openTextFile(item) }
+                Button("Change to Code") { model.convert(item, to: .code) }
+            case .code:
+                Button("Copy Code") { model.copyCodeSave(item) }
+                Button("Copy for AI") { model.copyForAI(item) }
+                if item.webURL != nil { Button("Copy Link") { model.copyLink(item) } }
+                Button("Open Text File") { model.openTextFile(item) }
+                Button("Change to Prompt") { model.convert(item, to: .prompt) }
+            case .board:
+                Button("Copy for AI") { model.copyForAI(item) }
+                Button("Copy Image") { model.copyBoardSheet(item) }
+            default:
+                Button("Copy for AI") { model.copyForAI(item) }
+                if AppModel.peekURL(item) != nil { Button("Copy Image") { model.copyImage(item) } }
+                if item.kind == .section, item.htmlURL != nil { Button("Copy Code") { model.copyCode(item) } }
+                if item.webURL != nil { Button("Copy Link") { model.copyLink(item) } }
+            }
+        }
+        if many, AppModel.boardPictures(targets).count >= 2 {
+            Button("Make Board from \(AppModel.boardPictures(targets).count) Saves") { model.makeBoard(from: targets) }
         }
         if !many { Button("Find Similar") { model.findSimilar(item) } }
         Divider()
