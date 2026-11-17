@@ -166,6 +166,29 @@ struct KindCopyForAITests {
         #expect(!CopyForAI.markdown(.init(save: save, text: "a fox"), settings: settings).contains("Results:"))
     }
 
+    @Test("a pasted or imported save names no source; a page opened from a file keeps its address")
+    func noSourceForThisMac() throws {
+        func object(_ input: CopyForAI.Input) throws -> [String: Any] {
+            try Sample.jsonObject(Data(CopyForAI.json(input, settings: settings).utf8))
+        }
+        var pasted = try #require(items["Neon fox portrait"]).save
+        pasted.source = .init(url: PasteSource.clipboard.url, domain: PasteSource.clipboard.domain)
+        #expect(!CopyForAI.markdown(.init(save: pasted, text: "a fox"), settings: settings).contains("Source:"))
+        #expect(try object(.init(save: pasted, text: "a fox"))["source"] == nil)
+
+        var code = try #require(items["useDebounce"]).save
+        code.source = .init(url: "file:clipboard", domain: "This Mac")
+        #expect(!CopyForAI.markdown(.init(save: code, text: "let a = 1"), settings: settings).contains("Source:"))
+
+        var imported = Sample.save(kind: .image, title: "Moodboard")
+        imported.source = .init(url: "file:moodboard.png", domain: "This Mac")
+        #expect(!CopyForAI.markdown(.init(save: imported), settings: settings).contains("Source:"))
+        #expect(try object(.init(save: imported))["source"] == nil)
+
+        imported.source = .init(url: "file:///Users/me/page.html", domain: "This Mac")
+        #expect(CopyForAI.markdown(.init(save: imported), settings: settings).contains("Source: file:///Users/me/page.html"))
+    }
+
     @Test("1.5 MB of code goes into Copy for AI whole")
     func largeCode() throws {
         let text = String(repeating: "let value = 12345678901234567890\n", count: 46_000)
