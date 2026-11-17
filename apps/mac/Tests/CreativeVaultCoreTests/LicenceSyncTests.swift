@@ -472,6 +472,56 @@ struct LicenceRecordTests {
         #expect(library.licence.status == .trialEnded)
         #expect(library.licence(ownerBuild: true).status == .licensed)
     }
+
+    /// Counts every call, and refuses it: what a Keychain the binary is no longer trusted by does.
+    final class RecordingVault: LicenceVault, @unchecked Sendable {
+        struct Asked: Error {}
+        private let lock = NSLock()
+        private var count = 0
+        var calls: Int { lock.lock(); defer { lock.unlock() }; return count }
+        func read() throws -> Data? { lock.lock(); count += 1; lock.unlock(); throw Asked() }
+        func write(_ data: Data) throws { lock.lock(); count += 1; lock.unlock(); throw Asked() }
+    }
+
+    @Test("the owner build never reads or writes the vault, in the app or the Chrome host, so it never asks for the Keychain")
+    func ownerBuildNeverTouchesTheVault() throws {
+        let library = try TempLibrary()
+        let vault = RecordingVault()
+        let owner = LicenceStore(vault: vault, verifier: PolarRecordVerifier(config: .test), lockURL: library.support.appendingPathComponent("licence.lock"), ownerBuild: true)
+
+        #expect(owner.status == .licensed)
+        #expect(owner.load() == LicenceState())
+        try owner.recordSave()
+        try owner.ensureCanSave()
+        #expect(try owner.performSave { 42 } == 42)
+        try owner.storeActivation(ActivationRecord.test())
+        try owner.mutate { $0.savesMade = 3 }
+        try owner.removeActivation(turnedOff: nil)
+        _ = try owner.machineIdentity(platformUUID: { nil }, environment: { _ in nil }, computerName: { "Owner Mac" })
+
+        // The Chrome host: a ping and a save, as Chrome sends them.
+        let host = library.host(licence: owner)
+        let ping = try Sample.jsonObject(host.handle(Sample.request(["type": "ping"])))
+        #expect(ping["ok"] as? Bool == true)
+        #expect(ping["freeSavesLeft"] == nil)
+        let saved = try Sample.jsonObject(host.handle(Sample.request(["type": "save", "save": Sample.saveObject(Sample.save(title: "Owner save"))])))
+        #expect(saved["ok"] as? Bool == true, "\(saved)")
+
+        #expect(vault.calls == 0)
+    }
+
+    @Test("live() gives the owner build a vault that never touches the Keychain, and other builds the Keychain or the test file")
+    func liveVaults() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let owner = LicenceStore.live(ownerBuild: true, support: library.support, testFile: false, config: .test)
+        #expect(owner.ownerBuild)
+        #expect(owner.vault is OwnerBuildVault)
+        #expect(LicenceStore.live(ownerBuild: false, support: library.support, testFile: true, config: .test).vault is FileLicenceVault)
+        // Constructing the Keychain vault reads nothing.
+        let standard = LicenceStore.live(ownerBuild: false, support: library.support, testFile: false, config: .test)
+        #expect(standard.vault is KeychainLicenceVault)
+        #expect(!standard.ownerBuild)
+    }
 }
 
 // MARK: The checker

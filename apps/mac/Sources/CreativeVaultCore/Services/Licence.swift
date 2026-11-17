@@ -367,10 +367,21 @@ public struct FileLicenceVault: LicenceVault {
     }
 }
 
+/// The owner build's vault: holds nothing and never touches the Keychain. Each owner reinstall is
+/// a new ad hoc signature that the Keychain item's access list no longer trusts, so any Keychain
+/// read would ask for the login password, from the app and from the Chrome host on every message.
+/// The owner build is always licensed, so there is nothing to count or keep.
+public struct OwnerBuildVault: LicenceVault {
+    public init() {}
+    public func read() throws -> Data? { nil }
+    public func write(_ data: Data) throws {}
+}
+
 // MARK: Store
 
 /// Reads and updates the licence record. The app and the messaging host both use it,
-/// so every change happens under a file lock in Application Support.
+/// so every change happens under a file lock in Application Support. In the owner build nothing
+/// reads or writes the record at all (`ownerBuild`).
 public struct LicenceStore: Sendable {
     public let vault: any LicenceVault
     public let verifier: any LicenceVerifier
@@ -396,23 +407,37 @@ public struct LicenceStore: Sendable {
     }
 
     /// The real store: the Keychain, with the Polar verifier of this build's settings (none: nothing
-    /// unlocks). Only debug builds started with `CREATIVEVAULT_SUPPORT_DIR` use a file in that folder
-    /// instead; release builds ignore the variable (`DevEnvironment`).
+    /// unlocks). The owner build never touches the Keychain (`OwnerBuildVault`). Only debug builds
+    /// started with `CREATIVEVAULT_SUPPORT_DIR` use a file in that folder instead; release builds
+    /// ignore the variable (`DevEnvironment`).
     public static func live() -> LicenceStore {
-        let support = AppPaths.supportDirectory
+        live(
+            ownerBuild: BuildInfo.isOwnerBuild,
+            support: AppPaths.supportDirectory,
+            testFile: DevEnvironment.value("CREATIVEVAULT_SUPPORT_DIR") != nil,
+            config: PolarConfig.current
+        )
+    }
+
+    /// `live()` with its inputs passed in, so tests can check which vault each build gets.
+    static func live(ownerBuild: Bool, support: URL, testFile: Bool, config: PolarConfig?) -> LicenceStore {
         let lock = support.appendingPathComponent("licence.lock")
-        let verifier = PolarRecordVerifier(config: PolarConfig.current)
-        if DevEnvironment.value("CREATIVEVAULT_SUPPORT_DIR") != nil {
-            return LicenceStore(vault: FileLicenceVault(url: support.appendingPathComponent("licence-test.json")), verifier: verifier, lockURL: lock)
+        let verifier = PolarRecordVerifier(config: config)
+        if ownerBuild {
+            return LicenceStore(vault: OwnerBuildVault(), verifier: verifier, lockURL: lock, ownerBuild: true)
         }
-        return LicenceStore(vault: KeychainLicenceVault(account: "licence"), verifier: verifier, lockURL: lock, legacyURL: AppPaths.licence(in: support))
+        if testFile {
+            return LicenceStore(vault: FileLicenceVault(url: support.appendingPathComponent("licence-test.json")), verifier: verifier, lockURL: lock, ownerBuild: false)
+        }
+        return LicenceStore(vault: KeychainLicenceVault(account: "licence"), verifier: verifier, lockURL: lock, legacyURL: AppPaths.licence(in: support), ownerBuild: false)
     }
 
     /// The record for display. One that cannot be read, even after a retry, is marked
     /// `readFailed` and shows as `.unreadable`: never as a fresh trial, and never as "trial
-    /// ended" to someone who may have paid.
+    /// ended" to someone who may have paid. The owner build reads nothing.
     public func load() -> LicenceState {
-        (try? loadForWrite()) ?? LicenceState(readFailed: true)
+        if ownerBuild { return LicenceState() }
+        return (try? loadForWrite()) ?? LicenceState(readFailed: true)
     }
 
     public var status: LicenceStatus { status(of: load()) }
@@ -425,10 +450,12 @@ public struct LicenceStore: Sendable {
         return .trial(used: state.savesMade, left: Licence.freeSaves - state.savesMade)
     }
 
-    /// Counts one save. Throws `trialEnded` when the free saves are used up.
+    /// Counts one save. Throws `trialEnded` when the free saves are used up. The owner build counts
+    /// nothing.
     @discardableResult
     public func recordSave() throws -> LicenceState {
-        try withLock {
+        if ownerBuild { return LicenceState() }
+        return try withLock {
             var state = try loadForWrite()
             guard status(of: state).canSave else { throw LicenceError.trialEnded }
             state.savesMade += 1
@@ -439,6 +466,7 @@ public struct LicenceStore: Sendable {
 
     /// Checks before writing, so a save that will be refused is never written.
     public func ensureCanSave() throws {
+        if ownerBuild { return }
         guard status(of: try loadForWrite()).canSave else { throw LicenceError.trialEnded }
     }
 
@@ -446,11 +474,13 @@ public struct LicenceStore: Sendable {
     /// can never both use the last free save. Nothing is counted when `write` throws, and
     /// nothing is written when the free saves are used up. When `existing` finds the save
     /// already written (a retry), it is returned before the trial check, and nothing is
-    /// written or counted. When the count cannot be stored, `undo` removes what was written.
+    /// written or counted. When the count cannot be stored, `undo` removes what was written. The
+    /// owner build only writes, still under the lock, and never reads or counts.
     @discardableResult
     public func performSave<T>(existing: () -> T? = { nil }, undo: (T) -> Void = { _ in }, _ write: () throws -> T) throws -> T {
         try withLock {
             if let found = existing() { return found }
+            if ownerBuild { return try write() }
             var state = try loadForWrite()
             guard status(of: state).canSave else { throw LicenceError.trialEnded }
             let result = try write()
@@ -466,7 +496,9 @@ public struct LicenceStore: Sendable {
     }
 
     /// Stores an activation the verifier accepts, and clears `turnedOff`. Anything else is refused.
+    /// The owner build keeps nothing.
     public func storeActivation(_ record: ActivationRecord) throws {
+        if ownerBuild { return }
         guard verifier.isValid(record) else { throw LicenceError.invalidKey }
         try mutate { state in
             state.activation = record
@@ -475,10 +507,16 @@ public struct LicenceStore: Sendable {
     }
 
     /// Changes the record under the lock: read, change, write. Nothing is written when `body`
-    /// changes nothing or throws.
+    /// changes nothing or throws. The owner build applies `body` to an empty record and keeps
+    /// nothing.
     @discardableResult
     public func mutate(_ body: (inout LicenceState) throws -> Void) throws -> LicenceState {
-        try withLock {
+        if ownerBuild {
+            var state = LicenceState()
+            try body(&state)
+            return state
+        }
+        return try withLock {
             let before = try loadForWrite()
             var state = before
             try body(&state)
