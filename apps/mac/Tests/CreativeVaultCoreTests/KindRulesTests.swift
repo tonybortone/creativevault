@@ -357,6 +357,11 @@ struct ContactSheetTests {
         #expect(max(size.width, size.height) <= 2048)
         #expect(size.width > size.height, "three columns, two rows")
         #expect(ContactSheet.grid(for: 12) == (4, 3))
+        // The sheet render draws for twenty is the 4 by 3 sheet of twelve, not a 5 by 4 grid.
+        let twentySheet = await ContactSheet.render(images: try Self.pictures(20), numbered: true)
+        let twelveSheet = await ContactSheet.render(images: try Self.pictures(12), numbered: true)
+        let twenty = try #require(Self.size(of: twentySheet))
+        #expect(twenty == Self.size(of: twelveSheet))
         #expect(await ContactSheet.render(images: [], numbered: true) == nil)
     }
 

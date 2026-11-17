@@ -6,6 +6,14 @@ import SwiftUI
 /// save's own text and pictures instead. Text is read only from a file on this Mac, at most
 /// 4 KB of it, off the main thread.
 enum KindExcerpt {
+    /// What a card's excerpt depends on: the text file and when it last changed, so an edit
+    /// shows on the card without waiting for a new path.
+    static func stamp(_ item: SavedItem) -> String {
+        guard let url = item.textURL else { return item.id }
+        let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        return "\(url.path)#\(date?.timeIntervalSince1970 ?? 0)"
+    }
+
     /// The first 4 KB of a save's text, or nil when it is not on this Mac yet.
     static func read(_ url: URL?) async -> String? {
         guard let url else { return nil }
@@ -19,6 +27,68 @@ enum KindExcerpt {
             guard let data = try? handle.read(upToCount: 4096) else { return nil }
             return String(decoding: data, as: UTF8.self)
         }.value
+    }
+
+    /// Markdown drawn as blocks: headings in larger type, list items with a bullet or their
+    /// number, code in SF Mono, emphasis and links as they are. The front matter is left out.
+    static func readable(_ text: String) -> AttributedString {
+        var body = text
+        if PromptText.readFrontMatter(text) != nil, text.count > 3,
+           let close = text.range(of: "\n---", options: [], range: text.index(text.startIndex, offsetBy: 3)..<text.endIndex) {
+            body = String(text[close.upperBound...]).trimmingCharacters(in: .newlines)
+        }
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .full)
+        guard let parsed = try? AttributedString(markdown: body, options: options) else { return AttributedString(body) }
+        var result = AttributedString()
+        var lastBlock: Int?
+        var lastWasListItem = false
+        for run in parsed.runs {
+            let components = run.presentationIntent?.components ?? []
+            var piece = AttributedString(parsed[run.range])
+            let block = components.first?.identity
+            let listItem = components.compactMap { component -> Int? in
+                if case .listItem(let ordinal) = component.kind { return ordinal }
+                return nil
+            }.first
+            if block != lastBlock {
+                if lastBlock != nil { result += AttributedString(listItem != nil && lastWasListItem ? "\n" : "\n\n") }
+                if let listItem {
+                    let ordered = components.contains { if case .orderedList = $0.kind { return true } else { return false } }
+                    result += AttributedString(ordered ? "\(listItem). " : "\u{2022} ")
+                }
+                lastBlock = block
+                lastWasListItem = listItem != nil
+            }
+            for component in components {
+                switch component.kind {
+                case .header(let level):
+                    piece.font = .system(size: level <= 1 ? 22 : level == 2 ? 19 : 17, weight: .semibold)
+                case .codeBlock:
+                    piece.font = CVFonts.systemMono(size: 14)
+                default:
+                    break
+                }
+            }
+            if run.inlinePresentationIntent?.contains(.code) == true { piece.font = CVFonts.systemMono(size: 14) }
+            result += piece
+        }
+        return result
+    }
+
+    /// The text as VoiceOver reads it: each variable as "variable subject".
+    static func spoken(_ text: String, format: TextFormat) -> String {
+        let keys = Set(PromptText.variables(in: text, format: format).map(\.key))
+        guard !keys.isEmpty, let regex = try? NSRegularExpression(pattern: #"\{\{?([^{}\n]*)\}\}?"#) else { return text }
+        var result = ""
+        var cursor = text.startIndex
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let whole = Range(match.range, in: text), let inner = Range(match.range(at: 1), in: text),
+                  keys.contains(PromptText.key(for: String(text[inner]))) else { continue }
+            result += text[cursor..<whole.lowerBound]
+            result += "variable \(text[inner].trimmingCharacters(in: .whitespaces))"
+            cursor = whole.upperBound
+        }
+        return result + text[cursor...]
     }
 
     /// A prompt's text with its variables as soft yellow pills, the pair `KindTag` uses.
@@ -69,7 +139,7 @@ struct PromptSheetPreview: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .mask(FadeOut())
         }
-        .task(id: item.textURL?.path ?? item.id) {
+        .task(id: KindExcerpt.stamp(item)) {
             guard !item.isSkill, let raw = await KindExcerpt.read(item.textURL) else { return }
             text = KindExcerpt.prompt(raw, format: item.save.prompt?.textFormat ?? .text, size: 13)
         }
@@ -93,7 +163,7 @@ struct CodeExcerptPreview: View {
                     .mask(FadeOut())
             }
         }
-        .task(id: item.textURL?.path ?? item.id) {
+        .task(id: KindExcerpt.stamp(item)) {
             guard let url = item.textURL, let raw = await KindExcerpt.read(url) else { return }
             code = await HighlightedCode.load(url: url, text: raw, language: item.save.code?.language ?? CodeLanguage.plainText, size: 12, lines: 10)
         }
@@ -123,16 +193,10 @@ struct BoardCollagePreview: View {
             }
         }
         .overlay {
+            // Pictures are dropped on the open board, not on its card.
             if urls.isEmpty {
-                VStack(spacing: 8) {
-                    AppIconImage(.squaresFour, size: 24)
-                        .foregroundStyle(Theme.textTertiary)
-                    Text("Drop images to add them to this board")
-                        .textStyle(.caption)
-                        .foregroundStyle(Theme.textTertiary)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(16)
+                AppIconImage(.squaresFour, size: 24)
+                    .foregroundStyle(Theme.textTertiary)
             }
         }
     }

@@ -20,15 +20,30 @@ extension CopyForAI {
         }
     }
 
-    static func isSkill(_ save: Save) -> Bool { save.prompt?.skill?.name?.isEmpty == false }
+    /// A prompt save with a named skill. A code save changed from a skill keeps the skill's
+    /// fields in save.json, but it is code.
+    static func isSkill(_ save: Save) -> Bool { save.kind == .prompt && save.prompt?.skill?.name?.isEmpty == false }
 
     /// Markdown when the prompt is Markdown or a skill.
     static func promptFormat(_ save: Save) -> TextFormat {
         isSkill(save) ? .markdown : (save.prompt?.textFormat ?? .text)
     }
 
+    /// The picture results: as the app counted them, else the picture files save.json lists.
+    /// A result this release cannot show is never described as an image.
     static func resultCount(_ input: Input) -> Int {
-        input.results > 0 ? input.results : (input.save.files?.results?.count ?? 0)
+        input.results > 0 ? input.results : (input.save.files?.results ?? []).filter(TextFiles.isPicture).count
+    }
+
+    /// A board's website, by the rule createBoard uses: only while every picture has a web
+    /// address on the one site the board names.
+    static func boardSource(_ save: Save) -> String? {
+        guard !save.source.url.lowercased().hasPrefix("file:"), let site = URLScrub.domain(of: save.source.url)?.lowercased() else { return nil }
+        let items = save.board?.items ?? []
+        let oneSite = !items.isEmpty && items.allSatisfy { item in
+            item.sourceURL.flatMap(URLScrub.domain(of:))?.lowercased() == site
+        }
+        return oneSite ? save.source.url : nil
     }
 
     static func picturesAttached(_ input: Input, settings: CopyForAISettings) -> Bool {
@@ -98,7 +113,7 @@ extension CopyForAI {
         let count = pictures.count
         var lines = ["## \(save.displayTitle) (board)"]
         // Only a board whose pictures all come from one website has a source.
-        if settings.sourceLink, !save.source.url.lowercased().hasPrefix("file:") { lines.append("Source: \(save.source.url)") }
+        if settings.sourceLink, let source = boardSource(save) { lines.append("Source: \(source)") }
         if count > 0 {
             var line = "Images: \(count)"
             if picturesAttached(input, settings: settings) {
@@ -159,7 +174,7 @@ extension CopyForAI {
                 return image
             }
             object["attached"] = attached
-            if save.source.url.lowercased().hasPrefix("file:") { object["source"] = nil }
+            object["source"] = settings.sourceLink ? boardSource(save) : nil
         default:
             return nil
         }

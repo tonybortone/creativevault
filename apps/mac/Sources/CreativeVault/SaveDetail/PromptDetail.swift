@@ -3,19 +3,56 @@ import CreativeVaultCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The text of a prompt or code save, read once off the main thread with what its views need:
+/// the part they draw, whether anything was left out, and whether it holds a secret key.
+struct LoadedText: Sendable {
+    var text: String
+    var shown: String
+    var cut: Bool
+    var totalLines: Int
+    var shownLines: Int
+    var hasSecret: Bool
+    /// Markdown drawn as blocks, for Read.
+    var readable: AttributedString?
+    /// The text as VoiceOver reads it: each variable as "variable subject".
+    var spoken: String
+
+    init(_ text: String, format: TextFormat?) {
+        self.text = text
+        let prefix = TextFiles.displayPrefix(text)
+        let part = String(prefix.shown)
+        shown = part
+        cut = prefix.cut
+        totalLines = prefix.totalLines
+        shownLines = TextFiles.lineCount(part)
+        hasSecret = SecretText.containsSecret(text)
+        readable = format == .markdown ? KindExcerpt.readable(part) : nil
+        if let format { spoken = KindExcerpt.spoken(part, format: format) } else { spoken = part }
+    }
+}
+
 /// A prompt or a skill in the detail (`save-kinds.md` 4.3 and 4.4): the text in a panel, its
 /// settings, its results, and Edit.
 struct PromptDetail: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
-    @ViewState private var text: String?
+    @ViewState private var loaded: LoadedText?
     @ViewState private var markdownMode: MarkdownMode = .read
     @ViewState private var draft = ""
-    @ViewState private var draftSettings: [Save.PromptInfo.Setting] = []
+    @ViewState private var draftSettings: [DraftSetting] = []
     @ViewState private var draftDefaults: [String: String] = [:]
     @ViewState private var editStarted: Date?
+    /// True once the editor holds this save's text, so Done never writes an empty draft.
+    @ViewState private var draftReady = false
 
     enum MarkdownMode { case read, markdown }
+
+    /// One settings row of the editor, with an identity of its own so rows can be removed.
+    struct DraftSetting: Identifiable {
+        let id = UUID()
+        var key: String
+        var value: String
+    }
 
     /// Edit is offered up to this much text.
     static let editLimit = 200 * 1024
@@ -30,9 +67,9 @@ struct PromptDetail: View {
                 header
                 if editing {
                     editor
-                } else if let text {
-                    panel(text)
-                    notes(text)
+                } else if let loaded {
+                    panel(loaded)
+                    notes(loaded)
                     settings
                 } else {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 120)
@@ -41,14 +78,34 @@ struct PromptDetail: View {
             }
         }
         .scrollIndicators(.never)
+        // ⌘C with no text selected copies the prompt, as Copy prompt does.
+        .focusable()
+        .focusEffectDisabled()
+        .onCopyCommand { copyCommand() }
         .task(id: "\(item.id)#\(item.textURL?.path ?? "")#\(model.searchRevision)") { await load() }
-        .onChange(of: editing) { _, now in if now { startEditing() } }
+        .onChange(of: editing, initial: true) { _, now in
+            if now { startEditing() } else { draftReady = false }
+        }
     }
 
     private func load() async {
         guard let store = model.store else { return }
         let item = self.item
-        text = await Task.detached(priority: .userInitiated) { store.readSaveText(item) }.value
+        let format: TextFormat = isMarkdown ? .markdown : .text
+        loaded = await Task.detached(priority: .userInitiated) { () -> LoadedText? in
+            store.readSaveText(item).map { LoadedText($0, format: format) }
+        }.value
+        if editing, !draftReady { startEditing() }
+    }
+
+    private func copyCommand() -> [NSItemProvider] {
+        guard !editing, let text = loaded?.text else { return [] }
+        if !item.isSkill, !model.variables(of: item, text: text).isEmpty {
+            model.copyPrompt(item)
+            return []
+        }
+        model.show(Toast(style: .success, message: item.isSkill ? "Skill copied" : "Prompt copied"))
+        return [NSItemProvider(object: text as NSString)]
     }
 
     // MARK: Header
@@ -66,11 +123,12 @@ struct PromptDetail: View {
                 Button("Done", action: done)
                     .buttonStyle(PillButtonStyle(kind: .primary, size: .small))
                     .keyboardShortcut(.return, modifiers: .command)
-            } else if (text?.utf8.count ?? 0) <= Self.editLimit {
+                    .disabled(!draftReady)
+            } else if (loaded?.text.utf8.count ?? 0) <= Self.editLimit {
                 Button { withCVAnimation { model.editingPromptID = item.id } } label: { AppLabel("Edit", icon: .note) }
                     .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
                     .keyboardShortcut("e", modifiers: .command)
-                    .disabled(text == nil)
+                    .disabled(loaded == nil)
             } else {
                 Button { model.openTextFile(item) } label: { AppLabel("Open Text File", icon: .arrowSquareOut) }
                     .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
@@ -81,20 +139,18 @@ struct PromptDetail: View {
     // MARK: Reading
 
     @ViewBuilder
-    private func panel(_ text: String) -> some View {
-        let prefix = TextFiles.displayPrefix(text)
-        let shown = String(prefix.shown)
-        let style: TextStyle = shown.count > 2000 ? .callout : .body
+    private func panel(_ loaded: LoadedText) -> some View {
+        let style: TextStyle = loaded.shown.count > 2000 ? .callout : .body
         VStack(alignment: .leading, spacing: 12) {
             if isMarkdown, markdownMode == .read {
                 if let skill = item.save.prompt?.skill {
                     FrontMatterTable(skill: skill)
                 }
-                Text(Self.readable(shown))
+                Text(loaded.readable ?? AttributedString(loaded.shown))
                     .textStyle(style)
                     .foregroundStyle(Theme.textPrimary)
             } else {
-                Text(KindExcerpt.prompt(shown, format: format, size: style.size))
+                Text(KindExcerpt.prompt(loaded.shown, format: format, size: style.size))
                     .textStyle(style)
             }
         }
@@ -102,7 +158,9 @@ struct PromptDetail: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(24)
         .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
-        if prefix.cut {
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(loaded.spoken)
+        if loaded.cut {
             HStack(spacing: 12) {
                 Text("Showing the first 200 KB. Click Open Text File to see it all.")
                     .textStyle(.caption).foregroundStyle(Theme.textSecondary)
@@ -112,23 +170,13 @@ struct PromptDetail: View {
         }
     }
 
-    /// Markdown drawn as text: emphasis, links and code spans, the front matter left out.
-    static func readable(_ text: String) -> AttributedString {
-        var body = text
-        if PromptText.readFrontMatter(text) != nil, let close = text.range(of: "\n---", options: [], range: text.index(text.startIndex, offsetBy: 3)..<text.endIndex) {
-            body = String(text[close.upperBound...]).trimmingCharacters(in: .newlines)
-        }
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: body, options: options)) ?? AttributedString(body)
-    }
-
     @ViewBuilder
-    private func notes(_ text: String) -> some View {
-        if SecretText.containsSecret(text) {
+    private func notes(_ loaded: LoadedText) -> some View {
+        if loaded.hasSecret {
             Text("This text looks like it holds a secret key. Copy for AI and dragging the card leave it out.")
                 .textStyle(.caption).foregroundStyle(Theme.textSecondary)
         }
-        if (text.utf8.count) > Self.editLimit {
+        if loaded.text.utf8.count > Self.editLimit {
             Text("This prompt is too long to edit here. Click Open Text File to edit it in another app.")
                 .textStyle(.caption).foregroundStyle(Theme.textSecondary)
         }
@@ -149,11 +197,14 @@ struct PromptDetail: View {
 
     // MARK: Editing
 
+    /// Fills the editor from the save, once its text is read.
     private func startEditing() {
-        draft = text ?? ""
-        draftSettings = item.save.prompt?.settings ?? []
+        guard let loaded else { draftReady = false; return }
+        draft = loaded.text
+        draftSettings = (item.save.prompt?.settings ?? []).map { DraftSetting(key: $0.key, value: $0.value) }
         draftDefaults = Dictionary((item.save.prompt?.variables ?? []).map { (PromptText.key(for: $0.name), $0.defaultValue ?? "") }, uniquingKeysWith: { first, _ in first })
         editStarted = model.store?.textModificationDate(item)
+        draftReady = true
     }
 
     private var editor: some View {
@@ -167,16 +218,17 @@ struct PromptDetail: View {
                 .accessibilityLabel("Prompt text")
             VStack(alignment: .leading, spacing: 8) {
                 Text("Settings").textStyle(.caption).foregroundStyle(Theme.textSecondary)
-                ForEach(draftSettings.indices, id: \.self) { index in
+                ForEach($draftSettings) { $row in
                     HStack(spacing: 8) {
-                        CVTextField(placeholder: "Setting, like seed", text: $draftSettings[index].key)
-                        CVTextField(placeholder: "Value", text: $draftSettings[index].value)
+                        CVTextField(placeholder: "Setting, like seed", text: $row.key)
+                        CVTextField(placeholder: "Value", text: $row.value)
                         IconButton(icon: .x, label: "Remove setting", size: 28, bordered: false) {
-                            draftSettings.remove(at: index)
+                            let id = row.id
+                            draftSettings.removeAll { $0.id == id }
                         }
                     }
                 }
-                Button { draftSettings.append(.init(key: "", value: "")) } label: { AppLabel("Add setting", icon: .plus) }
+                Button { draftSettings.append(DraftSetting(key: "", value: "")) } label: { AppLabel("Add setting", icon: .plus) }
                     .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
             }
             let variables = PromptText.variables(in: draft, format: PromptText.formatAfterEdit(current: format, text: draft))
@@ -198,8 +250,10 @@ struct PromptDetail: View {
     }
 
     private func done() {
-        if model.savePromptEdit(item, text: draft, settings: draftSettings, defaults: draftDefaults, expected: editStarted) {
-            text = draft
+        guard draftReady else { return }
+        let rows = draftSettings.map { Save.PromptInfo.Setting(key: $0.key, value: $0.value) }
+        if model.savePromptEdit(item, text: draft, settings: rows, defaults: draftDefaults, expected: editStarted) {
+            loaded = LoadedText(draft, format: isMarkdown ? .markdown : .text)
         }
     }
 }

@@ -6,15 +6,16 @@ public struct RemovedFile: Sendable, Hashable {
     public var path: String
     /// Its place in `files.results`.
     public var index: Int
-    /// Where the Trash put it.
-    public var trashed: URL
+    /// Where the Trash put it. Nil when the file was already gone: Undo puts back the entry.
+    public var trashed: URL?
 }
 
 /// A picture a board lost, with its whole entry: caption, source, size and place.
 public struct RemovedBoardImage: Sendable, Hashable {
     public var entry: Save.BoardInfo.Item
     public var index: Int
-    public var trashed: URL
+    /// Nil when the picture's file was already gone: Undo puts back the entry.
+    public var trashed: URL?
 }
 
 /// The text, results and board pictures of prompt, code and board saves
@@ -120,10 +121,13 @@ extension LibraryStore {
         if save.kind == .code { save.code?.lines = TextFiles.lineCount(normal) }
         guard let path = TextFiles.path(for: save) else { throw LibraryError.missingText }
         let destination = item.folderURL.appendingPathComponent(path)
-        try place(text: normal, at: destination)
         var files = save.files ?? Save.Files()
         files.text = path
         save.files = files
+        save.space = item.spaceFolder
+        // A save that would not be written leaves the text file as it was.
+        try save.validate()
+        try place(text: normal, at: destination)
         let updated = try rewrite(item, save)
         if let current, current.standardizedFileURL.path != destination.standardizedFileURL.path {
             try? fm.removeItem(at: current)
@@ -196,7 +200,8 @@ extension LibraryStore {
     // MARK: Results
 
     /// Copies pictures in as results, never moving them: images only, at most 12 in all,
-    /// numbered from `prompt.nextResult`.
+    /// numbered from `prompt.nextResult`. A number whose file is already on disk (another Mac's
+    /// result, not yet in this save.json) is skipped, never replaced.
     @discardableResult
     public func addResults(_ item: SavedItem, files urls: [URL]) throws -> SavedItem {
         guard item.kind == .prompt else { return item }
@@ -206,7 +211,9 @@ extension LibraryStore {
         var number = Self.nextNumber(save.prompt?.nextResult, paths)
         let pictures = urls.filter { ImportKind.of($0) == .image }.prefix(max(0, Save.Limits.results - paths.count))
         guard !pictures.isEmpty else { return item }
+        let taken = takenNumbers(in: item.folderURL.appendingPathComponent(TextFiles.resultsFolder, isDirectory: true))
         for url in pictures {
+            while taken.contains(number) { number += 1 }
             let path = "\(TextFiles.resultsFolder)/\(number).\(safeExtension(url.pathExtension, fallback: "png"))"
             try place(copyOf: url, at: item.folderURL.appendingPathComponent(path))
             paths.append(path)
@@ -221,42 +228,63 @@ extension LibraryStore {
         return try rewrite(item, save)
     }
 
-    /// Moves a result to the Trash, for Undo with `restoreResult`.
+    /// Moves a result to the Trash, for Undo with `restoreResult`. The new save is checked
+    /// first, so a refusal leaves the file where it is. A result whose file is already gone
+    /// still comes off the list.
     public func removeResult(_ item: SavedItem, path: String) throws -> (item: SavedItem, removed: RemovedFile) {
         var save = item.save
         var files = save.files ?? Save.Files()
         var paths = files.results ?? []
-        guard let index = paths.firstIndex(of: path), let url = item.fileURL(path) else { throw LibraryError.notFound(path) }
-        let trashed = try trashFile(url)
+        guard let index = paths.firstIndex(of: path) else { throw LibraryError.notFound(path) }
         paths.remove(at: index)
         files.results = paths.isEmpty ? nil : paths
         files.preview = Self.firstPicture(paths)
         save.files = files.isEmpty ? nil : files
-        return (try rewrite(item, save), RemovedFile(path: path, index: index, trashed: trashed))
+        save.space = item.spaceFolder
+        try save.validate()
+        let trashed = try trashIfPresent(item.fileURL(path))
+        do {
+            return (try rewrite(item, save), RemovedFile(path: path, index: index, trashed: trashed))
+        } catch {
+            if let trashed, let url = Self.destination(path, in: item.folderURL) { try? fm.moveItem(at: trashed, to: url) }
+            throw error
+        }
     }
 
     /// Puts a result back at its place (or the end, when the list is shorter now). If another
     /// file sits at its name, it comes back under a free one, and the list holds that name.
+    /// Nothing leaves the Trash unless the save it goes back into can be written, and the
+    /// counter never goes down.
     @discardableResult
     public func restoreResult(_ item: SavedItem, removed: RemovedFile) throws -> SavedItem {
         var save = item.save
         var files = save.files ?? Save.Files()
         var paths = files.results ?? []
-        let path = try restoreFile(removed.trashed, to: removed.path, in: item)
-        paths.insert(path, at: min(removed.index, paths.count))
+        guard paths.count < Save.Limits.results else { throw SaveValidationError.tooManyResults }
+        let target = try freePath(for: removed.path, in: item, keeping: removed.trashed == nil)
+        paths.insert(target.path, at: min(removed.index, paths.count))
         files.results = paths
         files.preview = Self.firstPicture(paths)
         save.files = files
         var prompt = save.prompt ?? Save.PromptInfo()
         prompt.nextResult = max(prompt.nextResult ?? 1, Self.nextNumber(nil, paths))
         save.prompt = prompt
-        return try rewrite(item, save)
+        save.space = item.spaceFolder
+        try save.validate()
+        try moveBack(removed.trashed, to: target.url)
+        do {
+            return try rewrite(item, save)
+        } catch {
+            if let trashed = removed.trashed { try? fm.moveItem(at: target.url, to: trashed) }
+            throw error
+        }
     }
 
     // MARK: Boards
 
-    /// Adds pictures to a board, at most 60 in all, numbered from `board.nextNumber`. The
-    /// cover is drawn again when its first four change.
+    /// Adds pictures to a board, at most 60 in all, numbered from `board.nextNumber`, skipping
+    /// a number whose file is already on disk. The cover is drawn again when its first four
+    /// change.
     @discardableResult
     public func addBoardImages(_ item: SavedItem, images: [BoardImage]) throws -> SavedItem {
         guard item.kind == .board else { return item }
@@ -266,7 +294,9 @@ extension LibraryStore {
         var number = Self.nextNumber(board.nextNumber, board.items.map(\.file))
         let room = max(0, Save.Limits.boardItems - board.items.count)
         guard room > 0, !images.isEmpty else { return item }
+        let taken = takenNumbers(in: item.folderURL.appendingPathComponent(TextFiles.boardFolder, isDirectory: true))
         for image in images.prefix(room) {
+            while taken.contains(number) { number += 1 }
             let path = "\(TextFiles.boardFolder)/\(number).\(safeExtension(image.blob.fileExtension, fallback: "png"))"
             let url = item.folderURL.appendingPathComponent(path)
             try place(blob: image.blob, at: url)
@@ -280,31 +310,50 @@ extension LibraryStore {
     }
 
     /// Moves a board picture to the Trash, keeping its whole entry for `restoreBoardImage`.
+    /// The new save is checked first; a picture whose file is already gone still comes off.
     public func removeBoardImage(_ item: SavedItem, path: String) throws -> (item: SavedItem, removed: RemovedBoardImage) {
         var save = item.save
         var board = save.board ?? Save.BoardInfo()
-        guard let index = board.items.firstIndex(where: { $0.file == path }), let url = item.fileURL(path) else { throw LibraryError.notFound(path) }
+        guard let index = board.items.firstIndex(where: { $0.file == path }) else { throw LibraryError.notFound(path) }
         let entry = board.items[index]
-        let trashed = try trashFile(url)
         board.items.remove(at: index)
         save.board = board
-        if index < 4 { try drawCover(&save, in: item.folderURL) }
-        return (try rewrite(item, save), RemovedBoardImage(entry: entry, index: index, trashed: trashed))
+        save.space = item.spaceFolder
+        try save.validate()
+        let trashed = try trashIfPresent(item.fileURL(path))
+        do {
+            if index < 4 { try drawCover(&save, in: item.folderURL) }
+            return (try rewrite(item, save), RemovedBoardImage(entry: entry, index: index, trashed: trashed))
+        } catch {
+            if let trashed, let url = Self.destination(path, in: item.folderURL) { try? fm.moveItem(at: trashed, to: url) }
+            throw error
+        }
     }
 
-    /// Puts a board picture back with its caption, source and place.
+    /// Puts a board picture back with its caption, source and place. Nothing leaves the Trash
+    /// unless the board can be written, and the counter never goes down.
     @discardableResult
     public func restoreBoardImage(_ item: SavedItem, removed: RemovedBoardImage) throws -> SavedItem {
         var save = item.save
         var board = save.board ?? Save.BoardInfo()
+        guard board.items.count < Save.Limits.boardItems else { throw SaveValidationError.tooManyBoardItems }
+        let target = try freePath(for: removed.entry.file, in: item, keeping: removed.trashed == nil)
         var entry = removed.entry
-        entry.file = try restoreFile(removed.trashed, to: removed.entry.file, in: item)
+        entry.file = target.path
         let index = min(removed.index, board.items.count)
         board.items.insert(entry, at: index)
         board.nextNumber = max(board.nextNumber ?? 1, Self.nextNumber(nil, board.items.map(\.file)))
         save.board = board
-        if index < 4 { try drawCover(&save, in: item.folderURL) }
-        return try rewrite(item, save)
+        save.space = item.spaceFolder
+        try save.validate()
+        try moveBack(removed.trashed, to: target.url)
+        do {
+            if index < 4 { try drawCover(&save, in: item.folderURL) }
+            return try rewrite(item, save)
+        } catch {
+            if let trashed = removed.trashed { try? fm.moveItem(at: target.url, to: trashed) }
+            throw error
+        }
     }
 
     /// A board picture's caption: trimmed, at most 500 code points, none when empty.
@@ -530,17 +579,20 @@ extension LibraryStore {
         }
     }
 
-    private func trashFile(_ url: URL) throws -> URL {
-        guard fm.fileExists(atPath: url.path) else { throw LibraryError.notFound(url.lastPathComponent) }
+    /// Moves a file to the Trash and returns where it went; nil when it was not there.
+    private func trashIfPresent(_ url: URL?) throws -> URL? {
+        guard let url, fm.fileExists(atPath: url.path) else { return nil }
         // Without a place in the Trash there is nothing for Undo; the original path then
         // fails to restore with notFound, as a file emptied from the Trash would.
         return try trasher(url) ?? url
     }
 
-    /// Puts a file back from the Trash inside the save folder, at its path or, when another
-    /// file sits there, at `<n>-2.<ext>` and so on. Returns the path it now has.
-    private func restoreFile(_ trashed: URL, to path: String, in item: SavedItem) throws -> String {
-        guard fm.fileExists(atPath: trashed.path), let original = Self.destination(path, in: item.folderURL) else { throw LibraryError.notFound(path) }
+    /// Where a file comes back inside the save folder: its path or, when another file sits
+    /// there, `<n>-2.<ext>` and so on. With `keeping`, the entry goes back with no file, at its
+    /// own path. Nothing is moved here.
+    private func freePath(for path: String, in item: SavedItem, keeping: Bool) throws -> (path: String, url: URL) {
+        guard let original = Self.destination(path, in: item.folderURL) else { throw LibraryError.notFound(path) }
+        if keeping { return (path, original) }
         let folder = (path as NSString).deletingLastPathComponent
         let ext = (path as NSString).pathExtension
         let stem = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
@@ -553,9 +605,21 @@ extension LibraryStore {
             url = next
             n += 1
         }
+        return (candidate, url)
+    }
+
+    /// Puts a file back from the Trash. Nil `trashed`: there was no file to put back.
+    private func moveBack(_ trashed: URL?, to url: URL) throws {
+        guard let trashed else { return }
+        guard fm.fileExists(atPath: trashed.path) else { throw LibraryError.notFound(url.lastPathComponent) }
         try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try fm.moveItem(at: trashed, to: url)
-        return candidate
+    }
+
+    /// The numbers already used by files in a results or board folder (`3.png`, `3-2.jpg`).
+    private func takenNumbers(in folder: URL) -> Set<Int> {
+        let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
+        return Set(names.compactMap { name in Int((name as NSString).deletingPathExtension.split(separator: "-").first ?? "") })
     }
 
     /// Draws `preview.jpg` again from the board's first four pictures, or removes it when the

@@ -97,7 +97,13 @@ struct SaveDetailView: View {
     /// removes that picture, never the whole save.
     private func handle(_ key: DetailKey) {
         let text = NSApp.keyWindow?.firstResponder as? NSTextView
-        let focus: DetailFocus = text != nil ? .text : model.detailFocus
+        var focus: DetailFocus = text != nil ? .text : model.detailFocus
+        // A tile or result focus counts only when it belongs to this save.
+        switch focus {
+        case .boardTile(let path) where !(item.save.board?.items ?? []).contains(where: { $0.file == path }): focus = .none
+        case .result(let path) where !(item.save.files?.results ?? []).contains(path): focus = .none
+        default: break
+        }
         switch DetailKeys.action(for: key, focus: focus, editing: editing) {
         case .previousSave: model.showNeighbour(forward: false)
         case .nextSave: model.showNeighbour(forward: true)

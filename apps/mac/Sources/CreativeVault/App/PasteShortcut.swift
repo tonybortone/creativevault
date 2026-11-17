@@ -26,7 +26,8 @@ final class PasteShortcut {
     }
 
     static func isPaste(_ event: NSEvent) -> Bool {
-        event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
+        // Caps Lock, Fn and the numeric pad flag never stop ⌘V.
+        event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
             && event.charactersIgnoringModifiers?.lowercased() == "v"
     }
 

@@ -182,7 +182,16 @@ final class AppModel {
             }
         }
     }
-    var openSaveID: String?
+    var openSaveID: String? {
+        didSet {
+            // A prompt edit and the focus inside the detail belong to the save that was open.
+            guard oldValue != openSaveID else { return }
+            editingPromptID = nil
+            detailFocus = .none
+        }
+    }
+    /// A board just made: its title field takes focus with the text selected, once.
+    var renameOnOpenID: String?
     /// The save the open and close animation flies between: set on open, and once the slide
     /// has settled after moving to the previous or next save.
     private(set) var heroID: String?

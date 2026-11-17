@@ -119,13 +119,13 @@ struct EditConflictDialog: View {
                 .padding(.bottom, 20)
             HStack(spacing: 12) {
                 Spacer()
+                // Esc only closes the dialog: the editor and its text stay as they are.
                 Button("Use the other one") {
                     withCVAnimation { model.dialog = nil }
                     model.editingPromptID = nil
                     model.reload()
                 }
                 .buttonStyle(PillButtonStyle(kind: .secondary))
-                .keyboardShortcut(.cancelAction)
                 Button("Keep mine") {
                     withCVAnimation { model.dialog = nil }
                     model.keepMine(item, text: text, save: save)
