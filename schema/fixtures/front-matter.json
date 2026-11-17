@@ -1,0 +1,95 @@
+{
+  "about": "Skill front matter (promptSkill, readFrontMatter). skill null means not a skill. Lengths in code points.",
+  "cases": [
+    {
+      "name": "plain name and description",
+      "text": "---\nname: brand-voice\ndescription: Writes copy in the brand voice\n---\nBody",
+      "skill": {
+        "name": "brand-voice",
+        "description": "Writes copy in the brand voice"
+      }
+    },
+    {
+      "name": "quoted values",
+      "text": "---\nname: \"brand-voice\"\ndescription: 'Writes copy'\n---\n",
+      "skill": {
+        "name": "brand-voice",
+        "description": "Writes copy"
+      }
+    },
+    {
+      "name": "folded description >",
+      "text": "---\nname: x\ndescription: >\n  First line\n  second line\n\n  New paragraph\n---\n",
+      "skill": {
+        "name": "x",
+        "description": "First line second line\nNew paragraph"
+      }
+    },
+    {
+      "name": "literal description |",
+      "text": "---\nname: x\ndescription: |\n  Line one\n  Line two\n---\n",
+      "skill": {
+        "name": "x",
+        "description": "Line one\nLine two"
+      }
+    },
+    {
+      "name": "folded >-",
+      "text": "---\nname: x\ndescription: >-\n  One\n  two\n---\n",
+      "skill": {
+        "name": "x",
+        "description": "One two"
+      }
+    },
+    {
+      "name": "literal |-",
+      "text": "---\nname: x\ndescription: |-\n  One\n  two\n---\n",
+      "skill": {
+        "name": "x",
+        "description": "One\ntwo"
+      }
+    },
+    {
+      "name": "a list key in between is skipped",
+      "text": "---\nname: x\ntags:\n  - a\n  - b\ndescription: y\n---\n",
+      "skill": {
+        "name": "x",
+        "description": "y"
+      }
+    },
+    {
+      "name": "no description is not a skill",
+      "text": "---\nname: x\n---\nBody",
+      "skill": null
+    },
+    {
+      "name": "no closing line is no front matter",
+      "text": "---\nname: x\ndescription: y\n",
+      "skill": null
+    },
+    {
+      "name": "a long name is cut to 100",
+      "text": "---\nname: nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\ndescription: y\n---\n",
+      "skill": {
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "description": "y"
+      }
+    },
+    {
+      "name": "a long description is cut to 1024",
+      "text": "---\nname: x\ndescription: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n---\n",
+      "skill": {
+        "name": "x",
+        "description": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    },
+    {
+      "name": "CR LF line ends",
+      "text": "---\r\nname: x\r\ndescription: y\r\n---\r\nBody",
+      "skill": {
+        "name": "x",
+        "description": "y"
+      }
+    }
+  ]
+}

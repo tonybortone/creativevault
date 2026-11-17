@@ -1,0 +1,47 @@
+{
+  "about": "toolName (packages/core/src/prompt.ts, PromptTool.swift): the name a prompt's tool shows, null for none.",
+  "cases": [
+    {
+      "name": "a tool in the table",
+      "prompt": {
+        "tool": "midjourney"
+      },
+      "toolName": "Midjourney"
+    },
+    {
+      "name": "other with its own name",
+      "prompt": {
+        "tool": "other",
+        "toolName": "Ideogram"
+      },
+      "toolName": "Ideogram"
+    },
+    {
+      "name": "other without a name shows none",
+      "prompt": {
+        "tool": "other"
+      },
+      "toolName": null
+    },
+    {
+      "name": "a tool the table does not know",
+      "prompt": {
+        "tool": "flux"
+      },
+      "toolName": "Flux"
+    },
+    {
+      "name": "a tool the table does not know, with its own name",
+      "prompt": {
+        "tool": "flux",
+        "toolName": "Flux Pro"
+      },
+      "toolName": "Flux Pro"
+    },
+    {
+      "name": "no tool",
+      "prompt": {},
+      "toolName": null
+    }
+  ]
+}

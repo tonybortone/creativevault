@@ -1,0 +1,287 @@
+{
+  "about": "Languages (packages/core/src/code.ts, CodeLanguage.swift). check: hint (languageFromHint), fileName (languageFromFileName), detect (detectLanguage), looksLikeCode. expected null means no language.",
+  "cases": [
+    {
+      "name": "hint language-ts",
+      "check": "hint",
+      "input": "language-ts",
+      "expected": "typescript"
+    },
+    {
+      "name": "hint lang-js",
+      "check": "hint",
+      "input": "lang-js",
+      "expected": "javascript"
+    },
+    {
+      "name": "hint hljs language-python",
+      "check": "hint",
+      "input": "hljs language-python",
+      "expected": "python"
+    },
+    {
+      "name": "hint highlight-source-swift",
+      "check": "hint",
+      "input": "highlight-source-swift",
+      "expected": "swift"
+    },
+    {
+      "name": "hint brush: js",
+      "check": "hint",
+      "input": "brush: js",
+      "expected": "javascript"
+    },
+    {
+      "name": "bare hint tsx",
+      "check": "hint",
+      "input": "tsx",
+      "expected": "tsx"
+    },
+    {
+      "name": "file useDebounce.ts",
+      "check": "fileName",
+      "input": "useDebounce.ts",
+      "expected": "typescript"
+    },
+    {
+      "name": "file App.tsx",
+      "check": "fileName",
+      "input": "App.tsx",
+      "expected": "tsx"
+    },
+    {
+      "name": "file main.rs",
+      "check": "fileName",
+      "input": "main.rs",
+      "expected": "rust"
+    },
+    {
+      "name": "file Card.vue",
+      "check": "fileName",
+      "input": "Card.vue",
+      "expected": "vue"
+    },
+    {
+      "name": "file query.sql",
+      "check": "fileName",
+      "input": "query.sql",
+      "expected": "sql"
+    },
+    {
+      "name": "file Makefile has no extension",
+      "check": "fileName",
+      "input": "Makefile",
+      "expected": null
+    },
+    {
+      "name": "detect a JSON object",
+      "check": "detect",
+      "input": "{\"name\": \"card\", \"size\": 2}",
+      "expected": "json"
+    },
+    {
+      "name": "detect a JSON array",
+      "check": "detect",
+      "input": "[1, 2, 3]",
+      "expected": "json"
+    },
+    {
+      "name": "detect XML",
+      "check": "detect",
+      "input": "<?xml version=\"1.0\"?>\n<plist><dict/></plist>",
+      "expected": "xml"
+    },
+    {
+      "name": "detect HTML",
+      "check": "detect",
+      "input": "<div class=\"card\">\n  <p>Hi</p>\n</div>",
+      "expected": "html"
+    },
+    {
+      "name": "detect a Vue file as HTML",
+      "check": "detect",
+      "input": "<template>\n  <p>{{ msg }}</p>\n</template>\n<script>\nexport default {}\n</script>",
+      "expected": "html"
+    },
+    {
+      "name": "detect CSS",
+      "check": "detect",
+      "input": ".card {\n  color: red;\n  padding: 4px;\n}",
+      "expected": "css"
+    },
+    {
+      "name": "detect SCSS with $name",
+      "check": "detect",
+      "input": "$brand: #f00;\n.card {\n  color: $brand;\n}",
+      "expected": "scss"
+    },
+    {
+      "name": "detect YAML key: value lines",
+      "check": "detect",
+      "input": "name: web\nport: 8080\nhost: localhost",
+      "expected": "yaml"
+    },
+    {
+      "name": "detect YAML - item lines",
+      "check": "detect",
+      "input": "- one\n- two\n- three",
+      "expected": "yaml"
+    },
+    {
+      "name": "detect YAML whose lines end in a colon",
+      "check": "detect",
+      "input": "server:\n  port: 80\n  host: example",
+      "expected": "yaml"
+    },
+    {
+      "name": "detect Python",
+      "check": "detect",
+      "input": "def greet(name):\n    return f\"Hi {name}\"",
+      "expected": "python"
+    },
+    {
+      "name": "detect Swift",
+      "check": "detect",
+      "input": "import SwiftUI\n\nstruct Card: View {\n  var body: some View { Text(\"Hi\") }\n}",
+      "expected": "swift"
+    },
+    {
+      "name": "detect Go",
+      "check": "detect",
+      "input": "package main\n\nfunc main() {\n  x := 1\n  _ = x\n}",
+      "expected": "go"
+    },
+    {
+      "name": "detect Rust",
+      "check": "detect",
+      "input": "fn main() {\n    let mut x = 1;\n    x += 1;\n}",
+      "expected": "rust"
+    },
+    {
+      "name": "detect GLSL",
+      "check": "detect",
+      "input": "void main() {\n  gl_FragColor = vec4(1.0);\n}",
+      "expected": "glsl"
+    },
+    {
+      "name": "detect shell with $ npm",
+      "check": "detect",
+      "input": "$ npm install\n$ npm run build",
+      "expected": "shell"
+    },
+    {
+      "name": "detect TypeScript",
+      "check": "detect",
+      "input": "export function add(a: number, b: number): number {\n  return a + b;\n}",
+      "expected": "typescript"
+    },
+    {
+      "name": "detect TSX",
+      "check": "detect",
+      "input": "export function Card(props: { title: string }) {\n  return <h1>{props.title}</h1>;\n}",
+      "expected": "tsx"
+    },
+    {
+      "name": "detect JavaScript",
+      "check": "detect",
+      "input": "const add = (a, b) => a + b;\nexport default add;",
+      "expected": "javascript"
+    },
+    {
+      "name": "detect JSX",
+      "check": "detect",
+      "input": "const App = () => <div>Hello</div>;",
+      "expected": "jsx"
+    },
+    {
+      "name": "detect SQL",
+      "check": "detect",
+      "input": "SELECT id, name\nFROM users\nWHERE active = 1;",
+      "expected": "sql"
+    },
+    {
+      "name": "detect prose as text",
+      "check": "detect",
+      "input": "This is a sentence about a design. It has no code at all.",
+      "expected": "text"
+    },
+    {
+      "name": "TypeScript looks like code",
+      "check": "looksLikeCode",
+      "input": "export function add(a: number, b: number): number {\n  return a + b;\n}",
+      "expected": true
+    },
+    {
+      "name": "JSON looks like code",
+      "check": "looksLikeCode",
+      "input": "{\"a\": 1}",
+      "expected": true
+    },
+    {
+      "name": "prose does not",
+      "check": "looksLikeCode",
+      "input": "This is a sentence about a design, and it reads like one.\nIt has two lines, and both of them end in a full stop.",
+      "expected": false
+    },
+    {
+      "name": "a bulleted list does not",
+      "check": "looksLikeCode",
+      "input": "- Buy milk\n- Call Sam\n- Book flights",
+      "expected": false
+    },
+    {
+      "name": "a Midjourney prompt does not",
+      "check": "looksLikeCode",
+      "input": "a neon fox portrait, rim light --ar 16:9 --v 7",
+      "expected": false
+    },
+    {
+      "name": "a prompt with a small fenced block does not",
+      "check": "looksLikeCode",
+      "input": "Write a function that adds two numbers together for me please.\nKeep the answer short and clear for a beginner reader.\nUse plain words and explain each step in one sentence.\n```js\nconst add = (a, b) => a + b;\n```",
+      "expected": false
+    },
+    {
+      "name": "detect Swift with async throws",
+      "check": "detect",
+      "input": "func load() async throws -> Data {\n  try await fetch()\n}",
+      "expected": "swift"
+    },
+    {
+      "name": "detect Java's package line as text, not Go",
+      "check": "detect",
+      "input": "package com.example;\n\npublic class Main {\n  public static void main(String[] args) {}\n}",
+      "expected": "text"
+    },
+    {
+      "name": "impl in a comment is not Rust",
+      "check": "detect",
+      "input": "// default impl for the store\nconst store = createStore();",
+      "expected": "javascript"
+    },
+    {
+      "name": "detect an interface that extends",
+      "check": "detect",
+      "input": "interface Props extends Base {\n  onClick(): void;\n}",
+      "expected": "typescript"
+    },
+    {
+      "name": "a name that starts with number is not a type",
+      "check": "detect",
+      "input": "const x = { count: numberOfItems };",
+      "expected": "javascript"
+    },
+    {
+      "name": "language name of a known id",
+      "check": "languageName",
+      "input": "typescript",
+      "expected": "TypeScript"
+    },
+    {
+      "name": "language name of an id the table does not know",
+      "check": "languageName",
+      "input": "zig",
+      "expected": "Plain text"
+    }
+  ]
+}
