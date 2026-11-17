@@ -329,7 +329,7 @@ private struct FoldersSection: View {
     }
 }
 
-/// A folder inside a space: its small glass folder icon, its name and its count, one click target
+/// A folder inside a space: its folder icon in the space colour, its name and its count, one click target
 /// that opens it. Dropping saves or files on it moves them in; a right click shows its menu.
 struct FolderChip: View {
     @Environment(AppModel.self) private var model
@@ -344,7 +344,7 @@ struct FolderChip: View {
             withCVAnimation { model.route = .library(.folder(space: space.folder, name: folder.name)) }
         } label: {
             HStack(spacing: 8) {
-                SpaceFolderIcon(colour: space.colour, size: 20)
+                SpaceFolderIcon(colour: space.colour)
                 Text(folder.displayName)
                     .textStyle(.label)
                     .foregroundStyle(Theme.textPrimary)
