@@ -1,0 +1,23 @@
+{
+  "code": {
+    "fileName": "useDebounce.ts",
+    "language": "typescript",
+    "languageFrom": "file",
+    "lines": 9
+  },
+  "createdAt": "2026-11-15T10:06:00.000Z",
+  "files": {
+    "text": "code/snippet.ts"
+  },
+  "id": "01JF3KA1X7M2P9Q4R8S5T6V3W0",
+  "kind": "code",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "github.com",
+    "pageTitle": "hooks/src/useDebounce.ts at main",
+    "url": "https://github.com/acme/hooks/blob/main/src/useDebounce.ts#L1-L9"
+  },
+  "space": "snippets",
+  "starred": false,
+  "title": "useDebounce"
+}

@@ -114,7 +114,7 @@ public enum TextFiles {
     }
 
     /// File extensions of the image types a result or a board picture can have.
-    public static let pictureExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico"]
+    public static let pictureExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico", "heic", "tif", "tiff"]
 
     /// Whether a relative path names a picture.
     public static func isPicture(_ path: String) -> Bool {

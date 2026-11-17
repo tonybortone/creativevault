@@ -1,0 +1,1 @@
+a {subject} portrait in neon, rim light, lantern glow --ar 16:9 --v 7

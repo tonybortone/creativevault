@@ -127,7 +127,8 @@ public struct NativeHost: Sendable {
         }
         let status = ExtensionStatus(lastSeen: environment.now(), origin: environment.origin, shortcut: shortcut)
         try? JSONFiles.write(status, to: environment.extensionStatusURL)
-        var reply: [String: Any] = ["ok": true, "version": Self.protocolVersion]
+        // The kinds this app writes from a save request. Boards are made in the app.
+        var reply: [String: Any] = ["ok": true, "version": Self.protocolVersion, "kinds": SaveKind.hostWritable.map(\.rawValue)]
         if let left = environment.licence.status.freeSavesLeft { reply["freeSavesLeft"] = left }
         return Self.json(reply)
     }
@@ -212,6 +213,9 @@ public struct NativeHost: Sendable {
         } catch {
             return Self.error(.badRequest, "The save does not match save.schema.json: \(error)")
         }
+        if save.kind == .board {
+            return Self.error(.badRequest, "Boards are made in the CreativeVault app.")
+        }
 
         guard let store = openLibrary() else {
             return Self.error(.libraryMissing, Self.libraryMissingMessage)
@@ -232,6 +236,14 @@ public struct NativeHost: Sendable {
             return Self.error(.tooBig, "A save can carry at most \(limit) \(slot).")
         } catch {
             return Self.error(.badRequest, "A file in the save couldn\u{2019}t be read.")
+        }
+        if save.kind == .prompt || save.kind == .code {
+            guard let text = payload.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return Self.error(.badRequest, "A prompt or code save needs its text.")
+            }
+            if TextFiles.tooLong(TextFiles.normaliseLineEnds(text), for: save.kind) {
+                return Self.error(.tooBig, save.kind == .code ? "The code is over 2 MB." : "The prompt is over 1 MB.")
+            }
         }
         guard payload.byteCount <= maxSaveBytes else {
             return Self.error(.tooBig, Self.tooLargeAdvice(bytes: payload.byteCount))
@@ -315,7 +327,25 @@ public struct NativeHost: Sendable {
         payload.html = try text("html")
         payload.css = try text("css")
         payload.fonts = try fonts(value("fonts"))
+        // The text of a prompt or code save: a string, never a data URL. Its limit depends on
+        // the kind, so `save` checks it.
+        if let raw = value("text") {
+            guard let string = raw as? String else { throw DataURL.DecodeError.notText("text") }
+            payload.text = string
+        }
+        payload.results = try results(value("results"))
         return payload
+    }
+
+    /// Reads `files.results`: a list of at most 12 image data URLs, each up to 20 MB.
+    static func results(_ raw: Any?) throws -> [FileBlob] {
+        guard let raw else { return [] }
+        guard let list = raw as? [Any] else { throw DataURL.DecodeError.notADataURL }
+        guard list.count <= Save.Limits.results else { throw DataURL.DecodeError.tooMany(slot: "results", limit: Save.Limits.results) }
+        return try list.map { entry in
+            guard let string = entry as? String else { throw DataURL.DecodeError.notADataURL }
+            return try DataURL.decode(string, as: .result).blob
+        }
     }
 
     /// Reads `files.fonts`: a list of at most `DataURL.maxFonts` `{ name, data }` objects. Each
@@ -395,13 +425,15 @@ public enum DataURL {
     /// entry of `files.fonts`.
     public enum Slot: String, CaseIterable, Sendable {
         case preview, screenshot, favicon, video, image, font
+        /// One of a prompt's results: an image of the `image` types. Videos come later.
+        case result
 
         public var allowedTypes: Set<String> {
             switch self {
             case .preview, .screenshot: ["image/webp", "image/png", "image/jpeg", "image/jpg"]
             case .favicon: ["image/png", "image/webp", "image/jpeg", "image/jpg", "image/gif", "image/x-icon", "image/vnd.microsoft.icon"]
             case .video: ["video/webm", "video/mp4", "video/quicktime"]
-            case .image: [
+            case .image, .result: [
                 "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/avif",
                 "image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon",
             ]
@@ -415,7 +447,7 @@ public enum DataURL {
             case .screenshot: 40_000_000
             case .favicon: 512 * 1024
             case .video: 50_000_000
-            case .image: 20_000_000
+            case .image, .result: 20_000_000
             case .font: 5_000_000
             }
         }

@@ -125,10 +125,11 @@ public final class DerivedIndexer: @unchecked Sendable {
         return parts.joined(separator: "|")
     }
 
-    /// The files a record is made from.
+    /// The files a record is made from. The text of a prompt or a code save is one, so the
+    /// record is made again when the text changes.
     static func inputFiles(of item: SavedItem) -> [URL] {
         var urls: [URL] = []
-        for url in [item.imageURL, item.fileURL(item.save.files?.preview), item.fileURL(item.save.files?.screenshot), item.htmlURL, item.cssURL] {
+        for url in pictures(of: item) + [item.htmlURL, item.cssURL, item.textURL] {
             if let url, !urls.contains(url) { urls.append(url) }
         }
         return urls
@@ -235,7 +236,7 @@ public final class DerivedIndexer: @unchecked Sendable {
         }
 
         // The picture: the original image when ImageIO can read it, else the capture.
-        let pictures = [item.imageURL, item.fileURL(item.save.files?.preview), item.fileURL(item.save.files?.screenshot)].compactMap { $0 }
+        let pictures = Self.pictures(of: item)
         if let image = pictures.lazy.compactMap({ ImageFeatures.image(at: $0, maxPixel: 512) }).first {
             record.aspect = image.height > 0 ? Double(image.width) / Double(image.height) : nil
             for (hex, coverage) in ImageFeatures.dominantColours(of: image) {
@@ -244,9 +245,12 @@ public final class DerivedIndexer: @unchecked Sendable {
             record.featurePrint = try? ImageFeatures.featurePrint(of: image)
         }
 
-        // Code: fonts and colours from the CSS.
+        // Code: fonts and colours from the CSS, and from a CSS or SCSS snippet, so its colours
+        // find it in search.
+        let text = item.kind == .prompt || item.kind == .code ? store.readSaveText(item) : nil
+        let snippetCSS = item.kind == .code && ["css", "scss"].contains(item.save.code?.language ?? "") ? text : nil
         let html = store.readText(item.htmlURL, limit: 1 << 20)
-        let css = store.readText(item.cssURL, limit: 1 << 20)
+        let css = [store.readText(item.cssURL, limit: 1 << 20), snippetCSS].compactMap { $0 }.joined(separator: "\n").nilIfEmpty
         if html != nil || css != nil {
             let sheet = StyleSheetReader.css(html: html, css: css)
             for (hex, uses) in StyleSheetReader.colours(in: sheet).prefix(12) {
@@ -272,8 +276,11 @@ public final class DerivedIndexer: @unchecked Sendable {
             record.textRead = true
         }
 
-        // Same code, or else the same picture, means an exact copy.
-        if item.htmlURL != nil || item.cssURL != nil {
+        // The same text (line ends and white space around aside), the same code, or else the
+        // same picture, means an exact copy.
+        if item.kind == .prompt || item.kind == .code {
+            record.contentHash = text.map(TextFiles.contentHash)
+        } else if item.htmlURL != nil || item.cssURL != nil {
             record.contentHash = ImageFeatures.sha256(of: [item.htmlURL, item.cssURL].compactMap { $0 })
         } else if let picture = pictures.first {
             record.contentHash = ImageFeatures.sha256(of: [picture])
@@ -281,9 +288,17 @@ public final class DerivedIndexer: @unchecked Sendable {
         return record
     }
 
+    /// The pictures a save is looked at by: the original image, the preview (a prompt's first
+    /// result, a board's cover) and the screenshot. None for a code save, even when
+    /// `files.preview` lingers from a Change to Code.
+    static func pictures(of item: SavedItem) -> [URL] {
+        guard item.kind != .code else { return [] }
+        return [item.imageURL, item.fileURL(item.save.files?.preview), item.fileURL(item.save.files?.screenshot)].compactMap { $0 }
+    }
+
     /// Text in the preview, the screenshot and the image, each picture read once.
     static func readText(of item: SavedItem) -> String {
-        let pictures = [item.imageURL, item.fileURL(item.save.files?.preview), item.fileURL(item.save.files?.screenshot)].compactMap { $0 }
+        let pictures = Self.pictures(of: item)
         // An imported picture is both the preview and the screenshot: same size, read once.
         var lines: [String] = []
         var seen = Set<Int>()
@@ -296,4 +311,8 @@ public final class DerivedIndexer: @unchecked Sendable {
         }
         return String(lines.joined(separator: "\n").prefix(8000))
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
