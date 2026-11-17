@@ -1474,6 +1474,11 @@ final class AppModel {
         info.colour = colour
         do {
             try store.updateSpace(current.folder, info: info)
+            // Shown at once, as rename and star are, so an Undo pressed before the reload lands
+            // compares against the new colour and puts the old one back.
+            if let index = snapshot.spaces.firstIndex(where: { $0.folder == current.folder }) {
+                snapshot.spaces[index].info.colour = colour
+            }
             reload()
             registerUndo("Change Colour") { model in
                 guard let now = model.snapshot.spaces.first(where: { $0.folder == current.folder }) else { return }

@@ -349,13 +349,17 @@ struct FolderChip: View {
                     .textStyle(.label)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
+                    .truncationMode(.tail)
                 Text(folder.saveCount == 0 ? "Empty" : "\(folder.saveCount)")
                     .font(CVFonts.mono(size: 12))
                     .foregroundStyle(Theme.textTertiary)
                     .contentTransition(.numericText(value: Double(folder.saveCount)))
+                    .fixedSize()
             }
             .padding(.leading, 10)
             .padding(.trailing, 12)
+            // A long name ends in "…" at 260 pt; the count always shows.
+            .frame(maxWidth: 260, alignment: .leading)
             .frame(height: 36)
             .background(targeted ? space.colour.tones.tint : hovering ? Theme.surfaceControl : Theme.surfaceCard,
                         in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
