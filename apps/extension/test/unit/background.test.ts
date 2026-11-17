@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createSave, describeHostError, EXTENSION_ID, MAX_REQUEST_BYTES } from '@creativevault/core';
+import { MENU_ID, MENU_TITLE, handleCommand, handleMenuClick, installMenu, type ActionDeps } from '../../src/background/actions';
 import { NativeHost, errorFromChrome, type Send } from '../../src/background/native';
 import { restrictedReason } from '../../src/shared/restricted';
 import { PICKER_COMMAND, formatShortcut, shortcutForApp } from '../../src/shared/shortcut';
@@ -180,7 +181,7 @@ describe('restrictedReason', () => {
 
 describe('manifest', () => {
   it('asks for the smallest set of permissions', () => {
-    expect([...manifest.permissions].sort()).toEqual(['activeTab', 'nativeMessaging', 'scripting', 'storage']);
+    expect([...manifest.permissions].sort()).toEqual(['activeTab', 'contextMenus', 'nativeMessaging', 'scripting', 'storage']);
     expect(manifest.host_permissions).toBeUndefined();
     expect(manifest.content_scripts).toBeUndefined();
     expect(manifest.externally_connectable).toBeUndefined();
@@ -204,5 +205,78 @@ describe('manifest', () => {
     expect(formatShortcut('Alt+Shift+C')).toBe('Alt Shift C');
     expect(formatShortcut('')).toBeNull();
     expect(formatShortcut(undefined)).toBeNull();
+  });
+});
+
+describe('the shortcut and the right click menu', () => {
+  const deps = (restricted = false) => {
+    const runs: [number, unknown][] = [];
+    const popups: number[] = [];
+    const d: ActionDeps = { run: async (tabId, action) => void runs.push([tabId, action]), restricted: async () => restricted, openPopup: async () => void popups.push(1) };
+    return { d, runs, popups };
+  };
+  const tab = { id: 7, url: 'https://example.com/' } as chrome.tabs.Tab;
+
+  it('installs one menu item on selected text', async () => {
+    const calls: unknown[] = [];
+    await installMenu({ removeAll: async () => void calls.push('removeAll'), create: (props: object) => void calls.push(props) } as never);
+    expect(calls).toEqual(['removeAll', { id: MENU_ID, title: 'Save selection to CreativeVault', contexts: ['selection'] }]);
+    expect(MENU_TITLE).toBe('Save selection to CreativeVault');
+  });
+
+  it('the shortcut sends pick with toggle, as before: the page decides on its selection', async () => {
+    const { d, runs } = deps();
+    await handleCommand(PICKER_COMMAND, tab, d);
+    await handleCommand('something-else', tab, d);
+    expect(runs).toEqual([[7, { action: 'pick', mode: 'section', toggle: true }]]);
+  });
+
+  it('the menu sends selection, with Chrome’s text only for a selection in a frame', async () => {
+    const { d, runs } = deps();
+    await handleMenuClick({ menuItemId: MENU_ID, frameId: 0, selectionText: 'top page text', editable: false, pageUrl: '' } as chrome.contextMenus.OnClickData, tab, d);
+    await handleMenuClick({ menuItemId: MENU_ID, frameId: 3, selectionText: 'frame text', editable: false, pageUrl: '' } as chrome.contextMenus.OnClickData, tab, d);
+    await handleMenuClick({ menuItemId: 'other', editable: false, pageUrl: '' } as chrome.contextMenus.OnClickData, tab, d);
+    expect(runs).toEqual([
+      [7, { action: 'selection', via: 'menu' }],
+      [7, { action: 'selection', via: 'menu', frameText: 'frame text' }],
+    ]);
+  });
+
+  it('on a page Chrome keeps to itself, both open the popup and run nothing', async () => {
+    const { d, runs, popups } = deps(true);
+    await handleCommand(PICKER_COMMAND, tab, d);
+    await handleMenuClick({ menuItemId: MENU_ID, editable: false, pageUrl: '' } as chrome.contextMenus.OnClickData, tab, d);
+    expect(runs).toEqual([]);
+    expect(popups).toHaveLength(2);
+  });
+
+  it('describes the shortcut with the selection too', () => {
+    expect(manifest.commands['start-picker'].description).toBe('Pick something on this page, or save the selected text');
+  });
+});
+
+describe('NativeHost and the save kinds', () => {
+  const host = (kinds?: string[]) => {
+    const sent: { type: string }[] = [];
+    const send: Send = async (_host, message) => {
+      sent.push(message as { type: string });
+      if ((message as { type: string }).type === 'ping') return { ok: true, version: '1', ...(kinds ? { kinds } : {}) };
+      return { ok: true, id: 'X', path: 'spaces/inspiration/x' };
+    };
+    return { native: new NativeHost(send), sent };
+  };
+  const promptSave = () => createSave({ kind: 'prompt', title: 'Fox', url: 'https://example.com', space: 'inspiration', now: new Date(0) });
+
+  it('sends nothing for a prompt when the app lists no kinds, and says why', async () => {
+    const { native, sent } = host();
+    expect(await native.save(promptSave(), { text: 'a fox' })).toMatchObject({ ok: false, error: { code: 'kind_unsupported' } });
+    expect(sent.map((m) => m.type)).toEqual(['ping']);
+  });
+
+  it('sends a prompt to an app that lists it, and older kinds to any app', async () => {
+    const listed = host(['section', 'prompt', 'code']);
+    expect(await listed.native.save(promptSave(), { text: 'a fox' })).toMatchObject({ ok: true });
+    const old = host();
+    expect(await old.native.save(save(), {})).toMatchObject({ ok: true });
   });
 });

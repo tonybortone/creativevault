@@ -19,6 +19,7 @@ import {
   parsePingReply,
   parseSaveReply,
   pingRequest,
+  appAcceptsKind,
   requestBytes,
   saveRequest,
   versionMismatch,
@@ -99,11 +100,16 @@ export class NativeHost {
 
   /** Result of the last good ping: 'ok', or the update error when versions differ. */
   private version: 'ok' | ErrorReply | null = null;
+  /** The kinds the app writes, from the last good ping; none means the ten every app writes. */
+  private kinds: string[] | undefined;
 
   /** shortcut: the picker shortcut set in Chrome, for the app to show in setup and Settings. */
   async ping(shortcut?: string | null): Promise<PingReply | ErrorReply> {
     const reply = parsePingReply(await this.request(pingRequest(shortcut), TIMEOUT_MS.ping));
-    if (reply.ok) this.version = versionMismatch(reply.version) ?? 'ok';
+    if (reply.ok) {
+      this.version = versionMismatch(reply.version) ?? 'ok';
+      this.kinds = reply.kinds;
+    }
     return reply;
   }
 
@@ -140,6 +146,10 @@ export class NativeHost {
     }
     const mismatch = await this.versionError();
     if (mismatch) return mismatch;
+    // An app that does not list the kind would write the save and drop its text: send nothing.
+    if (!appAcceptsKind({ kinds: this.kinds }, save.kind)) {
+      return { ok: false, error: { code: 'kind_unsupported', message: `CreativeVault on this Mac does not write ${save.kind} saves.` } };
+    }
     return parseSaveReply(await this.request(request, TIMEOUT_MS.save));
   }
 }

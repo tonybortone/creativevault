@@ -82,7 +82,10 @@ export class Highlight {
     this.target = null;
   }
 
-  show(target: Element, text: string, options: { hint?: boolean } = {}) {
+  /** The hint row, with ⌥ Return saves it as a section on a code block. */
+  private readonly sectionHint = h('div', { class: 'cv-hint-item', 'data-hint': 'section' }, h('span', { class: 'cv-key' }, '⌥ Return'), h('span', { class: 'cv-hint-word' }, 'saves it as a section'));
+
+  show(target: Element, text: string, options: { hint?: boolean; sectionKey?: boolean } = {}) {
     const changed = target !== this.target;
     this.target = target;
     this.label.textContent = text;
@@ -95,6 +98,9 @@ export class Highlight {
     }
     if (options.hint !== false) {
       if (!this.hint.isConnected) this.parent.append(this.hint);
+      if (options.sectionKey) {
+        if (!this.sectionHint.isConnected) this.hint.append(this.sectionHint);
+      } else this.sectionHint.remove();
     } else this.hint.remove();
     // A new target glides from where the box is; the first one appears in place.
     if (changed && !fresh && this.current && !prefersReducedMotion()) {

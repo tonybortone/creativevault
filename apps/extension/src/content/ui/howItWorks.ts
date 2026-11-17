@@ -63,6 +63,12 @@ export function howItWorks(keys: string | null, onTry: () => void, onSkip: () =>
       step(3, 'Use it', 'Open it in CreativeVault, or copy it for your AI.', use),
     ),
     h('div', { class: 'cv-shortcuts' }, ...(keys ? [shortcut(keys, 'start')] : []), shortcut('↑', 'bigger part'), shortcut('↓', 'smaller part'), shortcut('Esc', 'stop')),
+    // The shortcut shown is the one set in Chrome; without one, the right click menu does it.
+    h(
+      'p',
+      { class: 'cv-fineprint', 'data-line': 'selection' },
+      keys ? `Select text, then press ${keys} to save it as a prompt or code.` : 'Select text, then right click it and choose Save selection to CreativeVault to save it as a prompt or code.',
+    ),
     h('div', { class: 'cv-buttons' }, skip, tryIt),
     h('p', { class: 'cv-fineprint' }, 'Works on most websites. Chrome’s own pages and some protected videos can’t be captured.'),
   );

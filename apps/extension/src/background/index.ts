@@ -4,8 +4,9 @@
 import { appLink, domainOf, versionMismatch, type AppTarget } from '@creativevault/core';
 import type { AppOpenReply, PopupAction, PopupState, ToBackground, ToContent } from '../shared/messages';
 import { restrictedReason } from '../shared/restricted';
-import { PICKER_COMMAND, pickerShortcut, shortcutForApp } from '../shared/shortcut';
+import { pickerShortcut, shortcutForApp } from '../shared/shortcut';
 import { getSettings, setSettings } from '../shared/storage';
+import { handleCommand, handleMenuClick, installMenu, type ActionDeps } from './actions';
 import { NativeHost } from './native';
 import { checkSave, senderAllowed } from './senders';
 import { beginStitch, cancelStitch, endStitch, fetchFavicon, fetchImage, fetchOriginal, singleShot, stitchPart, viewShot } from './screenshot';
@@ -22,6 +23,7 @@ async function greetApp() {
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   if (details.reason === 'install') await setSettings({ firstRunDone: false });
+  await installMenu().catch(() => undefined);
   await greetApp();
 });
 
@@ -97,19 +99,25 @@ async function popupState(tabId: number): Promise<PopupState> {
   };
 }
 
-chrome.commands.onCommand.addListener(async (command, tab) => {
-  if (command !== PICKER_COMMAND || !tab?.id) return;
-  if (restrictedReason(tab.url, await chrome.extension.isAllowedFileSchemeAccess())) {
-    // Show why in the popup instead of failing silently.
-    try {
-      await chrome.action.openPopup();
-    } catch {
-      // openPopup needs a focused normal window; nothing else to do.
-    }
-    return;
-  }
-  await run(tab.id, { action: 'pick', mode: 'section', toggle: true });
-});
+const actionDeps: ActionDeps = {
+  run,
+  restricted: async (url) => Boolean(restrictedReason(url, await chrome.extension.isAllowedFileSchemeAccess())),
+  openPopup: () => chrome.action.openPopup(),
+};
+
+chrome.commands.onCommand.addListener((command, tab) => void handleCommand(command, tab, actionDeps));
+chrome.contextMenus.onClicked.addListener((info, tab) => void handleMenuClick(info, tab, actionDeps));
+
+// Playwright can neither press a chrome.commands shortcut nor click Chrome's own menu, so the
+// test build lets the end to end tests call both. The shipped build never has this.
+if (__TEST_HOOKS__) {
+  Object.assign(globalThis, {
+    __cvTest: {
+      handleCommand: (command: string, tab: chrome.tabs.Tab) => handleCommand(command, tab, actionDeps),
+      handleMenuClick: (info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab) => handleMenuClick(info, tab, actionDeps),
+    },
+  });
+}
 
 function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Promise<unknown> | undefined {
   const tab = sender.tab;

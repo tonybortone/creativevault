@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>useDebounce, a React hook</title>
+    <style>
+      body { margin: 40px; max-width: 760px; font: 16px/1.5 system-ui, sans-serif; color: #18181b; background: #fff; }
+      pre { padding: 16px; border-radius: 8px; background: #f4f4f5; overflow: auto; font: 14px/1.5 ui-monospace, monospace; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>useDebounce</h1>
+      <p id="intro">Wait until the user stops typing before you search.</p>
+      <div class="example">
+        <pre id="code"><code class="language-ts">export function useDebounce&lt;T&gt;(value: T, delay = 300): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() =&gt; {
+    const id = setTimeout(() =&gt; setDebounced(value), delay);
+    return () =&gt; clearTimeout(id);
+  }, [value, delay]);
+  return debounced;
+}</code></pre>
+      </div>
+    </main>
+  </body>
+</html>

@@ -5,9 +5,9 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createSave, saveFolderName as coreFolderName, slugify as coreSlugify } from '@creativevault/core';
+import { CODE_LANGUAGES, LEGACY_KINDS, SAVE_KINDS, createSave, saveFolderName as coreFolderName, slugify as coreSlugify, validateSave } from '@creativevault/core';
 import { MessageReader, encodeMessage } from '../mock-host/framing.mjs';
-import { MockLibrary, parseSpaces, saveFolderName, slugify } from '../mock-host/library.mjs';
+import { HOST_KINDS, MockLibrary, SNIPPET_EXT, parseSpaces, saveFolderName, slugify } from '../mock-host/library.mjs';
 import { installHost, isMockManifest, uninstallHost } from '../mock-host/install.mjs';
 
 const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -44,7 +44,7 @@ describe('mock library', () => {
 
   it('starts empty, like the real app before its setup flow', () => {
     const lib = new MockLibrary(temp());
-    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 20 });
+    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 20, kinds: HOST_KINDS });
     expect(call(lib, { type: 'listSpaces' })).toEqual({ ok: true, spaces: [] });
     expect(parseSpaces('')).toEqual([]);
     expect(parseSpaces(' Web:pink , Type ')).toEqual([
@@ -55,7 +55,7 @@ describe('mock library', () => {
 
   it('creates only the spaces it is given, writes saves and counts them', () => {
     const lib = new MockLibrary(temp(), { freeSaves: 2, spaces: parseSpaces('Inspiration,Brand moodboard:pink,Landing pages:green') });
-    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 2 });
+    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 2, kinds: HOST_KINDS });
     const spaces = call(lib, { type: 'listSpaces' });
     expect(spaces.spaces.map((s: { folder: string }) => s.folder)).toEqual(['brand-moodboard', 'inspiration', 'landing-pages']);
 
@@ -126,7 +126,7 @@ describe('mock library', () => {
     const root = join(temp(), 'not-chosen-yet');
     const lib = new MockLibrary(root);
     const save = createSave({ kind: 'link', title: 'A', url: 'https://a.com', space: 'one' });
-    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 20 });
+    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 20, kinds: HOST_KINDS });
     expect(call(lib, { type: 'listSpaces' })).toMatchObject({ ok: false, error: { code: 'library_missing' } });
     expect(call(lib, { type: 'save', save, files: {} })).toMatchObject({ ok: false, error: { code: 'library_missing' } });
     lib.log({ note: 'never creates the library' });
@@ -206,7 +206,7 @@ describe('mock library', () => {
   });
 
   it('leaves out freeSavesLeft once licensed', () => {
-    expect(call(new MockLibrary(temp(), { licensed: true }), { type: 'ping' })).toEqual({ ok: true, version: '1' });
+    expect(call(new MockLibrary(temp(), { licensed: true }), { type: 'ping' })).toEqual({ ok: true, version: '1', kinds: HOST_KINDS });
   });
 });
 
@@ -229,7 +229,7 @@ describe('mock host process', () => {
         child.stdin.end(encodeMessage(message));
       });
 
-    expect(await ask({ type: 'ping' })).toEqual([{ ok: true, version: '1', freeSavesLeft: 20 }]);
+    expect(await ask({ type: 'ping' })).toEqual([{ ok: true, version: '1', freeSavesLeft: 20, kinds: HOST_KINDS }]);
     const [spaces] = (await ask({ type: 'listSpaces' })) as { spaces: unknown[] }[];
     expect(spaces!.spaces).toHaveLength(3);
     expect(existsSync(join(base, 'library', '.mock', 'log.jsonl'))).toBe(true);
@@ -263,5 +263,62 @@ describe('mock host process', () => {
     expect(replies).toHaveLength(1);
     expect(existsSync(join(library, '.mock', 'log.jsonl'))).toBe(true);
     expect(existsSync(decoy)).toBe(false);
+  });
+});
+
+describe('mock host save kinds', () => {
+  const library = (options: object = {}) => {
+    const lib = new MockLibrary(temp(), { spaces: parseSpaces('Inspiration'), ...options });
+    call(lib, { type: 'listSpaces' });
+    return lib;
+  };
+  const prompt = (extra: object = {}) =>
+    createSave({ kind: 'prompt', title: 'Neon fox', url: 'https://www.midjourney.com/jobs/1', space: 'inspiration', prompt: { tool: 'midjourney', format: 'text' }, ...extra });
+  const saved = (lib: MockLibrary, reply: { path: string }) => JSON.parse(readFileSync(join((lib as unknown as { root: string }).root, reply.path, 'save.json'), 'utf8'));
+
+  it('lists every kind but board in its ping, like the Swift host, and nothing as a 1.0 app', () => {
+    expect(HOST_KINDS).toEqual(SAVE_KINDS.filter((k) => k !== 'board'));
+    expect(call(library({ legacy: true }), { type: 'ping' })).not.toHaveProperty('kinds');
+    expect(LEGACY_KINDS.every((k) => HOST_KINDS.includes(k))).toBe(true);
+  });
+
+  it('writes a prompt’s text and results, sets nextResult and shows the first result', () => {
+    const lib = library();
+    const reply = call(lib, { type: 'save', save: prompt(), files: { text: 'a neon fox\r\nrim light', results: [PNG_1PX, PNG_1PX] } });
+    expect(reply).toMatchObject({ ok: true });
+    const dir = join((lib as unknown as { root: string }).root, reply.path);
+    expect(readFileSync(join(dir, 'prompt.txt'), 'utf8')).toBe('a neon fox\nrim light');
+    const save = saved(lib, reply);
+    expect(save.files).toEqual({ text: 'prompt.txt', results: ['results/1.png', 'results/2.png'], preview: 'results/1.png' });
+    expect(save.prompt).toEqual({ tool: 'midjourney', format: 'text', nextResult: 3 });
+    expect(validateSave(save)).toEqual([]);
+  });
+
+  it('writes Markdown prompts to prompt.md and code to code/snippet.<ext>', () => {
+    const lib = library();
+    const md = call(lib, { type: 'save', save: prompt({ title: 'Skill', prompt: { format: 'markdown' } }), files: { text: '# Skill' } });
+    expect(saved(lib, md).files).toEqual({ text: 'prompt.md' });
+    const code = createSave({ kind: 'code', title: 'useDebounce', url: 'https://github.com/a/b', space: 'inspiration', code: { language: 'typescript', lines: 1 } });
+    const reply = call(lib, { type: 'save', save: code, files: { text: 'export const x = 1;' } });
+    expect(saved(lib, reply).files).toEqual({ text: 'code/snippet.ts' });
+  });
+
+  it('names snippets with the extensions of the core language table', () => {
+    expect(SNIPPET_EXT).toEqual(Object.fromEntries(CODE_LANGUAGES.map((l) => [l.id, l.ext])));
+  });
+
+  it('refuses a board, and a prompt or code save without its text', () => {
+    const lib = library();
+    const board = createSave({ kind: 'board', title: 'Mira', url: 'file:board', space: 'inspiration', board: {} });
+    expect(call(lib, { type: 'save', save: board, files: {} })).toMatchObject({ ok: false, error: { code: 'bad_request', message: 'Boards are made in the CreativeVault app.' } });
+    expect(call(lib, { type: 'save', save: prompt(), files: {} })).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    expect(call(lib, { type: 'save', save: prompt(), files: { text: 'x', results: ['data:text/html;base64,PGI+'] } })).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+  });
+
+  it('as a 1.0 app, writes a prompt without its text, as an older app would', () => {
+    const lib = library({ legacy: true });
+    const reply = call(lib, { type: 'save', save: prompt(), files: { text: 'a neon fox' } });
+    expect(reply).toMatchObject({ ok: true });
+    expect(saved(lib, reply)).not.toHaveProperty('files');
   });
 });

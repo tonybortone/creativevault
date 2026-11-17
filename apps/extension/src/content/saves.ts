@@ -3,8 +3,12 @@
 
 import {
   LIBRARY_FILES,
+  codeTitle,
   createSave,
+  extensionFor,
   filesBytes,
+  promptSkill,
+  promptTitle,
   type FontFile,
   type FontEntry,
   type PaletteEntry,
@@ -15,6 +19,7 @@ import {
 } from '@creativevault/core';
 import type { HostSaveReply, ShotReply, ToBackground } from '../shared/messages';
 import type { SectionCapture } from './extract/section';
+import type { SelectionCapture } from './selection';
 
 export interface Built {
   save: Save;
@@ -138,6 +143,63 @@ export function buildLinkSave(space: string, shot: ShotReply | null, kind: 'link
   const files: SaveFilesPayload = {};
   if (shot?.ok) files.preview = shot.preview;
   const save = createSave({ kind, title: title || document.title || location.hostname, ...pageInfo(), space, files: fileList(files) });
+  return { save, files, bytes: sizeOf(files) };
+}
+
+/**
+ * A Prompt save from selected text (save-kinds 3.6): the text in prompt.txt,
+ * or prompt.md when it came from a Markdown file; a skill's front matter
+ * names it, and makes the tool claude when the page names none.
+ */
+export function buildPromptSave(input: { space: string; capture: SelectionCapture; tool: string | null; results: string[]; favicon?: string }): Built {
+  const { capture } = input;
+  const markdown = /\.md$/i.test(capture.fileName ?? '') || /\.md$/i.test(location.pathname);
+  const format = markdown ? 'markdown' : 'text';
+  const skill = markdown ? promptSkill(capture.text) : null;
+  const tool = input.tool ?? (skill ? 'claude' : null);
+  const files: SaveFilesPayload = { text: capture.text };
+  if (input.results.length) files.results = input.results;
+  if (input.favicon) files.favicon = input.favicon;
+  const save = createSave({
+    kind: 'prompt',
+    title: promptTitle(capture.text, format, skill),
+    ...pageInfo(),
+    space: input.space,
+    files: { text: markdown ? LIBRARY_FILES.promptMarkdown : LIBRARY_FILES.promptText },
+    prompt: { tool: tool ?? undefined, format, skill: skill ?? undefined },
+  });
+  return { save, files, bytes: sizeOf(files) };
+}
+
+/** A Code save from a code block or selected code: the text in code/snippet.<ext>, the selected lines in the address. */
+export function buildCodeSave(input: {
+  space: string;
+  text: string;
+  language: { id: string; from: string };
+  fileName: string | null;
+  lineAnchor: string | null;
+  lines: number;
+  partial: boolean;
+  favicon?: string;
+}): Built {
+  const files: SaveFilesPayload = { text: input.text };
+  if (input.favicon) files.favicon = input.favicon;
+  const url = input.lineAnchor ? `${location.href.replace(/#.*$/, '')}${input.lineAnchor}` : location.href;
+  const save = createSave({
+    kind: 'code',
+    title: codeTitle(input.text, input.language.id, input.fileName ?? undefined),
+    url,
+    pageTitle: document.title,
+    space: input.space,
+    files: { text: `${LIBRARY_FILES.snippet}.${extensionFor(input.language.id)}` },
+    code: {
+      language: input.language.id,
+      languageFrom: input.language.from as 'page' | 'file' | 'detected' | 'user',
+      fileName: input.fileName ?? undefined,
+      lines: input.lines,
+      partial: input.partial || undefined,
+    },
+  });
   return { save, files, bytes: sizeOf(files) };
 }
 

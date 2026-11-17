@@ -170,6 +170,8 @@ interface Options {
    * with this on. Overlay scrollbars where the platform has them.
    */
   scrollbars: boolean;
+  /** The mock host answers like a 1.0 app (CV_MOCK_LEGACY=1): no kinds in its ping, text and results ignored. */
+  legacy: boolean;
 }
 
 interface TestFixtures {
@@ -202,6 +204,7 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
   savesMade: [0, { option: true }],
   firstRunDone: [true, { option: true }],
   scrollbars: [false, { option: true }],
+  legacy: [false, { option: true }],
 
   crossServer: [
     async ({}, use) => {
@@ -238,7 +241,7 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
     await use(dir);
   },
 
-  context: async ({ extensionPath, library, withHost, spaces, savesMade, scrollbars, runDir }, use, testInfo) => {
+  context: async ({ extensionPath, library, withHost, spaces, savesMade, scrollbars, legacy, runDir }, use, testInfo) => {
     const profile = join(runDir, 'profile');
     if (withHost) {
       seedSpaces(library, spaces);
@@ -249,7 +252,7 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
       if (savesMade) for (const name of ['licence.json', 'licence-test.json']) writeFileSync(join(support, name), `${JSON.stringify({ savesMade })}\n`);
       const dir = join(profile, 'NativeMessagingHosts');
       if (realHost) installHost({ dir, library, executable: REAL_HOST, env: { CREATIVEVAULT_LIBRARY: library, CREATIVEVAULT_SUPPORT_DIR: support } });
-      else installHost({ dir, library });
+      else installHost({ dir, library, ...(legacy ? { env: { CV_MOCK_LEGACY: '1' } } : {}) });
     }
     const context = await chromium.launchPersistentContext(profile, {
       channel: 'chromium',

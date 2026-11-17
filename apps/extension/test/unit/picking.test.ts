@@ -1,10 +1,21 @@
 // @vitest-environment happy-dom
 // What the picker takes under the pointer, what Motion mode says, and the bar's keys.
 
-import { blockAround, motionHintFrom } from '../../src/content/picking';
+import { blockAround, motionHintFrom, sectionTarget } from '../../src/content/picking';
 import { CaptureBar } from '../../src/content/ui/captureBar';
 
 describe('picking', () => {
+  it('takes a code block whole when the app writes code saves, and the block around it otherwise', () => {
+    document.body.innerHTML = '<div id="editor" class="cm-editor"><div class="cm-content"><div class="cm-line" id="line">let x = 1;</div></div></div><p id="p">Run <code id="inline">npm test</code> first.</p>';
+    const byId = (id: string) => document.getElementById(id)!;
+    const display = (el: Element) => ({ DIV: 'block', P: 'block' })[el.tagName] ?? 'inline';
+    expect(sectionTarget(byId('line'), { codeBlocks: true, display })).toBe(byId('editor'));
+    expect(sectionTarget(byId('line'), { codeBlocks: false, display })).toBe(byId('line'));
+    // Inline code stays text either way.
+    expect(sectionTarget(byId('inline'), { codeBlocks: true, display })).toBe(byId('p'));
+    expect(sectionTarget(byId('inline'), { codeBlocks: false, display })).toBe(byId('p'));
+  });
+
   it('takes the block around text, not a word or a link inside it', () => {
     document.body.innerHTML = '<section id="card"><p id="p">Plan <strong id="b"><a id="a" href="#">and build</a></strong> <img id="img" src="data:,"></p></section>';
     const byId = (id: string) => document.getElementById(id)!;
