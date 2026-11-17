@@ -203,28 +203,25 @@ struct LicenceTests {
         #expect(licence.load().savesMade == 20)
     }
 
-    /// Accepts records whose proof says "signed", like a provider signature would.
-    struct TestVerifier: LicenceVerifier {
-        func isValid(_ record: ActivationRecord) -> Bool { record.proof == Data("signed".utf8) }
-    }
-
-    @Test("only an activation the verifier accepts unlocks saving")
+    @Test("only an activation the Polar verifier accepts unlocks saving")
     func licensed() throws {
         let library = try TempLibrary(copyFixture: false)
-        let licence = library.licence(verifier: TestVerifier())
+        let licence = library.licence(verifier: PolarRecordVerifier(config: .test))
         for _ in 0..<20 { try licence.recordSave() }
+        // A sandbox record never unlocks a production build.
         #expect(throws: LicenceError.invalidKey) {
-            try licence.storeActivation(ActivationRecord(key: "CV-TEST-KEY-0001", proof: Data("forged".utf8), activatedAt: Sample.date))
+            try licence.storeActivation(ActivationRecord.test(environment: .sandbox))
         }
         #expect(licence.status == .trialEnded)
-        try licence.storeActivation(ActivationRecord(key: "CV-TEST-KEY-0001", proof: Data("signed".utf8), activatedAt: Sample.date))
+        try licence.storeActivation(ActivationRecord.test())
         #expect(licence.status == .licensed)
         #expect(licence.status.freeSavesLeft == nil)
         try licence.recordSave()
         #expect(licence.load().activation?.activatedAt == Sample.date)
 
-        // The same record means nothing without the verifier: today no provider verifies anything.
+        // The same record means nothing without the Polar verifier (a build with no Polar settings).
         #expect(library.licence.status == .trialEnded)
+        #expect(library.licence(verifier: PolarRecordVerifier(config: nil)).status == .trialEnded)
     }
 
     @Test("a licence key or a zero count in a plain file neither unlocks nor resets the trial")
@@ -281,8 +278,8 @@ struct LicenceTests {
     @Test("a bad counter never drops a valid licence")
     func badCounterKeepsLicence() throws {
         let library = try TempLibrary(copyFixture: false)
-        let licence = library.licence(verifier: TestVerifier())
-        try licence.storeActivation(ActivationRecord(key: "CV-TEST-KEY-0001", proof: Data("signed".utf8), activatedAt: Sample.date))
+        let licence = library.licence(verifier: PolarRecordVerifier(config: .test))
+        try licence.storeActivation(ActivationRecord.test())
         let url = library.support.appendingPathComponent("licence-test.json")
         var object = try Sample.jsonObject(Data(contentsOf: url))
         object["savesMade"] = "not a number"
@@ -290,17 +287,24 @@ struct LicenceTests {
         #expect(licence.status == .licensed)
     }
 
-    @Test("activation is not available until payments open")
-    func activation() async {
-        await #expect(throws: LicenceError.invalidKey) { try await UnavailableLicenceActivator().activate(key: "short") }
-        await #expect(throws: LicenceError.activationUnavailable) { try await UnavailableLicenceActivator().activate(key: "CV-0000-0000-0000") }
+    @Test("activation is not available until the build has Polar settings")
+    func activation() async throws {
+        let service = UnavailableLicenceService()
+        await #expect(throws: PolarError.unavailable) { try await service.activate(key: "CV-0000-0000-0000", label: "Mac", machine: String(repeating: "a", count: 64), appVersion: "1.0.0") }
+        await #expect(throws: PolarError.unavailable) { try await service.validate(key: "CV-0000-0000-0000", activationID: nil, machine: nil) }
+        await #expect(throws: PolarError.unavailable) { try await service.deactivate(key: "CV-0000-0000-0000", activationID: ActivationRecord.testActivationID) }
+        let library = try TempLibrary(copyFixture: false)
+        let checker = LicenceChecker(store: library.licence, service: service, config: nil, machine: .test, appVersion: "1.0.0")
+        await #expect(throws: LicenceActionError.invalidKey) { try await checker.activate(key: "short") }
+        await #expect(throws: LicenceActionError.polar(.unavailable)) { try await checker.activate(key: "CV-0000-0000-0000") }
+        #expect(library.licence.status == .trial(used: 0, left: 20))
     }
 
     @Test("ping leaves freeSavesLeft out once licensed")
     func pingWhenLicensed() throws {
         let library = try TempLibrary()
-        let licence = library.licence(verifier: TestVerifier())
-        try licence.storeActivation(ActivationRecord(key: "CV-TEST-KEY-0001", proof: Data("signed".utf8), activatedAt: Sample.date))
+        let licence = library.licence(verifier: PolarRecordVerifier(config: .test))
+        try licence.storeActivation(ActivationRecord.test())
         let host = NativeHost(environment: HostEnvironment(libraryURL: { library.root }, licence: licence, extensionStatusURL: library.support.appendingPathComponent("extension.json")))
         let reply = try Sample.jsonObject(host.handle(Sample.request(["type": "ping"])))
         #expect(reply["ok"] as? Bool == true)

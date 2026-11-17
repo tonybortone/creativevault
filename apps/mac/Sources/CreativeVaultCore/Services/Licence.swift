@@ -28,42 +28,146 @@ public enum LicenceStatus: Equatable, Sendable {
     }
 }
 
-/// What the payment provider returned when a key was activated, kept as it came.
-/// A `LicenceVerifier` checks it every time the status is read, so a record typed in by
-/// hand never unlocks anything.
+/// This Mac's activation of a Polar licence key (docs/spec.md, section 7). One licence key works
+/// on up to 3 Macs; each Mac that restores the purchase makes one activation and keeps this record
+/// in its own login Keychain. Polar signs nothing, so offline the app trusts the record, and about
+/// once a day online `LicenceChecker` asks Polar whether the activation still stands.
 public struct ActivationRecord: Codable, Hashable, Sendable {
+    public var provider = "polar"
+    public var environment: PolarConfig.Environment
+    public var organizationID: String
     public var key: String
-    /// The provider's signed response or signature, verbatim.
-    public var proof: Data
+    /// Nil only when the benefit has no activation limit (`LicenceChecker.activate`, step 6).
+    public var activationID: String?
+    public var licenceKeyID: String?
+    /// The Mac's name sent as the activation label.
+    public var label: String
+    /// `MachineIdentity.fingerprint` of the Mac that made this activation.
+    public var machine: String
     public var activatedAt: Date
+    public var lastValidatedAt: Date?
+    /// Any online check, successful or not. Drives `LicenceChecker.nextCheck`.
+    public var lastAttemptAt: Date?
+    public var pendingRejection: Rejection?
 
-    public init(key: String, proof: Data, activatedAt: Date) {
+    /// Definite answers from Polar that the activation is gone, counted before anything is
+    /// turned off: at least 3, spread over 72 hours (7 days for `macsInUse`), with no 200 between.
+    public struct Rejection: Codable, Hashable, Sendable {
+        public enum Reason: String, Codable, Sendable { case notActive, macsInUse }
+        public var reason: Reason
+        /// Definite answers seen in a row, with no 200 between them.
+        public var count: Int
+        public var firstSeenAt: Date
+        public var lastSeenAt: Date
+        public var detail: String?
+
+        public init(reason: Reason, count: Int, firstSeenAt: Date, lastSeenAt: Date, detail: String? = nil) {
+            self.reason = reason
+            self.count = count
+            self.firstSeenAt = firstSeenAt
+            self.lastSeenAt = lastSeenAt
+            self.detail = detail
+        }
+    }
+
+    public init(
+        provider: String = "polar",
+        environment: PolarConfig.Environment,
+        organizationID: String,
+        key: String,
+        activationID: String?,
+        licenceKeyID: String? = nil,
+        label: String,
+        machine: String,
+        activatedAt: Date,
+        lastValidatedAt: Date? = nil,
+        lastAttemptAt: Date? = nil,
+        pendingRejection: Rejection? = nil
+    ) {
+        self.provider = provider
+        self.environment = environment
+        self.organizationID = organizationID
         self.key = key
-        self.proof = proof
+        self.activationID = activationID
+        self.licenceKeyID = licenceKeyID
+        self.label = label
+        self.machine = machine
         self.activatedAt = activatedAt
+        self.lastValidatedAt = lastValidatedAt
+        self.lastAttemptAt = lastAttemptAt
+        self.pendingRejection = pendingRejection
     }
 }
 
-/// The licence record: the save counter and the activation, if any.
+/// Set when an online check turned this Mac's licence off. A new activation clears it.
+public struct TurnedOff: Codable, Hashable, Sendable {
+    public var at: Date
+    public var reason: ActivationRecord.Rejection.Reason
+    /// The key, kept so Restore purchase opens filled in.
+    public var key: String
+    /// True once the one time dialog was shown.
+    public var shown: Bool
+
+    public init(at: Date, reason: ActivationRecord.Rejection.Reason, key: String, shown: Bool = false) {
+        self.at = at
+        self.reason = reason
+        self.key = key
+        self.shown = shown
+    }
+}
+
+/// The licence record: the save counter, the activation if any, and what a check left behind.
 /// Lives in the Keychain (`KeychainLicenceVault`), never in a plain file.
 public struct LicenceState: Codable, Hashable, Sendable {
     public var savesMade: Int
     public var activation: ActivationRecord?
+    /// Set when an online check turned this Mac's licence off. Cleared by a new activation.
+    public var turnedOff: TurnedOff?
+    /// A random UUID, made once and kept, used for the Mac's fingerprint only when the hardware
+    /// UUID cannot be read (`LicenceStore.machineIdentity`).
+    public var installID: String?
     /// True when the record could not be read; never stored.
     public var readFailed = false
 
-    public init(savesMade: Int = 0, activation: ActivationRecord? = nil, readFailed: Bool = false) {
+    public init(savesMade: Int = 0, activation: ActivationRecord? = nil, turnedOff: TurnedOff? = nil, installID: String? = nil, readFailed: Bool = false) {
         self.savesMade = savesMade
         self.activation = activation
+        self.turnedOff = turnedOff
+        self.installID = installID
         self.readFailed = readFailed
     }
 
-    enum CodingKeys: String, CodingKey { case savesMade, activation }
+    enum CodingKeys: String, CodingKey { case savesMade, activation, turnedOff, installID }
 
+    /// Each field on its own, like `tolerant(_:)`: a broken value is nil and never fails the record.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        savesMade = max(0, try c.decode(Int.self, forKey: .savesMade))
-        activation = try c.decodeIfPresent(ActivationRecord.self, forKey: .activation)
+        savesMade = (try? c.decode(Int.self, forKey: .savesMade)).map { max(0, $0) } ?? Licence.freeSaves
+        activation = try? c.decodeIfPresent(ActivationRecord.self, forKey: .activation)
+        turnedOff = try? c.decodeIfPresent(TurnedOff.self, forKey: .turnedOff)
+        installID = (try? c.decodeIfPresent(String.self, forKey: .installID)).flatMap(Self.validInstallID)
+    }
+
+    /// The record from its stored JSON object. A missing or broken counter counts as a used trial,
+    /// never a fresh one. `activation`, `turnedOff` and `installID` are each read on their own: a
+    /// broken value gives nil and never drops the others, so every write keeps what it did not change.
+    public static func tolerant(_ object: [String: Any]) -> LicenceState {
+        LicenceState(
+            savesMade: (object["savesMade"] as? Int).map { max(0, $0) } ?? Licence.freeSaves,
+            activation: decode(object["activation"]),
+            turnedOff: decode(object["turnedOff"]),
+            installID: (object["installID"] as? String).flatMap(validInstallID)
+        )
+    }
+
+    private static func validInstallID(_ text: String) -> String? {
+        UUID(uuidString: text) != nil ? text : nil
+    }
+
+    private static func decode<T: Decodable>(_ value: Any?) -> T? {
+        guard let value, JSONSerialization.isValidJSONObject(value),
+              let json = try? JSONSerialization.data(withJSONObject: value) else { return nil }
+        return try? JSONDecoder().decode(T.self, from: json)
     }
 }
 
@@ -113,7 +217,7 @@ public enum LicenceError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .trialEnded: "You've used your \(Licence.freeSaves) free saves."
-        case .invalidKey: "That key doesn\u{2019}t look right. Copy it again from your receipt email and paste it here."
+        case .invalidKey: "That doesn\u{2019}t look like a licence key. Copy it again from your purchase page, then click Activate."
         case .activationUnavailable: "Unlocking opens with version 1. Until then, everything you saved stays yours to open and copy."
         case .lockUnavailable: "Couldn\u{2019}t check your licence just now. Quit and reopen CreativeVault, then try again."
         case .storeUnavailable: "Couldn\u{2019}t check your licence just now. Click Try again."
@@ -123,17 +227,40 @@ public enum LicenceError: Error, Equatable, LocalizedError {
 
 // MARK: Verifying
 
-/// Decides whether an activation record is genuine, for example by checking the payment
-/// provider's signature. The only way to `.licensed`.
+/// Decides whether an activation record may unlock this build. The only way to `.licensed`,
+/// besides the owner build.
 public protocol LicenceVerifier: Sendable {
     func isValid(_ record: ActivationRecord) -> Bool
 }
 
-/// The payment provider is not chosen yet (docs/decisions.md), so nothing verifies and
-/// nothing unlocks. Replace with the provider's verifier when payments open.
+/// Refuses every record, so a store made with it never unlocks (tests, and stores that only count).
 public struct NoPaymentProviderVerifier: LicenceVerifier {
     public init() {}
     public func isValid(_ record: ActivationRecord) -> Bool { false }
+}
+
+/// Accepts a Polar record made for this build's environment. With no `PolarConfig` (a build
+/// without Polar settings) it refuses everything, so nothing unlocks.
+///
+/// The organization id is deliberately not compared: a build packaged with another one (a
+/// mistake) must neither lock buyers out offline nor check them against the wrong organization
+/// (`LicenceChecker` skips such records), and forging a record is equally easy either way. The
+/// Mac fingerprint is not compared either: a record copied from another Mac (Migration Assistant
+/// copies the login Keychain) stays licensed offline and is moved to this Mac at the next check.
+public struct PolarRecordVerifier: LicenceVerifier {
+    public let config: PolarConfig?
+
+    public init(config: PolarConfig?) {
+        self.config = config
+    }
+
+    public func isValid(_ r: ActivationRecord) -> Bool {
+        guard let config else { return false }
+        return r.provider == "polar"
+            && r.environment == config.environment // a sandbox record never unlocks a production build
+            && !r.key.isEmpty
+            && (r.activationID.map { UUID(uuidString: $0) != nil } ?? true)
+    }
 }
 
 // MARK: Storage
@@ -250,23 +377,35 @@ public struct LicenceStore: Sendable {
     public let lockURL: URL
     /// The `licence.json` of earlier builds. Its count is carried over once, never its key.
     public let legacyURL: URL?
+    /// True for the owner build on the owner's Mac: always licensed. Passed in, so tests never
+    /// depend on how they were compiled.
+    public let ownerBuild: Bool
 
-    public init(vault: any LicenceVault, verifier: any LicenceVerifier = NoPaymentProviderVerifier(), lockURL: URL, legacyURL: URL? = nil) {
+    public init(
+        vault: any LicenceVault,
+        verifier: any LicenceVerifier = NoPaymentProviderVerifier(),
+        lockURL: URL,
+        legacyURL: URL? = nil,
+        ownerBuild: Bool = BuildInfo.isOwnerBuild
+    ) {
         self.vault = vault
         self.verifier = verifier
         self.lockURL = lockURL
         self.legacyURL = legacyURL
+        self.ownerBuild = ownerBuild
     }
 
-    /// The real store: the Keychain. Only debug builds started with `CREATIVEVAULT_SUPPORT_DIR`
-    /// use a file in that folder instead; release builds ignore the variable (`DevEnvironment`).
+    /// The real store: the Keychain, with the Polar verifier of this build's settings (none: nothing
+    /// unlocks). Only debug builds started with `CREATIVEVAULT_SUPPORT_DIR` use a file in that folder
+    /// instead; release builds ignore the variable (`DevEnvironment`).
     public static func live() -> LicenceStore {
         let support = AppPaths.supportDirectory
         let lock = support.appendingPathComponent("licence.lock")
+        let verifier = PolarRecordVerifier(config: PolarConfig.current)
         if DevEnvironment.value("CREATIVEVAULT_SUPPORT_DIR") != nil {
-            return LicenceStore(vault: FileLicenceVault(url: support.appendingPathComponent("licence-test.json")), lockURL: lock)
+            return LicenceStore(vault: FileLicenceVault(url: support.appendingPathComponent("licence-test.json")), verifier: verifier, lockURL: lock)
         }
-        return LicenceStore(vault: KeychainLicenceVault(account: "licence"), lockURL: lock, legacyURL: AppPaths.licence(in: support))
+        return LicenceStore(vault: KeychainLicenceVault(account: "licence"), verifier: verifier, lockURL: lock, legacyURL: AppPaths.licence(in: support))
     }
 
     /// The record for display. One that cannot be read, even after a retry, is marked
@@ -279,7 +418,7 @@ public struct LicenceStore: Sendable {
     public var status: LicenceStatus { status(of: load()) }
 
     public func status(of state: LicenceState) -> LicenceStatus {
-        if BuildInfo.isOwnerBuild { return .licensed }
+        if ownerBuild { return .licensed }
         if state.readFailed { return .unreadable }
         if let activation = state.activation, verifier.isValid(activation) { return .licensed }
         if state.savesMade >= Licence.freeSaves { return .trialEnded }
@@ -326,21 +465,67 @@ public struct LicenceStore: Sendable {
         }
     }
 
-    /// Stores an activation the verifier accepts. Anything else is refused.
+    /// Stores an activation the verifier accepts, and clears `turnedOff`. Anything else is refused.
     public func storeActivation(_ record: ActivationRecord) throws {
         guard verifier.isValid(record) else { throw LicenceError.invalidKey }
-        try withLock {
-            var state = try loadForWrite()
+        try mutate { state in
             state.activation = record
-            try persist(state)
+            state.turnedOff = nil
         }
+    }
+
+    /// Changes the record under the lock: read, change, write. Nothing is written when `body`
+    /// changes nothing or throws.
+    @discardableResult
+    public func mutate(_ body: (inout LicenceState) throws -> Void) throws -> LicenceState {
+        try withLock {
+            let before = try loadForWrite()
+            var state = before
+            try body(&state)
+            if state != before { try persist(state) }
+            return state
+        }
+    }
+
+    /// Removes the activation and its key. `turnedOff` is what an online check left (the key kept,
+    /// so Restore purchase opens filled in), or nil when the person deactivated this Mac.
+    public func removeActivation(turnedOff: TurnedOff?) throws {
+        try mutate { state in
+            state.activation = nil
+            state.turnedOff = turnedOff
+        }
+    }
+
+    /// This Mac's identity for Polar. `CREATIVEVAULT_MACHINE_FINGERPRINT` (64 hex, debug builds
+    /// started with `CREATIVEVAULT_SUPPORT_DIR` only) comes first, then the hardware UUID, then the
+    /// record's `installID`. When the hardware UUID cannot be read and there is no `installID` yet,
+    /// one is made and stored under the lock, so every later call gives the same fingerprint. The
+    /// name is `CREATIVEVAULT_MACHINE_NAME` (same condition), else the Mac's name, else "Mac".
+    public func machineIdentity(
+        platformUUID: () -> String? = OwnerBinding.platformUUID,
+        environment: (String) -> String? = DevEnvironment.value,
+        computerName: () -> String? = MachineIdentity.computerName
+    ) throws -> MachineIdentity {
+        let development = environment("CREATIVEVAULT_SUPPORT_DIR") != nil
+        let name = MachineIdentity.displayName((development ? environment("CREATIVEVAULT_MACHINE_NAME") : nil) ?? computerName())
+        if development, let override = environment("CREATIVEVAULT_MACHINE_FINGERPRINT"), MachineIdentity.isFingerprint(override) {
+            return MachineIdentity(fingerprint: override.lowercased(), name: name, source: .override)
+        }
+        if let uuid = platformUUID()?.trimmingCharacters(in: .whitespacesAndNewlines), !uuid.isEmpty {
+            return MachineIdentity(fingerprint: MachineIdentity.fingerprint(uuid: uuid), name: name, source: .hardware)
+        }
+        let installID = try mutate { state in
+            if state.installID == nil { state.installID = UUID().uuidString }
+        }.installID ?? UUID().uuidString
+        return MachineIdentity(fingerprint: MachineIdentity.fingerprint(installID: installID), name: name, source: .installID)
     }
 
     // MARK: Private
 
     /// Reads the record, retrying once after a short pause when the store fails (a Keychain
-    /// prompt or a locked keychain). The counter and the activation are read separately, so a
-    /// bad counter never drops a valid licence. Data that is not a record at all throws.
+    /// prompt or a locked keychain). Each field is read on its own (`LicenceState.tolerant`), so
+    /// a bad counter never drops a valid licence and every write keeps what it did not change.
+    /// Data that is not a record at all throws.
     private func loadForWrite() throws -> LicenceState {
         var state: LicenceState
         let data: Data?
@@ -354,13 +539,7 @@ public struct LicenceStore: Sendable {
             guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 throw LicenceError.storeUnavailable(errSecDecode)
             }
-            // A missing or broken counter counts as a used trial, never a fresh one.
-            let saves = (object["savesMade"] as? Int).map { max(0, $0) } ?? Licence.freeSaves
-            let activation = (object["activation"]).flatMap { value -> ActivationRecord? in
-                guard JSONSerialization.isValidJSONObject(value), let json = try? JSONSerialization.data(withJSONObject: value) else { return nil }
-                return try? JSONDecoder().decode(ActivationRecord.self, from: json)
-            }
-            state = LicenceState(savesMade: saves, activation: activation)
+            state = LicenceState.tolerant(object)
         } else {
             state = LicenceState()
         }
@@ -388,21 +567,5 @@ public struct LicenceStore: Sendable {
         flock(fd, LOCK_EX)
         defer { flock(fd, LOCK_UN) }
         return try body()
-    }
-}
-
-/// Checks a licence key once online and returns the provider's record, then the app works
-/// offline (docs/spec.md, section 7). The payment provider is not chosen yet.
-public protocol LicenceActivator: Sendable {
-    func activate(key: String) async throws -> ActivationRecord
-}
-
-public struct UnavailableLicenceActivator: LicenceActivator {
-    public init() {}
-
-    public func activate(key: String) async throws -> ActivationRecord {
-        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= 8 else { throw LicenceError.invalidKey }
-        throw LicenceError.activationUnavailable
     }
 }

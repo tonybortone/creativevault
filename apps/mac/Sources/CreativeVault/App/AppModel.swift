@@ -1,5 +1,6 @@
 import AppKit
 import CreativeVaultCore
+import Network
 import Observation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -55,7 +56,10 @@ enum LibraryState: Equatable {
 enum Dialog: Identifiable {
     case deleteAll
     case trialEnded
-    case licenceKey
+    /// Restore purchase. `afterUnlock` adds the line about finding the key after paying.
+    case restorePurchase(afterUnlock: Bool)
+    case deactivateMac
+    case licenceTurnedOff
     case newSpace
     case renameSpace(Space)
     case addPost
@@ -68,7 +72,9 @@ enum Dialog: Identifiable {
         switch self {
         case .deleteAll: "delete-all"
         case .trialEnded: "trial-ended"
-        case .licenceKey: "licence-key"
+        case .restorePurchase: "licence-key"
+        case .deactivateMac: "deactivate-mac"
+        case .licenceTurnedOff: "licence-turned-off"
         case .newSpace: "new-space"
         case .renameSpace(let space): "rename-\(space.folder)"
         case .addPost: "add-post"
@@ -193,6 +199,23 @@ final class AppModel {
     @ObservationIgnored private var arrivedWhileAway: Set<String> = []
     @ObservationIgnored private var activeObserver: NSObjectProtocol?
 
+    // Licence checks with Polar (docs/spec.md, section 7)
+    /// This Mac as Polar sees it: its fingerprint and the name shown on the purchase page.
+    @ObservationIgnored private(set) var machine: MachineIdentity?
+    /// The Mac's name on Settings › Licence, the same string Polar shows.
+    private(set) var machineName: String = MachineIdentity.displayName(MachineIdentity.computerName())
+    /// Nil for the owner build, which never calls Polar.
+    @ObservationIgnored private var licenceChecker: LicenceChecker?
+    @ObservationIgnored private var licenceGate = LicenceCheckGate()
+    @ObservationIgnored private var licenceCheckRunning = false
+    @ObservationIgnored private var networkUp = false
+    /// The launch delay is over but the Mac was offline: the launch check runs when the network is back.
+    @ObservationIgnored private var launchCheckWaiting = false
+    @ObservationIgnored private let pathMonitor = NWPathMonitor()
+    @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored private var launchCheckTask: Task<Void, Never>?
+    @ObservationIgnored private var wakeCheckTask: Task<Void, Never>?
+
     /// The space or folder being renamed in place in the sidebar.
     var sidebarRename: SidebarRename?
 
@@ -230,6 +253,9 @@ final class AppModel {
 
     // Overlays
     var dialog: Dialog?
+    /// Restore purchase or Deactivate is waiting for Polar: its Cancel and Esc wait too, and the
+    /// answer closes only that dialog, never one opened meanwhile.
+    var dialogBusy = false
     var isSearchOpen = false
     var toasts: [Toast] = []
     var dropTarget: String?
@@ -279,6 +305,7 @@ final class AppModel {
         activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.appBecameActive() }
         }
+        startLicenceChecks()
     }
 
     // MARK: Chrome extension in the app
@@ -821,8 +848,11 @@ final class AppModel {
         }
     }
 
-    /// Back from another app: the saves that arrived meanwhile get their ring now.
+    /// Back from another app: the saves that arrived meanwhile get their ring now. The licence is
+    /// checked when due (never before the launch check), and a licence turned off is said once.
     func appBecameActive() {
+        runLicenceCheck(.becameActive)
+        showLicenceTurnedOffIfNeeded()
         guard !arrivedWhileAway.isEmpty else { return }
         let ids = arrivedWhileAway.filter { snapshot.item(id: $0) != nil }
         arrivedWhileAway = []
@@ -1582,6 +1612,14 @@ final class AppModel {
             }
         case .settings:
             withCVAnimation { route = .settings(.general) }
+        case .licence:
+            // From a checkout success page: Settings › Licence with Restore purchase. A build with
+            // no Polar settings has nothing to restore yet, so it shows the Licence page alone.
+            withCVAnimation { route = .settings(.licence) }
+            refreshLicence()
+            if purchasePageURL != nil, !licenceStore.ownerBuild, licenceStatus != .licensed, !dialogBusy {
+                dialog = .restorePurchase(afterUnlock: true)
+            }
         case .save(let id):
             if case .library = route {} else { route = .library(.all) }
             if snapshot.item(id: id) != nil {
@@ -1619,14 +1657,156 @@ final class AppModel {
         }
     }
 
-    func activateLicence(key: String) async -> String? {
+    enum LicenceActivationResult: Equatable {
+        case unlocked
+        case macsInUse
+        case failed(String)
+    }
+
+    /// Restore purchase: activates this Mac with `key`.
+    func activateLicence(key: String) async -> LicenceActivationResult {
+        guard let checker = licenceChecker else {
+            return .failed(LicenceDisplay.activationMessage(machine == nil ? .storeUnavailable : .polar(.unavailable)))
+        }
         do {
-            let record = try await UnavailableLicenceActivator().activate(key: key)
-            try licenceStore.storeActivation(record)
+            _ = try await checker.activate(key: key)
+            refreshLicence()
+            return .unlocked
+        } catch .polar(.activationLimitReached) {
+            return .macsInUse
+        } catch {
+            refreshLicence()
+            return .failed(LicenceDisplay.activationMessage(error))
+        }
+    }
+
+    /// Deactivate this Mac. Nil when it worked, else the inline error.
+    func deactivateThisMac() async -> String? {
+        guard let checker = licenceChecker else { return LicenceDisplay.deactivationMessage(.notThisMac) }
+        do {
+            try await checker.deactivateThisMac()
             refreshLicence()
             return nil
         } catch {
-            return error.localizedDescription
+            return LicenceDisplay.deactivationMessage(error)
+        }
+    }
+
+    /// True when Settings › Licence offers Deactivate this Mac.
+    var canDeactivateThisMac: Bool { licenceChecker?.canDeactivateThisMac(licence) ?? false }
+
+    /// The record came from another Mac and joins the licence at the next check (states 4 and 5).
+    var licenceMovedHere: Bool { licenceChecker?.isMovedHere(licence) ?? false }
+
+    /// The buyer's purchase page at Polar, when this build has Polar settings.
+    var purchasePageURL: URL? { PolarConfig.current?.portalURL }
+
+    func openPurchasePage() {
+        guard let url = purchasePageURL, !NSWorkspace.shared.open(url) else { return }
+        showError("Couldn\u{2019}t open your purchase page. Check that a browser is set as default, then try again.")
+    }
+
+    /// Unlock for 49 €: the checkout in the browser, when this build has one, and Restore purchase
+    /// to paste the key into after paying.
+    func unlock() {
+        if let checkout = PolarConfig.current?.checkoutURL, NSWorkspace.shared.open(checkout) {
+            dialog = .restorePurchase(afterUnlock: true)
+        } else {
+            dialog = .restorePurchase(afterUnlock: false)
+        }
+    }
+
+    func restorePurchase() {
+        dialog = .restorePurchase(afterUnlock: false)
+    }
+
+    /// Settings › Licence › This Mac, Deactivate this Mac.
+    func askToDeactivate() {
+        dialog = .deactivateMac
+    }
+
+    /// The one time dialog after an online check turned this Mac's licence off, shown the next time
+    /// the app is in front with no other dialog open.
+    private func showLicenceTurnedOffIfNeeded() {
+        refreshLicence()
+        guard NSApp.isActive, dialog == nil, let off = licence.turnedOff, !off.shown, licenceStatus != .licensed else { return }
+        _ = try? licenceStore.mutate { $0.turnedOff?.shown = true }
+        refreshLicence()
+        dialog = .licenceTurnedOff
+    }
+
+    /// Builds the checker (never for the owner build) and starts the checks: once 5 to 60 seconds
+    /// after launch, when the app becomes active, and 10 to 30 seconds after the Mac wakes. Each
+    /// checks only when due, never while the Mac is offline, and never in a burst.
+    private func startLicenceChecks() {
+        guard !licenceStore.ownerBuild else { return }
+        do {
+            let identity = try licenceStore.machineIdentity()
+            machine = identity
+            machineName = identity.name
+        } catch {
+            return // The record cannot be read now: no checker, and Restore purchase says so.
+        }
+        guard let machine else { return }
+        let config = PolarConfig.current
+        let service: any LicenceService = config.map { PolarClient(config: $0, session: PolarClient.makeSession()) } ?? UnavailableLicenceService()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        licenceChecker = LicenceChecker(store: licenceStore, service: service, config: config, machine: machine, appVersion: version)
+        guard config != nil else { return }
+
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let up = path.status == .satisfied
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.networkUp = up
+                if up, self.launchCheckWaiting { self.runLicenceCheck(.launch) }
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "com.designcheer.creativevault.network", qos: .utility))
+        launchCheckTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Double.random(in: 5...60)))
+            guard !Task.isCancelled else { return }
+            self?.runLicenceCheck(.launch)
+        }
+        // NSWorkspace posts wake on its own centre, never NotificationCenter.default.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.wakeCheckTask?.cancel()
+                self.wakeCheckTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(Double.random(in: 10...30)))
+                    guard !Task.isCancelled else { return }
+                    self?.runLicenceCheck(.wake)
+                }
+            }
+        }
+    }
+
+    /// One check when the gate lets `trigger` through and Polar is due. Offline, nothing is
+    /// touched: not the record, not the gate. A launch check that finds the Mac offline waits for
+    /// the network, since the gate lets no other check through before it.
+    private func runLicenceCheck(_ trigger: LicenceCheckTrigger) {
+        guard let checker = licenceChecker, checker.config != nil else { return }
+        guard networkUp, !licenceCheckRunning else {
+            if trigger == .launch { launchCheckWaiting = true }
+            return
+        }
+        if trigger == .launch { launchCheckWaiting = false }
+        guard licenceGate.allows(trigger, now: LicenceClock.live()) else { return }
+        licenceCheckRunning = true
+        Task { @MainActor [weak self] in
+            let outcome = await checker.checkIfDue()
+            guard let self else { return }
+            self.licenceCheckRunning = false
+            self.refreshLicence()
+            switch outcome {
+            case .movedHere:
+                self.show(Toast(style: .success, message: "CreativeVault is set up on this Mac too."))
+            case .turnedOff:
+                self.showLicenceTurnedOffIfNeeded()
+            default:
+                break
+            }
         }
     }
 
