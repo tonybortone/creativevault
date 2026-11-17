@@ -13,6 +13,11 @@
 // - The decoded files may be 50 MB in all.
 // - Folder names: date, slug, then the whole id in upper case.
 // - A save that breaks the schema, or a string with half an emoji, is bad_request.
+// - The ping lists the kinds it writes (never board). A prompt or code save
+//   writes its text to prompt.txt, prompt.md or code/snippet.<ext> and its
+//   results to results/<n>.<ext>; board, or a prompt or code without text, is
+//   bad_request. With legacy (CV_MOCK_LEGACY=1) it answers like a 1.0 app: no
+//   kinds in the ping, and text and results are ignored.
 //
 // Folder rules mirror packages/core/src/folders.ts (a unit test checks they
 // give the same names), because this file runs in plain Node without a build.
@@ -43,6 +48,19 @@ export const MAX_SAVE_BYTES = 50_000_000;
 export const MAX_IMAGE_BYTES = 20_000_000;
 export const MAX_FONT_BYTES = 5_000_000;
 export const MAX_FONTS = 10;
+/** The kinds this app writes from a save request: every kind but board. */
+export const HOST_KINDS = ['section', 'image', 'icon', 'font', 'colours', 'link', 'page', 'motion', 'post', 'video', 'prompt', 'code'];
+const PROMPT_TEXT_MAX = 1_000_000;
+const CODE_TEXT_MAX = 2_000_000;
+const MAX_RESULTS = 12;
+/** code/snippet.<ext> by language id, the ext column of CODE_LANGUAGES in packages/core/src/code.ts (a unit test checks they agree). */
+export const SNIPPET_EXT = {
+  html: 'html', xml: 'xml', css: 'css', scss: 'scss', javascript: 'js', jsx: 'jsx', typescript: 'ts', tsx: 'tsx', json: 'json',
+  swift: 'swift', python: 'py', ruby: 'rb', go: 'go', rust: 'rs', java: 'java', kotlin: 'kt', c: 'c', cpp: 'cpp', csharp: 'cs',
+  php: 'php', shell: 'sh', sql: 'sql', yaml: 'yaml', markdown: 'md', graphql: 'graphql', glsl: 'glsl', vue: 'vue', svelte: 'svelte',
+  dart: 'dart', text: 'txt',
+};
+
 const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/svg+xml': 'svg', 'image/x-icon': 'ico', 'image/vnd.microsoft.icon': 'ico' };
 const FONT_TYPE = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
 
@@ -151,6 +169,8 @@ export class MockLibrary {
    *   supportDir: where the save counter lives, like Application Support. Defaults to <root>/.mock.
    */
   constructor(root, options = {}) {
+    /** Answers like a 1.0 app: no kinds in the ping, text and results ignored. */
+    this.legacy = options.legacy === true;
     this.root = root;
     this.freeSaves = options.freeSaves ?? FREE_SAVES;
     this.licensed = options.licensed ?? false;
@@ -305,7 +325,8 @@ export class MockLibrary {
         if (forced === 'disconnected') return null;
         this.recordPing(request);
         // Answers even before a library is chosen.
-        return this.licensed ? { ok: true, version: '1' } : { ok: true, version: '1', freeSavesLeft: this.freeSavesLeft() };
+        const reply = this.licensed ? { ok: true, version: '1' } : { ok: true, version: '1', freeSavesLeft: this.freeSavesLeft() };
+        return this.legacy ? reply : { ...reply, kinds: HOST_KINDS };
       }
       case 'listSpaces':
         if (forced === 'disconnected') return null;
@@ -332,6 +353,28 @@ export class MockLibrary {
     const { save, files = {} } = request;
     const invalid = validate(save);
     if (invalid) return invalid;
+    if (save.kind === 'board') return error('bad_request', 'Boards are made in the CreativeVault app.');
+    const textKind = !this.legacy && (save.kind === 'prompt' || save.kind === 'code');
+    // CR LF and CR become LF, as the Swift host writes text.
+    const text = textKind && typeof files.text === 'string' ? files.text.replace(/\r\n?/g, '\n') : '';
+    if (textKind && !text) return error('bad_request', 'A prompt or code save needs its text.');
+    if (text && Buffer.byteLength(text) > (save.kind === 'prompt' ? PROMPT_TEXT_MAX : CODE_TEXT_MAX)) {
+      return error('too_big', save.kind === 'prompt' ? 'The prompt is over 1 MB.' : 'The code is over 2 MB.');
+    }
+    // A prompt's results: image data URLs, in order, 12 of 20 MB at most.
+    const results = [];
+    if (textKind && save.kind === 'prompt' && files.results !== undefined) {
+      if (!Array.isArray(files.results)) return error('bad_request', 'files.results is not a list.');
+      if (files.results.length > MAX_RESULTS) return error('too_big', 'More than 12 results.');
+      for (const r of files.results) {
+        const type = typeof r === 'string' ? r.slice(5).split(/[;,]/)[0] : null;
+        if (!IMAGE_EXT[type]) return error('bad_request', 'A result is not a data URL of a web image type.');
+        const bytes = decodeDataUrl(r, 'image/');
+        if (!bytes || bytes.length > MAX_IMAGE_BYTES) return error('too_big', 'A result is over 20 MB.');
+        if (!imageBytesMatch(type, bytes)) return error('bad_request', 'A result does not match its type.');
+        results.push({ ext: IMAGE_EXT[type], bytes });
+      }
+    }
     if (!this.exists()) return error('library_missing', 'No library yet. Open CreativeVault to choose where it lives.');
     this.ensure();
     if (!safeComponent(save.space) || !existsSync(join(this.spacesDir, save.space))) {
@@ -374,7 +417,15 @@ export class MockLibrary {
     const html = typeof files.html === 'string' ? files.html : '';
     const css = typeof files.css === 'string' ? files.css : '';
     const bytes =
-      (screenshot?.length ?? 0) + (preview?.length ?? 0) + (favicon?.length ?? 0) + (image?.length ?? 0) + fonts.reduce((sum, f) => sum + f.bytes.length, 0) + Buffer.byteLength(html) + Buffer.byteLength(css);
+      (screenshot?.length ?? 0) +
+      (preview?.length ?? 0) +
+      (favicon?.length ?? 0) +
+      (image?.length ?? 0) +
+      fonts.reduce((sum, f) => sum + f.bytes.length, 0) +
+      results.reduce((sum, r) => sum + r.bytes.length, 0) +
+      Buffer.byteLength(html) +
+      Buffer.byteLength(css) +
+      Buffer.byteLength(text);
     if (bytes > MAX_SAVE_BYTES) {
       return error('too_big', `This save is ${Math.round(bytes / 1_000_000)} MB. The limit is ${MAX_SAVE_BYTES / 1_000_000} MB.`);
     }
@@ -417,6 +468,22 @@ export class MockLibrary {
       }
       // save.json lists only the files that were really written.
       const out = { ...save };
+      if (text) {
+        const name = save.kind === 'prompt' ? (save.prompt?.format === 'markdown' ? 'prompt.md' : 'prompt.txt') : `code/snippet.${SNIPPET_EXT[save.code?.language] ?? 'txt'}`;
+        if (name.startsWith('code/')) mkdirSync(join(tmp, 'code'), { recursive: true });
+        writeFileSync(join(tmp, name), text);
+        written.text = name;
+      }
+      if (results.length) {
+        mkdirSync(join(tmp, 'results'), { recursive: true });
+        written.results = results.map((r, i) => {
+          writeFileSync(join(tmp, 'results', `${i + 1}.${r.ext}`), r.bytes);
+          return `results/${i + 1}.${r.ext}`;
+        });
+        // The card shows the first result, without a copy.
+        written.preview ??= written.results[0];
+        out.prompt = { ...save.prompt, nextResult: results.length + 1 };
+      }
       // Like the Swift host: favicon.<ext> next to save.json, its name in source.favicon.
       if (favicon) {
         writeFileSync(join(tmp, `favicon.${faviconExt}`), favicon);

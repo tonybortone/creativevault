@@ -8,6 +8,8 @@ export type PickMode = 'section' | 'motion' | 'image' | 'icon';
 export type PopupAction =
   /** toggle: from the shortcut, which ends picking when it is on, like other Mac tools. */
   | { action: 'pick'; mode: PickMode; toggle?: boolean }
+  /** Save the selected text as a prompt or code. frameText: Chrome's selectionText, for a selection in a frame. */
+  | { action: 'selection'; via: 'shortcut' | 'menu'; frameText?: string }
   | { action: 'found'; focus: 'fonts' | 'colours' }
   | { action: 'page' }
   | { action: 'link' }

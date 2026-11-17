@@ -25,6 +25,7 @@ if (!root) {
 const library = new MockLibrary(root, {
   freeSaves: Number(process.env.CV_MOCK_FREE_SAVES) || undefined,
   licensed: process.env.CV_MOCK_LICENSED === '1',
+  legacy: process.env.CV_MOCK_LEGACY === '1',
   supportDir: process.env.CV_MOCK_SUPPORT_DIR || undefined,
   spaces: parseSpaces(process.env.CV_MOCK_SPACES),
 });
