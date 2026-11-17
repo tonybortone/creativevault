@@ -1,5 +1,6 @@
 import AppKit
 import CreativeVaultCore
+import Network
 import Observation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -35,12 +36,12 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    var symbol: String {
+    var icon: AppIcon {
         switch self {
-        case .general: "gearshape"
-        case .storage: "folder"
-        case .capture: "scope"
-        case .licence: "checkmark.circle"
+        case .general: .gearSix
+        case .storage: .folderSimple
+        case .capture: .crosshairSimple
+        case .licence: .checkCircle
         }
     }
 }
@@ -55,7 +56,10 @@ enum LibraryState: Equatable {
 enum Dialog: Identifiable {
     case deleteAll
     case trialEnded
-    case licenceKey
+    /// Restore purchase. `afterUnlock` adds the line about finding the key after paying.
+    case restorePurchase(afterUnlock: Bool)
+    case deactivateMac
+    case licenceTurnedOff
     case newSpace
     case renameSpace(Space)
     case addPost
@@ -63,12 +67,20 @@ enum Dialog: Identifiable {
     case renameSave(SavedItem)
     case newFolder(Space)
     case trashFolder(Space, SpaceFolder)
+    /// Copy prompt on a prompt with variables: one field per variable.
+    case fillVariables(SavedItem)
+    /// Tool › Other… in the inspector: the name of the tool.
+    case otherTool(SavedItem)
+    /// Done on a prompt whose file changed while it was edited.
+    case editConflict(SavedItem, text: String, save: Save)
 
     var id: String {
         switch self {
         case .deleteAll: "delete-all"
         case .trialEnded: "trial-ended"
-        case .licenceKey: "licence-key"
+        case .restorePurchase: "licence-key"
+        case .deactivateMac: "deactivate-mac"
+        case .licenceTurnedOff: "licence-turned-off"
         case .newSpace: "new-space"
         case .renameSpace(let space): "rename-\(space.folder)"
         case .addPost: "add-post"
@@ -76,6 +88,9 @@ enum Dialog: Identifiable {
         case .renameSave(let item): "rename-save-\(item.id)"
         case .newFolder(let space): "new-folder-\(space.folder)"
         case .trashFolder(let space, let folder): "trash-folder-\(space.folder)-\(folder.name)"
+        case .fillVariables(let item): "fill-variables-\(item.id)"
+        case .otherTool(let item): "other-tool-\(item.id)"
+        case .editConflict(let item, _, _): "edit-conflict-\(item.id)"
         }
     }
 }
@@ -144,6 +159,16 @@ final class AppModel {
     private var watcher: FolderWatcher?
     private var reloadGeneration = 0
     @ObservationIgnored private var codeCache = CodeTextCache()
+    /// The text of prompts, code and boards, for search.
+    @ObservationIgnored private var bodyTextCache = BodyTextCache()
+    /// What has keyboard focus inside the detail, set by the prompt, code and board views.
+    var detailFocus: DetailFocus = .none
+    /// The prompt being edited in the detail, if any.
+    var editingPromptID: String?
+    /// ← and → on a board tile or a result: the detail asks its tiles to move focus.
+    var detailFocusMove = DetailFocusMove()
+    /// The values typed in the variables dialog, per save, for this session.
+    @ObservationIgnored var variableValues: [String: [String: String]] = [:]
 
     // Navigation
     var route: Route = .library(.all) {
@@ -193,6 +218,23 @@ final class AppModel {
     @ObservationIgnored private var arrivedWhileAway: Set<String> = []
     @ObservationIgnored private var activeObserver: NSObjectProtocol?
 
+    // Licence checks with Polar (docs/spec.md, section 7)
+    /// This Mac as Polar sees it: its fingerprint and the name shown on the purchase page.
+    @ObservationIgnored private(set) var machine: MachineIdentity?
+    /// The Mac's name on Settings › Licence, the same string Polar shows.
+    private(set) var machineName: String = MachineIdentity.displayName(MachineIdentity.computerName())
+    /// Nil for the owner build, which never calls Polar.
+    @ObservationIgnored private var licenceChecker: LicenceChecker?
+    @ObservationIgnored private var licenceGate = LicenceCheckGate()
+    @ObservationIgnored private var licenceCheckRunning = false
+    @ObservationIgnored private var networkUp = false
+    /// The launch delay is over but the Mac was offline: the launch check runs when the network is back.
+    @ObservationIgnored private var launchCheckWaiting = false
+    @ObservationIgnored private let pathMonitor = NWPathMonitor()
+    @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored private var launchCheckTask: Task<Void, Never>?
+    @ObservationIgnored private var wakeCheckTask: Task<Void, Never>?
+
     /// The space or folder being renamed in place in the sidebar.
     var sidebarRename: SidebarRename?
 
@@ -230,6 +272,9 @@ final class AppModel {
 
     // Overlays
     var dialog: Dialog?
+    /// Restore purchase or Deactivate is waiting for Polar: its Cancel and Esc wait too, and the
+    /// answer closes only that dialog, never one opened meanwhile.
+    var dialogBusy = false
     var isSearchOpen = false
     var toasts: [Toast] = []
     var dropTarget: String?
@@ -270,6 +315,7 @@ final class AppModel {
             siteFilter = launch.site
             selection = Set(launch.selection)
             if let id = launch.open { pendingLinkID = id; heroID = id }
+            expandedSpaces = Set(launch.expand)
         }
         refreshExtensionStatus()
         installChromeHelper()
@@ -278,6 +324,7 @@ final class AppModel {
         activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.appBecameActive() }
         }
+        startLicenceChecks()
     }
 
     // MARK: Chrome extension in the app
@@ -416,6 +463,7 @@ final class AppModel {
         reloadGeneration += 1
         let generation = reloadGeneration
         let codeCache = self.codeCache
+        let bodyCache = self.bodyTextCache
         let indexer = self.indexer
         Task.detached(priority: .userInitiated) {
             guard store.exists else {
@@ -431,8 +479,14 @@ final class AppModel {
             indexer?.loadFromDisk()
             let derived = indexer?.all ?? [:]
             // Only saves whose code files changed are read again.
-            let index = SearchIndex(snapshot: snapshot, codeText: { codeCache.text(for: $0, store: store) }, derived: { derived[$0.id] })
+            let index = SearchIndex(
+                snapshot: snapshot,
+                codeText: { codeCache.text(for: $0, store: store) },
+                bodyText: { bodyCache.body(for: $0, store: store) },
+                derived: { derived[$0.id] }
+            )
             codeCache.keepOnly(snapshot.items)
+            bodyCache.keepOnly(snapshot.items)
             let manifest = store.loadManifest()
             let usage = store.diskUsage()
             let space = DiskSpace.of(store.root)
@@ -820,8 +874,11 @@ final class AppModel {
         }
     }
 
-    /// Back from another app: the saves that arrived meanwhile get their ring now.
+    /// Back from another app: the saves that arrived meanwhile get their ring now. The licence is
+    /// checked when due (never before the launch check), and a licence turned off is said once.
     func appBecameActive() {
+        runLicenceCheck(.becameActive)
+        showLicenceTurnedOffIfNeeded()
         guard !arrivedWhileAway.isEmpty else { return }
         let ids = arrivedWhileAway.filter { snapshot.item(id: $0) != nil }
         arrivedWhileAway = []
@@ -856,7 +913,7 @@ final class AppModel {
         registerUndo("Note") { model in if let current = model.item(id: item.id) { model.mutate(current) { $0.note = old } } }
     }
 
-    fileprivate func mutate(_ item: SavedItem, _ change: (inout Save) -> Void) {
+    func mutate(_ item: SavedItem, _ change: (inout Save) -> Void) {
         guard let store else { return }
         var save = item.save
         change(&save)
@@ -922,7 +979,7 @@ final class AppModel {
     // MARK: Undo
 
     /// Registers an undo on the window's undo manager. The handler runs on the main actor.
-    private func registerUndo(_ name: String, _ handler: @escaping @MainActor (AppModel) -> Void) {
+    func registerUndo(_ name: String, _ handler: @escaping @MainActor (AppModel) -> Void) {
         guard let undoManager else { return }
         undoManager.registerUndo(withTarget: self) { model in
             MainActor.assumeIsolated { handler(model) }
@@ -930,7 +987,7 @@ final class AppModel {
         undoManager.setActionName(name)
     }
 
-    private func replace(_ item: SavedItem) {
+    func replace(_ item: SavedItem) {
         if let index = snapshot.items.firstIndex(where: { $0.id == item.id }) {
             snapshot.items[index] = item
         }
@@ -1082,7 +1139,7 @@ final class AppModel {
     }
 
     /// The ways the app adds saves, each checked and counted.
-    private func countedWrites(_ store: LibraryStore) -> CountedWrites {
+    func countedWrites(_ store: LibraryStore) -> CountedWrites {
         CountedWrites(store: store, licence: licenceStore)
     }
 
@@ -1118,21 +1175,38 @@ final class AppModel {
         return CopyForAI.build(copyForAIInput(item, settings: settings), settings: settings)
     }
 
-    private func copyForAIInput(_ item: SavedItem, settings: CopyForAISettings) -> CopyForAI.Input {
-        let html = settings.code ? store?.readText(item.htmlURL) : nil
-        let css = settings.code ? store?.readText(item.cssURL) : nil
-        return CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.previewURL != nil, hasImage: item.imageURL != nil)
+    func copyForAIInput(_ item: SavedItem, settings: CopyForAISettings) -> CopyForAI.Input {
+        switch item.kind {
+        case .prompt, .code, .board:
+            // The whole text, up to 1 or 2 MB, never readText's 512 KB.
+            let results = item.resultURLs.count
+            let pictures = item.kind == .board ? item.boardImageURLs.count : results
+            let attachment: CopyForAI.Input.Attachment = item.kind == .code || pictures == 0 || !settings.screenshot
+                ? .none : (pictures == 1 && item.kind == .prompt ? .image : .contactSheet)
+            return CopyForAI.Input(
+                save: item.save,
+                text: item.kind == .board ? nil : store?.readSaveText(item),
+                results: results,
+                captions: (item.save.board?.items ?? []).map { $0.caption ?? "" },
+                attachment: attachment
+            )
+        default:
+            let html = settings.code ? store?.readText(item.htmlURL) : nil
+            let css = settings.code ? store?.readText(item.cssURL) : nil
+            return CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.previewURL != nil, hasImage: item.imageURL != nil)
+        }
     }
 
     /// Puts the Markdown (or JSON) on the clipboard, plus the original image of an image save
     /// (or else the screenshot) as a second item.
     /// The save whose Copy for AI button reads "Copied" for a moment.
-    private(set) var copiedID: String?
+    var copiedID: String?
 
     /// `inline`: from a Copy for AI button, which also confirms in place ("Copied" with a
     /// check for 1.5 s). The short toast always shows, since Copy for AI often runs from a
     /// menu or the keyboard.
     func copyForAI(_ item: SavedItem, inline: Bool = false) {
+        if [.prompt, .code, .board].contains(item.kind) { return copyKindForAI(item, inline: inline) }
         let options = settings.copyForAI
         let input = copyForAIInput(item, settings: options)
         // One clipboard item with both the text and the image, so a single paste in a
@@ -1437,6 +1511,15 @@ final class AppModel {
         zip(space.url, to: destination, name: space.name)
     }
 
+    /// A folder of a space as a zip, like Export for a space.
+    func exportFolder(_ folder: SpaceFolder, in space: Space) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(folder.displayName).zip"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        show(Toast(style: .info, message: "Exporting \(folder.displayName)…"))
+        zip(space.url.appendingPathComponent(folder.name, isDirectory: true), to: destination, name: folder.displayName)
+    }
+
     /// The space new imports go to when the page is not a space: the first one.
     /// Spaces are only ever made by the user, so with none yet this asks for one.
     func defaultSpace(askIfNone: Bool = true) -> Space? {
@@ -1457,9 +1540,12 @@ final class AppModel {
         guard let store, let target = space ?? defaultSpace() else { return }
         var saved = 0
         var skipped = 0
+        var skills = 0
         for url in urls {
             guard !licenceBlocksSaving() else { break }
-            guard LibraryStore.ImportKind.of(url) != nil else { skipped += 1; continue }
+            let skillFolder = LibraryStore.skillFile(in: url) != nil
+            guard LibraryStore.ImportKind.of(url) != nil || skillFolder else { skipped += 1; continue }
+            if skillFolder { skills += 1 }
             do {
                 // Counted only when the file was read and written.
                 if try countedWrites(store).importFile(url, into: target.folder) != nil { saved += 1 } else { skipped += 1 }
@@ -1468,12 +1554,19 @@ final class AppModel {
                 licence = licenceStore.load()
                 dialog = .trialEnded
                 break
+            } catch let error as LibraryError {
+                // Too long or too big: the store's own sentence names the file and what to do.
+                showError(Self.message(for: error, otherwise: "Couldn\u{2019}t import \(url.lastPathComponent). Check that it opens on your Mac, then try again."))
             } catch {
                 showError("Couldn\u{2019}t import \(url.lastPathComponent). Check that it opens on your Mac, then try again.")
             }
         }
-        if saved > 0 { show(Toast(style: .success, message: "Saved \(Formatting.plural(saved, "file")) to \(target.name)")) }
-        if skipped > 0 { show(Toast(style: .info, message: "Skipped \(Formatting.plural(skipped, "file")). CreativeVault imports images, icons, fonts and videos.")) }
+        if skills > 0, saved > 0 {
+            show(Toast(style: .success, message: "Saved SKILL.md as a skill. The rest of the folder wasn\u{2019}t kept."))
+        } else if saved > 0 {
+            show(Toast(style: .success, message: "Saved \(Formatting.plural(saved, "file")) to \(target.name)"))
+        }
+        if skipped > 0 { show(Toast(style: .info, message: "Skipped \(Formatting.plural(skipped, "file")). CreativeVault imports images, icons, fonts, videos, text and code.")) }
         reload()
     }
 
@@ -1482,7 +1575,7 @@ final class AppModel {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.prompt = "Import"
-        panel.message = "Images, icons, fonts and videos become saves"
+        panel.message = "Images, icons, fonts, videos, text and code files become saves"
         guard panel.runModal() == .OK else { return }
         importFiles(panel.urls, into: space)
     }
@@ -1492,6 +1585,8 @@ final class AppModel {
         guard let store, let target = space ?? defaultSpace() else { return false }
         var text = string.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.contains("://") { text = "https://" + text }
+        // Magic links, ?token= and signed addresses never reach save.json or Copy for AI.
+        text = URLScrub.scrub(text)
         guard let url = URL(string: text), let host = url.host(), url.scheme == "https" || url.scheme == "http" else {
             showError("That doesn\u{2019}t look like a link. Copy the address from your browser and paste it here.")
             return false
@@ -1572,6 +1667,14 @@ final class AppModel {
             }
         case .settings:
             withCVAnimation { route = .settings(.general) }
+        case .licence:
+            // From a checkout success page: Settings › Licence with Restore purchase. A build with
+            // no Polar settings has nothing to restore yet, so it shows the Licence page alone.
+            withCVAnimation { route = .settings(.licence) }
+            refreshLicence()
+            if purchasePageURL != nil, !licenceStore.ownerBuild, licenceStatus != .licensed, !dialogBusy {
+                dialog = .restorePurchase(afterUnlock: true)
+            }
         case .save(let id):
             if case .library = route {} else { route = .library(.all) }
             if snapshot.item(id: id) != nil {
@@ -1595,7 +1698,7 @@ final class AppModel {
 
     /// True when the licence stops a save, after saying why: the trial ended dialog, or, when
     /// the licence could not be read, an error with Retry (never "trial ended" for that).
-    private func licenceBlocksSaving() -> Bool {
+    func licenceBlocksSaving() -> Bool {
         refreshLicence()
         switch licenceStatus {
         case .trialEnded:
@@ -1609,14 +1712,156 @@ final class AppModel {
         }
     }
 
-    func activateLicence(key: String) async -> String? {
+    enum LicenceActivationResult: Equatable {
+        case unlocked
+        case macsInUse
+        case failed(String)
+    }
+
+    /// Restore purchase: activates this Mac with `key`.
+    func activateLicence(key: String) async -> LicenceActivationResult {
+        guard let checker = licenceChecker else {
+            return .failed(LicenceDisplay.activationMessage(machine == nil ? .storeUnavailable : .polar(.unavailable)))
+        }
         do {
-            let record = try await UnavailableLicenceActivator().activate(key: key)
-            try licenceStore.storeActivation(record)
+            _ = try await checker.activate(key: key)
+            refreshLicence()
+            return .unlocked
+        } catch .polar(.activationLimitReached) {
+            return .macsInUse
+        } catch {
+            refreshLicence()
+            return .failed(LicenceDisplay.activationMessage(error))
+        }
+    }
+
+    /// Deactivate this Mac. Nil when it worked, else the inline error.
+    func deactivateThisMac() async -> String? {
+        guard let checker = licenceChecker else { return LicenceDisplay.deactivationMessage(.notThisMac) }
+        do {
+            try await checker.deactivateThisMac()
             refreshLicence()
             return nil
         } catch {
-            return error.localizedDescription
+            return LicenceDisplay.deactivationMessage(error)
+        }
+    }
+
+    /// True when Settings › Licence offers Deactivate this Mac.
+    var canDeactivateThisMac: Bool { licenceChecker?.canDeactivateThisMac(licence) ?? false }
+
+    /// The record came from another Mac and joins the licence at the next check (states 4 and 5).
+    var licenceMovedHere: Bool { licenceChecker?.isMovedHere(licence) ?? false }
+
+    /// The buyer's purchase page at Polar, when this build has Polar settings.
+    var purchasePageURL: URL? { PolarConfig.current?.portalURL }
+
+    func openPurchasePage() {
+        guard let url = purchasePageURL, !NSWorkspace.shared.open(url) else { return }
+        showError("Couldn\u{2019}t open your purchase page. Check that a browser is set as default, then try again.")
+    }
+
+    /// Unlock for 49 €: the checkout in the browser, when this build has one, and Restore purchase
+    /// to paste the key into after paying.
+    func unlock() {
+        if let checkout = PolarConfig.current?.checkoutURL, NSWorkspace.shared.open(checkout) {
+            dialog = .restorePurchase(afterUnlock: true)
+        } else {
+            dialog = .restorePurchase(afterUnlock: false)
+        }
+    }
+
+    func restorePurchase() {
+        dialog = .restorePurchase(afterUnlock: false)
+    }
+
+    /// Settings › Licence › This Mac, Deactivate this Mac.
+    func askToDeactivate() {
+        dialog = .deactivateMac
+    }
+
+    /// The one time dialog after an online check turned this Mac's licence off, shown the next time
+    /// the app is in front with no other dialog open.
+    private func showLicenceTurnedOffIfNeeded() {
+        refreshLicence()
+        guard NSApp.isActive, dialog == nil, let off = licence.turnedOff, !off.shown, licenceStatus != .licensed else { return }
+        _ = try? licenceStore.mutate { $0.turnedOff?.shown = true }
+        refreshLicence()
+        dialog = .licenceTurnedOff
+    }
+
+    /// Builds the checker (never for the owner build) and starts the checks: once 5 to 60 seconds
+    /// after launch, when the app becomes active, and 10 to 30 seconds after the Mac wakes. Each
+    /// checks only when due, never while the Mac is offline, and never in a burst.
+    private func startLicenceChecks() {
+        guard !licenceStore.ownerBuild else { return }
+        do {
+            let identity = try licenceStore.machineIdentity()
+            machine = identity
+            machineName = identity.name
+        } catch {
+            return // The record cannot be read now: no checker, and Restore purchase says so.
+        }
+        guard let machine else { return }
+        let config = PolarConfig.current
+        let service: any LicenceService = config.map { PolarClient(config: $0, session: PolarClient.makeSession()) } ?? UnavailableLicenceService()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        licenceChecker = LicenceChecker(store: licenceStore, service: service, config: config, machine: machine, appVersion: version)
+        guard config != nil else { return }
+
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let up = path.status == .satisfied
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.networkUp = up
+                if up, self.launchCheckWaiting { self.runLicenceCheck(.launch) }
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "com.designcheer.creativevault.network", qos: .utility))
+        launchCheckTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Double.random(in: 5...60)))
+            guard !Task.isCancelled else { return }
+            self?.runLicenceCheck(.launch)
+        }
+        // NSWorkspace posts wake on its own centre, never NotificationCenter.default.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.wakeCheckTask?.cancel()
+                self.wakeCheckTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(Double.random(in: 10...30)))
+                    guard !Task.isCancelled else { return }
+                    self?.runLicenceCheck(.wake)
+                }
+            }
+        }
+    }
+
+    /// One check when the gate lets `trigger` through and Polar is due. Offline, nothing is
+    /// touched: not the record, not the gate. A launch check that finds the Mac offline waits for
+    /// the network, since the gate lets no other check through before it.
+    private func runLicenceCheck(_ trigger: LicenceCheckTrigger) {
+        guard let checker = licenceChecker, checker.config != nil else { return }
+        guard networkUp, !licenceCheckRunning else {
+            if trigger == .launch { launchCheckWaiting = true }
+            return
+        }
+        if trigger == .launch { launchCheckWaiting = false }
+        guard licenceGate.allows(trigger, now: LicenceClock.live()) else { return }
+        licenceCheckRunning = true
+        Task { @MainActor [weak self] in
+            let outcome = await checker.checkIfDue()
+            guard let self else { return }
+            self.licenceCheckRunning = false
+            self.refreshLicence()
+            switch outcome {
+            case .movedHere:
+                self.show(Toast(style: .success, message: "CreativeVault is set up on this Mac too."))
+            case .turnedOff:
+                self.showLicenceTurnedOffIfNeeded()
+            default:
+                break
+            }
         }
     }
 
@@ -1661,7 +1906,8 @@ final class AppModel {
     /// Apple's words.
     nonisolated static func message(for error: Error, otherwise: String) -> String {
         switch error as? LibraryError {
-        case .spaceExists, .folderExists, .invalidName, .diskFull, .spaceNotFound, .fileTooBig: error.localizedDescription
+        case .spaceExists, .folderExists, .invalidName, .diskFull, .spaceNotFound, .fileTooBig, .textTooLong, .changedElsewhere, .missingText:
+            error.localizedDescription
         default: otherwise
         }
     }
@@ -1725,9 +1971,11 @@ struct LaunchOptions {
     var liveWidth: Int?
     var compare = false
     /// Debug builds only, for checking states: `--search <query>` opens ⌘K with it,
-    /// `--results <query>` opens its results grid.
+    /// `--results <query>` opens its results grid, `--expand <space>,<space>` opens those
+    /// spaces' folders in the sidebar.
     var search: String?
     var results: String?
+    var expand: [String] = []
 
     static var current: LaunchOptions {
         var options = LaunchOptions()
@@ -1751,6 +1999,7 @@ struct LaunchOptions {
         #if DEBUG
         options.search = value("--search")
         options.results = value("--results")
+        options.expand = value("--expand")?.split(separator: ",").map(String.init) ?? []
         #endif
         if let index = args.firstIndex(of: "--window-size"), index + 1 < args.count {
             let parts = args[index + 1].split(separator: "x").compactMap { Double($0) }

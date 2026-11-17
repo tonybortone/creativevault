@@ -1,0 +1,24 @@
+{
+  "createdAt": "2026-11-15T10:05:00.000Z",
+  "files": {
+    "text": "prompt.md"
+  },
+  "id": "01JF3KB7N2P4Q6R8S0T1V3W5X7",
+  "kind": "prompt",
+  "prompt": {
+    "format": "markdown",
+    "skill": {
+      "description": "Writes copy in the brand voice: warm, plain and short.",
+      "name": "brand-voice"
+    },
+    "tool": "claude"
+  },
+  "schemaVersion": 1,
+  "source": {
+    "domain": "This Mac",
+    "url": "file:SKILL.md"
+  },
+  "space": "inspiration",
+  "starred": false,
+  "title": "brand-voice"
+}

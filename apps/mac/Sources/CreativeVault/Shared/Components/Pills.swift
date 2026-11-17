@@ -5,14 +5,15 @@ import SwiftUI
 /// The kind of a save. Not clickable, so it has no hover state.
 struct KindTag: View {
     let kind: SaveKind
+    /// Another name for the kind: Skill for a prompt, "Board · 6".
+    var title: String? = nil
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: kind.symbol)
-                .font(.system(size: 11, weight: .semibold))
+            AppIconImage(kind.icon, size: 14)
                 .foregroundStyle(kind.tones.solid)
                 .accessibilityHidden(true)
-            Text(kind.displayName)
+            Text(title ?? kind.displayName)
                 .textStyle(.caption)
                 .foregroundStyle(kind.tones.text)
         }
@@ -20,7 +21,7 @@ struct KindTag: View {
         .padding(.vertical, 8)
         .background(kind.tones.tint, in: RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Type: \(kind.displayName)")
+        .accessibilityLabel("Type: \(title ?? kind.displayName)")
     }
 }
 
@@ -29,8 +30,8 @@ struct Pill: View {
     let title: String
     let isSelected: Bool
     var size: PillSize = .regular
-    /// A symbol after the title, such as the close mark of a filter pill.
-    var trailingSymbol: String? = nil
+    /// An icon after the title, such as the close mark of a filter pill.
+    var trailingIcon: AppIcon? = nil
     /// A count after the title, quieter than it ("Fonts 3").
     var count: Int? = nil
     let action: () -> Void
@@ -45,8 +46,8 @@ struct Pill: View {
                 if let count {
                     Text(verbatim: String(count)).monospacedDigit().opacity(0.6)
                 }
-                if let trailingSymbol {
-                    Image(systemName: trailingSymbol).font(.system(size: 9, weight: .bold))
+                if let trailingIcon {
+                    AppIconImage(trailingIcon, size: 11)
                 }
             }
                 .font(.system(size: 13, weight: .medium))
@@ -88,7 +89,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
     struct Segment {
         let value: Value
         let title: String
-        let symbol: String?
+        let icon: AppIcon?
         var count: Int? = nil
     }
 
@@ -107,9 +108,8 @@ struct SegmentedSwitch<Value: Hashable>: View {
                     withCVAnimation { selection = segment.value }
                 } label: {
                     HStack(spacing: 8) {
-                        if let symbol = segment.symbol {
-                            Image(systemName: symbol)
-                                .font(.system(size: large ? 14 : 13, weight: .medium))
+                        if let icon = segment.icon {
+                            AppIconImage(icon, size: large ? 18 : 16)
                                 .accessibilityHidden(true)
                         }
                         Text(segment.title)

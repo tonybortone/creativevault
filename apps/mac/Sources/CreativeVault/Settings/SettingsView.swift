@@ -54,8 +54,7 @@ private struct SettingsNavItem: View {
             withCVAnimation { model.route = .settings(page) }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: page.symbol)
-                    .font(.system(size: 13, weight: .medium))
+                AppIconImage(page.icon, size: 16)
                     .frame(width: 16)
                     .accessibilityHidden(true)
                 Text(page.title).textStyle(.labelRegular).lineLimit(1).fixedSize()
@@ -184,7 +183,7 @@ private struct StorageSettings: View {
             }
             SettingsGroup(title: "Backup") {
                 SettingsRow(title: "Export the whole library", subtitle: "One .zip with every save, its code and files") {
-                    Button { model.exportLibrary() } label: { Label("Export", systemImage: "square.and.arrow.down") }
+                    Button { model.exportLibrary() } label: { AppLabel("Export", icon: .downloadSimple) }
                         .buttonStyle(PillButtonStyle(kind: .secondary))
                 }
                 SettingsRow(title: "Delete all saves", subtitle: "Moves everything to the Trash. You can bring it back from there.", titleColor: Theme.accentRedText, showsDivider: false) {
@@ -250,7 +249,7 @@ private struct CopyForAISettingsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsGroup(title: "Include by default") {
-                toggleRow("Code", "The HTML and CSS of the saved part", \.code)
+                toggleRow("Code", "The HTML and CSS of the saved part. Code saves always include their code.", \.code)
                 toggleRow("Screenshot", "Attached as an image. Image saves attach their original file", \.screenshot)
                 toggleRow("Fonts and colours", "Names, weights and hex values", \.fontsAndColours)
                 toggleRow("Motion recipe", "Duration, easing and delays", \.motion)

@@ -28,12 +28,15 @@ public enum DuplicateGuard {
         var exact: SavedItem?
         var near: (item: SavedItem, distance: Float)?
         for other in items where other.id != item.id && other.spaceFolder == item.spaceFolder && other.createdAt <= item.createdAt {
-            guard let otherRecord = records[other.id] else { continue }
+            // Only saves of one family can be the same: a prompt is never "the same as" an
+            // image save of its first result, though both hold that picture.
+            guard other.kind.lookFamily == item.kind.lookFamily, let otherRecord = records[other.id] else { continue }
             if let hash = record.contentHash, hash == otherRecord.contentHash {
                 if exact.map({ other.createdAt > $0.createdAt }) ?? true { exact = other }
                 continue
             }
-            guard other.kind.lookFamily == item.kind.lookFamily,
+            // Prompt, code and board saves match only exactly.
+            guard item.kind.comparesByLook,
                   let print = record.featurePrint, let otherPrint = otherRecord.featurePrint,
                   let distance = print.distance(to: otherPrint), distance <= print.nearDuplicateDistance,
                   distance < (near?.distance ?? .infinity) else { continue }
@@ -46,8 +49,8 @@ public enum DuplicateGuard {
 }
 
 extension SaveKind {
-    /// Kinds whose pictures can be compared by look: a font specimen is never a duplicate of
-    /// a photo, but a section and a page can be.
+    /// Kinds whose saves can be duplicates of each other: a font specimen is never a duplicate
+    /// of a photo, but a section and a page can be.
     var lookFamily: Int {
         switch self {
         case .section, .page, .motion: 0
@@ -55,6 +58,12 @@ extension SaveKind {
         case .font: 2
         case .colours: 3
         case .unknown: 4
+        case .code: 5
+        case .prompt: 6
+        case .board: 7
         }
     }
+
+    /// Families whose pictures are compared by feature print. Text and board saves are not.
+    var comparesByLook: Bool { lookFamily <= 4 }
 }

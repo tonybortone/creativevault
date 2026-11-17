@@ -32,6 +32,7 @@ Contracts change first, then every part that uses them, in one pull request: `sc
 ## Checks
 
 - Run `npm run check` before you push. CI runs the same script, one workflow per part in `.github/workflows`.
+- `npm run hooks` once per clone turns on a pre-push hook (`scripts/pre-push.mjs`). It runs the parts CI would run for the files the push changes, except `mac-release` and `audit`, and stops the push when one fails. `git push --no-verify` skips it.
 - Node parts use npm, with `build` and `test` scripts and a committed `package-lock.json`. `test` must exit, not watch.
 - The Mac app keeps `Package.swift` in `apps/mac`, with a test target.
 

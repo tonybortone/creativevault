@@ -9,6 +9,8 @@ struct InspectorView: View {
     @ViewState private var title = ""
     @ViewState private var note = ""
     @ViewState private var titleHovering = false
+    /// A prompt with variables: Copy prompt opens the dialog that fills them.
+    @ViewState private var hasVariables = false
     @FocusState private var focus: Field?
 
     enum Field { case title, note }
@@ -53,7 +55,7 @@ struct InspectorView: View {
                             HStack(spacing: 8) {
                                 Favicon(url: item.faviconURL, domain: item.domain, size: 20)
                                 Text(item.domain).font(.system(size: 15, weight: .medium))
-                                Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
+                                AppIconImage(.arrowUpRight, size: 14)
                             }
                             .foregroundStyle(Theme.accentBlueText)
                         }
@@ -61,7 +63,11 @@ struct InspectorView: View {
                         .accessibilityLabel("Open \(item.domain)")
                     }
 
-                    InspectorField(label: "Type") { KindTag(kind: item.kind) }
+                    InspectorField(label: "Type") {
+                        KindTag(kind: item.kind, title: item.kind == .board ? "Board \u{00B7} \(item.save.board?.items.count ?? 0)" : item.kindName)
+                    }
+                    if item.kind == .prompt { PromptInspectorRows(item: item) }
+                    if item.kind == .code { CodeInspectorRows(item: item) }
 
                     if item.kind != .colours, !colours.isEmpty {
                         InspectorField(label: "Colours") {
@@ -120,12 +126,11 @@ struct InspectorView: View {
                             }
                         } label: {
                             HStack(spacing: 8) {
-                                FolderGlyph(colour: model.space(item.spaceFolder)?.colour ?? .neutral)
+                                SpaceFolderIcon(colour: model.space(item.spaceFolder)?.colour ?? .neutral, size: 16)
                                 Text([model.space(item.spaceFolder)?.name ?? item.spaceFolder, item.subfolder.map { SpaceFolder(name: $0, saveCount: 0).displayName }].compactMap { $0 }.joined(separator: " \u{203A} "))
                                     .textStyle(.labelRegular)
                                     .foregroundStyle(Theme.textPrimary)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 9, weight: .semibold))
+                                AppIconImage(.caretUpDown, size: 11)
                                     .foregroundStyle(Theme.textTertiary)
                             }
                         }
@@ -151,7 +156,7 @@ struct InspectorView: View {
                         }
                     }
 
-                    InspectorField(label: "Note") {
+                    InspectorField(label: item.kind == .board ? "Notes" : "Note") {
                         TextField("Add a note", text: $note, axis: .vertical)
                             .textFieldStyle(.plain)
                             .font(.system(size: 14))
@@ -179,7 +184,7 @@ struct InspectorView: View {
                             }
                         }
                     } label: {
-                        Label("Export all colours", systemImage: "square.and.arrow.down")
+                        AppLabel("Export all colours", icon: .downloadSimple)
                             .frame(maxWidth: .infinity)
                     }
                     .menuStyle(.button)
@@ -187,30 +192,53 @@ struct InspectorView: View {
                     .menuIndicator(.hidden)
                 }
                 if item.imageURL != nil {
-                    Button { model.exportImage(item) } label: { Label("Export image", systemImage: "square.and.arrow.down") }
+                    Button { model.exportImage(item) } label: { AppLabel("Export image", icon: .downloadSimple) }
                         .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
                         .help("Save the original image, as the page served it")
                 }
                 if item.kind == .font {
-                    Button { model.exportFonts(item) } label: { Label("Export all fonts", systemImage: "square.and.arrow.down") }
+                    Button { model.exportFonts(item) } label: { AppLabel("Export all fonts", icon: .downloadSimple) }
                         .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
                 }
                 if !item.fontURLs.isEmpty {
-                    Button { model.showFontFiles(item) } label: { Label("Show font files in Finder", systemImage: "folder") }
+                    Button { model.showFontFiles(item) } label: { AppLabel("Show font files in Finder", icon: .folderSimple) }
                         .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
                 }
-                Button { model.copyForAI(item, inline: true) } label: {
-                    CopyForAILabel(copied: model.copiedID == item.id)
+                if item.kind == .prompt || item.kind == .code {
+                    // Copy prompt (with an ellipsis when a dialog asks for the variables) or Copy
+                    // code first; Copy for AI second.
+                    Button { model.copyPrimary(item) } label: {
+                        AppLabel(AppModel.primaryCopyTitle(item) + (hasVariables ? "\u{2026}" : ""), icon: .copy)
+                    }
+                    .buttonStyle(PillButtonStyle(kind: .primary, size: .large, fullWidth: true))
+                    Button { model.copyForAI(item, inline: true) } label: {
+                        CopyForAILabel(copied: model.copiedID == item.id)
+                    }
+                    .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                    .help("Copy for AI (⇧⌘C)")
+                } else {
+                    Button { model.copyForAI(item, inline: true) } label: {
+                        CopyForAILabel(copied: model.copiedID == item.id)
+                    }
+                    .buttonStyle(PillButtonStyle(kind: .primary, size: .large, fullWidth: true))
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                    .help("Copy for AI (⇧⌘C)")
                 }
-                .buttonStyle(PillButtonStyle(kind: .primary, size: .large, fullWidth: true))
-                .keyboardShortcut("c", modifiers: [.command, .shift])
-                .help("Copy for AI (⇧⌘C)")
             }
             .padding(.bottom, 24)
         }
         .padding(.horizontal, 24)
         .onAppear(perform: load)
         .onChange(of: item) { load() }
+        .task(id: "\(item.id)#\(model.searchRevision)") {
+            guard item.kind == .prompt, !item.isSkill, let store = model.store else { hasVariables = false; return }
+            let item = self.item
+            hasVariables = await Task.detached(priority: .utility) { () -> Bool in
+                guard let text = store.readSaveText(item) else { return false }
+                return !PromptText.variables(in: text, format: item.save.prompt?.textFormat ?? .text).isEmpty
+            }.value
+        }
         .onChange(of: focus) { old, _ in
             if old == .title, title != item.title { model.rename(item, to: title) }
             if old == .note, note != (item.save.note ?? "") { model.setNote(item, note) }
@@ -299,8 +327,7 @@ struct MotionPlayer: View {
                     .accessibilityLabel("Recording of \(item.title)")
                 if !playing {
                     Button(action: toggle) {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 28))
+                        AppIconImage(.playFill, size: 35)
                             .foregroundStyle(Theme.markBlack)
                             .frame(width: 76, height: 76)
                             .background(Theme.markWhite.opacity(0.92), in: Circle())
@@ -312,14 +339,13 @@ struct MotionPlayer: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             .overlay(alignment: .topTrailing) {
-                IconButton(symbol: "arrow.up.right.square", label: "Open on \(item.domain)", floating: true) { model.openSource(item) }
+                IconButton(icon: .arrowSquareOut, label: "Open on \(item.domain)", floating: true) { model.openSource(item) }
                     .padding(16)
             }
 
             HStack(spacing: 16) {
                 Button(action: toggle) {
-                    Image(systemName: playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 12, weight: .bold))
+                    AppIconImage(playing ? .pauseFill : .playFill, size: 15)
                         .foregroundStyle(Theme.textOnInverse)
                         .frame(width: 32, height: 32)
                         .background(Theme.surfaceInverse, in: Circle())
@@ -400,5 +426,106 @@ private struct PlayerLayerView: NSViewRepresentable {
 
     func updateNSView(_ nsView: AVPlayerView, context: Context) {
         nsView.player = player
+    }
+}
+
+/// A prompt's Tool and Format rows, and a skill's name and description (read only: they
+/// come from the text).
+private struct PromptInspectorRows: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+
+    var body: some View {
+        InspectorField(label: "Tool") {
+            Menu {
+                ForEach(PromptTool.allCases.filter { $0 != .other }, id: \.self) { tool in
+                    Button(tool.displayName) { model.setPromptTool(item, tool: tool) }
+                }
+                Button("Other\u{2026}") { withCVAnimation { model.dialog = .otherTool(item) } }
+                Divider()
+                Button("None") { model.setPromptTool(item, tool: nil) }
+            } label: {
+                InspectorMenuLabel(text: PromptTool.name(of: item.save.prompt) ?? "None")
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Tool, \(PromptTool.name(of: item.save.prompt) ?? "none")")
+        }
+        InspectorField(label: "Format") {
+            Menu {
+                Button("Plain text") { model.setPromptFormat(item, to: .text) }
+                Button("Markdown") { model.setPromptFormat(item, to: .markdown) }
+            } label: {
+                InspectorMenuLabel(text: item.save.prompt?.textFormat == .markdown ? "Markdown" : "Plain text")
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Format, \(item.save.prompt?.textFormat == .markdown ? "Markdown" : "Plain text")")
+        }
+        if let skill = item.save.prompt?.skill {
+            if let name = skill.name {
+                InspectorField(label: "Name") { Text(name).textStyle(.labelRegular).foregroundStyle(Theme.textPrimary) }
+            }
+            if let description = skill.description {
+                InspectorField(label: "Description") {
+                    Text(description).textStyle(.labelRegular).foregroundStyle(Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
+/// A code save's Language row, and where the language came from.
+private struct CodeInspectorRows: View {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+
+    private var language: String { item.save.code?.language ?? CodeLanguage.plainText }
+
+    private var origin: String? {
+        switch item.save.code?.languageFrom {
+        case "detected": "Detected from the code"
+        case "page": "From the page"
+        case "file": "From the file name"
+        default: nil
+        }
+    }
+
+    var body: some View {
+        InspectorField(label: "Language") {
+            VStack(alignment: .leading, spacing: 4) {
+                Menu {
+                    ForEach(CodeLanguage.all, id: \.id) { entry in
+                        Button(entry.name) { model.setCodeLanguage(item, to: entry.id) }
+                    }
+                } label: {
+                    InspectorMenuLabel(text: CodeLanguage.languageName(language))
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("Language, \(CodeLanguage.languageName(language))")
+                if let origin {
+                    Text(origin).textStyle(.caption).foregroundStyle(Theme.textTertiary)
+                }
+            }
+        }
+    }
+}
+
+/// The label of a menu row in the inspector: the value and an up and down caret.
+private struct InspectorMenuLabel: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(text).textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
+            AppIconImage(.caretUpDown, size: 11).foregroundStyle(Theme.textTertiary)
+        }
     }
 }

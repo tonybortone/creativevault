@@ -1,13 +1,46 @@
 #!/bin/sh
-# Wraps a SwiftPM bin folder in an unsigned CreativeVault.app, with the Chrome host and the app icon inside.
+# Wraps a SwiftPM bin folder in an unsigned CreativeVault.app, with the Chrome host, the app icon
+# and the third party notices inside, and the public Polar settings in Info.plist.
 #
 #   scripts/package-app.sh <bin folder> <path/to/CreativeVault.app>
+#   POLAR_ENV=sandbox scripts/package-app.sh <bin folder> <app>    Polar's sandbox (test builds only)
 #
 # Used by make-app.sh (distribution) and install-owner.sh (owner build).
 set -eu
 
 BIN="$1"
 APP="$2"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+# Polar settings: public values only (an organization id and two links), from
+# Config/polar-$POLAR_ENV.env. The file is read line by line, never sourced, and every value must
+# be made of plain URL characters, so nothing needs escaping. Empty values mean no Polar account
+# yet: the app prints "polar off" and nothing unlocks.
+POLAR_ENV="${POLAR_ENV:-production}"
+case "$POLAR_ENV" in
+    production|sandbox) ;;
+    *) echo "error: POLAR_ENV must be production or sandbox (got: $POLAR_ENV)" >&2; exit 1 ;;
+esac
+POLAR_FILE="$SCRIPT_DIR/../Config/polar-$POLAR_ENV.env"
+if [ ! -f "$POLAR_FILE" ]; then
+    echo "error: $POLAR_FILE is missing" >&2
+    exit 1
+fi
+polar_value() {
+    if [ "$(grep -c "^$1=" "$POLAR_FILE")" -gt 1 ]; then
+        echo "error: $1 appears more than once in $POLAR_FILE" >&2
+        exit 1
+    fi
+    VALUE="$(sed -n "s/^$1=//p" "$POLAR_FILE")"
+    if ! printf '%s\n' "$VALUE" | grep -Eq '^[A-Za-z0-9:/._?=&%-]*$'; then
+        echo "error: $1 in $POLAR_FILE has characters a link or an id never has" >&2
+        exit 1
+    fi
+    printf '%s' "$VALUE"
+}
+POLAR_ORGANIZATION_ID="$(polar_value POLAR_ORGANIZATION_ID)"
+POLAR_PORTAL_URL="$(polar_value POLAR_PORTAL_URL)"
+POLAR_CHECKOUT_URL="$(polar_value POLAR_CHECKOUT_URL)"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -21,7 +54,6 @@ fi
 # copies it to Application Support for the person to load. EXTENSION_DIST overrides where the
 # built extension is (default apps/extension/dist). Its manifest must keep its key, which
 # fixes the extension id the host manifest allows.
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 EXTENSION_DIST="${EXTENSION_DIST:-$SCRIPT_DIR/../../extension/dist}"
 if [ -f "$EXTENSION_DIST/manifest.json" ]; then
     if ! grep -q '"key"' "$EXTENSION_DIST/manifest.json"; then
@@ -43,6 +75,9 @@ else
     echo "warning: no Icon/Assets.car yet, so macOS 26 may show AppIcon.icns inside a grey tile (scripts/compile-icon.sh)" >&2
 fi
 cp "$ICON_DIR/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+
+# Third party notices: the MIT licence of Phosphor Icons, whose path data the app draws.
+cp "$SCRIPT_DIR/../ThirdParty/phosphor/LICENSE" "$APP/Contents/Resources/Phosphor-LICENSE.txt"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -81,3 +116,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+
+# The Polar keys, after the quoted heredoc so it keeps fixed values only. PolarConfig reads them.
+PLIST_FILE="$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :CVPolarEnvironment string $POLAR_ENV" "$PLIST_FILE"
+/usr/libexec/PlistBuddy -c "Add :CVPolarOrganizationID string $POLAR_ORGANIZATION_ID" "$PLIST_FILE"
+/usr/libexec/PlistBuddy -c "Add :CVPolarPortalURL string $POLAR_PORTAL_URL" "$PLIST_FILE"
+/usr/libexec/PlistBuddy -c "Add :CVPolarCheckoutURL string $POLAR_CHECKOUT_URL" "$PLIST_FILE"

@@ -6,14 +6,17 @@ import SwiftUI
 struct ReasonChip: View {
     let reason: SearchReason
 
-    private var symbol: String {
+    private var icon: AppIcon {
         switch reason {
-        case .colour: "circle.fill"
-        case .font: "textformat"
-        case .textInImage: "text.viewfinder"
-        case .code: "chevron.left.forwardslash.chevron.right"
-        case .note: "note.text"
-        case .looksAlike: "square.on.square"
+        case .colour: .circleFill
+        case .font: .textAa
+        case .textInImage: .scan
+        case .code: .code
+        case .note: .note
+        // The prompt and board kinds' own icons.
+        case .inPrompt: .note
+        case .inCaption: .squaresFour
+        case .looksAlike: .copySimple
         }
     }
 
@@ -25,8 +28,7 @@ struct ReasonChip: View {
                     .frame(width: 10, height: 10)
                     .overlay(Circle().strokeBorder(Theme.lineStrong, lineWidth: 0.5))
             } else {
-                Image(systemName: symbol)
-                    .font(.system(size: 10, weight: .semibold))
+                AppIconImage(icon, size: 12)
                     .foregroundStyle(Theme.textTertiary)
             }
             Text(reason.label)

@@ -28,7 +28,7 @@ struct ContentPage: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelToolbar(title: "Content", titleVisible: !headingVisible) {
-                Button { model.dialog = .addPost } label: { Label("Add a post", systemImage: "link") }
+                Button { model.dialog = .addPost } label: { AppLabel("Add a post", icon: .link) }
                     .buttonStyle(PillButtonStyle(kind: .primary))
             }
             ScrollView {
@@ -40,7 +40,7 @@ struct ContentPage: View {
                                 .textStyle(.headline).foregroundStyle(Theme.textPrimary)
                             Text("Paste a link from X, Substack, LinkedIn, Threads, Instagram, YouTube or TikTok.")
                                 .textStyle(.callout).fontWeight(.regular).foregroundStyle(Theme.textSecondary)
-                            Button { model.dialog = .addPost } label: { Label("Add a post", systemImage: "link") }
+                            Button { model.dialog = .addPost } label: { AppLabel("Add a post", icon: .link) }
                                 .buttonStyle(PillButtonStyle(kind: .secondary))
                                 .padding(.top, 4)
                         }
@@ -164,7 +164,7 @@ private struct PostRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Button { model.openSource(item) } label: { Label("Open post", systemImage: "arrow.up.right.square") }
+            Button { model.openSource(item) } label: { AppLabel("Open post", icon: .arrowSquareOut) }
                 .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
         }
         .padding(.horizontal, 8)
@@ -186,8 +186,7 @@ private struct VideoTile: View {
                 ZStack {
                     SavePreview(item: item, iconSize: 22)
                     if item.previewURL != nil {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 14))
+                        AppIconImage(.playFill, size: 18)
                             .foregroundStyle(Theme.textPrimary)
                             .frame(width: 36, height: 36)
                             .background(Theme.surfacePage, in: Circle())

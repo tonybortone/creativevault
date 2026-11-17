@@ -41,8 +41,15 @@ public struct SavedItem: Hashable, Sendable, Identifiable {
     /// The main picture, for cards, the detail and Copy for AI: the original image when there
     /// is one, else the part alone (`preview.webp`). A placed save's `screenshot.png` is the
     /// whole visible page, never the main picture; an older save's screenshot was the part.
+    /// A board shows its cover, or its first picture before the cover is drawn; a prompt its
+    /// first result (`files.preview`). A code save has none, even when `files.preview`
+    /// lingers from a Change to Code.
     public var previewURL: URL? {
-        imageURL ?? fileURL(save.files?.preview) ?? (placement == nil ? fileURL(save.files?.screenshot) : nil)
+        switch kind {
+        case .code: return nil
+        case .board: return fileURL(save.files?.preview) ?? boardImageURLs.first
+        default: return imageURL ?? fileURL(save.files?.preview) ?? (placement == nil ? fileURL(save.files?.screenshot) : nil)
+        }
     }
     public var screenshotURL: URL? { fileURL(save.files?.screenshot) ?? fileURL(save.files?.preview) }
     /// The page as it looked when the part was saved, for "where it came from".

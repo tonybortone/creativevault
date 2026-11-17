@@ -19,7 +19,8 @@
     "test:sites": "npm run build:test && node test/sites/run.mjs",
     "test:accuracy": "npm run build:test && node test/sites/accuracy.mjs",
     "test:host-errors": "npm run build:test && node test/sites/host-errors.mjs",
-    "test:shots": "npm run build:test && node test/sites/shots.mjs"
+    "test:shots": "npm run build:test && node test/sites/shots.mjs",
+    "test:notion": "npm run build:test && node test/sites/notion-hero.mjs"
   },
   "engines": {
     "node": ">=20"

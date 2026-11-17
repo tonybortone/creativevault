@@ -3,11 +3,21 @@ import Foundation
 /// What a save is. Matches `kind` in `schema/save.schema.json`.
 public enum SaveKind: Codable, CaseIterable, Sendable, Hashable {
     case section, image, icon, font, colours, link, page, motion, post, video
+    /// A prompt for an AI tool, a skill file, or any `.md` or `.txt`: the text sits in `files.text`.
+    case prompt
+    /// A code snippet: the text sits in `files.text`, the language in `code.language`.
+    case code
+    /// Several pictures with captions, made in the Mac app.
+    case board
     /// A kind from a newer app or extension. Shown as a plain card and written back unchanged.
     case unknown(String)
 
     /// The kinds this app knows.
-    public static let allCases: [SaveKind] = [.section, .image, .icon, .font, .colours, .link, .page, .motion, .post, .video]
+    public static let allCases: [SaveKind] = [.section, .image, .icon, .font, .colours, .link, .page, .motion, .post, .video, .prompt, .code, .board]
+
+    /// The kinds the native host accepts from the extension, listed as `kinds` in the ping
+    /// reply. Boards are made in the Mac app only.
+    public static let hostWritable: [SaveKind] = allCases.filter { $0 != .board }
 
     public init(rawValue: String) {
         self = Self.allCases.first { $0.rawValue == rawValue } ?? .unknown(rawValue)
@@ -25,6 +35,9 @@ public enum SaveKind: Codable, CaseIterable, Sendable, Hashable {
         case .motion: "motion"
         case .post: "post"
         case .video: "video"
+        case .prompt: "prompt"
+        case .code: "code"
+        case .board: "board"
         case .unknown(let value): value
         }
     }
@@ -51,6 +64,9 @@ public enum SaveKind: Codable, CaseIterable, Sendable, Hashable {
         case .motion: "Animation"
         case .post: "Post"
         case .video: "Video"
+        case .prompt: "Prompt"
+        case .code: "Code"
+        case .board: "Board"
         case .unknown: "Save"
         }
     }
@@ -61,7 +77,8 @@ public enum SaveKind: Codable, CaseIterable, Sendable, Hashable {
 
 /// The kinds filter above the library grid and list.
 public enum KindFilter: String, CaseIterable, Identifiable, Sendable, Hashable {
-    case all, sections, pages, animations, images, icons, fonts, colours, links
+    /// Declaration order is the chip order.
+    case all, sections, pages, animations, images, boards, icons, fonts, colours, prompts, code, links
 
     public var id: String { rawValue }
 
@@ -72,9 +89,12 @@ public enum KindFilter: String, CaseIterable, Identifiable, Sendable, Hashable {
         case .pages: "Pages"
         case .animations: "Animations"
         case .images: "Images"
+        case .boards: "Boards"
         case .icons: "Icons"
         case .fonts: "Fonts"
         case .colours: "Colours"
+        case .prompts: "Prompts"
+        case .code: "Code"
         case .links: "Links"
         }
     }
@@ -86,9 +106,12 @@ public enum KindFilter: String, CaseIterable, Identifiable, Sendable, Hashable {
         case .pages: kind == .page
         case .animations: kind == .motion
         case .images: kind == .image
+        case .boards: kind == .board
         case .icons: kind == .icon
         case .fonts: kind == .font
         case .colours: kind == .colours
+        case .prompts: kind == .prompt
+        case .code: kind == .code
         case .links: kind == .link
         }
     }

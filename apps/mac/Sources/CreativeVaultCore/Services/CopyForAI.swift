@@ -22,13 +22,43 @@ public enum CopyForAI {
         public var hasScreenshot: Bool
         /// The save has its original image (an image save), attached in place of a screenshot.
         public var hasImage: Bool
+        /// The whole text of a prompt or a code save (`LibraryStore.readSaveText`).
+        public var text: String?
+        /// How many pictures a prompt made.
+        public var results: Int
+        /// A board's captions, in picture order, empty strings for pictures without one.
+        public var captions: [String]
+        /// The picture that goes on the clipboard with the text.
+        public var attachment: Attachment
 
-        public init(save: Save, html: String? = nil, css: String? = nil, hasScreenshot: Bool = false, hasImage: Bool = false) {
+        /// What goes on the clipboard next to the text. One item, since chats read only the
+        /// first.
+        public enum Attachment: Sendable, Hashable {
+            case none, screenshot, image
+            /// Several pictures on one numbered sheet (`ContactSheet`).
+            case contactSheet
+        }
+
+        public init(
+            save: Save,
+            html: String? = nil,
+            css: String? = nil,
+            hasScreenshot: Bool = false,
+            hasImage: Bool = false,
+            text: String? = nil,
+            results: Int = 0,
+            captions: [String] = [],
+            attachment: Attachment? = nil
+        ) {
             self.save = save
             self.html = html
             self.css = css
             self.hasScreenshot = hasScreenshot
             self.hasImage = hasImage
+            self.text = text
+            self.results = results
+            self.captions = captions
+            self.attachment = attachment ?? (hasImage ? .image : hasScreenshot ? .screenshot : .none)
         }
     }
 
@@ -40,6 +70,7 @@ public enum CopyForAI {
     }
 
     public static func markdown(_ input: Input, settings: CopyForAISettings) -> String {
+        if let lines = kindMarkdown(input, settings: settings) { return lines.joined(separator: "\n") }
         let save = input.save
         var lines = ["## \(save.displayTitle) (\(save.kind.rawValue))"]
         if settings.sourceLink {
@@ -67,6 +98,7 @@ public enum CopyForAI {
     }
 
     public static func json(_ input: Input, settings: CopyForAISettings) -> String {
+        if let object = kindJSON(input, settings: settings) { return serialised(object) }
         let save = input.save
         var object: [String: Any] = ["title": save.displayTitle, "kind": save.kind.rawValue]
         if settings.sourceLink {
@@ -110,6 +142,10 @@ public enum CopyForAI {
         } else if settings.screenshot && input.hasScreenshot {
             object["screenshot"] = "attached"
         }
+        return serialised(object)
+    }
+
+    static func serialised(_ object: [String: Any]) -> String {
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }
@@ -154,6 +190,7 @@ public enum CopyForAI {
     /// The toast after a copy says what went along: "Copied for AI: code, 4 colours and a
     /// screenshot". `attached` is whether a picture made it onto the clipboard.
     public static func summary(_ input: Input, settings: CopyForAISettings, attached: Bool) -> String {
+        if let summary = kindSummary(input, attached: attached) { return summary }
         var parts: [String] = []
         if settings.code, nonEmpty(input.html) != nil || nonEmpty(input.css) != nil { parts.append("code") }
         if settings.fontsAndColours {
@@ -168,7 +205,7 @@ public enum CopyForAI {
         return "Copied for AI: " + (parts.isEmpty ? last : parts.joined(separator: ", ") + " and " + last)
     }
 
-    private static func nonEmpty(_ text: String?) -> String? {
+    static func nonEmpty(_ text: String?) -> String? {
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return text
     }

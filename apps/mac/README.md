@@ -36,7 +36,9 @@ Motion all comes from `Motion` in `Shared/DesignSystem/Tokens.swift`: one spring
 
 Per Mac files live in `~/Library/Application Support/CreativeVault` (`config.json`, `extension.json`, `licence.lock`). In debug builds, `CREATIVEVAULT_SUPPORT_DIR=<folder>` uses another folder, for example while testing, and `CREATIVEVAULT_HOME=<folder>` puts the Chrome host manifest the app writes under that folder instead of your real Chrome setup (`CREATIVEVAULT_LIBRARY` does the same for the host's library). Release builds ignore all three.
 
-The licence record (the save counter and the activation) lives in the login Keychain, item `com.designcheer.creativevault.licence`, not synchronised, readable by the app and its host. A count left in an old `licence.json` is carried over once. Only an activation that a `LicenceVerifier` accepts unlocks the app; the payment provider is not chosen yet, so today nothing unlocks. Debug builds started with `CREATIVEVAULT_SUPPORT_DIR` keep the record in `licence-test.json` in that folder instead, so tests never touch the real count; release builds ignore the variable. `CREATIVEVAULT_KEYCHAIN_TESTS=1 swift test` also runs the test against the real Keychain.
+The licence record (the save counter and the activation) lives in the login Keychain, item `com.designcheer.creativevault.licence`, not synchronised, readable by the app and its host. A count left in an old `licence.json` is carried over once. Only an activation that a `LicenceVerifier` accepts unlocks the app; activations come from Polar licence keys (`PolarRecordVerifier`); a build without Polar settings unlocks nothing. Debug builds started with `CREATIVEVAULT_SUPPORT_DIR` keep the record in `licence-test.json` in that folder instead, so tests never touch the real count; release builds ignore the variable. `CREATIVEVAULT_KEYCHAIN_TESTS=1 swift test` also runs the test against the real Keychain.
+
+The Polar settings are public values only (the organization id, the purchase page and the checkout link), in `Config/polar-production.env` and `Config/polar-sandbox.env`. Both are empty until the Polar account exists, so builds print "polar off" (`CreativeVault --build-info`, `creativevault-host --version`) and nothing unlocks, as before. `package-app.sh` writes them into Info.plist; `POLAR_ENV=sandbox scripts/make-app.sh debug` makes a test build against Polar's sandbox, and a release build refuses anything but production. Restore purchase checks the key with Polar, then the app checks about once a day; offline it trusts the record, and only 3 definite answers over 72 hours turn a Mac off. To try it by hand without the real Keychain, start a debug build with its own `CREATIVEVAULT_SUPPORT_DIR`, `CREATIVEVAULT_HOME` and a temporary library, and set `CREATIVEVAULT_POLAR_ENV=sandbox`, `CREATIVEVAULT_POLAR_ORG`, `CREATIVEVAULT_POLAR_PORTAL`, plus `CREATIVEVAULT_MACHINE_FINGERPRINT` and `CREATIVEVAULT_MACHINE_NAME` for each simulated Mac and `CREATIVEVAULT_NOW_OFFSET` (seconds) to move its clock. Release builds ignore them all.
 
 To get the distribution `build/CreativeVault.app` (unsigned, until Xcode takes over signing): release, universal (arm64 and x86_64, since macOS 14 includes Intel Macs), with the Chrome host inside:
 
@@ -44,7 +46,7 @@ To get the distribution `build/CreativeVault.app` (unsigned, until Xcode takes o
 scripts/make-app.sh
 ```
 
-It ends with `scripts/check-distribution.sh`, which fails when the app or the host is an owner build (`CreativeVault --build-info`, `creativevault-host --version`) or either is not universal. CI runs the same two steps. For a quick local build of one architecture: `ARCHS=arm64 scripts/make-app.sh debug`.
+It ends with `scripts/check-distribution.sh`, which fails when the app or the host is an owner build (`CreativeVault --build-info`, `creativevault-host --version`) or either is not universal, when the two print different Polar settings, when a sandbox build is not allowed (`ALLOW_SANDBOX=1`, which `make-app.sh` sets for `POLAR_ENV=sandbox`), when `REQUIRE_PAYMENTS=1` finds no production organization id, or when a Polar access token is inside. CI runs the same two steps. For a quick local build of one architecture: `ARCHS=arm64 scripts/make-app.sh debug`.
 
 ### Owner build (free, on your own Mac)
 
@@ -90,14 +92,16 @@ Sources/
     Services/                 LibraryStore, FolderWatcher (FSEvents), SearchIndex, CopyForAI,
                               Exporters (CSS, Tailwind, JSON tokens, Figma, .ase, fonts CSS), Licence, FolderNames, ULID
     NativeMessaging/          MessageFraming, NativeHost, HostManifest
+    Icons/                    AppIcon: the app's icons, Phosphor path data (scripts/make-app-icons.py)
   CreativeVaultHost/          main.swift of creativevault-host
   CreativeVault/              the SwiftUI app, one folder per feature
     App/  Library/  Spaces/  SaveDetail/  Search/  Content/  Websites/  Settings/  Setup/  Licence/
     Shared/DesignSystem/      Theme (tokens), Tokens (type, radius, shadow, motion), kind and space colours
     Shared/Components/        buttons, pills, banners, settings rows, previews, toolbar
+ThirdParty/phosphor/          Phosphor Icons' MIT licence (the icons the app draws in its own views)
 Tests/CreativeVaultCoreTests/ swift-testing suites
   Fixtures/SampleLibrary/     tests only: a real library folder with 5 spaces, 13 saves, a subfolder, code, colours, fonts and a motion video
-scripts/                      make-app.sh, install-host.sh, compile-icon.sh, icon-source-hash.sh
+scripts/                      make-app.sh, install-host.sh, compile-icon.sh, icon-source-hash.sh, make-app-icons.py
 ```
 
 The library folder follows `docs/spec.md` section 1: `library.json`, `spaces/<space>/space.json`, one folder per save named `<date>-<slug>-<id>` with `save.json` written last in a staging folder and moved into place in one step. Staging happens on the library's volume but outside the library (the system's temporary items folder), so iCloud never uploads a half written save; `.creativevault/tmp` is only a fallback, and `prepare()` removes staging folders there that are older than a day. A folder inside a space that has no `save.json` is a folder of that space (`spaces/inspiration/heroes/`), unless its name is a save folder name or it holds `.save.json.icloud`: then it is a save still arriving from iCloud, shown as a Downloading card while the app asks iCloud for it. Symbolic links to folders are ignored, and a file path in `save.json` that leads outside its save folder, directly or through a link, is treated as missing. Imports copy the file (up to 500 MB) and keep only its name (`file:<name>`, domain "This Mac"). Deleting moves to the macOS Trash. The app rereads the folder when FSEvents reports a change, so Finder, the host and iCloud changes appear live; the code of a save is read again for search only when its files changed, and never while iCloud has not downloaded them.

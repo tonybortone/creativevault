@@ -1,5 +1,7 @@
 // Rules for what the picker takes and says, kept apart from the UI so they can be tested.
 
+import { codeBlockFor } from './extract/codeBlock';
+
 /** Elements drawn as content, never climbed from even when they are inline. */
 const REPLACED = new Set(['IMG', 'SVG', 'svg', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME', 'INPUT', 'BUTTON', 'SELECT', 'TEXTAREA', 'OBJECT', 'EMBED']);
 
@@ -14,6 +16,16 @@ export function blockAround(el: Element, display: Display = computedDisplay): El
   let e: Element = el;
   while (e.parentElement && e.parentElement !== document.body && !REPLACED.has(e.tagName) && display(e) === 'inline') e = e.parentElement;
   return e;
+}
+
+/**
+ * What Section mode takes under the pointer: the code block around it when
+ * the app writes code saves (codeBlocks), else the block around it as before.
+ * Inline code is never a code block, so it stays text.
+ */
+export function sectionTarget(el: Element, opts: { codeBlocks: boolean; display?: Display } = { codeBlocks: false }): Element {
+  const display = opts.display ?? computedDisplay;
+  return (opts.codeBlocks ? codeBlockFor(el, { display }) : null) ?? blockAround(el, display);
 }
 
 /** The style fields Motion mode reads. */

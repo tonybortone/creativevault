@@ -20,13 +20,13 @@ struct SidebarView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     SidebarLabel(title: "Library")
-                    SidebarItem(title: "All saves", symbol: "square.grid.2x2", tint: Theme.accentBlueSolid, count: model.snapshot.items.count, route: .library(.all))
-                    SidebarItem(title: "Recent", symbol: "clock", tint: Theme.accentBlueSolid, count: model.snapshot.count(.recent), route: .library(.recent))
-                    SidebarItem(title: "Starred", symbol: "star", tint: Theme.accentYellowSolid, count: model.snapshot.count(.starred), route: .library(.starred))
-                    SidebarItem(title: "Content", symbol: "bubble.left", tint: Theme.accentBlueSolid, count: model.snapshot.count(.content), route: .library(.content))
-                    SidebarItem(title: "Websites", symbol: "globe", tint: Theme.accentBlueSolid, count: model.websites.count, route: .websites)
+                    SidebarItem(title: "All saves", icon: .squaresFour, count: model.snapshot.items.count, route: .library(.all))
+                    SidebarItem(title: "Recent", icon: .clockCounterClockwise, count: model.snapshot.count(.recent), route: .library(.recent))
+                    SidebarItem(title: "Starred", icon: .star, count: model.snapshot.count(.starred), route: .library(.starred))
+                    SidebarItem(title: "Content", icon: .chatCenteredText, count: model.snapshot.count(.content), route: .library(.content))
+                    SidebarItem(title: "Websites", icon: .globeSimple, count: model.websites.count, route: .websites)
                     SidebarLabel(title: "Spaces") {
-                        IconButton(symbol: "plus", label: "New space", size: 22, bordered: false, tint: Theme.textSecondary) {
+                        IconButton(icon: .plus, label: "New space", size: 22, bordered: false, tint: Theme.textSecondary) {
                             model.dialog = .newSpace
                         }
                     }
@@ -43,7 +43,7 @@ struct SidebarView: View {
             }
             TrialCard()
             Spacer().frame(height: 6)
-            SidebarItem(title: "Settings", symbol: "gearshape", tint: Theme.textSecondary, count: nil, route: .settings(.general), matchesAnySettings: true)
+            SidebarItem(title: "Settings", icon: .gearSix, count: nil, route: .settings(.general), matchesAnySettings: true)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 16)
@@ -66,26 +66,83 @@ private struct SidebarLabel<Trailing: View>: View {
             trailing
         }
         // The same left edge as the row icons.
-        .padding(.horizontal, 12)
+        .padding(.horizontal, SidebarMetrics.inset)
         .padding(.top, 20)
         .padding(.bottom, 8)
     }
 }
 
-/// A sidebar count: one style for every row, hidden at zero and until the library is read.
+/// The sidebar's columns. Every row puts its icon in the same column on the left and its count
+/// in the same right aligned column, so the counts of library, space and folder rows line up.
+enum SidebarMetrics {
+    static let inset: CGFloat = 12
+    static let gap: CGFloat = 8
+    static let iconColumn: CGFloat = 20
+    static let iconSize: CGFloat = 17
+    static let countColumn: CGFloat = 28
+    /// A folder row starts under its space's name.
+    static var folderIndent: CGFloat { inset + iconColumn + gap }
+}
+
+/// A sidebar count in the shared right hand column: tabular figures, hidden at zero and until
+/// the library is read (the column keeps its width, so nothing shifts).
 private struct SidebarCount: View {
     @Environment(AppModel.self) private var model
     let count: Int
 
     var body: some View {
-        if count > 0, model.hasLoadedOnce {
-            Text(verbatim: String(count))
-                .textStyle(.micro)
-                .monospacedDigit()
-                .foregroundStyle(Theme.textTertiary)
-                .contentTransition(.numericText(value: Double(count)))
-                .accessibilityLabel(Formatting.saves(count))
+        ZStack(alignment: .trailing) {
+            if count > 0, model.hasLoadedOnce {
+                Text(verbatim: String(count))
+                    .textStyle(.micro)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+                    .foregroundStyle(Theme.textTertiary)
+                    .contentTransition(.numericText(value: Double(count)))
+                    .accessibilityLabel(Formatting.saves(count))
+            }
         }
+        // At least the column's width, right aligned; a count of 1000 or more widens it.
+        .frame(minWidth: SidebarMetrics.countColumn, alignment: .trailing)
+    }
+}
+
+/// A space's folder icon: the same outline folder as every other icon, in the space's colour,
+/// the only coloured icon in the sidebar.
+struct SpaceFolderIcon: View {
+    let colour: SpaceColour
+    var size: CGFloat = SidebarMetrics.iconSize
+
+    var body: some View {
+        AppIconImage(.folderSimple, size: size)
+            .foregroundStyle(colour.tones.solid)
+    }
+}
+
+/// The "…" button a hovered space or folder row shows in place of its count, like the sidebars
+/// of chat apps. It opens the row's own menu (the same as a right click). Not a Tab stop and
+/// hidden from VoiceOver: the row's custom actions reach the same commands.
+struct SidebarMoreButton<Items: View>: View {
+    let label: String
+    @ViewBuilder var items: Items
+
+    var body: some View {
+        Menu {
+            items
+        } label: {
+            AppIconImage(.dotsThree, size: 16)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: SidebarMetrics.countColumn, height: 24, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .focusable(false)
+        .help(label)
+        .accessibilityHidden(true)
     }
 }
 
@@ -105,9 +162,9 @@ private struct SearchFieldButton: View {
             model.isSearchOpen = true
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 13, weight: .medium))
+                AppIconImage(.magnifyingGlass, size: SidebarMetrics.iconSize)
                     .foregroundStyle(Theme.textSecondary)
+                    .frame(width: SidebarMetrics.iconColumn)
                 Text("Search")
                     .textStyle(.labelRegular)
                     .foregroundStyle(Theme.textSecondary)
@@ -134,8 +191,7 @@ private struct SearchFieldButton: View {
 struct SidebarItem: View {
     @Environment(AppModel.self) private var model
     let title: String
-    let symbol: String
-    let tint: Color
+    let icon: AppIcon
     let count: Int?
     let route: Route
     var matchesAnySettings = false
@@ -154,19 +210,18 @@ struct SidebarItem: View {
                 model.route = route
             }
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(tint)
-                    .frame(width: 16)
-                    .accessibilityHidden(true)
+            HStack(spacing: SidebarMetrics.gap) {
+                // One quiet grey for every icon; the selected row's in the text colour.
+                AppIconImage(icon, size: SidebarMetrics.iconSize)
+                    .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
+                    .frame(width: SidebarMetrics.iconColumn)
                 Text(title)
                     .font(.system(size: 14, weight: isSelected ? .medium : .regular))
                     .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
-                Spacer()
+                Spacer(minLength: 4)
                 if let count { SidebarCount(count: count) }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, SidebarMetrics.inset)
             .frame(height: 32)
             .background { SidebarRowBackground(isSelected: isSelected, hovering: hovering) }
             .contentShape(RoundedRectangle(cornerRadius: 8))
@@ -200,23 +255,21 @@ private struct SpaceTreeRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+            Group {
                 if model.sidebarRename == .space(space.folder) {
-                    HStack(spacing: 8) {
-                        FolderGlyph(colour: space.colour, isOpen: expanded)
+                    HStack(spacing: SidebarMetrics.gap) {
+                        SpaceFolderIcon(colour: space.colour).frame(width: SidebarMetrics.iconColumn)
                         InlineRenameField(initial: space.name) { model.renameSpace(space, to: $0) }
                     }
+                    .padding(.horizontal, SidebarMetrics.inset)
                 } else {
-                    Button {
-                        withCVAnimation {
-                            model.openSaveID = nil
-                            model.route = .library(.space(space.folder))
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            // At the same x as the library rows' icons.
-                            FolderGlyph(colour: space.colour, isOpen: expanded, isTargeted: dropTargeted)
-                                .frame(width: 16)
+                    // One hit area for the whole row: the icon, the name and the count open the
+                    // space, and a double click anywhere on it renames it.
+                    Button(action: open) {
+                        HStack(spacing: SidebarMetrics.gap) {
+                            SpaceFolderIcon(colour: space.colour)
+                                .frame(width: SidebarMetrics.iconColumn)
+                                .opacity(showsChevron ? 0 : 1)
                             Text(space.name)
                                 .textStyle(.labelRegular)
                                 .foregroundStyle(Theme.textPrimary)
@@ -224,7 +277,10 @@ private struct SpaceTreeRow: View {
                                 .truncationMode(.tail)
                             Spacer(minLength: 4)
                             SidebarCount(count: space.saveCount)
+                                .opacity(hovering ? 0 : 1)
                         }
+                        .padding(.horizontal, SidebarMetrics.inset)
+                        .frame(height: 32)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -241,25 +297,22 @@ private struct SpaceTreeRow: View {
                         if !space.folders.isEmpty {
                             Button(expanded ? "Hide folders" : "Show folders") { toggleExpanded() }
                         }
+                        Button("Rename") { model.sidebarRename = .space(space.folder) }
+                        Button("New Folder") { model.requestNewFolder(in: space) }
+                        Button("Export") { model.exportSpace(space) }
+                        Button("Move to Trash") { model.requestTrashSpace(space) }
                     }
-                }
-                // Only a space with folders opens, and its chevron shows on hover or while open.
-                if !space.folders.isEmpty {
-                    Button { toggleExpanded() } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Theme.textTertiary)
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
-                            .frame(width: 16, height: 16)
-                            .contentShape(Rectangle())
+                    .overlay(alignment: .leading) {
+                        if showsChevron { chevron.padding(.leading, SidebarMetrics.inset) }
                     }
-                    .buttonStyle(.plain)
-                    .opacity(hovering || expanded ? 1 : 0)
-                    .animation(Motion.fade, value: hovering)
-                    .accessibilityHidden(true)
+                    .overlay(alignment: .trailing) {
+                        if hovering {
+                            SidebarMoreButton(label: "More for \(space.name)") { SpaceMenuItems(space: space) }
+                                .padding(.trailing, SidebarMetrics.inset)
+                        }
+                    }
                 }
             }
-            .padding(.horizontal, 12)
             .frame(height: 32)
             .background { SidebarRowBackground(isSelected: isSelected, hovering: hovering, dropTones: dropTargeted ? space.colour.tones : nil) }
             .onHover { hovering = $0 }
@@ -286,6 +339,33 @@ private struct SpaceTreeRow: View {
                 }
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -8)))
             }
+        }
+    }
+
+    /// Like Notion, the disclosure chevron takes the folder icon's place while the pointer is
+    /// over a space with folders, or while it is open.
+    private var showsChevron: Bool { !space.folders.isEmpty && (hovering || expanded) }
+
+    /// Not a Tab stop and hidden from VoiceOver, which opens folders with the row's Show
+    /// folders action.
+    private var chevron: some View {
+        Button { toggleExpanded() } label: {
+            AppIconImage(.caretRight, size: 14)
+                .foregroundStyle(Theme.textSecondary)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
+                .frame(width: SidebarMetrics.iconColumn, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .help(expanded ? "Hide folders" : "Show folders")
+        .accessibilityHidden(true)
+    }
+
+    private func open() {
+        withCVAnimation {
+            model.openSaveID = nil
+            model.route = .library(.space(space.folder))
         }
     }
 
@@ -367,11 +447,11 @@ private struct FolderTreeRow: View {
     var body: some View {
         Group {
             if model.sidebarRename == .folder(space: space.folder, name: folder.name) {
-                HStack(spacing: 8) {
-                    FolderGlyph(colour: space.colour)
+                HStack(spacing: SidebarMetrics.gap) {
+                    SpaceFolderIcon(colour: space.colour).frame(width: SidebarMetrics.iconColumn)
                     InlineRenameField(initial: folder.displayName) { model.renameFolder(folder, in: space, to: $0) }
                 }
-                .padding(.leading, 36)
+                .padding(.leading, SidebarMetrics.folderIndent)
                 .padding(.trailing, 8)
                 .frame(height: 32)
             } else {
@@ -381,17 +461,18 @@ private struct FolderTreeRow: View {
                         model.route = .library(.folder(space: space.folder, name: folder.name))
                     }
                 } label: {
-                    HStack(spacing: 8) {
-                        FolderGlyph(colour: space.colour, isTargeted: dropTargeted)
-                            .frame(width: 16)
+                    HStack(spacing: SidebarMetrics.gap) {
+                        SpaceFolderIcon(colour: space.colour)
+                            .frame(width: SidebarMetrics.iconColumn)
                         Text(folder.displayName).textStyle(.labelRegular).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                        Spacer()
+                        Spacer(minLength: 4)
                         SidebarCount(count: folder.saveCount)
+                            .opacity(hovering ? 0 : 1)
                     }
-                    // Indented one step under its space's name; the count lines up with the
-                    // space's, left of its chevron.
-                    .padding(.leading, 36)
-                    .padding(.trailing, 36)
+                    // Indented under its space's name on the left only; the count sits in the
+                    // same column as every other row's.
+                    .padding(.leading, SidebarMetrics.folderIndent)
+                    .padding(.trailing, SidebarMetrics.inset)
                     .frame(height: 32)
                     .background { SidebarRowBackground(isSelected: isSelected, hovering: hovering, dropTones: dropTargeted ? space.colour.tones : nil) }
                     .contentShape(Rectangle())
@@ -404,6 +485,17 @@ private struct FolderTreeRow: View {
                     return .handled
                 }
                 .accessibilityLabel("\(folder.displayName), folder in \(space.name), \(Formatting.saves(folder.saveCount))")
+                .accessibilityActions {
+                    Button("Rename") { model.sidebarRename = .folder(space: space.folder, name: folder.name) }
+                    Button("Export") { model.exportFolder(folder, in: space) }
+                    Button("Move to Trash") { model.requestTrashFolder(folder, in: space) }
+                }
+                .overlay(alignment: .trailing) {
+                    if hovering {
+                        SidebarMoreButton(label: "More for \(folder.displayName)") { FolderMenuItems(space: space, folder: folder) }
+                            .padding(.trailing, SidebarMetrics.inset)
+                    }
+                }
             }
         }
         .onHover { hovering = $0 }
@@ -420,13 +512,13 @@ private struct FolderTreeRow: View {
     }
 }
 
-/// Space actions, shared by the sidebar context menu and the … button on a space page.
+/// Space actions, shared by the sidebar's right click and … menus and the … button on a space
+/// page: Rename, Colour, New Folder, Export first, then the rest.
 struct SpaceMenuItems: View {
     @Environment(AppModel.self) private var model
     let space: Space
 
     var body: some View {
-        Button("New Folder\u{2026}") { model.requestNewFolder(in: space) }
         Button("Rename") { model.sidebarRename = .space(space.folder) }
         Menu("Colour") {
             ForEach(SpaceColour.allCases, id: \.self) { colour in
@@ -437,13 +529,14 @@ struct SpaceMenuItems: View {
                 }
             }
         }
-        Button(space.info.pinned ? "Unpin" : "Pin") { model.togglePin(space) }
-        Divider()
-        Button("Import Files\u{2026}") { model.importWithPanel(into: space) }
-        Button("Show in Finder") { model.showInFinder(space) }
+        Button("New Folder\u{2026}") { model.requestNewFolder(in: space) }
         Button("Export\u{2026}") { model.exportSpace(space) }
         Divider()
-        Button("Move Space to Trash\u{2026}", role: .destructive) { model.requestTrashSpace(space) }
+        Button(space.info.pinned ? "Unpin" : "Pin") { model.togglePin(space) }
+        Button("Import Files\u{2026}") { model.importWithPanel(into: space) }
+        Button("Show in Finder") { model.showInFinder(space) }
+        Divider()
+        Button("Move to Trash\u{2026}", role: .destructive) { model.requestTrashSpace(space) }
     }
 }
 

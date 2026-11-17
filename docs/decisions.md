@@ -34,9 +34,11 @@ Change when: `packages/core` needs npm dependencies, or a second part (the MCP s
 
 The Model Context Protocol SDK is most mature in TypeScript. The server reads the library folder and is read only by default. It ships inside the Mac app and is started by AI apps through their MCP settings.
 
-## Payments: to decide
+## Payments: Polar
 
-Lemon Squeezy or Paddle, both handle EU VAT and licence keys. Decide before version 1.
+Polar (https://polar.sh) is the merchant of record: it sells the licence for 49 € once, handles EU VAT, and issues one licence key per purchase with 3 activations, one per Mac. The app talks only to Polar's three public licence endpoints (activate, validate, deactivate), which need no token, so no secret ships in the app and CreativeVault has no server of its own. Each Mac keeps its activation in its login Keychain and checks it about once a day; offline the record is trusted, and only 3 definite answers over 72 hours turn a Mac off (`docs/spec.md`, section 7). Buyers find a lost key, and free a Mac they no longer use, on their purchase page (Polar's customer portal). The public settings live in `apps/mac/Config/polar-production.env`; while it is empty, nothing unlocks.
+
+Change if: Polar stops offering licence keys to public clients, its fees or terms stop fitting a 49 € app, or buyers need an offline proof of purchase, which Polar does not sign. Lemon Squeezy and Paddle, both merchants of record with licence keys, are the fallbacks.
 
 ## Brand marks for sources: Simple Icons 16.37.0
 

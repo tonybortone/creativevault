@@ -2,7 +2,7 @@
 // page into it. The words follow the Mac app's receipt (SavedItem.receipt):
 // Code · 4 colours · 2 fonts · Font files · Animation · Original image.
 
-import type { Save, SaveFilesPayload } from '@creativevault/core';
+import { copyForAI, languageName, toolName, type Save, type SaveFilesPayload } from '@creativevault/core';
 import { prefersReducedMotion } from '../../ui/dom';
 import { settled, springStep, type Box } from './highlight';
 
@@ -16,6 +16,17 @@ const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : 
 /** The parts of what was saved, in the app's words. */
 export function receiptParts(items: ReceiptItem[]): string[] {
   const parts: string[] = [];
+  // A prompt: Prompt for Midjourney with 2 results. Code: Code · TypeScript · 24 lines.
+  for (const { save, files } of items) {
+    if (save.kind === 'prompt') {
+      const tool = toolName(save);
+      const results = files.results?.length ?? 0;
+      parts.push(`Prompt${tool ? ` for ${tool}` : ''}${results ? ` with ${count(results, 'result', 'results')}` : ''}`);
+    } else if (save.kind === 'code') {
+      parts.push('Code', languageName(save.code?.language ?? 'text'));
+      if (save.code?.lines !== undefined) parts.push(count(save.code.lines, 'line', 'lines'));
+    }
+  }
   if (items.some((i) => i.files.html || i.files.css)) parts.push('Code');
   const colours = new Set(items.flatMap((i) => i.save.colours?.map((c) => c.hex.toUpperCase()) ?? []));
   if (colours.size) parts.push(count(colours.size, 'colour', 'colours'));
@@ -38,6 +49,26 @@ export function receiptSwatches(items: ReceiptItem[], max = 5): string[] {
     if (out.length === max) break;
   }
   return out;
+}
+
+/** The receipt's extra line for a prompt or code save: results that could not be added, lost line breaks, a part of the code. */
+export function receiptNote(input: { results?: { asked: number; saved: number }; flattened?: boolean; partial?: boolean }): string | null {
+  const notes: string[] = [];
+  const r = input.results;
+  if (r && r.saved < r.asked) {
+    const missing = r.asked - r.saved;
+    notes.push(`Saved ${r.saved} of ${r.asked} results. ${missing === 1 ? 'The other one couldn’t be added.' : `The other ${missing} couldn’t be added.`}`);
+  }
+  if (input.flattened) notes.push('Saved without line breaks. Open the embedded page on its own, then save again.');
+  if (input.partial) notes.push('Only the lines on screen were saved.');
+  return notes.length ? notes.join(' ') : null;
+}
+
+/** What the receipt's Copy for AI puts on the clipboard: every save, with its code, text and results. */
+export function receiptCopyText(items: ReceiptItem[]): string {
+  return items
+    .map(({ save, files }) => copyForAI(save, { html: files.html, css: files.css, screenshot: false, text: files.text, results: files.results?.length ?? 0 }))
+    .join('\n');
 }
 
 /** The free saves line, only when few are left (3 or fewer). */

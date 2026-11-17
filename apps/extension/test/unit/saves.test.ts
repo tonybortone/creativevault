@@ -2,7 +2,8 @@
 // What a save says about screenshot.png: the visible page when the part was
 // captured, and the box that places the part on it (SaveBox).
 
-import { buildImageSave, buildPageSave, buildPartSave } from '../../src/content/saves';
+import { validateSave } from '@creativevault/core';
+import { buildCodeSave, buildImageSave, buildPageSave, buildPartSave, buildPromptSave } from '../../src/content/saves';
 import { placeOnView } from '../../src/content/screenshot';
 import type { SectionCapture } from '../../src/content/extract/section';
 import type { ShotReply } from '../../src/shared/messages';
@@ -56,5 +57,30 @@ describe('screenshot.png and the box', () => {
     window.scrollTo(0, 0);
     const el = { getBoundingClientRect: () => ({ left: 24, top: -60, width: 300, height: 200 }) } as unknown as Element;
     expect(placeOnView(el)).toEqual({ x: 24, y: -60, width: 300, height: 200, scrollX: window.scrollX, scrollY: window.scrollY, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight });
+  });
+});
+
+describe('prompt and code saves', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  it('builds a prompt with its text, tool and results', () => {
+    const built = buildPromptSave({
+      space: 'inspiration',
+      capture: { text: 'a neon fox portrait, rim light', guess: 'prompt', language: null, fileName: null, lineAnchor: null, anchor: null, flattened: false },
+      tool: 'midjourney',
+      results: [PNG, PNG],
+    });
+    expect(built.save).toMatchObject({ kind: 'prompt', title: 'a neon fox portrait, rim light', files: { text: 'prompt.txt' }, prompt: { tool: 'midjourney', format: 'text' } });
+    expect(built.files).toEqual({ text: 'a neon fox portrait, rim light', results: [PNG, PNG] });
+    expect(validateSave(built.save)).toEqual([]);
+  });
+
+  it('builds code with its language, lines and the selected lines in the address', () => {
+    const built = buildCodeSave({ space: 'snippets', text: 'export function useDebounce() {}', language: { id: 'typescript', from: 'file' }, fileName: 'useDebounce.ts', lineAnchor: '#L3-L4', lines: 1, partial: false });
+    expect(built.save).toMatchObject({ kind: 'code', title: 'useDebounce.ts', files: { text: 'code/snippet.ts' }, code: { language: 'typescript', languageFrom: 'file', fileName: 'useDebounce.ts', lines: 1 } });
+    expect(built.save.code).not.toHaveProperty('partial');
+    expect(built.save.source.url.endsWith('#L3-L4')).toBe(true);
+    expect(built.files).toEqual({ text: 'export function useDebounce() {}' });
+    expect(validateSave(built.save)).toEqual([]);
   });
 });

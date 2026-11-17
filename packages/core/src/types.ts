@@ -14,9 +14,15 @@ export const SAVE_KINDS = [
   'motion',
   'post',
   'video',
+  'prompt',
+  'code',
+  'board',
 ] as const;
 
 export type SaveKind = (typeof SAVE_KINDS)[number];
+
+/** The kinds every app writes, also one whose ping reply has no kinds list. */
+export const LEGACY_KINDS = ['section', 'image', 'icon', 'font', 'colours', 'link', 'page', 'motion', 'post', 'video'] as const satisfies readonly SaveKind[];
 
 export interface SaveSource {
   url: string;
@@ -32,7 +38,70 @@ export interface SaveFiles {
   html?: string;
   css?: string;
   video?: string;
+  /** The original image, image.<ext>. */
+  image?: string;
   fonts?: string[];
+  /** The text of a prompt (prompt.txt or prompt.md) or a code save (code/snippet.<ext>). Readers open this path. */
+  text?: string;
+  /** What a prompt made, results/<n>.<ext>, in order, at most 12. */
+  results?: string[];
+}
+
+export interface SaveSetting {
+  key: string;
+  value: string;
+}
+
+/** A variable of a prompt that has a default. Variables themselves are read from the text. */
+export interface SaveVariable {
+  name: string;
+  default?: string;
+}
+
+export interface SaveSkill {
+  name?: string;
+  description?: string;
+}
+
+export interface SavePrompt {
+  /** midjourney, kling, veo, runway, sora, claude, chatgpt or other (prompt.ts). Other values are kept. */
+  tool?: string;
+  /** The name shown when tool is other or not known. */
+  toolName?: string;
+  format?: 'text' | 'markdown';
+  settings?: SaveSetting[];
+  variables?: SaveVariable[];
+  skill?: SaveSkill;
+  /** The number the next result file takes. Never goes down. */
+  nextResult?: number;
+}
+
+export interface SaveCode {
+  /** An id from CODE_LANGUAGES (code.ts); text when not known. */
+  language?: string;
+  languageFrom?: 'page' | 'file' | 'detected' | 'user';
+  fileName?: string;
+  lines?: number;
+  /** Only the lines an editor had drawn were saved. */
+  partial?: boolean;
+}
+
+export interface SaveBoardItem {
+  /** board/<n>.<ext> */
+  file: string;
+  caption?: string;
+  /** Where the picture came from, http or https only. */
+  sourceURL?: string;
+  /** ULID of the save it was copied from. */
+  from?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface SaveBoard {
+  items?: SaveBoardItem[];
+  /** The number the next board picture takes. Never goes down. */
+  nextNumber?: number;
 }
 
 /**
@@ -99,6 +168,9 @@ export interface Save {
   colours?: SaveColour[];
   fonts?: SaveFont[];
   motion?: SaveMotion;
+  prompt?: SavePrompt;
+  code?: SaveCode;
+  board?: SaveBoard;
 }
 
 /** Space colours, the same names as the accent tokens. */

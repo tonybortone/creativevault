@@ -1,0 +1,20 @@
+<!--
+  The structure of GitHub's file view, written by hand (never copied from
+  GitHub): a read only textarea that holds the whole file, and the drawn line
+  rows next to it, the selected ones marked. codeBlock.test.ts reads it as
+  https://github.com/acme/hooks/blob/main/src/useDebounce.ts.
+-->
+<div class="react-code-view">
+  <textarea id="read-only-cursor-text-area" readonly>import { useEffect, useState } from 'react';
+
+export function useDebounce&lt;T&gt;(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value);
+  return debounced;
+}</textarea>
+  <div class="react-code-lines">
+    <div class="react-code-line" data-line-number="1"><span id="gh-word">import</span> { useEffect, useState } from 'react';</div>
+    <div class="react-code-line" data-line-number="2"></div>
+    <div class="react-code-line" data-line-number="3" aria-selected="true">export function useDebounce&lt;T&gt;(value: T, ms: number): T {</div>
+    <div class="react-code-line" data-line-number="4" aria-selected="true">  const [debounced, setDebounced] = useState(value);</div>
+  </div>
+</div>

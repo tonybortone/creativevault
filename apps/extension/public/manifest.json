@@ -24,11 +24,11 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "permissions": ["activeTab", "scripting", "storage", "nativeMessaging"],
+  "permissions": ["activeTab", "scripting", "storage", "nativeMessaging", "contextMenus"],
   "commands": {
     "start-picker": {
       "suggested_key": { "default": "Alt+Shift+C", "mac": "MacCtrl+Shift+C" },
-      "description": "Pick something on this page"
+      "description": "Pick something on this page, or save the selected text"
     }
   },
   "content_security_policy": {

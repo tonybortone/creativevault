@@ -18,13 +18,17 @@ final class TempLibrary {
     static let fixture = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/SampleLibrary", isDirectory: true)
+    /// Prompts, a skill, code and boards, apart from `SampleLibrary` so its counts stay.
+    static let kindsFixture = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/KindsLibrary", isDirectory: true)
 
     let base: URL
     let root: URL
     let trash: URL
     let support: URL
 
-    init(copyFixture: Bool = true) throws {
+    init(copyFixture: Bool = true, fixture: URL = TempLibrary.fixture) throws {
         base = FileManager.default.temporaryDirectory
             .appendingPathComponent("cv-tests-\(UUID().uuidString)", isDirectory: true)
         root = base.appendingPathComponent("Library", isDirectory: true)
@@ -37,7 +41,7 @@ final class TempLibrary {
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         if copyFixture {
-            try FileManager.default.copyItem(at: Self.fixture, to: root)
+            try FileManager.default.copyItem(at: fixture, to: root)
         } else {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         }
@@ -55,20 +59,24 @@ final class TempLibrary {
 
     func store() -> LibraryStore { LibraryStore(root: root, trasher: trasher) }
 
-    /// A file vault in the test's own folder, never the Keychain.
-    func licence(verifier: any LicenceVerifier = NoPaymentProviderVerifier()) -> LicenceStore {
+    /// A file vault in the test's own folder, never the Keychain. Never the owner build, however
+    /// the tests were compiled.
+    func licence(verifier: any LicenceVerifier = NoPaymentProviderVerifier(), ownerBuild: Bool = false) -> LicenceStore {
         LicenceStore(
             vault: FileLicenceVault(url: support.appendingPathComponent("licence-test.json")),
             verifier: verifier,
             lockURL: support.appendingPathComponent("licence.lock"),
-            legacyURL: support.appendingPathComponent("licence.json")
+            legacyURL: support.appendingPathComponent("licence.json"),
+            ownerBuild: ownerBuild
         )
     }
 
     var licence: LicenceStore { licence() }
 
-    /// The free space defaults to plenty, so no test depends on this Mac's real disk.
+    /// The free space defaults to plenty, so no test depends on this Mac's real disk. `licence`
+    /// replaces the store with no verifier, so a host test can read a Polar licensed store.
     func host(
+        licence: LicenceStore? = nil,
         maxSaveBytes: Int = NativeHost.maxSaveBytes,
         now: Date = Date(timeIntervalSince1970: 1_794_600_000),
         freeSpace: @escaping @Sendable (URL) -> Int64? = { _ in 500_000_000_000 }
@@ -76,7 +84,7 @@ final class TempLibrary {
         let root = self.root
         let environment = HostEnvironment(
             libraryURL: { root },
-            licence: licence,
+            licence: licence ?? self.licence,
             extensionStatusURL: support.appendingPathComponent("extension.json"),
             origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
             now: { now },
@@ -84,6 +92,102 @@ final class TempLibrary {
             freeSpace: freeSpace
         )
         return NativeHost(environment: environment, maxSaveBytes: maxSaveBytes)
+    }
+}
+
+// MARK: Licence
+
+extension PolarConfig {
+    /// A made up organization, never a real one.
+    static let test = PolarConfig(
+        environment: .production,
+        organizationID: "00000000-0000-4000-8000-000000000001",
+        portalURL: URL(string: "https://polar.sh/test/portal")!,
+        checkoutURL: nil
+    )
+}
+
+extension MachineIdentity {
+    /// Never this Mac's.
+    static let test = MachineIdentity(fingerprint: String(repeating: "a", count: 64), name: "Test Mac", source: .hardware)
+    static let otherMac = MachineIdentity(fingerprint: String(repeating: "b", count: 64), name: "Other Mac", source: .hardware)
+}
+
+extension ActivationRecord {
+    static let testActivationID = "00000000-0000-4000-8000-0000000000a1"
+
+    static func test(
+        key: String = "CV-TEST-KEY-0001",
+        activationID: String? = ActivationRecord.testActivationID,
+        machine: String = MachineIdentity.test.fingerprint,
+        environment: PolarConfig.Environment = .production,
+        organizationID: String = PolarConfig.test.organizationID,
+        activatedAt: Date = Sample.date,
+        lastAttemptAt: Date? = nil
+    ) -> ActivationRecord {
+        ActivationRecord(
+            environment: environment,
+            organizationID: organizationID,
+            key: key,
+            activationID: activationID,
+            label: "Test Mac",
+            machine: machine,
+            activatedAt: activatedAt,
+            lastValidatedAt: lastAttemptAt,
+            lastAttemptAt: lastAttemptAt
+        )
+    }
+}
+
+/// A licence vault that keeps the record in memory and refuses writes, `failures` times (all of
+/// them by default). Reads always work.
+final class FailingVault: LicenceVault, @unchecked Sendable {
+    struct Refused: Error {}
+    private let lock = NSLock()
+    private var stored: Data?
+    private var failures: Int
+    private var writeAttempts = 0
+
+    init(stored: Data? = nil, failures: Int = .max) {
+        self.stored = stored
+        self.failures = failures
+    }
+
+    var attempts: Int {
+        lock.lock(); defer { lock.unlock() }
+        return writeAttempts
+    }
+
+    func read() throws -> Data? {
+        lock.lock(); defer { lock.unlock() }
+        return stored
+    }
+
+    func write(_ data: Data) throws {
+        lock.lock(); defer { lock.unlock() }
+        writeAttempts += 1
+        if failures > 0 { failures -= 1; throw Refused() }
+        stored = data
+    }
+}
+
+/// Records every sleep the checker asks for and returns at once.
+final class SleepRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [Duration] = []
+
+    var durations: [Duration] {
+        lock.lock(); defer { lock.unlock() }
+        return recorded
+    }
+
+    func record(_ duration: Duration) {
+        lock.lock(); defer { lock.unlock() }
+        recorded.append(duration)
+    }
+
+    var sleep: @Sendable (Duration) async -> Void {
+        { [self] duration in record(duration) }
     }
 }
 

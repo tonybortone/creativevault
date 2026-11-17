@@ -7,7 +7,8 @@
   "scripts": {
     "check": "node scripts/check.mjs",
     "tokens": "node scripts/build-tokens.mjs",
-    "tokens:check": "node scripts/build-tokens.mjs --check"
+    "tokens:check": "node scripts/build-tokens.mjs --check",
+    "hooks": "git config core.hooksPath .githooks"
   },
   "engines": {
     "node": ">=20"

@@ -60,10 +60,12 @@ Checks that the app is installed and which contract version it speaks, and tells
 The app ignores a shortcut over 32 characters or holding a control character, and keeps the one it knew. That is never an error.
 
 ```json
-{ "ok": true, "version": "1", "freeSavesLeft": 7 }
+{ "ok": true, "version": "1", "freeSavesLeft": 7, "kinds": ["section", "image", "icon", "font", "colours", "link", "page", "motion", "post", "video", "prompt", "code"] }
 ```
 
 `freeSavesLeft` is optional: an integer, the number of free saves left while there is no licence. The app leaves it out once a licence is active. The extension shows it in the popup when it is there.
+
+`kinds` is optional: the save kinds this app writes from a `save` request. An app that leaves it out writes only `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, `motion`, `post` and `video`. The extension never sends a save whose kind the app does not list, and shows Update CreativeVault to save this instead. `board` is never listed: boards are made in the app.
 
 `ping` always succeeds when the app is installed, even before a library is chosen.
 
@@ -154,7 +156,7 @@ Rules
 - `save.space` is a `folder` from `listSpaces`.
 - `source.domain` is never empty. A page opened from a file (`file:` URL) uses `This Mac`, the same text as imports.
 - `save.id` is an idempotency key. When a save with the same `id` already exists in the same space, the app replies `ok` with the existing `path`, writes nothing and counts nothing. This check comes before the trial check, so retrying a save whose reply was lost never ends in `trial_ended`.
-- Every entry in `files` is optional. Send only what the kind has: a link save sends none, a section sends the first four, an image save adds `image`, a font save adds `fonts`.
+- Every entry in `files` is optional. Send only what the kind has: a link save sends none, a section sends the first four, an image save adds `image`, a font save adds `fonts`, a prompt sends `text` and maybe `results` and `favicon`, a code save sends `text` and `favicon`.
 - The app writes the files to the names below and fills `save.files` with their relative paths: `files.image` is `image.<ext>`, `files.fonts` lists `fonts/<name>` for each font. When it writes a favicon, it also sets `source.favicon` to that file's relative path:
 
 | `files` key | Written to | Format |
@@ -167,11 +169,18 @@ Rules
 | `fonts` | `fonts/<name>` | List of `{ "name": "Inter-SemiBold.woff2", "data": "data:font/woff2;base64,..." }`, at most 10 files, each up to 5 MB. Type `font/woff2`, `font/woff`, `font/ttf` or `font/otf`, matching the name |
 | `favicon` | `favicon.png` | PNG data URL: the site's best icon, rendered to 128 px |
 | `video` | `motion.<ext>` | Video data URL (WebM, MP4 or QuickTime), motion saves in version 1.1 |
+| `text` | `prompt.txt`, `prompt.md` or `code/snippet.<ext>` | Plain text. A prompt goes to `prompt.md` when `save.prompt.format` is `markdown`, else `prompt.txt`, up to 1 MB. Code goes to `code/snippet.<ext>`, the extension from `save.code.language` (table in `packages/core/src/code.ts`, `txt` when unknown), up to 2 MB. CR LF becomes LF |
+| `results` | `results/1.<ext>`, `results/2.<ext>` … | List of data URLs, at most 12, in order. Each an image of the `image` types, up to 20 MB |
 
 - `fonts` only holds font files the page itself serves and allows to load: the files it loads through `@font-face`, fetched from the same origin or where CORS allows it. The extension never guesses a font URL, and leaves out a font it cannot fetch.
 - A font `name` is a plain file name: unique in the save ignoring case, at most 100 characters, no `/`, `\`, `:` or control character, not starting with `.`, ending in `.woff2`, `.woff`, `.ttf` or `.otf`. Any other name is a `bad_request`, so nothing is ever written outside the save folder.
 - An SVG image is written as it is. The app shows it only as an image, never as a document, so a script inside it never runs.
 - The limits are on decoded bytes. The extension stays within them. The app replies `too_big` when the image is over 20 MB, a font is over 5 MB, there are more than 10 fonts, or all files together are over 50 MB.
+- A `prompt` or `code` save carries `files.text`, not empty. Without it the reply is `bad_request`.
+- The app sets `files.text`, `files.results` and `prompt.nextResult`. For a prompt with an image result it also sets `files.preview` to the first image result, without a copy.
+- A `board` save is `bad_request` ("Boards are made in the CreativeVault app."). Boards are made in the app.
+- `too_big` also covers: a prompt text over 1 MB, code over 2 MB, a result over 20 MB, more than 12 results.
+- `fitFiles` never drops `text`. It drops a result that is not an image data URL of the `image` types or is over 20 MB, and every result past the twelfth. Then, over 50 MB in all, it drops the screenshot first, then the largest results, then the largest fonts, then the original image.
 
 - `path` in the reply is relative to the library folder. The folder name follows `docs/spec.md`, section 1: date, slug, short id.
 - The app writes the save completely or not at all. A failed save leaves no folder behind.
@@ -222,6 +231,13 @@ Any request can fail with:
 
 `message` is plain English for logs. The extension shows its own text for each code.
 
+Two more codes are decided in the extension, before anything is sent:
+
+| Code | When | What the extension shows |
+| --- | --- | --- |
+| `kind_unsupported` | The ping has no `kinds`, or they leave out the kind being saved | Update CreativeVault to save this |
+| `text_too_long` | The text is over 1 MB (prompt) or 2 MB (code) | This text is too long |
+
 ### When the app is not reachable
 
 These come from Chrome, not from the app, as `chrome.runtime.lastError`:
@@ -237,7 +253,7 @@ These come from Chrome, not from the app, as `chrome.runtime.lastError`:
 ## Versioning
 
 - `ping` returns the contract version as a string.
-- Adding an optional field keeps version `1`. Both sides ignore fields they do not know.
+- Adding an optional field keeps version `1`. Both sides ignore fields they do not know. `kinds` in the ping reply, `files.text`, `files.results` and the kinds `prompt`, `code` and `board` were added this way.
 - Adding a request type keeps version `1` too. An app that does not know a type replies `bad_request` ("Unknown message type …"), and the extension falls back. `createSpace`, `open` and the ping `shortcut` were added this way.
 - Removing or renaming a field, or changing what one means, bumps the version. The extension compares the version from `ping` and asks the user to update whichever side is older.
 

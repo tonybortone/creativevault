@@ -7,11 +7,25 @@
 #   scripts/make-app.sh                      release, universal -> build/CreativeVault.app
 #   scripts/make-app.sh debug                debug, universal
 #   ARCHS=arm64 scripts/make-app.sh debug    one architecture, for quick local runs only
+#   POLAR_ENV=sandbox scripts/make-app.sh debug    a test build against Polar's sandbox
 set -eu
 
 cd "$(dirname "$0")/.."
 CONFIG="${1:-release}"
 ARCHS="${ARCHS:-arm64 x86_64}"
+
+# Which Polar settings package-app.sh writes (Config/polar-$POLAR_ENV.env). Only production can
+# ship, so a release build refuses anything else before building.
+POLAR_ENV="${POLAR_ENV:-production}"
+export POLAR_ENV
+case "$POLAR_ENV" in
+    production|sandbox) ;;
+    *) echo "error: POLAR_ENV must be production or sandbox (got: $POLAR_ENV)" >&2; exit 1 ;;
+esac
+if [ "$CONFIG" = "release" ] && [ "$POLAR_ENV" != "production" ]; then
+    echo "error: release builds use POLAR_ENV=production" >&2
+    exit 1
+fi
 
 UNIVERSAL="build/universal-$CONFIG"
 rm -rf "$UNIVERSAL"
@@ -36,6 +50,8 @@ case "$ARCHS" in
     *) SINGLE=1 ;;
 esac
 if [ "$CONFIG" = "release" ] && [ "$SINGLE" = "0" ]; then NO_CAR=0; else NO_CAR=1; fi
-ALLOW_SINGLE_ARCH="$SINGLE" ALLOW_NO_ASSET_CATALOG="$NO_CAR" scripts/check-distribution.sh "$APP"
+# A sandbox build (debug only, see above) passes the guard; every other build must not be sandbox.
+if [ "$POLAR_ENV" = "sandbox" ]; then SANDBOX=1; else SANDBOX=0; fi
+ALLOW_SINGLE_ARCH="$SINGLE" ALLOW_NO_ASSET_CATALOG="$NO_CAR" ALLOW_SANDBOX="$SANDBOX" scripts/check-distribution.sh "$APP"
 
 echo "Built $APP ($CONFIG, $ARCHS)"

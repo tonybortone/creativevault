@@ -58,7 +58,7 @@ struct LiveView: View {
             .background(Theme.surfaceCard)
             .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             if let missingNote {
-                Label(missingNote, systemImage: "info.circle")
+                AppLabel(missingNote, icon: .info)
                     .textStyle(.caption).fontWeight(.regular)
                     .foregroundStyle(Theme.textTertiary)
                     .padding(.horizontal, 4)

@@ -31,7 +31,9 @@ func manifest(for ids: [String]) -> HostManifest {
 
 switch arguments.first {
 case "--version":
-    print("creativevault-host, protocol \(NativeHost.protocolVersion), \(BuildInfo.edition)")
+    // The host sits in CreativeVault.app/Contents/MacOS, so its main bundle is the app and
+    // PolarConfig reads the app's Info.plist.
+    print("creativevault-host, protocol \(NativeHost.protocolVersion), \(BuildInfo.edition), \(PolarConfig.buildLine)")
     exit(0)
 case "--install":
     do {

@@ -22,8 +22,7 @@ struct WebsitesPage: View {
                 VStack(alignment: .leading, spacing: 24) {
                     PageHeading(title: "Websites", subtitle: "Every site you saved from. Open one to see everything you took from it.")
                     HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 13, weight: .medium))
+                        AppIconImage(.magnifyingGlass, size: 16)
                             .foregroundStyle(Theme.textTertiary)
                             .accessibilityHidden(true)
                         TextField("Search websites", text: $query)

@@ -11,7 +11,8 @@ extension UTType {
 }
 
 /// The one drag definition for saves. In order of preference: the save ids (for spaces and
-/// folders in the app), the picture as PNG (for Figma, Slack, Mail and AI chats), and the
+/// folders in the app), the text of a prompt or code save (for an AI chat or an editor, with
+/// secret keys masked), the picture as PNG (for Figma, Slack, Mail and AI chats), and the
 /// save folder (for the Finder). Dragging a selection carries every selected save.
 struct SaveDrag: Codable, Transferable {
     var ids: [String]
@@ -19,15 +20,26 @@ struct SaveDrag: Codable, Transferable {
     var imageURL: URL?
     /// The folder of the first save, for the Finder.
     var folderURL: URL
+    /// The text file of the first save, when it is a prompt or code. Read only when a drop
+    /// asks for text, never while the card is drawn.
+    var textURL: URL?
 
     init(items: [SavedItem]) {
         ids = items.map(\.id)
         imageURL = items.first.flatMap(AppModel.peekURL)
         folderURL = items.first?.folderURL ?? URL(fileURLWithPath: "/")
+        textURL = items.first.flatMap { $0.kind == .prompt || $0.kind == .code ? $0.textURL : nil }
     }
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .creativeVaultSave)
+        DataRepresentation(exportedContentType: .utf8PlainText) { drag in
+            guard let url = drag.textURL, let handle = try? FileHandle(forReadingFrom: url) else { throw CocoaError(.fileReadNoSuchFile) }
+            defer { try? handle.close() }
+            let data = try handle.read(upToCount: Save.Limits.codeText) ?? Data()
+            // A drag often lands in an AI chat: secret keys stay behind.
+            return Data(SecretText.mask(String(decoding: data, as: UTF8.self)).utf8)
+        }
         DataRepresentation(exportedContentType: .png) { drag in
             guard let url = drag.imageURL, let png = AppModel.pastePNG(url) else { throw CocoaError(.fileReadNoSuchFile) }
             return png

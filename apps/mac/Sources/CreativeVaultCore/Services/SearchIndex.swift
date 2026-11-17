@@ -1,11 +1,11 @@
 import Foundation
 
-/// In memory search over title, domain, kind, space, note and the text found in code
-/// (docs/spec.md, section 4), plus how a save looks: its colours (a hex code or a colour word),
+/// In memory search over title, domain, kind, space, note, the text of prompts, code and
+/// board captions, and the text found in code (docs/spec.md, section 4), plus how a save looks: its colours (a hex code or a colour word),
 /// its fonts and the text in its pictures, from the derived index (`DerivedRecord`). Built
 /// from a snapshot; rebuilt when the folder changes, and refreshed as the derived index fills.
 public struct SearchIndex: Sendable {
-    public enum Field: String, Sendable { case title, domain, kind, space, note, code, colour, font, text, look }
+    public enum Field: String, Sendable { case title, domain, kind, space, note, body, code, colour, font, text, look }
 
     struct Entry: Sendable {
         var item: SavedItem
@@ -16,6 +16,8 @@ public struct SearchIndex: Sendable {
         var note: String
         /// The page title and the URL path the save came from.
         var page: String
+        /// A prompt's text and settings, a code save's text, a board's captions.
+        var body: String
         var code: String
         var visual: Visual
     }
@@ -116,10 +118,13 @@ public struct SearchIndex: Sendable {
 
     /// - Parameters:
     ///   - codeText: loads the code of a save (HTML and CSS). Return nil to skip.
+    ///   - bodyText: loads the text of a prompt or a code save, or a board's captions
+    ///     (`BodyTextCache`). Return nil to skip.
     ///   - derived: what the Mac worked out about a save, when it has looked at it already.
     public init(
         snapshot: LibrarySnapshot,
         codeText: (SavedItem) -> String? = { _ in nil },
+        bodyText: (SavedItem) -> String? = { _ in nil },
         derived: (SavedItem) -> DerivedRecord? = { _ in nil }
     ) {
         entries = snapshot.items.map { item in
@@ -129,10 +134,11 @@ public struct SearchIndex: Sendable {
                 item: item,
                 title: SearchText.normalise(item.title),
                 domain: SearchText.normalise(item.domain),
-                kind: SearchText.normalise("\(item.kind.rawValue) \(item.kind.displayName)"),
+                kind: SearchText.normalise(Self.kindWords(item)),
                 space: SearchText.normalise("\(spaceName) \(item.subfolder ?? "")"),
                 note: SearchText.normalise(item.save.note ?? ""),
                 page: SearchText.normalise(page),
+                body: SearchText.normalise(bodyText(item) ?? ""),
                 code: SearchText.normalise(codeText(item) ?? ""),
                 visual: Visual(item: item, record: derived(item))
             )
@@ -142,6 +148,26 @@ public struct SearchIndex: Sendable {
     }
 
     public var count: Int { entries.count }
+
+    /// What the kind field holds: the kind, and for a prompt its tool and "skill", for code
+    /// its language id and name, so `midjourney`, `swift` and `skill` find their saves.
+    static func kindWords(_ item: SavedItem) -> String {
+        var words = [item.kind.rawValue, item.kind.displayName]
+        switch item.kind {
+        case .prompt:
+            if let tool = item.save.prompt?.tool { words.append(tool) }
+            if let name = PromptTool.name(of: item.save.prompt) { words.append(name) }
+            if item.isSkill { words.append("skill") }
+        case .code:
+            if let language = item.save.code?.language {
+                words.append(language)
+                words.append(CodeLanguage.languageName(language))
+            }
+        default:
+            break
+        }
+        return words.joined(separator: " ")
+    }
 
     /// Saves the Mac has looked at already (colours from the picture, text, feature print).
     public var lookedAtCount: Int { entries.filter(\.visual.hasRecord).count }
@@ -290,8 +316,23 @@ public struct SearchIndex: Sendable {
         }
         if entry.note.contains(word) { return Score(field: .note, value: 20, reason: .note) }
         if entry.page.contains(word) { return Score(field: .note, value: 18) }
+        if !entry.body.isEmpty {
+            let reason = bodyReason(entry.item.kind)
+            if SearchText.hasWordPrefix(entry.body, word) { return Score(field: .body, value: 16, reason: reason) }
+            if word.count >= 3, entry.body.contains(word) { return Score(field: .body, value: 12, reason: reason) }
+        }
         if entry.code.contains(word) { return Score(field: .code, value: 10, reason: .code) }
         return Score(field: .code, value: 0)
+    }
+
+    /// The reason chip for words in a save's body: in prompt, in code, in caption.
+    private static func bodyReason(_ kind: SaveKind) -> SearchReason? {
+        switch kind {
+        case .prompt: .inPrompt
+        case .code: .code
+        case .board: .inCaption
+        default: nil
+        }
     }
 
     /// A hex code matches colours within `ColourCloseness.matchDistance`, scored 90 for the
@@ -373,6 +414,10 @@ public enum SearchReason: Hashable, Sendable {
     case textInImage
     /// Words in its code.
     case code
+    /// Words in a prompt's text or settings.
+    case inPrompt
+    /// Words in a board's captions.
+    case inCaption
     /// Words in its note.
     case note
     /// It looks like another save: "nearly the same", "looks alike" or "a bit alike".
@@ -384,6 +429,8 @@ public enum SearchReason: Hashable, Sendable {
         case .font(let family, let weight): weight.map { "font \(family) \($0)" } ?? "font \(family)"
         case .textInImage: "text in image"
         case .code: "in code"
+        case .inPrompt: "in prompt"
+        case .inCaption: "in caption"
         case .note: "in note"
         case .looksAlike(let percent): percent >= 90 ? "nearly the same" : percent >= 45 ? "looks alike" : "a bit alike"
         }

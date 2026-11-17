@@ -89,8 +89,7 @@ struct CommandPalette: View {
                         .overlay(Circle().strokeBorder(Theme.lineStrong, lineWidth: 0.5))
                         .accessibilityHidden(true)
                 } else {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 17, weight: .medium))
+                    AppIconImage(.magnifyingGlass, size: 21)
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityHidden(true)
                 }
@@ -155,8 +154,8 @@ struct CommandPalette: View {
                 }
             }
             HStack(spacing: 16) {
-                Label("move", systemImage: "arrow.up.arrow.down")
-                Label("open", systemImage: "return")
+                AppLabel("move", icon: .arrowsDownUp)
+                AppLabel("open", icon: .arrowElbowDownLeft)
                 Spacer()
             }
             .labelStyle(.titleAndIcon)
@@ -224,7 +223,7 @@ struct CommandPalette: View {
                     KindTag(kind: hit.item.kind)
                 }
             case .showAll(let count):
-                Image(systemName: colour == nil ? "square.grid.2x2" : "circle.lefthalf.filled")
+                AppIconImage(colour == nil ? .squaresFour : .circleHalf, size: 18)
                     .frame(width: 24)
                     .foregroundStyle(Theme.textSecondary)
                 Text(count == 1
@@ -235,17 +234,17 @@ struct CommandPalette: View {
                 Spacer()
                 Kbd(keys: "⌘↵")
             case .showSite(let site):
-                Image(systemName: "globe").frame(width: 24).foregroundStyle(Theme.textSecondary)
+                AppIconImage(.globeSimple, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
                 (Text("Show all \(Formatting.saves(site.saveCount)) from ").foregroundStyle(Theme.textSecondary) + highlightedText(site.domain))
                     .textStyle(.labelRegular)
                 Spacer()
             case .newSpace:
-                Image(systemName: "folder.badge.plus").frame(width: 24).foregroundStyle(Theme.textSecondary)
+                AppIconImage(.folderSimplePlus, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
                 Text("New space").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
                 Spacer()
                 Kbd(keys: "⌘N")
             case .capture:
-                Image(systemName: "scope").frame(width: 24).foregroundStyle(Theme.textSecondary)
+                AppIconImage(.crosshairSimple, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
                 Text("Open \(model.browserName) to capture").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
                 Spacer()
                 // The app's own shortcut for this command (Library › Capture in Chrome).

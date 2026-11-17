@@ -4,7 +4,7 @@ import ImageIO
 import Testing
 @testable import CreativeVaultCore
 
-@Suite("creativevault:// links")
+@Suite("App links")
 struct AppLinkTests {
     @Test("open, settings and save/<id> are understood, in any case")
     func routes() throws {
@@ -13,15 +13,18 @@ struct AppLinkTests {
         #expect(AppLink(url: try #require(URL(string: "CreativeVault://Settings"))) == .settings)
         #expect(AppLink(url: try #require(URL(string: "creativevault://save/01JD8Y3ZQK7V4W2N6P8R0S1T2V"))) == .save(id: "01JD8Y3ZQK7V4W2N6P8R0S1T2V"))
         #expect(AppLink(url: try #require(URL(string: "creativevault://save/01jd8y3zqk7v4w2n6p8r0s1t2v"))) == .save(id: "01JD8Y3ZQK7V4W2N6P8R0S1T2V"))
+        #expect(AppLink(url: try #require(URL(string: "creativevault://licence"))) == .licence)
+        #expect(AppLink(url: try #require(URL(string: "CreativeVault://Licence"))) == .licence)
     }
 
-    @Test("anything else is ignored: other schemes, hosts, bad ids, extra parts")
+    @Test("anything else is ignored: other schemes, hosts, bad ids, extra parts, queries")
     func ignored() throws {
         for text in [
             "https://open", "creativevault://", "creativevault://delete", "creativevault://save",
             "creativevault://save/", "creativevault://save/../../etc", "creativevault://save/01JD8Y3ZQK7V4W2N6P8R0S1T2",
             "creativevault://save/01JD8Y3ZQK7V4W2N6P8R0S1TIL", "creativevault://save/01JD8Y3ZQK7V4W2N6P8R0S1T2V/extra",
             "creativevault://open/library", "creativevault://settings/licence",
+            "creativevault://licence/x", "creativevault://licence?key=1", "creativevault://licence#key", "creativevault://open?x=1",
         ] {
             #expect(AppLink(url: try #require(URL(string: text))) == nil, "\(text)")
         }
@@ -29,9 +32,17 @@ struct AppLinkTests {
 
     @Test("links round trip through their URL")
     func roundTrip() {
-        for link in [AppLink.open, .settings, .save(id: "01JD8Y3ZQK7V4W2N6P8R0S1T2V")] {
+        for link in [AppLink.open, .settings, .licence, .save(id: "01JD8Y3ZQK7V4W2N6P8R0S1T2V")] {
             #expect(AppLink(url: link.url) == link)
         }
+    }
+
+    @Test("the Chrome host may open every link but the licence one")
+    func openableFromChrome() {
+        #expect(AppLink.open.isOpenableFromChrome)
+        #expect(AppLink.settings.isOpenableFromChrome)
+        #expect(AppLink.save(id: "01JD8Y3ZQK7V4W2N6P8R0S1T2V").isOpenableFromChrome)
+        #expect(!AppLink.licence.isOpenableFromChrome)
     }
 }
 

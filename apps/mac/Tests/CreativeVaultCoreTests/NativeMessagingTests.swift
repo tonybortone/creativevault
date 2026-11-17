@@ -180,7 +180,9 @@ struct NativeHostTests {
             #expect(try send(host, ["type": "open", "url": link])["ok"] as? Bool == true)
         }
         #expect(opened.values.count == 3)
-        for bad in ["https://example.com", "creativevault://save/not-a-ulid", "creativevault://open/extra", "CREATIVEVAULT://OPEN", "javascript:alert(1)"] {
+        // creativevault://licence is the app's own, for a checkout page in the browser: the host
+        // never opens it, so it still accepts exactly the three links in docs/messaging.md.
+        for bad in ["https://example.com", "creativevault://save/not-a-ulid", "creativevault://open/extra", "CREATIVEVAULT://OPEN", "javascript:alert(1)", "creativevault://licence"] {
             #expect(errorCode(try send(host, ["type": "open", "url": bad])) == "bad_request")
         }
         #expect(errorCode(try send(host, ["type": "open"])) == "bad_request")
