@@ -3,6 +3,23 @@
 // A name no space has yet gets a last row, New space “name”, that makes it.
 
 import type { Space } from '@creativevault/core';
+
+/** What Save to shows above the search for a selection or a code block (save-kinds 3.5). */
+export interface PickerHeader {
+  kind: 'prompt' | 'code';
+  /** PROMPT · MIDJOURNEY, CODE · TYPESCRIPT · 24 LINES */
+  label: string;
+  /** What a screen reader says for the header: Saving a prompt for Midjourney. */
+  spoken: string;
+  /** Two lines of a prompt, three of code. */
+  excerpt: string;
+  /** Selections can switch between Prompt and Code; a picked code block cannot. */
+  canSwitch: boolean;
+  results?: { thumbs: string[]; checked: boolean };
+  onKind?: (kind: 'prompt' | 'code') => void;
+  onResults?: (checked: boolean) => void;
+  onPickInstead?: () => void;
+}
 import { folderIcon, icon } from '../../ui/icons';
 import { h, matchParts, svg } from '../../ui/dom';
 
@@ -20,6 +37,10 @@ export class SpacePicker {
   private newName: string | null = null;
   private active = 0;
   private readonly id = `cv-spaces-${++uid}`;
+  private readonly searchRow: HTMLDivElement;
+  private readonly clear: HTMLButtonElement;
+  private head: HTMLDivElement | null = null;
+  private header: PickerHeader | null = null;
 
   constructor(
     private readonly onPick: (space: Space) => void,
@@ -39,7 +60,7 @@ export class SpacePicker {
       autocomplete: 'off',
       spellcheck: 'false',
     });
-    const clear = h(
+    const clear = (this.clear = h(
       'button',
       {
         type: 'button',
@@ -53,7 +74,7 @@ export class SpacePicker {
         },
       },
       svg(icon('x', 12)),
-    );
+    ));
     this.list = h('ul', { class: 'cv-options', role: 'listbox', id: this.id, 'aria-label': 'Spaces' });
     this.footer = h('div', { class: 'cv-list-footer' });
     this.listBox = h('div', { class: 'cv-list' }, this.list, this.footer);
@@ -62,9 +83,11 @@ export class SpacePicker {
       { class: 'cv-picker', 'data-testid': 'cv-space-picker' },
       // A real label, not only the placeholder (WCAG 3.3.2).
       h('label', { class: 'cv-visually-hidden', for: inputId }, 'Save to space'),
-      h('div', { class: 'cv-search' }, svg(icon('search', 16)), this.input, clear),
+      (this.searchRow = h('div', { class: 'cv-search' }, svg(icon('search', 16)), this.input, clear)),
       this.listBox,
     );
+    // The header sits above the search in the page's order, so Tab follows the order of 3.5 here.
+    this.el.addEventListener('keydown', (e) => this.onHeaderKey(e), true);
     this.input.addEventListener('input', () => {
       this.active = 0;
       this.render();
@@ -84,6 +107,103 @@ export class SpacePicker {
 
   focus() {
     this.input.focus({ preventScroll: true });
+  }
+
+  /** Shows what is being saved above the search, or nothing. */
+  setHeader(header: PickerHeader | null) {
+    this.header = header;
+    this.head?.remove();
+    this.head = null;
+    if (!header) return;
+    const chip = h('span', { class: 'cv-kind-chip', 'data-kind': header.kind }, svg(icon(header.kind === 'code' ? 'code' : 'type', 12)), header.label);
+    const excerpt = h('p', { class: 'cv-excerpt', 'data-kind': header.kind }, header.excerpt);
+    const rows: HTMLElement[] = [chip, excerpt];
+    if (header.canSwitch) {
+      const segment = (kind: 'prompt' | 'code', label: string) => {
+        const on = header.kind === kind;
+        const b = h('button', { type: 'button', class: 'cv-segment', role: 'radio', 'aria-checked': String(on), tabindex: on ? '0' : '-1', 'data-kind': kind }, label);
+        b.addEventListener('click', (e) => e.isTrusted && kind !== header.kind && header.onKind?.(kind));
+        return b;
+      };
+      rows.push(h('div', { class: 'cv-save-as' }, h('span', { id: `${this.id}-save-as` }, 'Save as'), h('div', { class: 'cv-segments', role: 'radiogroup', 'aria-labelledby': `${this.id}-save-as` }, segment('prompt', 'Prompt'), segment('code', 'Code'))));
+    }
+    if (header.results && header.kind === 'prompt') {
+      const n = header.results.thumbs.length;
+      const box = h('input', { type: 'checkbox', 'data-testid': 'cv-results' }) as HTMLInputElement;
+      box.checked = header.results.checked;
+      box.addEventListener('change', () => header.onResults?.(box.checked));
+      rows.push(
+        h(
+          'label',
+          { class: 'cv-results' },
+          box,
+          h('span', {}, n === 1 ? 'Add the picture from the page as a result' : `Add ${n} pictures from the page as results`),
+          h('span', { class: 'cv-results-thumbs', 'aria-hidden': 'true' }, ...header.results.thumbs.map((src) => h('img', { src, alt: '' }))),
+        ),
+      );
+    }
+    if (header.onPickInstead) {
+      const pick = h('button', { type: 'button', class: 'cv-link', 'data-testid': 'cv-pick-instead' }, 'Pick something else');
+      pick.addEventListener('click', (e) => e.isTrusted && header.onPickInstead?.());
+      rows.push(pick);
+    }
+    this.head = h('div', { class: 'cv-picker-head', role: 'group', 'aria-label': header.spoken, 'data-testid': 'cv-picker-head' }, ...rows);
+    this.el.insertBefore(this.head, this.searchRow);
+  }
+
+  /** The order Tab follows with a header: search, Clear search (when it shows), Save as, results, Pick something else. */
+  private tabStops(): HTMLElement[] {
+    const head = this.head;
+    const stops: (HTMLElement | null | undefined)[] = [
+      this.input,
+      this.input.value ? this.clear : null,
+      head?.querySelector<HTMLElement>('.cv-segment[aria-checked="true"]'),
+      head?.querySelector<HTMLElement>('.cv-results input'),
+      head?.querySelector<HTMLElement>('[data-testid="cv-pick-instead"]'),
+    ];
+    return stops.filter((s): s is HTMLElement => Boolean(s));
+  }
+
+  private onHeaderKey(e: KeyboardEvent) {
+    if (!e.isTrusted || !this.head) return;
+    const target = (e.composedPath?.()[0] ?? e.target) as HTMLElement;
+    if (e.key === 'Tab') {
+      const stops = this.tabStops();
+      const at = stops.indexOf(target);
+      if (at < 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length]!.focus({ preventScroll: true });
+      return;
+    }
+    if (!this.head.contains(target) && target !== this.clear) return;
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && target.classList.contains('cv-segment')) {
+      e.preventDefault();
+      e.stopPropagation();
+      const kind = this.header?.kind === 'prompt' ? 'code' : 'prompt';
+      this.header?.onKind?.(kind);
+      this.head?.querySelector<HTMLElement>('.cv-segment[aria-checked="true"]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (target.dataset.testid === 'cv-pick-instead') {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.header?.onPickInstead?.();
+      }
+      return;
+    }
+    // From Clear search, Save as and the results box, Return saves to the space that is lit.
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      const space = this.filtered[this.active];
+      if (space) this.onPick(space);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.onCancel();
+    }
   }
 
   /** Rows: the spaces that match, then New space when the name is new. */

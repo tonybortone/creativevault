@@ -11,7 +11,7 @@ import { icon, type IconName } from '../../ui/icons';
 
 const TICKS = 34;
 
-export type PartKind = 'section' | 'fonts' | 'colours' | 'motion' | 'image' | 'page' | 'link';
+export type PartKind = 'section' | 'fonts' | 'colours' | 'motion' | 'image' | 'page' | 'link' | 'prompt' | 'code' | 'results';
 
 const PART_ICON: Record<PartKind, IconName> = {
   section: 'layout',
@@ -21,6 +21,9 @@ const PART_ICON: Record<PartKind, IconName> = {
   image: 'image',
   page: 'layers',
   link: 'link',
+  prompt: 'type',
+  code: 'code',
+  results: 'image',
 };
 
 /** What the saved toast shows: the real preview, else what the save holds. */
@@ -28,6 +31,10 @@ export type SavedThumb =
   | { kind: 'image' | 'icon' | 'favicon'; src: string }
   | { kind: 'colours'; hexes: string[] }
   | { kind: 'font'; family: string }
+  /** A prompt: its first words. */
+  | { kind: 'text'; text: string }
+  /** Code: its language. */
+  | { kind: 'code'; language: string }
   | null;
 
 function thumbFor(thumb: SavedThumb): HTMLElement | null {
@@ -35,6 +42,10 @@ function thumbFor(thumb: SavedThumb): HTMLElement | null {
   const box = h('span', { class: 'cv-saved-thumb', 'data-kind': thumb.kind, 'aria-hidden': 'true' });
   if (thumb.kind === 'colours') {
     box.append(h('span', { class: 'cv-chips' }, ...thumb.hexes.slice(0, 4).map((hex) => h('span', { style: `background:${hex}` }))));
+  } else if (thumb.kind === 'text') {
+    box.append(h('span', { class: 'cv-text-tile' }, thumb.text.split(/\s+/).slice(0, 4).join(' ')));
+  } else if (thumb.kind === 'code') {
+    box.append(h('span', { class: 'cv-code-tile' }, svg(icon('code', 16)), h('span', {}, thumb.language)));
   } else if (thumb.kind === 'font') {
     box.append(h('span', { class: 'cv-aa-tile', style: `font-family: "${thumb.family.replace(/["\\]/g, '')}", system-ui` }, 'Aa'));
   } else {

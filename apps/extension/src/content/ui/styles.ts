@@ -4,6 +4,14 @@
 
 import { DERIVED_TOKENS, tokensForShadow } from '../../ui/tokens';
 
+/**
+ * Code text: SF Mono, the system's monospaced face, never Geist Mono (the brand
+ * lock). Chrome may not resolve ui-monospace, so SF Mono is named next and
+ * Menlo, the system's other monospaced face, last.
+ */
+export const CODE_FONT_FAMILY = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace';
+export const CODE_FONT = `400 12px/1.5 ${CODE_FONT_FAMILY}`;
+
 const COMPONENTS = /* css */ `
 :host {
   all: initial;
@@ -444,6 +452,34 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 }
 .cv-buttons { display: flex; gap: 8px; }
 .cv-fineprint { font: var(--cv-text-caption); color: var(--cv-text-tertiary); }
+
+/* Save to for a selection or a code block: the kind, the text, Save as, results. */
+.cv-picker-head { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 4px; }
+.cv-kind-chip {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 8px 2px 6px; border-radius: 999px;
+  background: var(--cv-surface-raised); color: var(--cv-text-secondary);
+  font: var(--cv-text-micro); text-transform: uppercase; letter-spacing: 0.04em;
+}
+.cv-kind-chip[data-kind="prompt"] .cv-icon { color: var(--cv-accent-yellow-solid); }
+.cv-kind-chip[data-kind="code"] .cv-icon { color: var(--cv-accent-blue-solid); }
+.cv-excerpt {
+  margin: 0; font: var(--cv-text-caption); color: var(--cv-text-secondary);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.cv-excerpt[data-kind="code"] { font: ${CODE_FONT}; -webkit-line-clamp: 3; }
+.cv-save-as { display: flex; align-items: center; gap: 8px; font: var(--cv-text-caption); color: var(--cv-text-tertiary); }
+.cv-segments { display: inline-flex; padding: 2px; gap: 2px; border-radius: 999px; background: var(--cv-surface-control); }
+.cv-segment { min-height: 24px; padding: 2px 12px; border-radius: 999px; font: var(--cv-text-caption); color: var(--cv-text-secondary); }
+.cv-segment[aria-checked="true"] { background: var(--cv-surface-page); color: var(--cv-text-primary); box-shadow: var(--cv-shadow-hairline); }
+.cv-results { display: flex; align-items: center; gap: 8px; font: var(--cv-text-caption); color: var(--cv-text-secondary); cursor: pointer; }
+.cv-results input { width: 16px; height: 16px; margin: 0; accent-color: var(--cv-accent-blue-solid); }
+.cv-results-thumbs { display: inline-flex; gap: 4px; margin-left: auto; }
+.cv-results-thumbs img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; border: 1px solid var(--cv-line-hairline); }
+.cv-link { align-self: flex-start; min-height: 24px; font: var(--cv-text-caption); color: var(--cv-accent-blue-solid); text-decoration: underline; text-underline-offset: 2px; }
+.cv-saved-thumb .cv-text-tile { padding: 4px; font: var(--cv-text-micro); color: var(--cv-text-secondary); overflow: hidden; line-height: 1.2; }
+.cv-saved-thumb .cv-code-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; font: 400 10px/1.2 ${CODE_FONT_FAMILY}; color: var(--cv-accent-blue-solid); }
 
 /* Motion ---------------------------------------------------------------- */
 @keyframes cv-fade { from { opacity: 0; } }

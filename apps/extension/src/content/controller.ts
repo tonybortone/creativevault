@@ -1,14 +1,31 @@
 // The flows on the page: pick a part, choose a space, save; the Found on
 // this page panel; whole page and link saves; the How it works dialog.
 
-import { copyForAI, describeHostError, sourceDomain, type HostError, type Space } from '@creativevault/core';
+import {
+  FILE_LIMITS,
+  appAcceptsKind,
+  decodedBytes,
+  describeHostError,
+  detectLanguage,
+  fitFiles,
+  languageName,
+  sourceDomain,
+  textTooLong,
+  toolForDomain,
+  toolName,
+  type HostError,
+  type Space,
+} from '@creativevault/core';
 import { TAB_LEFT, type AppOpenReply, type HostCreateSpaceReply, type HostPingReply, type HostSpacesReply, type PickMode, type PopupAction, type ShotReply, type ToBackground } from '../shared/messages';
 import { collectColours, collectFonts } from './extract/collect';
 import { cleanCopy } from './extract/html';
 import { watchScriptedMotion } from './extract/motion';
 import { capturePage } from './extract/page';
 import { captureSection, titleFor } from './extract/section';
-import { buildColoursSave, buildFontsSave, buildImageSave, buildLinkSave, buildPageSave, buildPartSave, sendSave, type Built } from './saves';
+import { buildCodeSave, buildColoursSave, buildFontsSave, buildImageSave, buildLinkSave, buildPageSave, buildPartSave, buildPromptSave, sendSave, type Built } from './saves';
+import { codeBlockFor, readCodeBlock, type CodeBlockCapture } from './extract/codeBlock';
+import { readSelection, type SelectionCapture } from './selection';
+import { fitResults, picturesNear } from './results';
 import { pageFavicon } from './favicon';
 import { collectFontFiles } from './fontFiles';
 import { originalImageFile, originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
@@ -20,10 +37,10 @@ import { Highlight } from './ui/highlight';
 import { howItWorks } from './ui/howItWorks';
 import { Overlay } from './ui/overlay';
 import { ProgressCard, noticeCard, type Part, type SavedThumb } from './ui/progress';
-import { freeSavesNote, liftAndLand, receiptParts, receiptSwatches } from './ui/receipt';
-import { SpacePicker } from './ui/spacePicker';
+import { freeSavesNote, liftAndLand, receiptCopyText, receiptNote, receiptParts, receiptSwatches } from './ui/receipt';
+import { SpacePicker, type PickerHeader } from './ui/spacePicker';
 import { plural } from '../ui/dom';
-import { blockAround, motionHint } from './picking';
+import { blockAround, motionHint, sectionTarget } from './picking';
 
 type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog';
 
@@ -36,13 +53,17 @@ interface DeliverOptions {
   /** Go back to picking in this mode, to save the next thing in one click. */
   resume?: PickMode;
   /** Replaces the receipt's extra line, for example when no motion was found. */
-  note?: string;
+  note?: string | null;
+  /** The save came from selected text: errors never say to press ↓. */
+  context?: 'selection';
 }
 
 interface Prefetched {
   result: { ok: true; spaces: Space[] } | { ok: false; error: HostError };
   preferred: string | null;
   freeSavesLeft?: number;
+  /** The kinds the app writes, from its ping; none means the ten every app writes. */
+  kinds?: string[];
 }
 
 const MODE_LABEL: Record<PickMode, string> = { section: 'Section', motion: 'Motion', image: 'Image', icon: 'Icon' };
@@ -100,7 +121,7 @@ async function pickSessions(): Promise<number> {
  * icons are often under a transparent link or overlay, so those modes look
  * through the stack for the picture itself before anything else.
  */
-export function targetInStack(stack: Element[], mode: PickMode): Element | null {
+export function targetInStack(stack: Element[], mode: PickMode, opts: { codeBlocks?: boolean } = {}): Element | null {
   if (mode === 'image' || mode === 'icon') {
     for (const el of stack) {
       const media = MEDIA.has(el.tagName) || el instanceof SVGSVGElement;
@@ -110,15 +131,17 @@ export function targetInStack(stack: Element[], mode: PickMode): Element | null 
       }
     }
   }
-  return targetFor(stack[0] ?? null, mode);
+  return targetFor(stack[0] ?? null, mode, opts);
 }
 
 /** The element a mode cares about at this spot, or null. */
-export function targetFor(el: Element | null, mode: PickMode): Element | null {
+export function targetFor(el: Element | null, mode: PickMode, opts: { codeBlocks?: boolean } = {}): Element | null {
   if (!el) return null;
   if (el === document.documentElement || el === document.body) return null;
   switch (mode) {
     case 'section':
+      // A code block whole when the app writes code saves; else, as for text, the block around it.
+      return sectionTarget(el, { codeBlocks: Boolean(opts.codeBlocks) });
     case 'motion':
       // Text inside a block (a span, a link, a bold word) means the block; ↓ still reaches the text.
       return blockAround(el);
@@ -162,16 +185,26 @@ export class Controller {
   private panel: FoundPanel | null = null;
   private card: HTMLElement | null = null;
   private progress: ProgressCard | null = null;
+  /** Code blocks are targets in Section mode only once the app has said it writes code saves. */
+  private codeBlocks = false;
+  /** The code block under the outline, read when the outline lands on one. */
+  private currentCode: CodeBlockCapture | null = null;
   private readonly listeners: [string, EventListener][] = [];
   /** Where focus was on the page before a dialog took it, given back on close. */
   private returnFocus: HTMLElement | null = null;
 
   run(action: PopupAction) {
     switch (action.action) {
-      case 'pick':
+      case 'pick': {
         // The shortcut again while picking ends it.
         if (action.toggle && (this.state === 'picking' || this.state === 'choosing')) return this.stop();
+        // The shortcut with clearly selected text saves it; otherwise it starts picking.
+        const selected = action.toggle && this.state === 'idle' ? readSelection(document, { via: 'shortcut' }) : null;
+        if (selected) return void this.saveSelection('shortcut', selected);
         return this.startPicking(action.mode);
+      }
+      case 'selection':
+        return void this.saveSelection(action.via, null, action.frameText);
       case 'found':
         return this.openFound(action.focus);
       case 'page':
@@ -233,6 +266,7 @@ export class Controller {
     const prefetch = this.prefetchSpaces();
     void prefetch.then((p) => {
       if (this.state !== 'picking' || this.prefetch !== prefetch) return;
+      this.codeBlocks = appAcceptsKind({ kinds: p.kinds }, 'code');
       const blocked = !p.result.ok ? p.result.error : p.freeSavesLeft === 0 ? { code: 'trial_ended', message: '' } : null;
       if (blocked) this.blockPicking(blocked, () => this.startPicking(mode));
     });
@@ -260,7 +294,7 @@ export class Controller {
       // The very first times, one line says what to do.
       if (n <= INTRO_SESSIONS) this.highlight?.flash('Hover anything, click to save it', 3000);
     });
-    const start = targetInStack(this.overlay.pageElementsAt(window.innerWidth / 2, window.innerHeight / 3), mode);
+    const start = targetInStack(this.overlay.pageElementsAt(window.innerWidth / 2, window.innerHeight / 3), mode, { codeBlocks: this.codeBlocks });
     if (start) this.setCurrent(start);
     this.overlay.announce(
       `Picking a ${MODE_LABEL[mode].toLowerCase()}. Move the mouse or use the arrow keys. Enter saves, Escape stops, Tab goes to the capture bar.`,
@@ -312,7 +346,7 @@ export class Controller {
     this.mode = item;
     this.bar?.setMode(item);
     if (this.state === 'choosing') this.backToPicking();
-    const retarget = targetFor(this.current, item);
+    const retarget = targetFor(this.current, item, { codeBlocks: this.codeBlocks });
     if (retarget) this.setCurrent(retarget);
     else {
       this.current = null;
@@ -324,9 +358,19 @@ export class Controller {
   private setCurrent(el: Element) {
     this.current = el;
     const r = el.getBoundingClientRect();
+    // A code block in Section mode is saved as Code, and the outline says so.
+    this.currentCode = this.codeBlocks && this.mode === 'section' && codeBlockFor(el) === el ? readCodeBlock(el, location) : null;
+    const code = this.currentCode;
     // Motion mode says what moves here before anyone clicks.
-    const text = this.mode === 'motion' ? motionHint(el) : `${MODE_LABEL[this.mode]} · ${Math.round(r.width)} × ${Math.round(r.height)}`;
-    this.highlight?.show(el, text, { hint: this.state === 'picking' && (this.showKeys || this.usedKeys) });
+    const text = code
+      ? code.partial
+        ? `Code · ${plural(code.lines, 'line', 'lines')} on screen`
+        : `Code · ${languageName(code.language.id)} · ${plural(code.lines, 'line', 'lines')}`
+      : this.mode === 'motion'
+        ? motionHint(el)
+        : `${MODE_LABEL[this.mode]} · ${Math.round(r.width)} × ${Math.round(r.height)}`;
+    const hint = this.state === 'picking' && (this.showKeys || this.usedKeys);
+    this.highlight?.show(el, text, { hint, sectionKey: hint && Boolean(code) });
   }
 
   /** Our own UI, except the shield, which stands in for the page. */
@@ -336,7 +380,7 @@ export class Controller {
 
   private onMove(e: MouseEvent) {
     if (!e.isTrusted || this.state !== 'picking' || this.ownUi(e)) return;
-    const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode);
+    const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks });
     if (el && el !== this.current) {
       this.downStack = [];
       this.setCurrent(el);
@@ -350,10 +394,10 @@ export class Controller {
     e.preventDefault();
     e.stopImmediatePropagation();
     if (this.state === 'picking' && e.type === 'click' && e.button === 0) {
-      const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode) ?? this.current;
+      const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks }) ?? this.current;
       if (el) {
         if (el !== this.current) this.setCurrent(el);
-        void this.select(e.shiftKey);
+        void this.select(e.shiftKey, { asSection: e.altKey });
       }
     }
   }
@@ -375,14 +419,15 @@ export class Controller {
   }
 
   private pickKey(e: KeyboardEvent): boolean {
-    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    // ⌥ only with Return: it saves a code block as a section.
+    if (e.metaKey || e.ctrlKey || (e.altKey && e.key !== 'Enter')) return false;
     const cur = this.current;
     switch (e.key) {
       case 'Escape':
         this.stop();
         return true;
       case 'Enter':
-        if (cur) void this.select(e.shiftKey);
+        if (cur) void this.select(e.shiftKey, { asSection: e.altKey });
         return true;
       case 'ArrowUp': {
         this.usedKeys = true;
@@ -454,7 +499,7 @@ export class Controller {
         this.loadSpaces(),
         lastSpace(),
       ]);
-      return { result, preferred, freeSavesLeft: ping?.ok ? ping.freeSavesLeft : undefined };
+      return { result, preferred, freeSavesLeft: ping?.ok ? ping.freeSavesLeft : undefined, kinds: ping?.ok ? ping.kinds : undefined };
     })();
     this.prefetch = prefetch;
     return prefetch;
@@ -478,20 +523,22 @@ export class Controller {
    * With one space the pick saves there at once; with more, or with Shift
    * held, Save to opens.
    */
-  private async select(shift = false) {
+  private async select(shift = false, opts: { asSection?: boolean } = {}) {
     const el = this.current;
     if (!el) return;
+    const code = !opts.asSection && this.currentCode?.el === el ? this.currentCode : null;
     this.state = 'choosing';
     this.highlight?.setState(null);
     const mode = this.mode;
     const p = await this.spacesNow();
     if (this.state !== 'choosing' || this.current !== el) return;
     const only = p.result.ok && p.result.spaces.length === 1 && !shift ? p.result.spaces[0]! : null;
+    const save = (space: Space) => (code ? this.saveCodeBlock(code, space) : this.savePart(el, mode, space));
     if (only) {
       void send({ type: 'storage:lastSpace', folder: only.folder });
-      return this.savePart(el, mode, only);
+      return save(only);
     }
-    void this.showPicker((space) => this.savePart(el, mode, space), () => this.backToPicking());
+    void this.showPicker(save, () => this.backToPicking());
   }
 
   private backToPicking() {
@@ -517,7 +564,7 @@ export class Controller {
     return null;
   }
 
-  private async showPicker(onPick: (space: Space) => void, onCancel: () => void) {
+  private async showPicker(onPick: (space: Space) => void, onCancel: () => void, header?: () => PickerHeader) {
     this.picker?.el.remove();
     this.picker = null;
     const p = await this.spacesNow();
@@ -543,6 +590,7 @@ export class Controller {
         }),
     );
     picker.setSpaces(p.result.spaces, p.preferred);
+    if (header) picker.setHeader(header());
     picker.placeAtBar();
     this.picker = picker;
     // Save to opens where the bar is; the bar steps back while it is open.
@@ -643,7 +691,7 @@ export class Controller {
         const error = reply?.error ?? { code: 'disconnected', message: 'No reply' };
         if (error.code === 'no_space') return this.chooseNewSpace(card, builds.slice(done), opts);
         this.escapeStops();
-        const words = describeHostError(error);
+        const words = describeHostError(error, opts.context);
         card.error(words.title, words.detail, error.code === 'trial_ended' ? undefined : () => {
           card.el.remove();
           const retryCard = this.startCard([]);
@@ -666,7 +714,7 @@ export class Controller {
       swatches: receiptSwatches(builds),
       thumb: savedThumb(builds),
       open: () => this.openSave(builds[0]!.save.id),
-      copy: () => copyText(builds.map((b) => copyForAI(b.save, { html: b.files.html, css: b.files.css, screenshot: false })).join('\n'), this.overlay.layer),
+      copy: () => copyText(receiptCopyText(builds), this.overlay.layer),
     });
     this.overlay.announce(`Saved to ${spaceName}.`);
     opts.onSaved?.();
@@ -705,6 +753,121 @@ export class Controller {
       },
       () => this.stop(),
     );
+  }
+
+  // Prompt and Code ---------------------------------------------------------
+
+  /** A notice with words of its own, for problems no host error names. */
+  private showWords(title: string, detail: string) {
+    this.reset();
+    this.escapeStops();
+    const card = noticeCard(title, detail, () => this.stop());
+    this.card = card;
+    this.overlay.layer.append(card);
+    (card.querySelector('.cv-btn-secondary') as HTMLButtonElement | null)?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Saves selected text as a Prompt or Code (save-kinds 3.2). Save to always
+   * opens, with what is being saved above it; one thing is saved, then the
+   * flow ends.
+   */
+  private async saveSelection(via: 'shortcut' | 'menu', read: SelectionCapture | null, frameText?: string) {
+    const capture = read ?? readSelection(document, { via, frameText });
+    if (!capture) {
+      if (via === 'shortcut') return this.startPicking('section');
+      return this.showWords('Nothing selected', 'Select some text on the page, then try again.');
+    }
+    this.reset();
+    this.state = 'choosing';
+    let kind: 'prompt' | 'code' = capture.guess;
+    if (textTooLong(kind, capture.text)) return this.showNotice({ code: 'text_too_long', message: '' });
+    // The same checks as picking, before Save to: no app, no library, no free saves left.
+    const p = await this.spacesNow();
+    if (this.state !== 'choosing') return;
+    const blocked = !p.result.ok ? p.result.error : p.freeSavesLeft === 0 ? { code: 'trial_ended', message: '' } : null;
+    if (blocked) return this.showNotice(blocked);
+    if (!appAcceptsKind({ kinds: p.kinds }, kind)) return this.showNotice({ code: 'kind_unsupported', message: '' });
+
+    const tool = toolForDomain(location.hostname);
+    const toolShown = tool ? toolName({ prompt: { tool } }) : null;
+    const pictures = capture.anchor ? picturesNear(capture.anchor) : [];
+    const thumbs = pictures.map((img) => img.currentSrc || img.src);
+    let withResults = thumbs.length > 0;
+    const language = () => capture.language ?? { id: detectLanguage(capture.text), from: 'detected' as const };
+    const lines = capture.text.split('\n').length;
+    const header = (): PickerHeader => {
+      const name = languageName(language().id);
+      return {
+        kind,
+        label: kind === 'prompt' ? `PROMPT${toolShown ? ` · ${toolShown.toUpperCase()}` : ''}` : `CODE · ${name.toUpperCase()} · ${plural(lines, 'line', 'lines').toUpperCase()}`,
+        spoken: kind === 'prompt' ? `Saving a prompt${toolShown ? ` for ${toolShown}` : ''}` : `Saving code, ${name}, ${plural(lines, 'line', 'lines')}`,
+        excerpt: capture.text.split('\n').slice(0, kind === 'prompt' ? 2 : 3).join('\n').slice(0, 400),
+        canSwitch: true,
+        results: thumbs.length ? { thumbs, checked: withResults } : undefined,
+        onKind: (next) => {
+          kind = next;
+          this.picker?.setHeader(header());
+        },
+        onResults: (checked) => {
+          withResults = checked;
+        },
+        onPickInstead: () => this.startPicking('section'),
+      };
+    };
+    this.overlay.announce(header().spoken);
+    void this.showPicker((space) => void this.saveSelectionTo(space, capture, kind, kind === 'prompt' && withResults ? pictures : [], tool, language()), () => this.stop(), header);
+  }
+
+  private async saveSelectionTo(space: Space, capture: SelectionCapture, kind: 'prompt' | 'code', pictures: HTMLImageElement[], tool: string | null, language: { id: string; from: string }) {
+    this.state = 'saving';
+    if (textTooLong(kind, capture.text)) return this.showNotice({ code: 'text_too_long', message: '' });
+    const parts: Part[] =
+      kind === 'prompt'
+        ? [{ id: 'prompt', kind: 'prompt', label: 'Prompt' }, ...(pictures.length ? [{ id: 'results', kind: 'results' as const, label: `Results · ${pictures.length}` }] : [])]
+        : [{ id: 'code', kind: 'code', label: `Code · ${languageName(language.id)}` }];
+    const card = this.startCard(parts);
+    card.setSubtitle(`to ${space.name}`);
+    const favicon = (await pageFavicon()) ?? undefined;
+    let built: Built;
+    let note: string | null;
+    if (kind === 'prompt') {
+      // Each picture one at a time, as its file; the budget is what the text and the site icon leave.
+      const results: string[] = [];
+      for (const img of pictures) {
+        const reply = await send<{ ok: true; data: string } | { ok: false }>({ type: 'image:original', url: img.currentSrc || img.src }).catch(() => null);
+        if (reply?.ok) results.push(reply.data);
+      }
+      const budget = FILE_LIMITS.total - decodedBytes(capture.text) - (favicon ? decodedBytes(favicon) : 0);
+      built = buildPromptSave({ space: space.folder, capture, tool, results: fitResults(results, budget).kept, favicon });
+      card.partDone('prompt');
+      card.partDone('results');
+    } else {
+      built = buildCodeSave({ space: space.folder, text: capture.text, language, fileName: capture.fileName, lineAnchor: capture.lineAnchor, lines: capture.text.split('\n').length, partial: false, favicon });
+      card.partDone('code');
+    }
+    // Nothing over the limits reaches the runtime message.
+    built.files = fitFiles(built.files).files;
+    note = receiptNote({ results: pictures.length ? { asked: pictures.length, saved: built.files.results?.length ?? 0 } : undefined, flattened: capture.flattened });
+    card.setProgress(60);
+    await this.deliver(card, [built], space.name, { note, context: 'selection', from: capture.anchor ?? undefined });
+  }
+
+  /** A code block picked in Section mode, saved as Code. Picking carries on afterwards, as for every pick. */
+  private async saveCodeBlock(code: CodeBlockCapture, space: Space) {
+    this.state = 'saving';
+    const card = this.startCard([{ id: 'code', kind: 'code', label: `Code · ${languageName(code.language.id)}` }]);
+    card.setSubtitle(`to ${space.name}`);
+    const built = buildCodeSave({ space: space.folder, text: code.text, language: code.language, fileName: code.fileName, lineAnchor: code.lineAnchor, lines: code.lines, partial: code.partial });
+    built.files = fitFiles(built.files).files;
+    card.partDone('code');
+    card.setProgress(60);
+    await this.deliver(card, [built], space.name, {
+      onSaved: () => this.highlight?.setState('saved', `Saved to ${space.name}`),
+      from: code.el,
+      resume: 'section',
+      note: receiptNote({ partial: code.partial }),
+    });
   }
 
   private async savePart(el: Element, mode: PickMode, space: Space) {
@@ -920,6 +1083,10 @@ export class Controller {
 
 /** The toast's thumbnail: the real preview, else the colours, the font or the site icon. */
 function savedThumb(builds: Built[]): SavedThumb {
+  const text = builds.find((b) => b.save.kind === 'prompt');
+  if (text?.files.text) return { kind: 'text', text: text.files.text };
+  const code = builds.find((b) => b.save.kind === 'code');
+  if (code) return { kind: 'code', language: languageName(code.save.code?.language ?? 'text') };
   const withPreview = builds.find((b) => b.files.preview);
   if (withPreview) return { kind: withPreview.save.kind === 'icon' ? 'icon' : 'image', src: withPreview.files.preview! };
   const colours = builds.find((b) => b.save.colours?.length && b.save.kind === 'colours')?.save.colours;
