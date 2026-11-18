@@ -333,6 +333,9 @@ export class Controller {
     // The area is in page coordinates: its frame follows the page as it scrolls.
     this.listen('scroll', () => this.mode === 'area' && this.renderArea());
     this.listen('mousemove', (e) => this.onMove(e as MouseEvent));
+    // Picking cancels pointerdown, so Chrome sends no mouse events while a button is held:
+    // an Area drag follows the pointer events instead.
+    this.listen('pointermove', (e) => this.areaDrag && this.onMove(e as MouseEvent));
     this.listen('keydown', (e) => this.onKey(e as KeyboardEvent));
     for (const type of BLOCKING_EVENTS) this.listen(type, (e) => this.onPointer(e as MouseEvent));
   }
@@ -475,8 +478,8 @@ export class Controller {
     e.stopImmediatePropagation();
     if (this.state === 'picking' && this.mode === 'area') {
       if (e.button !== 0) return;
-      if (e.type === 'mousedown') this.areaDown(e);
-      else if (e.type === 'mouseup') this.areaUp();
+      if (e.type === 'pointerdown') this.areaDown(e);
+      else if (e.type === 'pointerup') this.areaUp();
       return;
     }
     if (this.state === 'picking' && e.type === 'click' && e.button === 0) {
