@@ -318,9 +318,9 @@ test.describe('capture', () => {
       await waitSaved(page);
       await page.waitForTimeout(1600);
     };
-    await pick('#photo', '3'); // Image, an SVG file
-    await pick('#poster', '3'); // Image, a PNG with a srcset
-    await pick('#icon-bolt', '3'); // Image mode saves an inline SVG as an icon
+    await pick('#photo', '4'); // Image, an SVG file
+    await pick('#poster', '4'); // Image, a PNG with a srcset
+    await pick('#icon-bolt', '4'); // Image mode saves an inline SVG as an icon
 
     const [image, poster, icon] = readLibrary(library);
     for (const item of [image!, poster!, icon!]) {
@@ -755,7 +755,7 @@ test.describe('capture', () => {
   test('picks an image under a transparent link', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/cards.html`);
     await startPicker(page);
-    await page.keyboard.press('3'); // Image
+    await page.keyboard.press('4'); // Image (key 3 is Motion since Area came second)
     await page.locator('#covered-img').hover({ force: true });
     await expect(page.getByTestId('cv-label')).toContainText('Image · 320 × 200');
     await page.keyboard.press('Enter');
