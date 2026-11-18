@@ -57,6 +57,10 @@ export class Highlight {
   private gliding = false;
   private last = 0;
   private flashTimer = 0;
+  /** A flash message holds the hint row; the row comes back when it ends. */
+  private flashing = false;
+  /** Whether the row ends with ⌥ Return saves it as a section (a code block is outlined). */
+  private sectionKey = false;
   private readonly hintItems: Node[] = [];
 
   constructor(private readonly parent: HTMLElement) {
@@ -69,16 +73,24 @@ export class Highlight {
     window.clearTimeout(this.flashTimer);
     this.hint.replaceChildren(h('div', { class: 'cv-hint-item' }, h('span', { class: 'cv-hint-word cv-hint-message' }, text)));
     if (!this.hint.isConnected && this.target) this.parent.append(this.hint);
+    this.flashing = true;
     this.flashTimer = window.setTimeout(() => {
-      this.hint.replaceChildren(...this.hintItems);
+      this.flashing = false;
+      // The row as it is now: an outline that moved onto a code block meanwhile keeps its ⌥ Return.
+      this.renderHint();
       if (!hadHint) this.hint.remove();
     }, ms);
+  }
+
+  private renderHint() {
+    this.hint.replaceChildren(...this.hintItems, ...(this.sectionKey ? [this.sectionHint] : []));
   }
 
   /** Stops following, and leaves the outline where it is for the overlay to fade out. */
   detach() {
     cancelAnimationFrame(this.frame);
     window.clearTimeout(this.flashTimer);
+    this.flashing = false;
     this.target = null;
   }
 
@@ -98,10 +110,13 @@ export class Highlight {
     }
     if (options.hint !== false) {
       if (!this.hint.isConnected) this.parent.append(this.hint);
-      if (options.sectionKey) {
-        if (!this.sectionHint.isConnected) this.hint.append(this.sectionHint);
-      } else this.sectionHint.remove();
-    } else this.hint.remove();
+      this.sectionKey = Boolean(options.sectionKey);
+      // While a message shows, the row waits for it to end.
+      if (!this.flashing) this.renderHint();
+    } else {
+      this.sectionKey = false;
+      this.hint.remove();
+    }
     // A new target glides from where the box is; the first one appears in place.
     if (changed && !fresh && this.current && !prefersReducedMotion()) {
       this.gliding = true;
