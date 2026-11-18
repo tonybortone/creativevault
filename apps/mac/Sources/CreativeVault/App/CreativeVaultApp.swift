@@ -30,6 +30,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        // `--no-focus`, debug builds only: the window opens without taking the keyboard, so a
+        // screenshot run never catches what someone is typing in another app.
+        if CommandLine.arguments.contains("--no-focus") { return }
+        #endif
         NSApp.activate(ignoringOtherApps: true)
     }
 
