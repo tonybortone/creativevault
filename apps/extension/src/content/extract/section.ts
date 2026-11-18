@@ -1,6 +1,7 @@
 // Puts the pieces together for one part of a page: clean HTML document,
 // CSS, fonts, colours, motion timing and a title.
 
+import type { Rect } from '../../shared/messages';
 import type { FontEntry, PaletteEntry } from '@creativevault/core';
 import { collectColours, collectFonts } from './collect';
 import { backdropColour, computedCss, cssHeader, loadSheets, rulesCss, type CssStats, type LoadedSheets } from './css';
@@ -93,7 +94,8 @@ export function titleFor(el: Element, kind: string): string {
   return `${el.tagName.toLowerCase()} section`;
 }
 
-export async function captureSection(root: Element, options: { kind?: string; sheets?: LoadedSheets } = {}): Promise<SectionCapture> {
+/** within: an Area's rectangle in window coordinates: fonts and colours only from what shows inside it. */
+export async function captureSection(root: Element, options: { kind?: string; sheets?: LoadedSheets; within?: Rect } = {}): Promise<SectionCapture> {
   const timings: Record<string, number> = {};
   const t0 = performance.now();
   const sheets = options.sheets ?? (await loadSheets());
@@ -112,8 +114,8 @@ export async function captureSection(root: Element, options: { kind?: string; sh
   timings.css = Math.round(performance.now() - t2);
 
   const t3 = performance.now();
-  const fonts = collectFonts(root);
-  const colours = collectColours(root);
+  const fonts = collectFonts(root, options.within);
+  const colours = collectColours(root, 12, options.within);
   const motion = readMotion(root, sheets);
   timings.collect = Math.round(performance.now() - t3);
 

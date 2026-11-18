@@ -500,6 +500,74 @@ function writeReport() {
     }, () => page);
     await quiet(page);
 
+    /** Draws an area with the mouse, from one window point to another, holding at the end for `hold` ms. */
+    const drawArea = async (from, to, hold = 0) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 6 });
+      if (hold) await sleep(hold);
+      if (to.back) await page.mouse.move(to.x, to.back, { steps: 3 });
+      await page.mouse.up();
+      await sleep(250);
+    };
+    const pngSize = (file) => {
+      const b = readFileSync(file);
+      return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+    };
+
+    await check('area', 'Area', 'Area: drag a rectangle, Return saves exactly that area as a section', async () => {
+      await goto(page, FIX('landing.html'));
+      const before = folders(lib);
+      await startPicking(c, page);
+      await barItem(c, page, 'area');
+      await drawArea({ x: 100, y: 150 }, { x: 620, y: 300 });
+      const label = await c.ui(page).text('[data-testid="cv-area-label"]');
+      if (!label.includes('Area · 520 × 150')) throw new Error(`The label says "${label}"`);
+      await page.keyboard.press('Enter');
+      await chooseSpace(page, 'Inspiration');
+      await saved(c, page);
+      const [s] = await newSaves(lib, before);
+      if (s?.save.kind !== 'section') throw new Error(`Saved ${s?.save.kind ?? 'nothing'}`);
+      const png = pngSize(join(s.dir, 'screenshot.png'));
+      const dpr = await page.evaluate(() => devicePixelRatio);
+      if (s.save.box.width !== 520 || s.save.box.height !== 150 || Math.abs(png.width - 520 * dpr) > 2 || Math.abs(png.height - 150 * dpr) > 2) throw new Error(`Box ${JSON.stringify(s.save.box)}, screenshot ${png.width} × ${png.height}`);
+      return `"${label}"; saved as section "${s.save.title}", box 520 × 150, screenshot.png ${png.width} × ${png.height} (exactly the area)`;
+    }, () => page);
+    await quiet(page);
+
+    await check('area-tall', 'Area', 'Area taller than the window: dragging at the bottom edge scrolls the page', async () => {
+      await goto(page, FIX('tall-band.html'));
+      const before = folders(lib);
+      await startPicking(c, page);
+      await barItem(c, page, 'area');
+      const height = await page.evaluate(() => innerHeight);
+      await drawArea({ x: 60, y: 40 }, { x: 700, y: height - 4, back: height - 200 }, 2500);
+      await page.keyboard.press('Enter');
+      await chooseSpace(page, 'Inspiration');
+      await saved(c, page);
+      const [s] = await newSaves(lib, before);
+      if (!s || s.save.box.height <= height) throw new Error(`Box ${JSON.stringify(s?.save.box)} in a window ${height} px tall`);
+      const png = pngSize(join(s.dir, 'screenshot.png'));
+      return `Saved ${s.save.box.width} × ${s.save.box.height} in a window ${height} px tall; screenshot.png ${png.width} × ${png.height}`;
+    }, () => page);
+    await quiet(page);
+
+    await check('area-real', 'Area', 'Area on a real page (stripe.com)', async () => {
+      await goto(page, 'https://stripe.com/');
+      await c.declineCookies(page);
+      const before = folders(lib);
+      await startPicking(c, page);
+      await barItem(c, page, 'area');
+      await drawArea({ x: 120, y: 160 }, { x: 900, y: 520 });
+      await page.keyboard.press('Enter');
+      await chooseSpace(page, 'Inspiration');
+      await saved(c, page);
+      const [s] = await newSaves(lib, before);
+      if (s?.save.kind !== 'section') throw new Error(`Saved ${s?.save.kind ?? 'nothing'}`);
+      return `Saved "${s.save.title}", ${s.save.box.width} × ${s.save.box.height}, ${s.save.colours?.length ?? 0} colours and ${s.save.fonts?.length ?? 0} fonts from inside the area`;
+    }, () => page);
+    await quiet(page);
+
     await check('motion', 'Save', 'Animation, in Motion mode', async () => {
       await goto(page, FIX('landing.html'));
       const before = folders(lib);

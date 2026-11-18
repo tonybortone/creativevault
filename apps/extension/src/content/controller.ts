@@ -16,7 +16,7 @@ import {
   type HostError,
   type Space,
 } from '@creativevault/core';
-import { TAB_LEFT, type AppOpenReply, type HostCreateSpaceReply, type HostPingReply, type HostSpacesReply, type PickMode, type PopupAction, type ShotReply, type ToBackground } from '../shared/messages';
+import { TAB_LEFT, type Rect, type AppOpenReply, type HostCreateSpaceReply, type HostPingReply, type HostSpacesReply, type PickMode, type PopupAction, type ShotReply, type ToBackground } from '../shared/messages';
 import { collectColours, collectFonts } from './extract/collect';
 import { cleanCopy } from './extract/html';
 import { watchScriptedMotion } from './extract/motion';
@@ -30,7 +30,7 @@ import { pageFavicon } from './favicon';
 import { collectFontFiles } from './fontFiles';
 import { originalImageFile, originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
 import { linkKind } from '../shared/pagePicture';
-import { screenshotElement, screenshotView, screenshotViewport } from './screenshot';
+import { screenshotArea, screenshotElement, screenshotView, screenshotViewport } from './screenshot';
 import { CaptureBar, type BarItem } from './ui/captureBar';
 import { FoundPanel } from './ui/foundPanel';
 import { Highlight } from './ui/highlight';
@@ -42,6 +42,8 @@ import { SpacePicker, type PickerHeader } from './ui/spacePicker';
 import { plural } from '../ui/dom';
 import { blockAround, motionHint, sectionTarget } from './picking';
 import { elementsThroughFrames, isSvg, styleOf } from './frames';
+import { MAX_AREA_HEIGHT, MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, edgeScroll, fromPoints, handleAt, intersect, rounded, toClient, toPage, type Handle, type Point } from './area';
+import { AreaFrame } from './ui/areaFrame';
 
 type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog';
 
@@ -67,7 +69,9 @@ interface Prefetched {
   kinds?: string[];
 }
 
-const MODE_LABEL: Record<PickMode, string> = { section: 'Section', motion: 'Motion', image: 'Image', icon: 'Icon' };
+const MODE_LABEL: Record<PickMode, string> = { section: 'Section', area: 'Area', motion: 'Motion', image: 'Image', icon: 'Icon' };
+/** The pointer over an Area's handle: the cursor that says what a drag does. */
+const AREA_CURSORS: Record<Handle, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', move: 'move' };
 const BLOCKING_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick'] as const;
 
 function send<T>(message: ToBackground): Promise<T> {
@@ -141,6 +145,9 @@ export function targetFor(el: Element | null, mode: PickMode, opts: { codeBlocks
   // The page itself, or the page of a frame Image mode looked into.
   if (el === el.ownerDocument.documentElement || el === el.ownerDocument.body) return null;
   switch (mode) {
+    case 'area':
+      // An area is drawn, not picked: nothing to outline under the pointer.
+      return null;
     case 'section':
       // A code block whole when the app writes code saves; else, as for text, the block around it.
       return sectionTarget(el, { codeBlocks: Boolean(opts.codeBlocks) });
@@ -178,6 +185,12 @@ export class Controller {
   private bar: CaptureBar | null = null;
   private current: Element | null = null;
   private downStack: Element[] = [];
+  /** Area mode: the rectangle in page coordinates, and the drag drawing, resizing or moving it. */
+  private area: Rect | null = null;
+  private areaDrag: { handle: Handle | 'draw'; from: Point; start: Rect | null } | null = null;
+  private areaFrame: AreaFrame | null = null;
+  private areaPointer: Point | null = null;
+  private areaScrollFrame = 0;
   private picker: SpacePicker | null = null;
   /** The key hint rides along for the first few picking sessions, and for keyboard users. */
   private showKeys = true;
@@ -237,6 +250,8 @@ export class Controller {
     this.current = null;
     this.downStack = [];
     this.prefetch = null;
+    this.leaveArea();
+    this.areaFrame = null;
     this.overlay.hideShield();
     this.overlay.fadeAway(() => this.state === 'idle');
     this.state = 'idle';
@@ -305,8 +320,9 @@ export class Controller {
       // The very first times, one line says what to do.
       if (n <= INTRO_SESSIONS) this.highlight?.flash('Hover anything, click to save it', 3000);
     });
-    const start = targetInStack(this.elementsAt(window.innerWidth / 2, window.innerHeight / 3, mode), mode, { codeBlocks: this.codeBlocks });
+    const start = mode === 'area' ? null : targetInStack(this.elementsAt(window.innerWidth / 2, window.innerHeight / 3, mode), mode, { codeBlocks: this.codeBlocks });
     if (start) this.setCurrent(start);
+    if (mode === 'area') this.enterArea();
     this.overlay.announce(
       `Picking a ${MODE_LABEL[mode].toLowerCase()}. Move the mouse or use the arrow keys. Enter saves, Escape stops, Tab goes to the capture bar.`,
     );
@@ -314,6 +330,8 @@ export class Controller {
 
   private attachPickListeners() {
     this.listen('resize', () => this.bar?.fit());
+    // The area is in page coordinates: its frame follows the page as it scrolls.
+    this.listen('scroll', () => this.mode === 'area' && this.renderArea());
     this.listen('mousemove', (e) => this.onMove(e as MouseEvent));
     this.listen('keydown', (e) => this.onKey(e as KeyboardEvent));
     for (const type of BLOCKING_EVENTS) this.listen(type, (e) => this.onPointer(e as MouseEvent));
@@ -333,6 +351,13 @@ export class Controller {
       if (!this.bar.el.isConnected) this.overlay.layer.append(this.bar.el);
     }
     this.attachPickListeners();
+    if (mode === 'area') {
+      // The saved area is done: draw the next one.
+      this.leaveArea();
+      this.enterArea();
+      this.overlay.announce('Saved. Drag to draw another area, Escape when done.');
+      return;
+    }
     this.highlight?.flash('Saved. Click to save another, Esc when done', 2000);
   }
 
@@ -356,9 +381,15 @@ export class Controller {
     if (item === 'found') return this.openFound('fonts');
     if (item === 'page') return this.chooseSpaceThen((space) => this.savePage(space), 'Whole page');
     if (item === 'link') return this.chooseSpaceThen((space) => this.saveLink(space), 'Link');
+    if (this.mode === 'area' && item !== 'area') this.leaveArea();
     this.mode = item;
     this.bar?.setMode(item);
     if (this.state === 'choosing') this.backToPicking();
+    if (item === 'area') {
+      this.enterArea();
+      this.overlay.announce('Area mode. Drag to draw an area, then press Return to save it.');
+      return;
+    }
     const retarget = targetFor(this.current, item, { codeBlocks: this.codeBlocks });
     if (retarget) this.setCurrent(retarget);
     else {
@@ -418,7 +449,16 @@ export class Controller {
   }
 
   private onMove(e: MouseEvent) {
-    if (!e.isTrusted || this.state !== 'picking' || this.ownUi(e)) return;
+    if (!e.isTrusted || this.state !== 'picking') return;
+    if (this.mode === 'area') {
+      const at = { x: e.clientX, y: e.clientY };
+      if (this.areaDrag) {
+        this.areaPointer = at;
+        this.areaMoveTo(at);
+      } else if (!this.ownUi(e)) this.areaCursor(at);
+      return;
+    }
+    if (this.ownUi(e)) return;
     this.lastPointer = { x: e.clientX, y: e.clientY };
     const el = targetInStack(this.elementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks });
     if (el && el !== this.current) {
@@ -433,6 +473,12 @@ export class Controller {
     if (this.state !== 'picking' && !this.overlay.onShield(e)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (this.state === 'picking' && this.mode === 'area') {
+      if (e.button !== 0) return;
+      if (e.type === 'mousedown') this.areaDown(e);
+      else if (e.type === 'mouseup') this.areaUp();
+      return;
+    }
     if (this.state === 'picking' && e.type === 'click' && e.button === 0) {
       const el = targetInStack(this.elementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks }) ?? this.current;
       if (el) {
@@ -461,6 +507,7 @@ export class Controller {
   private pickKey(e: KeyboardEvent): boolean {
     // ⌥ only with Return: it saves a code block as a section.
     if (e.metaKey || e.ctrlKey || (e.altKey && e.key !== 'Enter')) return false;
+    if (this.mode === 'area') return this.areaKey(e);
     const cur = this.current;
     switch (e.key) {
       case 'Escape':
@@ -586,7 +633,190 @@ export class Controller {
     this.picker = null;
     this.bar?.el.removeAttribute('data-away');
     this.state = 'picking';
+    if (this.mode === 'area') return this.renderArea();
     if (this.current) this.setCurrent(this.current);
+  }
+
+  // Area ------------------------------------------------------------------
+
+  private get scroll(): Point {
+    return { x: window.scrollX, y: window.scrollY };
+  }
+
+  private docSize() {
+    const root = document.documentElement;
+    return { width: Math.max(root.scrollWidth, window.innerWidth), height: Math.max(root.scrollHeight, window.innerHeight) };
+  }
+
+  /** Area mode: no outline under the pointer, a crosshair, and the rectangle when there is one. */
+  private enterArea() {
+    this.current = null;
+    this.currentCode = null;
+    this.highlight?.hide();
+    this.overlay.shield.style.cursor = 'crosshair';
+    this.renderArea();
+  }
+
+  private leaveArea() {
+    this.area = null;
+    this.areaDrag = null;
+    cancelAnimationFrame(this.areaScrollFrame);
+    this.areaFrame?.hide();
+    this.overlay.shield.style.cursor = '';
+  }
+
+  private renderArea() {
+    if (!this.area) return void this.areaFrame?.hide();
+    this.areaFrame ??= new AreaFrame(this.overlay.passive, this.overlay.layer, () => void this.selectArea(false));
+    const r = rounded(this.area);
+    this.areaFrame.show(toClient(r, this.scroll), this.areaDrag ? areaLabel(r) : `${areaLabel(r)} · Return to save`, { save: !this.areaDrag });
+  }
+
+  private areaDown(e: MouseEvent) {
+    const p = toPage({ x: e.clientX, y: e.clientY }, this.scroll);
+    const handle = this.area ? handleAt(this.area, p) : null;
+    this.areaDrag = handle && this.area ? { handle, from: p, start: { ...this.area } } : { handle: 'draw', from: p, start: null };
+    this.areaPointer = { x: e.clientX, y: e.clientY };
+    this.areaScrollLoop();
+  }
+
+  private areaMoveTo(client: Point) {
+    const d = this.areaDrag;
+    if (!d) return;
+    const p = toPage(client, this.scroll);
+    const next = d.handle === 'draw' ? fromPoints(d.from, p) : adjust(d.start!, d.handle, p.x - d.from.x, p.y - d.from.y);
+    this.area = clampTo(next, this.docSize());
+    this.renderArea();
+  }
+
+  private areaUp() {
+    const d = this.areaDrag;
+    this.areaDrag = null;
+    cancelAnimationFrame(this.areaScrollFrame);
+    if (this.area && !bigEnough(this.area)) {
+      // A click, or a drag too small to save: a fresh draw goes; an adjusted one keeps the minimum.
+      this.area = d?.handle === 'draw' ? null : { ...this.area, width: Math.max(this.area.width, MIN_AREA), height: Math.max(this.area.height, MIN_AREA) };
+    }
+    this.renderArea();
+    if (this.area) this.overlay.announce(`${areaLabel(rounded(this.area))}. Return saves it, Escape removes it.`);
+  }
+
+  /** While a drag holds the pointer near the window's top or bottom, the page scrolls and the area follows. */
+  private areaScrollLoop() {
+    cancelAnimationFrame(this.areaScrollFrame);
+    const tick = () => {
+      if (!this.areaDrag || !this.areaPointer) return;
+      const dy = edgeScroll(this.areaPointer.y, window.innerHeight);
+      if (dy) {
+        window.scrollBy({ top: dy, behavior: 'instant' as ScrollBehavior });
+        this.areaMoveTo(this.areaPointer);
+      }
+      this.areaScrollFrame = requestAnimationFrame(tick);
+    };
+    this.areaScrollFrame = requestAnimationFrame(tick);
+  }
+
+  private areaCursor(client: Point) {
+    const handle = this.area ? handleAt(this.area, toPage(client, this.scroll)) : null;
+    this.overlay.shield.style.cursor = handle ? AREA_CURSORS[handle] : 'crosshair';
+  }
+
+  private areaKey(e: KeyboardEvent): boolean {
+    switch (e.key) {
+      case 'Escape':
+        // Esc removes the area; Esc again ends picking.
+        if (this.area) {
+          this.leaveArea();
+          this.enterArea();
+          this.overlay.announce('Area removed. Drag to draw another, or Escape to stop.');
+        } else this.stop();
+        return true;
+      case 'Enter':
+        if (this.area) void this.selectArea(e.shiftKey);
+        return true;
+      case 'Tab':
+        if (e.shiftKey) return false;
+        this.bar?.focus();
+        return true;
+      default: {
+        const item = CaptureBar.itemForKey(e.key);
+        if (item) {
+          this.chooseBarItem(item);
+          return true;
+        }
+        return false;
+      }
+    }
+  }
+
+  /** Save to for the area, as for a pick: with one space it saves at once, unless Shift. */
+  private async selectArea(shift: boolean) {
+    const area = this.area ? rounded(this.area) : null;
+    if (!area || !bigEnough(area) || this.state !== 'picking') return;
+    this.state = 'choosing';
+    const p = await this.spacesNow();
+    if (this.state !== 'choosing') return;
+    const cut = { ...area, height: Math.min(area.height, MAX_AREA_HEIGHT) };
+    const save = (space: Space) => this.saveArea(cut, space);
+    const only = p.result.ok && p.result.spaces.length === 1 && !shift ? p.result.spaces[0]! : null;
+    if (only) {
+      void send({ type: 'storage:lastSpace', folder: only.folder });
+      return save(only);
+    }
+    void this.showPicker(save, () => this.backToPicking());
+  }
+
+  /** The smallest element that holds the whole area: its code is the area's code. */
+  private areaContainer(area: Rect): Element {
+    const client = toClient(area, this.scroll);
+    const x = Math.min(Math.max(client.x + client.width / 2, 0), window.innerWidth - 1);
+    const y = Math.min(Math.max(client.y + client.height / 2, 0), window.innerHeight - 1);
+    for (let el: Element | null = this.overlay.pageElementsAt(x, y)[0] ?? document.body; el && el !== document.documentElement; el = el.parentElement) {
+      const r = el.getBoundingClientRect();
+      if (contains({ x: r.x + window.scrollX, y: r.y + window.scrollY, width: r.width, height: r.height }, area)) return el;
+    }
+    return document.body ?? document.documentElement;
+  }
+
+  /** The nearest heading inside the area, else "Area on <domain>". */
+  private areaTitle(container: Element, area: Rect): string {
+    const headings = [...container.querySelectorAll('h1, h2, h3, h4, h5, h6')]
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const page = { x: r.x + window.scrollX, y: r.y + window.scrollY, width: r.width, height: r.height };
+        const inside = intersect(page, area);
+        return { el, top: page.y, share: inside && page.width * page.height > 0 ? (inside.width * inside.height) / (page.width * page.height) : 0 };
+      })
+      .filter((h) => h.share >= 0.5 && (h.el.textContent ?? '').trim())
+      .sort((a, b) => a.top - b.top);
+    const text = (headings[0]?.el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    return text ? text.slice(0, 120) : `Area on ${location.hostname.replace(/^www\./, '')}`;
+  }
+
+  /** An Area, saved as a Section whose picture, preview and box are exactly the rectangle. */
+  private async saveArea(area: Rect, space: Space) {
+    this.state = 'saving';
+    this.removeListeners();
+    this.bar?.el.remove();
+    this.areaFrame?.hide();
+    const container = this.areaContainer(area);
+    const title = this.areaTitle(container, area);
+    const card = this.startCard([{ id: 'part', kind: 'section', label: title }]);
+    card.setSubtitle(`to ${space.name}`);
+    card.setProgress(5);
+    try {
+      const capture = await captureSection(container, { kind: 'section', within: toClient(area, this.scroll) });
+      card.setProgress(30);
+      const shot = await screenshotArea(area, this.shotOptions(card));
+      card.partDone('part');
+      const built = buildPartSave({ kind: 'section', space: space.folder, capture: { ...capture, title, box: { width: area.width, height: area.height } }, shot: okShot(shot) });
+      await this.deliver(card, [built], space.name, { from: container, resume: 'area' });
+    } catch (e) {
+      this.escapeStops();
+      console.warn('CreativeVault:', e);
+      if (e instanceof TabLeftError) card.error('Save stopped', 'You switched tabs while it was saving. Stay on this tab and try again.', () => void this.saveArea(area, space));
+      else card.error('Couldn’t capture this area', 'Try a smaller area, or reload the page and try again.');
+    }
   }
 
   /** Makes a space in the app. Null when it could not, with the reason on screen. */

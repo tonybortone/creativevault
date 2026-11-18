@@ -108,6 +108,38 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-bar-rule { width: 1px; height: 20px; margin: 0 4px; background: var(--cv-toast-key); flex: none; }
 .cv-bar .cv-bar-done { color: var(--cv-on-toast); }
 .cv-bar { transition: opacity var(--cv-move) var(--cv-ease), transform var(--cv-move) var(--cv-ease); }
+/* Area: a dashed frame just outside the rectangle, eight handles, and the label with Save. */
+.cv-area {
+  position: absolute; left: 0; top: 0;
+  border: 2px dashed var(--cv-accent-blue-solid);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.cv-area-handle {
+  position: absolute; width: 10px; height: 10px; margin: -6px 0 0 -6px;
+  border-radius: 50%; background: #fff; border: 2px solid var(--cv-accent-blue-solid);
+}
+.cv-area-handle[data-at="nw"] { left: 0; top: 0; }
+.cv-area-handle[data-at="n"] { left: 50%; top: 0; }
+.cv-area-handle[data-at="ne"] { left: 100%; top: 0; }
+.cv-area-handle[data-at="e"] { left: 100%; top: 50%; }
+.cv-area-handle[data-at="se"] { left: 100%; top: 100%; }
+.cv-area-handle[data-at="s"] { left: 50%; top: 100%; }
+.cv-area-handle[data-at="sw"] { left: 0; top: 100%; }
+.cv-area-handle[data-at="w"] { left: 0; top: 50%; }
+.cv-area-label {
+  position: absolute; left: 0; top: 0;
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 4px 4px 8px; border-radius: 8px;
+  background: var(--cv-accent-blue-strong); color: var(--cv-on-accent);
+  font: var(--cv-text-caption); white-space: nowrap;
+}
+.cv-area-save {
+  min-height: 24px; padding: 2px 10px; border-radius: 6px;
+  background: var(--cv-on-accent); color: var(--cv-accent-blue-strong); font: var(--cv-text-caption); font-weight: 600;
+}
+.cv-area-save[hidden] { display: none; }
+.cv-shield[data-cursor] { cursor: var(--cv-area-cursor, crosshair); }
 /* Narrow windows: the second group folds into More, a menu that opens above the bar. */
 .cv-bar-group { display: contents; }
 .cv-bar-group[hidden], .cv-bar-more[hidden] { display: none; }

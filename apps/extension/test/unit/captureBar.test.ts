@@ -23,21 +23,21 @@ function setup(width: number) {
 const labels = (root: Element, selector: string) => [...root.querySelectorAll<HTMLElement>(selector)].filter((b) => !b.closest('[hidden]') && !b.hidden).map((b) => b.textContent);
 
 describe('CaptureBar', () => {
-  it('holds every kind in order: Section · Motion · Image | Fonts and colours · Whole page · Link | Done', () => {
+  it('holds every kind in order: Section · Area · Motion · Image | Fonts and colours · Whole page · Link | Done', () => {
     const { bar } = setup(700);
     bar.fit(1440);
-    expect(labels(bar.el, 'button')).toEqual(['Section', 'Motion', 'Image', 'Fonts and colours', 'Whole page', 'Link', 'Done']);
+    expect(labels(bar.el, 'button')).toEqual(['Section', 'Area', 'Motion', 'Image', 'Fonts and colours', 'Whole page', 'Link', 'Done']);
   });
 
-  it('number keys 1 to 6 choose the kinds, Link included', () => {
-    expect(['1', '2', '3', '4', '5', '6', '7'].map((k) => CaptureBar.itemForKey(k))).toEqual(['section', 'motion', 'image', 'found', 'page', 'link', null]);
+  it('number keys 1 to 7 choose the kinds, Area and Link included', () => {
+    expect(['1', '2', '3', '4', '5', '6', '7', '8'].map((k) => CaptureBar.itemForKey(k))).toEqual(['section', 'area', 'motion', 'image', 'found', 'page', 'link', null]);
   });
 
   it('folds the second group into More when the window is narrower than the bar, and back', () => {
     const { bar, chosen } = setup(700);
     bar.fit(600);
     expect(bar.el.hasAttribute('data-folded')).toBe(true);
-    expect(labels(bar.el, ':scope > button, :scope > span > button')).toEqual(['Section', 'Motion', 'Image', 'More', 'Done']);
+    expect(labels(bar.el, ':scope > button, :scope > span > button')).toEqual(['Section', 'Area', 'Motion', 'Image', 'More', 'Done']);
     // More opens a menu with the three; choosing one closes it.
     const more = bar.el.querySelector<HTMLButtonElement>('[data-item="more"]')!;
     const click = (el: Element) => {
@@ -54,7 +54,7 @@ describe('CaptureBar', () => {
     // A wide window again: the group is back in the row.
     bar.fit(1440);
     expect(bar.el.hasAttribute('data-folded')).toBe(false);
-    expect(labels(bar.el, 'button')).toEqual(['Section', 'Motion', 'Image', 'Fonts and colours', 'Whole page', 'Link', 'Done']);
+    expect(labels(bar.el, 'button')).toEqual(['Section', 'Area', 'Motion', 'Image', 'Fonts and colours', 'Whole page', 'Link', 'Done']);
   });
 
   it('arrow keys move through the row, More standing in for the folded group; Esc in More closes it', () => {
@@ -62,11 +62,11 @@ describe('CaptureBar', () => {
     bar.fit(600);
     bar.focus();
     const path: string[] = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       path.push((document.activeElement as HTMLElement).dataset.item!);
       press(document.activeElement!, 'ArrowRight');
     }
-    expect(path).toEqual(['section', 'motion', 'image', 'more', 'done']);
+    expect(path).toEqual(['section', 'area', 'motion', 'image', 'more', 'done']);
     // Into More: ↓ moves, Esc closes the menu and stays in the bar.
     const more = bar.el.querySelector<HTMLButtonElement>('[data-item="more"]')!;
     more.focus();

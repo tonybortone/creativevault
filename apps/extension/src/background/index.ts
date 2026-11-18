@@ -163,13 +163,13 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
     }
     case 'shot:single':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
-      return singleShot(tab.id, tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii, message.view);
+      return singleShot(tab.id, tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii, message.view, message.whole);
     case 'shot:view':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
       return viewShot(tab.id, tab.windowId);
     case 'shot:full':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
-      return fullShot(tab.id, tab.windowId, message.clip, message.dpr, message.radii);
+      return fullShot(tab.id, tab.windowId, message.clip, message.dpr, message.radii, message.whole);
     case 'shot:begin':
       if (!tab?.id) return Promise.resolve({ ok: false });
       beginStitch(tab.id, message.width, message.height, message.dpr, { radii: message.radii, previewHeight: message.previewHeight, whole: message.whole });

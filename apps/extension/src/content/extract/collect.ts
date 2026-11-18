@@ -1,5 +1,7 @@
 // Fonts and colours used by a part of the page, or by the whole page.
 
+import { intersect } from '../area';
+import type { Rect } from '../../shared/messages';
 import {
   aggregateFonts,
   buildPalette,
@@ -24,7 +26,15 @@ function isOurs(el: Element): boolean {
   return el.hasAttribute('data-creativevault');
 }
 
-export function fontSamples(root: Element): FontSample[] {
+/** The part of an element inside `within` (window coordinates), or null when it is outside. */
+function inside(el: Element, within: Rect | undefined): DOMRect | Rect | null {
+  const r = el.getBoundingClientRect();
+  if (!within) return r;
+  return intersect({ x: r.x, y: r.y, width: r.width, height: r.height }, within);
+}
+
+/** within: only text that shows inside this rectangle (an Area), in window coordinates. */
+export function fontSamples(root: Element, within?: Rect): FontSample[] {
   const samples: FontSample[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const seen = new Map<Element, FontSample>();
@@ -42,6 +52,7 @@ export function fontSamples(root: Element): FontSample[] {
     }
     const cs = getComputedStyle(el);
     if (!visible(el, cs)) continue;
+    if (within && !inside(el, within)) continue;
     const sample: FontSample = {
       family: cs.fontFamily,
       weight: cs.fontWeight,
@@ -57,20 +68,22 @@ export function fontSamples(root: Element): FontSample[] {
     if (seen.has(el)) continue;
     const cs = getComputedStyle(el);
     if (!visible(el, cs)) continue;
+    if (within && !inside(el, within)) continue;
     samples.push({ family: cs.fontFamily, weight: cs.fontWeight, size: parseFloat(cs.fontSize) || 16, tag: el.tagName.toLowerCase(), chars: 4 });
   }
   return samples;
 }
 
-export function collectFonts(root: Element): FontEntry[] {
-  return aggregateFonts(fontSamples(root));
+export function collectFonts(root: Element, within?: Rect): FontEntry[] {
+  return aggregateFonts(fontSamples(root, within));
 }
 
 function colourValues(value: string): string[] {
   return value.match(/(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^()]*\)|#[0-9a-f]{3,8}\b/gi) ?? [];
 }
 
-export function colourSamples(root: Element): ColourSample[] {
+/** within: only what shows inside this rectangle (an Area), weighed by the part inside. */
+export function colourSamples(root: Element, within?: Rect): ColourSample[] {
   const samples: ColourSample[] = [];
   const viewportArea = window.innerWidth * window.innerHeight;
   const elements = [root, ...root.querySelectorAll('*')].slice(0, MAX_ELEMENTS);
@@ -78,7 +91,8 @@ export function colourSamples(root: Element): ColourSample[] {
     if (isOurs(el)) continue;
     const cs = getComputedStyle(el);
     if (!visible(el, cs)) continue;
-    const r = el.getBoundingClientRect();
+    const r = inside(el, within);
+    if (!r) continue;
     // Big containers would drown everything else, so cap at one screen.
     const area = Math.min(r.width * r.height, viewportArea);
 
@@ -114,6 +128,6 @@ export function colourSamples(root: Element): ColourSample[] {
   return samples;
 }
 
-export function collectColours(root: Element, max = 12): PaletteEntry[] {
-  return buildPalette(colourSamples(root), { max });
+export function collectColours(root: Element, max = 12, within?: Rect): PaletteEntry[] {
+  return buildPalette(colourSamples(root, within), { max });
 }

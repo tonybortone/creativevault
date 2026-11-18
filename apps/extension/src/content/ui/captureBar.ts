@@ -1,8 +1,8 @@
 // The dark bar at the bottom while picking, which holds every kind of
-// capture. On the left, what a click picks (Section, Motion, Image: an image
-// or an icon); after a hairline, what it saves at once (Fonts and colours,
-// Whole page, Link); then Done, so a mouse user can always get the page back.
-// Keys 1 to 6 choose. When the window is too narrow for it all, the second
+// capture. On the left, what a click or a drag picks (Section, Area, Motion,
+// Image: an image or an icon); after a hairline, what it saves at once (Fonts
+// and colours, Whole page, Link); then Done, so a mouse user can always get
+// the page back. Keys 1 to 7 choose. When the window is too narrow for it all, the second
 // group folds into More.
 
 import { h } from '../../ui/dom';
@@ -12,6 +12,7 @@ export type BarItem = PickMode | 'found' | 'page' | 'link' | 'done';
 
 const MODES: { id: BarItem; label: string }[] = [
   { id: 'section', label: 'Section' },
+  { id: 'area', label: 'Area' },
   { id: 'motion', label: 'Motion' },
   { id: 'image', label: 'Image' },
 ];
@@ -192,7 +193,7 @@ export class CaptureBar {
     }
   }
 
-  /** Number keys 1 to 6 while picking. */
+  /** Number keys 1 to 7 while picking. */
   static itemForKey(key: string): BarItem | null {
     const n = Number(key);
     return Number.isInteger(n) && n >= 1 && n <= ITEMS.length ? ITEMS[n - 1]!.id : null;

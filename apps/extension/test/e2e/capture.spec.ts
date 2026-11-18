@@ -522,6 +522,80 @@ test.describe('capture', () => {
     expect(Math.abs(image!.save.box.y + image!.save.box.scrollY - (pic.y + (await page.evaluate(() => scrollY))))).toBeLessThanOrEqual(1);
   });
 
+  test('Area: drag a rectangle, adjust it, and Return saves exactly that area as a section', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="area"]').click();
+    await page.mouse.move(100, 150);
+    await page.mouse.down();
+    await page.mouse.move(400, 260, { steps: 4 });
+    await page.mouse.move(620, 300, { steps: 4 });
+    await page.mouse.up();
+    const label = page.getByTestId('cv-area-label');
+    await expect(label).toContainText('Area · 520 × 150');
+    // The bottom right handle makes it 20 px bigger each way.
+    await page.mouse.move(620, 300);
+    await page.mouse.down();
+    await page.mouse.move(640, 320, { steps: 3 });
+    await page.mouse.up();
+    await expect(label).toContainText('Area · 540 × 170');
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    // Area carries on: the next one can be drawn at once.
+    await expect(page.getByTestId('cv-bar')).toBeVisible();
+    const [item] = readLibrary(library);
+    expect(item!.save.kind).toBe('section');
+    // The box is the area, and screenshot.png is exactly it, at the device pixel ratio.
+    expect(item!.save.box).toMatchObject({ x: 0, y: 0, width: 540, height: 170, scrollX: 100, scrollY: 150, viewportWidth: 540, viewportHeight: 170 });
+    expect(pngSize(join(item!.dir, 'screenshot.png'))).toEqual({ width: 1080, height: 340 });
+    const preview = webpSize(join(item!.dir, 'preview.webp'));
+    expect(Math.abs(preview.width / preview.height - 540 / 170)).toBeLessThan(0.01);
+    expect(item!.files).toContain('code/index.html');
+    expectValid(item!.save);
+  });
+
+  test('Area: Esc removes the rectangle, and Esc again ends picking', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.keyboard.press('2');
+    await page.mouse.move(80, 120);
+    await page.mouse.down();
+    await page.mouse.move(300, 260, { steps: 4 });
+    await page.mouse.up();
+    await expect(page.getByTestId('cv-area')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('cv-area')).toHaveCount(0);
+    await expect(page.getByTestId('cv-bar')).toBeVisible();
+    // A click without a drag draws nothing.
+    await page.mouse.click(200, 200);
+    await expect(page.getByTestId('cv-area')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('cv-bar')).toHaveCount(0);
+    expect(readLibrary(library)).toEqual([]);
+  });
+
+  test('Area: a drag held at the bottom edge scrolls the page, and the tall area is saved whole', async ({ page, server, worker, startPicker, library }) => {
+    await page.goto(`${server.origin}/tall-band.html`);
+    const before = await fullCaptures(worker);
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="area"]').click();
+    const height = await page.evaluate(() => innerHeight);
+    await page.mouse.move(60, 40);
+    await page.mouse.down();
+    await page.mouse.move(700, height - 4, { steps: 6 });
+    // Held at the edge: the page scrolls and the area grows with it.
+    await expect.poll(() => page.evaluate(() => scrollY), { timeout: 10000 }).toBeGreaterThan(height);
+    await page.mouse.move(700, height - 200, { steps: 3 });
+    await page.mouse.up();
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    expect(item!.save.box.height).toBeGreaterThan(height);
+    expect(item!.save.box.width).toBe(640);
+    expect(pngSize(join(item!.dir, 'screenshot.png'))).toEqual({ width: 1280, height: item!.save.box.height * 2 });
+    expect((await fullCaptures(worker)).captured).toBe(before.captured + 1);
+  });
+
   test('captures a tall part that does not start at the left edge', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/fixed-header.html`);
     await page.locator('#side').scrollIntoViewIfNeeded();
