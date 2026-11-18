@@ -248,19 +248,32 @@ private struct CaptureSettingsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsGroup(title: "Chrome extension") {
-                SettingsRow(title: "CreativeVault for Chrome", subtitle: extensionSubtitle, showsDivider: false) {
-                    if model.extensionConnected {
-                        StatusBadge(title: "Connected")
-                    } else {
-                        // The way back to setup's Chrome step: the extension folder, then
-                        // the extensions page.
-                        Button("Set up \(model.browserName)") {
+                let connection = model.extensionConnection
+                SettingsRow(title: "CreativeVault for Chrome", subtitle: extensionSubtitle(connection), showsDivider: false) {
+                    HStack(spacing: 8) {
+                        // Green only when Chrome talked to the app in the last 24 hours.
+                        if let badge = connection.badge(now: Date()) {
+                            StatusBadge(title: badge, tones: connection.isConnected ? .green : .neutral)
+                                .fixedSize()
+                        }
+                        // Always there: the way back to setup's Chrome step, the extension
+                        // folder, then the extensions page.
+                        Button(connection.setUpTitle(browser: model.browserName)) {
                             if model.setUpChrome() {
                                 model.show(Toast(style: .info, message: "Paste the copied address in \(model.browserName), then drag the CreativeVault folder onto that page."))
                             }
                         }
-                            .buttonStyle(PillButtonStyle(kind: .secondary))
+                        .buttonStyle(PillButtonStyle(kind: .secondary))
+                        .fixedSize()
                     }
+                }
+                if let help = connection.help(browser: model.browserName) {
+                    Text(help)
+                        .textStyle(.caption).fontWeight(.regular)
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 12)
                 }
             }
             SettingsGroup(title: "Capture") {
@@ -270,11 +283,12 @@ private struct CaptureSettingsPage: View {
         .onAppear { model.refreshExtensionStatus() }
     }
 
-    private var extensionSubtitle: String {
-        guard let status = model.extensionStatus, model.extensionConnected else {
-            return "Not connected yet. Open \(model.browserName) once."
+    private func extensionSubtitle(_ connection: ExtensionConnection) -> String {
+        switch connection {
+        case .notSeen: "Not connected yet. Open \(model.browserName) once."
+        case .connected(let lastSeen): "Last seen \(Formatting.spokenAge(lastSeen))"
+        case .quiet: "Hasn\u{2019}t reached the app in the last day"
         }
-        return "Connected · last seen \(Formatting.spokenAge(status.lastSeen))"
     }
 }
 

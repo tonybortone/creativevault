@@ -738,10 +738,10 @@ final class AppModel {
         extensionStatus = ExtensionStatus.load()
     }
 
-    var extensionConnected: Bool {
-        guard let status = extensionStatus else { return false }
-        return Date().timeIntervalSince(status.lastSeen) < 30 * 24 * 3600
-    }
+    /// How the extension last reached the app: connected only when seen in the last 24 hours.
+    var extensionConnection: ExtensionConnection { ExtensionConnection(status: extensionStatus, now: Date()) }
+
+    var extensionConnected: Bool { extensionConnection.isConnected }
 
     func updateSettings(_ change: (inout LibrarySettings) -> Void) {
         guard let store else { return }
