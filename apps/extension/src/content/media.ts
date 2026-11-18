@@ -3,6 +3,7 @@
 // icon is rendered from its SVG, big and sharp. When the page does not let
 // us read the file, the caller falls back to a screenshot of the element.
 
+import { isImg, styleOf } from './frames';
 import { bestSrcsetCandidate, iconRenderSize, PREVIEW_MAX_SIDE, PREVIEW_QUALITY, previewSize } from '../shared/crop';
 import { pictureCandidates, type MetaTag } from '../shared/pagePicture';
 import type { OriginalReply, ShotReply, ToBackground } from '../shared/messages';
@@ -36,9 +37,9 @@ function send<T>(message: ToBackground): Promise<T> {
   return chrome.runtime.sendMessage(message) as Promise<T>;
 }
 
-const absolute = (url: string) => {
+const absolute = (url: string, base = document.baseURI) => {
   try {
-    return new URL(url, document.baseURI).href;
+    return new URL(url, base).href;
   } catch {
     return url;
   }
@@ -50,17 +51,19 @@ const absolute = (url: string) => {
  * else the current source, else a CSS background image.
  */
 export function originalImageUrl(el: Element): string | null {
-  const img = el instanceof HTMLImageElement ? el : el.querySelector('img');
+  const img = isImg(el) ? el : el.querySelector('img');
+  // Relative addresses are the image's own page's: a frame may have another base than the top page.
+  const base = el.ownerDocument.baseURI;
   if (img) {
     const current = img.currentSrc || img.src;
     const sets = [img.getAttribute('srcset'), ...[...(img.closest('picture')?.querySelectorAll('source') ?? [])].map((s) => s.getAttribute('srcset'))];
     // The set that holds what the browser shows, else the image's own.
-    const set = sets.find((s) => s && current && s.split(/\s|,/).some((u) => u && absolute(u) === current)) ?? img.getAttribute('srcset');
+    const set = sets.find((s) => s && current && s.split(/\s|,/).some((u) => u && absolute(u, base) === current)) ?? img.getAttribute('srcset');
     const best = bestSrcsetCandidate(set);
-    return best ? absolute(best) : current || null;
+    return best ? absolute(best, base) : current || null;
   }
-  const bg = getComputedStyle(el).backgroundImage.match(/url\(\s*(['"]?)([^'")]+)\1\s*\)/);
-  return bg?.[2] ? absolute(bg[2]) : null;
+  const bg = styleOf(el).backgroundImage.match(/url\(\s*(['"]?)([^'")]+)\1\s*\)/);
+  return bg?.[2] ? absolute(bg[2], base) : null;
 }
 
 /** The original image, as screenshot.png at its own size and a preview made from it. */
@@ -78,7 +81,7 @@ export async function originalImageShot(el: Element): Promise<ShotReply | null> 
   const reply = await send<ShotReply>({ type: 'image:fetch', url }).catch(() => null);
   if (reply?.ok) return reply;
   // The worker cannot decode SVG; draw a vector <img> here, big and sharp.
-  const img = el instanceof HTMLImageElement ? el : el.querySelector('img');
+  const img = isImg(el) ? el : el.querySelector('img');
   if (img && /\.svg(?:[?#]|$)|^data:image\/svg\+xml/i.test(img.currentSrc || img.src)) return vectorImageShot(img);
   return null;
 }
@@ -120,7 +123,7 @@ function inlineReferences(clone: SVGSVGElement) {
     if (!ref.startsWith('#')) continue;
     const id = ref.slice(1);
     if (seen.has(id) || clone.querySelector(`[id="${CSS.escape(id)}"]`)) continue;
-    const target = document.getElementById(id);
+    const target = clone.ownerDocument.getElementById(id);
     if (!target) continue;
     seen.add(id);
     defs.append(target.cloneNode(true));
@@ -137,7 +140,7 @@ export function standaloneSvg(svg: SVGSVGElement): { markup: string; width: numb
   originals.forEach((original, i) => {
     const copy = copies[i] as Element | undefined;
     if (!copy) return;
-    const cs = getComputedStyle(original);
+    const cs = styleOf(original);
     const isText = original.tagName === 'text' || original.tagName === 'tspan';
     const style = [...Object.keys(SVG_STYLE), ...(isText ? TEXT_STYLE : [])]
       .map((p) => [p, cs.getPropertyValue(p).trim()] as const)

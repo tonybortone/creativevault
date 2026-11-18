@@ -41,6 +41,7 @@ import { freeSavesNote, liftAndLand, receiptCopyText, receiptNote, receiptParts,
 import { SpacePicker, type PickerHeader } from './ui/spacePicker';
 import { plural } from '../ui/dom';
 import { blockAround, motionHint, sectionTarget } from './picking';
+import { elementsThroughFrames, isSvg, styleOf } from './frames';
 
 type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog';
 
@@ -90,7 +91,7 @@ function visible(el: Element): boolean {
 }
 
 function hasBackgroundImage(el: Element): boolean {
-  return /url\(/.test(getComputedStyle(el).backgroundImage);
+  return /url\(/.test(styleOf(el).backgroundImage);
 }
 
 function outermostSvg(el: Element): Element | null {
@@ -124,7 +125,7 @@ async function pickSessions(): Promise<number> {
 export function targetInStack(stack: Element[], mode: PickMode, opts: { codeBlocks?: boolean } = {}): Element | null {
   if (mode === 'image' || mode === 'icon') {
     for (const el of stack) {
-      const media = MEDIA.has(el.tagName) || el instanceof SVGSVGElement;
+      const media = MEDIA.has(el.tagName) || isSvg(el);
       if (media) {
         const t = targetFor(el, mode);
         if (t) return t;
@@ -137,7 +138,8 @@ export function targetInStack(stack: Element[], mode: PickMode, opts: { codeBloc
 /** The element a mode cares about at this spot, or null. */
 export function targetFor(el: Element | null, mode: PickMode, opts: { codeBlocks?: boolean } = {}): Element | null {
   if (!el) return null;
-  if (el === document.documentElement || el === document.body) return null;
+  // The page itself, or the page of a frame Image mode looked into.
+  if (el === el.ownerDocument.documentElement || el === el.ownerDocument.body) return null;
   switch (mode) {
     case 'section':
       // A code block whole when the app writes code saves; else, as for text, the block around it.
@@ -149,7 +151,7 @@ export function targetFor(el: Element | null, mode: PickMode, opts: { codeBlocks
       const media = outermostSvg(el) ?? el.closest('picture,img,video,canvas');
       if (media) return media;
       let p: Element | null = el;
-      while (p && p !== document.body) {
+      while (p && p !== p.ownerDocument.body) {
         if (hasBackgroundImage(p)) return p;
         p = p.parentElement;
       }
@@ -301,7 +303,7 @@ export class Controller {
       // The very first times, one line says what to do.
       if (n <= INTRO_SESSIONS) this.highlight?.flash('Hover anything, click to save it', 3000);
     });
-    const start = targetInStack(this.overlay.pageElementsAt(window.innerWidth / 2, window.innerHeight / 3), mode, { codeBlocks: this.codeBlocks });
+    const start = targetInStack(this.elementsAt(window.innerWidth / 2, window.innerHeight / 3, mode), mode, { codeBlocks: this.codeBlocks });
     if (start) this.setCurrent(start);
     this.overlay.announce(
       `Picking a ${MODE_LABEL[mode].toLowerCase()}. Move the mouse or use the arrow keys. Enter saves, Escape stops, Tab goes to the capture bar.`,
@@ -392,7 +394,7 @@ export class Controller {
    */
   private outlineCodeAgain() {
     const at = this.lastPointer ?? { x: window.innerWidth / 2, y: window.innerHeight / 3 };
-    const stack = this.overlay.pageElementsAt(at.x, at.y);
+    const stack = this.elementsAt(at.x, at.y);
     if (!this.current || this.current !== targetInStack(stack, this.mode, { codeBlocks: !this.codeBlocks })) return;
     const el = targetInStack(stack, this.mode, { codeBlocks: this.codeBlocks });
     if (!el) return;
@@ -401,10 +403,20 @@ export class Controller {
     this.setCurrent(el);
   }
 
+  /**
+   * Every page element at a point, top first. Image mode also looks into a
+   * frame from this site under the pointer (a code playground's result), so
+   * a picture there can be saved; the other modes take the frame as a whole.
+   */
+  private elementsAt(x: number, y: number, mode: PickMode = this.mode): Element[] {
+    const stack = this.overlay.pageElementsAt(x, y);
+    return mode === 'image' || mode === 'icon' ? elementsThroughFrames(stack, x, y) : stack;
+  }
+
   private onMove(e: MouseEvent) {
     if (!e.isTrusted || this.state !== 'picking' || this.ownUi(e)) return;
     this.lastPointer = { x: e.clientX, y: e.clientY };
-    const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks });
+    const el = targetInStack(this.elementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks });
     if (el && el !== this.current) {
       this.downStack = [];
       this.setCurrent(el);
@@ -418,7 +430,7 @@ export class Controller {
     e.preventDefault();
     e.stopImmediatePropagation();
     if (this.state === 'picking' && e.type === 'click' && e.button === 0) {
-      const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks }) ?? this.current;
+      const el = targetInStack(this.elementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks }) ?? this.current;
       if (el) {
         if (el !== this.current) this.setCurrent(el);
         void this.select(e.shiftKey, { asSection: e.altKey });
@@ -923,7 +935,7 @@ export class Controller {
         card.setProgress(30);
         // The file itself when the page lets us read it: the SVG of an icon, the original of an image.
         let shot: ShotReply | null = null;
-        if (el instanceof SVGSVGElement) {
+        if (isSvg(el)) {
           const icon = await svgIconShot(el);
           if (icon) {
             shot = icon.shot;
@@ -1132,7 +1144,7 @@ function okShot(shot: ShotReply): ShotReply | null {
 
 /** Image mode saves an SVG, or a picture up to 160 px, as an icon. Exported for tests. */
 export function mediaKind(el: Element): 'image' | 'icon' {
-  if (el instanceof SVGSVGElement) return 'icon';
+  if (isSvg(el)) return 'icon';
   const r = el.getBoundingClientRect();
   return el.tagName === 'IMG' && r.width <= 160 && r.height <= 160 && r.width > 0 ? 'icon' : 'image';
 }

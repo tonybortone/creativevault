@@ -6,6 +6,7 @@
 // it tracks the element exactly, so scrolling never lags. Under reduced
 // motion it moves at once.
 
+import { rectInTop } from '../frames';
 import { h, prefersReducedMotion } from '../../ui/dom';
 
 const OUTSET = 4;
@@ -161,12 +162,12 @@ export class Highlight {
   }
 
   rect(): DOMRect | null {
-    return this.target?.getBoundingClientRect() ?? null;
+    return this.target ? rectInTop(this.target) : null;
   }
 
   private place(now: number) {
     if (!this.target) return;
-    const r = this.target.getBoundingClientRect();
+    const r = rectInTop(this.target);
     const goal: Box = { x: r.left - OUTSET, y: r.top - OUTSET, w: r.width + OUTSET * 2, h: r.height + OUTSET * 2 };
     if (this.gliding && this.current) {
       // Fixed steps of at most 1/60 s keep the spring stable after a slow frame.

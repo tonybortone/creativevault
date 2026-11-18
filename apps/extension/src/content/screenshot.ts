@@ -8,6 +8,7 @@
 // visible tab as it was at that moment, headers and all, and the box says
 // where the element is on it (SaveBox), so the app can outline it there.
 
+import { rectInTop, styleOf } from './frames';
 import { centredClip, cornerRadii, expandRect, noInsets, overlaps, pageClip, shadowExtents, symmetric, type Insets } from '../shared/crop';
 import { TAB_LEFT, type Corners, type PlacedBox, type Rect, type ShotReply, type ToBackground, type ViewReply } from '../shared/messages';
 import { nextFrame, wait } from '../ui/dom';
@@ -54,7 +55,7 @@ async function loadTallPart(part: Element, isLeft: () => boolean): Promise<() =>
       else e.setAttribute('loading', value);
     });
 
-  const r = part.getBoundingClientRect();
+  const r = rectInTop(part);
   const bottom = startY + Math.min(r.bottom, r.top + MAX_HEIGHT);
   const last = bottom - window.innerHeight;
   if (last > startY) {
@@ -162,7 +163,8 @@ export function pageSize(doc: Document = document, win: Window = window): { widt
 
 /** Where the element is in the window now, which is where it is on a capture taken now (SaveBox). */
 export function placeOnView(el: Element): PlacedBox {
-  const r = el.getBoundingClientRect();
+  // In the top window, also for a picture inside a frame from this site.
+  const r = rectInTop(el);
   return {
     x: r.left,
     y: r.top,
@@ -196,10 +198,10 @@ export interface ShotOptions {
  * shadow, and the corner radii to cut out when no shadow paints outside it.
  */
 export function cropFor(el: Element): { pad: Insets; radii?: Corners } {
-  const cs = getComputedStyle(el);
+  const cs = styleOf(el);
   // Even on opposite sides, so the element is centred in its preview.
   const pad = symmetric(shadowExtents(cs.boxShadow));
-  const r = el.getBoundingClientRect();
+  const r = rectInTop(el);
   if (!noInsets(pad)) return { pad };
   const radii = cornerRadii([cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius], r.width, r.height);
   return { pad, radii: radii.some((v) => v > 0) ? radii : undefined };
@@ -224,7 +226,7 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
   // The element alone: its border box and its shadow, nothing of the page around.
   const { pad, radii } = wholePage ? { pad: { top: 0, right: 0, bottom: 0, left: 0 }, radii: undefined } : cropFor(el);
   const borderBox = () => {
-    const b = el.getBoundingClientRect();
+    const b = rectInTop(el);
     return { x: b.left, y: b.top, width: b.width, height: b.height };
   };
   const boxOf = () => expandRect(borderBox(), pad);
@@ -384,7 +386,7 @@ export async function screenshotView(el: Element, options: ShotOptions): Promise
   const showScrollbars = hidePageScrollbars();
   try {
     await options.hide();
-    const r = el.getBoundingClientRect();
+    const r = rectInTop(el);
     // Picked a moment ago, so normally in view; if the page moved it away, bring it back.
     if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) {
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' as ScrollBehavior });
