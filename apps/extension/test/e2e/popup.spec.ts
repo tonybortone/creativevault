@@ -9,9 +9,10 @@ test.describe('popup', () => {
   test('fits Chrome\'s popup without scrolling', async ({ page, server, openPopup }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
-    const size = await popup.evaluate(() => ({ h: document.documentElement.scrollHeight, w: document.documentElement.scrollWidth }));
+    const size = await popup.evaluate(() => ({ h: document.documentElement.scrollHeight, w: document.documentElement.scrollWidth, body: document.body.getBoundingClientRect().width }));
     expect(size.h).toBeLessThanOrEqual(600);
     expect(size.w).toBeLessThanOrEqual(320);
+    expect(size.body).toBe(320);
   });
 
   test('is ready when the app answers: Start capturing with the shortcut, and nothing else to read', async ({ page, server, openPopup }) => {
@@ -84,9 +85,10 @@ test.describe('popup without the app', () => {
     await expect(popup.getByTestId('pick')).toHaveCount(0);
   });
 
-  test('explains the missing app as picking starts, before anything is picked', async ({ page, server, startPicker }) => {
+  test('explains the missing app as picking starts, before anything is picked', async ({ page, server, shortcut }) => {
     await page.goto(`${server.origin}/landing.html`);
-    await startPicker(page);
+    // The popup shows the problem instead of Start capturing; the shortcut still starts picking.
+    await shortcut(page);
     await expect(page.getByTestId('cv-notice')).toContainText('Open the CreativeVault app once');
     // Picking stopped: no outline, and the page takes clicks again.
     await expect(page.getByTestId('cv-bar')).toHaveCount(0);
@@ -117,16 +119,17 @@ test.describe('first run', () => {
 });
 
 test.describe('before setup chose a library', () => {
-  test('says to finish setup in the app, not that a space is gone', async ({ page, server, startPicker, library, openPopup }) => {
+  test('says to finish setup in the app, not that a space is gone', async ({ page, server, shortcut, library, openPopup }) => {
     rmSync(library, { recursive: true, force: true });
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     // ping answers before a library is chosen; the popup asks for the spaces too, so it already says so.
     await expect(popup.getByTestId('status')).toHaveText('Setup not finished');
     await expect(popup.getByTestId('host-warning')).toContainText('Finish setup in the CreativeVault app');
+    await expect(popup.getByTestId('pick')).toHaveCount(0);
     await popup.close();
-    // The notice comes as picking starts, before anything is picked.
-    await startPicker(page);
+    // The notice comes as picking starts with the shortcut, before anything is picked.
+    await shortcut(page);
     const notice = page.getByTestId('cv-notice');
     await expect(notice).toContainText('Finish setup in the CreativeVault app');
     await expect(notice).not.toContainText('space is gone');

@@ -860,8 +860,13 @@ test.describe('capture', () => {
   test.describe('with the free saves used', () => {
     test.use({ savesMade: 20 });
 
-    test('says the free saves are used as picking starts, with no Try again', async ({ page, startPicker, library }) => {
-      await startPicker(page);
+    test('says the free saves are used in the popup, and as picking starts, with no Try again', async ({ page, openPopup, shortcut, library }) => {
+      // The popup says so in place of Start capturing.
+      const popup = await openPopup(page);
+      await expect(popup.getByTestId('host-warning')).toContainText('You’ve used your 20 free saves');
+      await expect(popup.getByTestId('pick')).toHaveCount(0);
+      await popup.close();
+      await shortcut(page);
       const notice = page.getByTestId('cv-notice');
       await expect(notice).toContainText('free saves');
       await expect(notice.getByRole('button', { name: 'Try again' })).toHaveCount(0);
