@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A card in a closed shadow root</title>
+    <style>
+      body { margin: 40px; font: 16px/1.5 system-ui, sans-serif; background: #fff; color: #18181b; }
+      price-card { display: block; width: 420px; }
+    </style>
+  </head>
+  <body>
+    <h1>Pricing</h1>
+    <!-- A web component whose shadow root the page keeps closed, as many design systems do. -->
+    <price-card id="card"></price-card>
+    <script>
+      customElements.define(
+        'price-card',
+        class extends HTMLElement {
+          constructor() {
+            super();
+            const root = this.attachShadow({ mode: 'closed' });
+            root.innerHTML = `
+              <style>
+                .card { padding: 32px; border-radius: 20px; background: linear-gradient(135deg, #4f46e5, #9333ea); color: #fff; box-shadow: 0 12px 32px rgba(79, 70, 229, 0.35); }
+                h2 { margin: 0 0 8px; font-size: 28px; }
+                p { margin: 0 0 16px; opacity: 0.9; }
+                button { padding: 10px 18px; border: 0; border-radius: 999px; background: #fff; color: #4f46e5; font-weight: 600; }
+              </style>
+              <div class="card"><h2>Pro</h2><p>Everything in Free, and unlimited spaces.</p><button>Start trial</button></div>`;
+          }
+        },
+      );
+    </script>
+  </body>
+</html>

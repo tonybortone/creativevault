@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Frames</title>
+    <style>
+      body { margin: 40px; font: 16px/1.5 system-ui, sans-serif; background: #fff; color: #18181b; }
+      iframe { display: block; width: 640px; height: 360px; margin: 0 0 24px; border: 1px solid #e4e4e7; border-radius: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>Embedded pages</h1>
+    <!-- One frame on this origin, one on another, as an embed from another site would be. -->
+    <iframe id="same" title="Same origin" src="/prompt-card.html"></iframe>
+    <iframe id="cross" title="Other origin" src="CROSS_ORIGIN/prompt-card.html"></iframe>
+  </body>
+</html>

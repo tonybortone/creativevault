@@ -70,7 +70,8 @@ const TARGETS = [
 const ONLY = (process.env.ACCURACY_ONLY ?? '').split(',').filter(Boolean);
 const RUN = ONLY.length ? TARGETS.filter((t) => ONLY.includes(t.id)) : TARGETS;
 const SPACE = { name: 'Accuracy', folder: 'accuracy', colour: 'indigo' };
-const MODE_KEY = { section: '1', motion: '2', image: '3', icon: '4' };
+// The capture bar's keys 1 to 5: Section, Motion, Image (which picks icons too), Fonts and colours, Whole page.
+const MODE_KEY = { section: '1', motion: '2', image: '3', icon: '3' };
 /** The picker's outline sits this far outside the element (highlight.ts OUTSET). */
 const OUTSET = 4;
 
