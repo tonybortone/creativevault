@@ -18,6 +18,8 @@ struct LiveView: View {
     @ViewState private var document: String?
     /// Images or fonts the code points to on the website, which the render cannot show.
     @ViewState private var missingNote: String?
+    /// The HTML or CSS is still downloading from iCloud or Dropbox.
+    @ViewState private var downloading = false
 
     private var captured: Int { LiveDocument.capturedWidth(item.save) }
 
@@ -31,6 +33,10 @@ struct LiveView: View {
                 // Tall enough for the render, and for the screenshot while comparing.
                 let shotHeight = compare ? shotSize(zoom: zoom).height : 0
                 let frameHeight = max(CGFloat((contentHeight * zoom).rounded(.up)), shotHeight, 120)
+                if downloading {
+                    PreviewDownloading(size: 28)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                } else {
                 ScrollView(.vertical) {
                     ZStack(alignment: .topLeading) {
                         if let document {
@@ -54,6 +60,7 @@ struct LiveView: View {
                 }
                 .scrollIndicators(frameHeight + padding * 2 > proxy.size.height ? .automatic : .hidden)
                 .scrollBounceBehavior(.basedOnSize)
+                }
             }
             .background(Theme.surfaceCard)
             .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
@@ -65,11 +72,14 @@ struct LiveView: View {
             }
             compareBar
         }
-        .task(id: item.id) {
+        .task(id: "\(item.id)#\(CloudDownloads.shared.token(for: item.htmlURL))#\(CloudDownloads.shared.token(for: item.cssURL))") {
             width = captured
             if let asked = model.launchLiveWidth, asked > 0 { width = LiveDocument.clamp(asked) }
             compare = model.launchCompare
             contentHeight = 0
+            // Code not on this Mac yet is asked for; the render waits for it.
+            downloading = !CloudDownloads.shared.notLocal([item.htmlURL, item.cssURL].compactMap { $0 }).isEmpty
+            if downloading { document = nil; missingNote = nil; return }
             let html = model.store?.readText(item.htmlURL, limit: 4 * 1024 * 1024) ?? ""
             let css = model.store?.readText(item.cssURL, limit: 4 * 1024 * 1024)
             document = LiveDocument.build(html: html, css: css)
@@ -83,14 +93,14 @@ struct LiveView: View {
     /// older save's screenshot, which was the part itself.
     private static func partPicture(_ item: SavedItem) async -> NSImage? {
         if let placement = item.placement, let url = item.pageScreenshotURL,
-           let page = await ImageCache.shared.load(url),
+           let page = await ImageCache.shared.load(url).value,
            let cg = page.cgImage(forProposedRect: nil, context: nil, hints: nil),
            let rect = placement.visibleOutline(imageSize: CGSize(width: cg.width, height: cg.height)),
            let part = cg.cropping(to: rect.integral) {
             return NSImage(cgImage: part, size: NSSize(width: part.width, height: part.height))
         }
         guard let url = item.screenshotURL else { return nil }
-        return await ImageCache.shared.load(url)
+        return await ImageCache.shared.load(url).value
     }
 
     // MARK: Width

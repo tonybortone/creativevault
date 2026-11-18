@@ -3,6 +3,24 @@ import CreativeVaultCore
 import ObjectiveC
 import SwiftUI
 
+/// What loading a saved file gave: the file, nothing (missing or unreadable), or nothing yet
+/// because iCloud or Dropbox has not downloaded it to this Mac.
+enum PreviewLoad<Value> {
+    case loaded(Value)
+    case missing
+    case downloading
+
+    var value: Value? {
+        if case .loaded(let value) = self { return value }
+        return nil
+    }
+
+    var isDownloading: Bool {
+        if case .downloading = self { return true }
+        return false
+    }
+}
+
 /// Loads images off the main thread and keeps them in memory.
 final class ImageCache: @unchecked Sendable {
     static let shared = ImageCache()
@@ -12,15 +30,19 @@ final class ImageCache: @unchecked Sendable {
 
     func cached(_ url: URL) -> NSImage? { cache.object(forKey: url as NSURL) }
 
-    func load(_ url: URL) async -> NSImage? {
-        if let image = cached(url) { return image }
+    /// A file not on this Mac yet is never opened: it is asked for and `.downloading` comes
+    /// back at once.
+    func load(_ url: URL) async -> PreviewLoad<NSImage> {
+        if let image = cached(url) { return .loaded(image) }
+        guard await CloudDownloads.shared.isLocalOrRequest(url) else { return .downloading }
         let image = await Task.detached(priority: .userInitiated) { () -> NSImage? in
             let image = NSImage(contentsOf: url)
             _ = image?.traits // measured here, off the main thread, once
             return image
         }.value
-        if let image { cache.setObject(image, forKey: url as NSURL) }
-        return image
+        guard let image else { return .missing }
+        cache.setObject(image, forKey: url as NSURL)
+        return .loaded(image)
     }
 
     func removeAll() { cache.removeAllObjects() }
@@ -57,8 +79,11 @@ final class ThumbnailCache: @unchecked Sendable {
     /// The edge colour of a file seen before, for the card to show while it loads.
     func edge(_ url: URL) -> RGBColour? { lock.withLock { edges[url.path] } }
 
-    func load(_ url: URL, width: Int) async -> Thumb? {
-        if let hit = cached(url, width: width) { return hit }
+    /// A file not on this Mac yet is never opened: it is asked for and `.downloading` comes
+    /// back at once.
+    func load(_ url: URL, width: Int) async -> PreviewLoad<Thumb> {
+        if let hit = cached(url, width: width) { return .loaded(hit) }
+        guard await CloudDownloads.shared.isLocalOrRequest(url) else { return .downloading }
         let thumb = await Task.detached(priority: .userInitiated) { () -> Thumb? in
             if let result = Thumbnail.make(url: url, targetWidth: width) {
                 let image = NSImage(cgImage: result.image, size: NSSize(width: result.image.width, height: result.image.height))
@@ -68,11 +93,10 @@ final class ThumbnailCache: @unchecked Sendable {
             guard let image = NSImage(contentsOf: url) else { return nil }
             return Thumb(image: image, natural: image.naturalPointSize, traits: image.traits)
         }.value
-        if let thumb {
-            cache.setObject(Box(thumb), forKey: key(url, width))
-            if let edge = thumb.traits.edge { lock.withLock { edges[url.path] = edge } }
-        }
-        return thumb
+        guard let thumb else { return .missing }
+        cache.setObject(Box(thumb), forKey: key(url, width))
+        if let edge = thumb.traits.edge { lock.withLock { edges[url.path] = edge } }
+        return .loaded(thumb)
     }
 
     func removeAll() {
@@ -105,10 +129,10 @@ struct FileImage<Placeholder: View>: View {
                 placeholder
             }
         }
-        .task(id: url) {
+        .task(id: "\(url?.path ?? "")#\(CloudDownloads.shared.token(for: url))") {
             guard let url else { image = nil; return }
             image = ImageCache.shared.cached(url)
-            if image == nil { image = await ImageCache.shared.load(url) }
+            if image == nil { image = await ImageCache.shared.load(url).value }
         }
     }
 }
@@ -175,6 +199,7 @@ struct PreviewStage<Placeholder: View>: View {
     var growsSmall = false
     @ViewBuilder var placeholder: Placeholder
     @ViewState private var image: NSImage?
+    @ViewState private var downloading = false
     @ViewState private var actualSize = false
 
     var body: some View {
@@ -220,15 +245,22 @@ struct PreviewStage<Placeholder: View>: View {
                         }
                     }
                 }
+            } else if downloading {
+                PreviewDownloading(size: 28)
+                    .frame(width: proxy.size.width, height: proxy.size.height)
             } else {
                 placeholder
                     .frame(width: proxy.size.width, height: proxy.size.height)
             }
         }
-        .task(id: url) {
-            guard let url else { image = nil; return }
+        .task(id: "\(url?.path ?? "")#\(CloudDownloads.shared.token(for: url))") {
+            guard let url else { image = nil; downloading = false; return }
             image = ImageCache.shared.cached(url)
-            if image == nil { image = await ImageCache.shared.load(url) }
+            if image == nil {
+                let loaded = await ImageCache.shared.load(url)
+                image = loaded.value
+                downloading = loaded.isDownloading
+            }
         }
     }
 }
@@ -241,20 +273,27 @@ struct CenteredFileImage<Placeholder: View>: View {
     var shadow = true
     @ViewBuilder var placeholder: Placeholder
     @ViewState private var image: NSImage?
+    @ViewState private var downloading = false
 
     var body: some View {
         ZStack {
             if let image {
                 CenteredImage(image: image, cornerRadius: cornerRadius, shadow: shadow)
+            } else if downloading {
+                PreviewDownloading()
             } else {
                 placeholder
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: url) {
-            guard let url else { image = nil; return }
+        .task(id: "\(url?.path ?? "")#\(CloudDownloads.shared.token(for: url))") {
+            guard let url else { image = nil; downloading = false; return }
             image = ImageCache.shared.cached(url)
-            if image == nil { image = await ImageCache.shared.load(url) }
+            if image == nil {
+                let loaded = await ImageCache.shared.load(url)
+                image = loaded.value
+                downloading = loaded.isDownloading
+            }
         }
     }
 }
@@ -298,9 +337,11 @@ struct SavePreview: View {
                 SwatchesPreview(colours: item.save.colours ?? [], showsHex: false)
             case .font where item.previewURL == nil:
                 Theme.surfacePage.overlay {
+                    // Redrawn in the saved font once its file is on this Mac.
                     Text("Aa")
-                        .font(SavedFonts.font(files: item.fontURLs, family: item.save.fonts?.first?.family ?? item.title, size: iconSize))
+                        .font(SavedFonts.font(files: item.fontURLs, family: item.save.fonts?.first?.family ?? item.title, size: iconSize, isLocal: CloudDownloads.shared.isLocalOrRequest))
                         .foregroundStyle(Theme.textPrimary)
+                        .id(CloudDownloads.shared.token(for: item.fontURLs.first))
                 }
             default:
                 if item.previewURL != nil {

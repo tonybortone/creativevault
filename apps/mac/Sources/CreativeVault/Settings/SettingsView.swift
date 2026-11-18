@@ -174,12 +174,35 @@ private struct StorageSettings: View {
                     }
                 }
                 // Sync follows where the library lives, so it is a status, not a switch.
-                SettingsRow(title: "iCloud", subtitle: syncSubtitle, showsDivider: false) {
+                SettingsRow(title: "Sync", subtitle: model.syncSubtitle, showsDivider: synced) {
                     EmptyView()
                 }
+                if synced {
+                    SettingsRow(title: "On this Mac", subtitle: model.downloadedSummary, showsDivider: false) {
+                        EmptyView()
+                    }
+                }
+            }
+            SettingsGroup(title: "Using more than one Mac") {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(moreThanOneMac, id: \.self) { line in
+                        Text(line)
+                            .textStyle(.caption).fontWeight(.regular)
+                            .foregroundStyle(line == moreThanOneMac.first ? Theme.textSecondary : Theme.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.vertical, 12)
             }
             SettingsGroup(title: "Storage") {
-                StorageRow(title: "Space used", showsDivider: false)
+                StorageRow(title: "Space used", showsDivider: model.libraryLocation.kind == .iCloudDrive)
+                if model.libraryLocation.kind == .iCloudDrive {
+                    SettingsRow(title: "iCloud storage", subtitle: "See how much room your iCloud plan has left in System Settings", showsDivider: false) {
+                        Button("Open iCloud settings") { model.openICloudSettings() }
+                            .buttonStyle(PillButtonStyle(kind: .secondary))
+                    }
+                }
             }
             SettingsGroup(title: "Backup") {
                 SettingsRow(title: "Export the whole library", subtitle: "One .zip with every save, its code and files") {
@@ -195,11 +218,25 @@ private struct StorageSettings: View {
         }
     }
 
-    private var isInICloud: Bool { model.libraryURL.map(AppPaths.isInICloudDrive) ?? false }
+    private var synced: Bool { model.libraryLocation.isSynced }
 
-    private var syncSubtitle: String {
-        guard isInICloud else { return "Off · the library is not in iCloud Drive" }
-        return model.iCloudSyncPaused ? "Paused · sign in to iCloud to sync" : "On · the library is in iCloud Drive"
+    /// How to use the library on another Mac, then, for a synced library, how to keep every save
+    /// here and where search lives.
+    private var moreThanOneMac: [String] {
+        var lines = ["To use CreativeVault on another Mac, keep this library in iCloud Drive or Dropbox. Install CreativeVault there, choose the same folder in setup, then click Restore purchase in Settings \u{203A} Licence. Your licence works on up to 3 Macs."]
+        switch model.libraryLocation.kind {
+        case .iCloudDrive:
+            if ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 15, minorVersion: 0, patchVersion: 0)) {
+                lines.append("To keep every save on this Mac, Control click the CreativeVault folder in the Finder and choose Keep Downloaded.")
+            } else {
+                lines.append("To download every save now, Control click the CreativeVault folder in the Finder and choose Download Now.")
+            }
+        case .dropbox:
+            lines.append("To keep every save on this Mac, Control click the CreativeVault folder in the Finder and choose Make available offline.")
+        default: break
+        }
+        if synced { lines.append("Each Mac keeps its own search index, so nothing extra syncs.") }
+        return lines
     }
 }
 

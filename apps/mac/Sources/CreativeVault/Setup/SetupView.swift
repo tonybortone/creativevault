@@ -17,6 +17,13 @@ struct SetupView: View {
     /// Saves in the library when the last screen opened; one more means the first save came in.
     @ViewState private var baseline: Set<String>?
     @ViewState private var arrived: SavedItem?
+    /// What the chosen folder holds: a library from another Mac, room for a new one, or (synced,
+    /// empty) nothing yet.
+    @ViewState private var found: LibraryStore.SetupStart?
+    /// A synced folder with no library yet: setup asks whether this is the first Mac, then waits.
+    @ViewState private var asking: Asking?
+
+    enum Asking { case firstMac, waiting }
 
     enum Step: Int, CaseIterable { case library = 1, chrome, firstSave }
 
@@ -49,6 +56,11 @@ struct SetupView: View {
         .ignoresSafeArea()
         .onAppear {
             if let suggested = model.suggestedLibrary { choice = .folder(suggested) }
+            switch model.launchSetupAsk {
+            case "first-mac": asking = .firstMac
+            case "waiting": asking = .waiting
+            default: break
+            }
             model.refreshExtensionStatus()
         }
     }
@@ -73,7 +85,16 @@ struct SetupView: View {
 
     // MARK: 1. Library
 
+    @ViewBuilder
     private var libraryStep: some View {
+        if let asking, let libraryURL {
+            firstMacStep(asking, url: libraryURL)
+        } else {
+            chooseStep
+        }
+    }
+
+    private var chooseStep: some View {
         VStack(spacing: 0) {
             AppIconView(size: 72).padding(.bottom, 28)
             Text("Welcome to CreativeVault")
@@ -106,7 +127,15 @@ struct SetupView: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Library location")
             .padding(.bottom, 16)
-            if case .folder(let url) = choice {
+            if found == .existing {
+                Text("Found your library from your other Mac. CreativeVault uses it as it is.")
+                    .textStyle(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .frame(width: 440)
+                    .padding(.bottom, 16)
+            } else if case .folder(let url) = choice {
                 (Text("Your library lives in ") + Text(AppPaths.shortDisplayName(for: url)).foregroundColor(Theme.textPrimary))
                     .textStyle(.caption)
                     .foregroundStyle(Theme.textSecondary)
@@ -128,6 +157,14 @@ struct SetupView: View {
                 .textStyle(.caption)
                 .foregroundStyle(Theme.textSecondary)
                 .underline()
+            if let dropbox = AppPaths.dropboxFolder {
+                Button("Use Dropbox instead") { select(.folder(dropbox.appendingPathComponent("CreativeVault", isDirectory: true))) }
+                    .buttonStyle(.plain)
+                    .textStyle(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .underline()
+                    .padding(.top, 8)
+            }
             if let error {
                 Text(error)
                     .textStyle(.caption)
@@ -145,6 +182,80 @@ struct SetupView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A library already in the chosen folder (from another Mac) is named before Get started.
+        .task(id: libraryURL) {
+            found = libraryURL.map(model.setupStart(for:))
+        }
+    }
+
+    /// A synced folder with no library on this Mac yet: it may still be downloading from the
+    /// other Mac, so setup asks before it makes a second one, then waits for it.
+    private func firstMacStep(_ asking: Asking, url: URL) -> some View {
+        let provider = LibraryLocation.of(url).providerName ?? "iCloud Drive"
+        return VStack(spacing: 0) {
+            AppIconView(size: 72).padding(.bottom, 28)
+            switch asking {
+            case .firstMac:
+                Text("Is this your first Mac with CreativeVault?")
+                    .textStyle(.title)
+                    .foregroundStyle(Theme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 16)
+                Text("There\u{2019}s no library in \(AppPaths.displayName(for: url)) on this Mac yet. If you use CreativeVault on another Mac, \(provider) may still be downloading it.")
+                    .textStyle(.body)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(width: 440)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 24)
+                HStack(spacing: 12) {
+                    Button("No, wait for it") { withCVAnimation(reduceMotion) { self.asking = .waiting } }
+                        .buttonStyle(PillButtonStyle(kind: .secondary))
+                    Button("Yes, start a new library") { startNew(url) }
+                        .buttonStyle(PillButtonStyle(kind: .primary))
+                        .keyboardShortcut(.defaultAction)
+                }
+            case .waiting:
+                Text("Looking for your library\u{2026}")
+                    .textStyle(.title)
+                    .foregroundStyle(Theme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 16)
+                ProgressView()
+                    .controlSize(.small)
+                    .padding(.bottom, 16)
+                Text("Keep CreativeVault open. Your library shows up here once \(provider) has downloaded it.")
+                    .textStyle(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(width: 440)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 24)
+                Button("Start a new library instead") { startNew(url) }
+                    .buttonStyle(.plain)
+                    .textStyle(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .underline()
+            }
+            if let error {
+                Text(error)
+                    .textStyle(.caption)
+                    .foregroundStyle(Theme.accentRedText)
+                    .multilineTextAlignment(.center)
+                    .frame(width: 440)
+                    .padding(.top, 16)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Esc goes back to the choice of folder.
+        .onExitCommand { withCVAnimation(reduceMotion) { self.asking = nil } }
+        // Stops when setup leaves this step. Once the library is here, the first screen names it.
+        .task(id: asking == .waiting) {
+            guard asking == .waiting, await model.waitForLibrary(at: url) else { return }
+            found = .existing
+            withCVAnimation(reduceMotion) { self.asking = nil }
+        }
     }
 
     // MARK: 2. Chrome
@@ -318,7 +429,21 @@ struct SetupView: View {
         error = nil
         guard let libraryURL else { return }
         do {
-            try model.beginSetup(library: libraryURL)
+            if try model.beginSetup(library: libraryURL) == .unknown {
+                withCVAnimation(reduceMotion) { asking = .firstMac }
+                return
+            }
+            go(to: .chrome)
+        } catch {
+            self.error = "This folder can\u{2019}t be used. Click Choose another folder to pick a different one."
+        }
+    }
+
+    private func startNew(_ url: URL) {
+        error = nil
+        do {
+            try model.createLibrary(at: url)
+            asking = nil
             go(to: .chrome)
         } catch {
             self.error = "This folder can\u{2019}t be used. Click Choose another folder to pick a different one."

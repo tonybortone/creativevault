@@ -372,7 +372,7 @@ struct CachesStayOnThisMacTests {
         let library = try TempLibrary(copyFixture: false)
         let store = library.store(location: LibraryLocation(kind: .iCloudDrive))
         try store.prepare()
-        try store.createSpace(name: "Inspiration")
+        _ = try store.createSpace(name: "Inspiration")
         // Fonts and no pictures: a record is made without Vision.
         let item = try store.write(Sample.save(title: "Type pairing", fonts: [.init(family: "Inter", weights: [400, 700])]))
 

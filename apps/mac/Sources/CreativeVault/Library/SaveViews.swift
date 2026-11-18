@@ -656,8 +656,9 @@ struct MoreMenuButton: View {
 
 // MARK: Downloading
 
-/// A save whose folder came from iCloud before its save.json. Only the folder name is known,
-/// so it shows the title from it, until the save is complete and takes its place.
+/// A save whose folder came from iCloud Drive, Dropbox or another provider before its
+/// save.json. Only the folder name is known, so it shows the title from it, until the save is
+/// complete and takes its place.
 struct DownloadingCard: View {
     let save: PendingSave
 
@@ -677,7 +678,7 @@ struct DownloadingCard: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                Text("Downloading from iCloud")
+                Text("Downloading from \(save.provider)")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -689,7 +690,7 @@ struct DownloadingCard: View {
         .clipShape(shape)
         .overlay(shape.strokeBorder(Theme.lineHairline))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(save.title), downloading from iCloud")
+        .accessibilityLabel("\(save.title), downloading from \(save.provider)")
     }
 }
 
@@ -706,7 +707,7 @@ struct DownloadingRow: View {
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineHairline))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(save.title).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                    Text("Downloading from iCloud").textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                    Text("Downloading from \(save.provider)").textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -715,7 +716,7 @@ struct DownloadingRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(save.title), downloading from iCloud")
+        .accessibilityLabel("\(save.title), downloading from \(save.provider)")
     }
 }
 

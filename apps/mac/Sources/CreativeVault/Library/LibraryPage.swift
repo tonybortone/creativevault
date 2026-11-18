@@ -248,8 +248,18 @@ struct LibraryPage: View {
                 title: "iCloud sync is paused",
                 message: "This Mac isn\u{2019}t signed in to iCloud. Your saves are safe here and sync again once you sign in.",
                 actionTitle: "Open iCloud settings",
-                action: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preferences.AppleIDPrefPane")!) },
+                action: { model.openICloudSettings() },
                 onClose: { model.dismiss("sync-paused") }
+            )
+        }
+        if model.iCloudFull, !model.isDismissed("icloud-full") {
+            Banner(
+                style: .warning,
+                title: "iCloud is full",
+                message: "New saves stay on this Mac and sync once there\u{2019}s room in iCloud.",
+                actionTitle: "Open iCloud settings",
+                action: { model.openICloudSettings() },
+                onClose: { model.dismiss("icloud-full") }
             )
         }
         if !model.snapshot.problems.isEmpty, filter == .all {
