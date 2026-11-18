@@ -22,7 +22,7 @@ public final class FolderWatcher: @unchecked Sendable {
     deinit { stop() }
 
     /// Starts watching. The handler is called on a background queue with the changed paths.
-    /// Changes inside `.creativevault/` (the app cache) are ignored.
+    /// Changes inside `.creativevault/`, Dropbox's own folders and `Icon\r` are ignored (`isIgnored`).
     public func start(_ handler: @escaping @Sendable ([String]) -> Void) {
         stop()
         self.handler = handler
@@ -83,9 +83,18 @@ public final class FolderWatcher: @unchecked Sendable {
 
     private static let queueKey = DispatchSpecificKey<Bool>()
 
+    /// Changes no one needs to see: the old in library cache (`.creativevault`), Dropbox's own
+    /// folders (`.dropbox`, `.dropbox.cache`), Finder's custom icon file (`Icon\r`) and `.DS_Store`.
+    static func isIgnored(_ path: String) -> Bool {
+        for folder in ["/.creativevault", "/.dropbox", "/.dropbox.cache"] {
+            if path.contains(folder + "/") || path.hasSuffix(folder) { return true }
+        }
+        return path.hasSuffix(".DS_Store") || path.hasSuffix("/Icon\r")
+    }
+
     /// Runs on `queue`.
     private func receive(_ paths: [String]) {
-        let relevant = paths.filter { !$0.contains("/.creativevault/") && !$0.hasSuffix("/.creativevault") && !$0.hasSuffix(".DS_Store") }
+        let relevant = paths.filter { !Self.isIgnored($0) }
         guard !relevant.isEmpty else { return }
         pending.append(contentsOf: relevant)
         guard !flushScheduled else { return }

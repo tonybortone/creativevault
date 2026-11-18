@@ -90,14 +90,19 @@ public struct LibrarySnapshot: Sendable {
     public var items: [SavedItem]
     /// Save folders that could not be read, with the reason.
     public var problems: [LibraryProblem]
-    /// Saves still arriving from iCloud: the folder is there, save.json is not yet.
+    /// Saves still arriving from iCloud or another sync service: the folder is there, its
+    /// `save.json` is not on this Mac yet.
     public var pending: [PendingSave]
+    /// Save folders with the id of a save already in `items` (a move on one Mac while the other
+    /// edits): the newest `save.json` is in `items`, the others are here, never shown.
+    public var duplicates: [SavedItem]
 
-    public init(spaces: [Space] = [], items: [SavedItem] = [], problems: [LibraryProblem] = [], pending: [PendingSave] = []) {
+    public init(spaces: [Space] = [], items: [SavedItem] = [], problems: [LibraryProblem] = [], pending: [PendingSave] = [], duplicates: [SavedItem] = []) {
         self.spaces = spaces
         self.items = items
         self.problems = problems
         self.pending = pending
+        self.duplicates = duplicates
     }
 
     /// Saves still downloading that belong on a page: All saves, their space or their folder.
@@ -177,13 +182,16 @@ public struct PendingSave: Hashable, Sendable, Identifiable {
     public var subfolder: String?
     public var title: String
     public var createdAt: Date
+    /// Where it is downloading from: "iCloud", "Dropbox" or another provider's name.
+    public var provider: String
 
     public var id: String { folderURL.path }
 
-    public init(folderURL: URL, spaceFolder: String, subfolder: String? = nil, fallbackDate: Date = Date(timeIntervalSince1970: 0)) {
+    public init(folderURL: URL, spaceFolder: String, subfolder: String? = nil, fallbackDate: Date = Date(timeIntervalSince1970: 0), provider: String = "iCloud") {
         self.folderURL = folderURL
         self.spaceFolder = spaceFolder
         self.subfolder = subfolder
+        self.provider = provider
         let parsed = Self.parse(folderURL.lastPathComponent)
         title = parsed.title
         createdAt = parsed.date ?? fallbackDate

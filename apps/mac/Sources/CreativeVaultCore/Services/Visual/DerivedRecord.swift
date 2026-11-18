@@ -2,7 +2,8 @@ import Accelerate
 import Foundation
 
 /// What the Mac worked out about one save by looking at it: its colours, fonts, the text in its
-/// pictures and a feature print for "looks like". Kept in `.creativevault/derived/<id>.json`,
+/// pictures and a feature print for "looks like". Kept on this Mac in
+/// `<Application Support>/CreativeVault/Libraries/<hash>/derived/<id>.json`, never in the library,
 /// rebuilt from the save folder whenever its files change, and never the source of truth:
 /// deleting the folder only means the Mac reads the saves again.
 public struct DerivedRecord: Codable, Hashable, Sendable {

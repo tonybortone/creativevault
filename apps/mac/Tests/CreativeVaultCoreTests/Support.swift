@@ -57,7 +57,11 @@ final class TempLibrary {
         }
     }
 
-    func store() -> LibraryStore { LibraryStore(root: root, trasher: trasher) }
+    /// A store that never reads this Mac's real home or iCloud state: on this Mac, every file
+    /// local, unless a test says otherwise.
+    func store(location: LibraryLocation = LibraryLocation(kind: .thisMac), probe: any CloudFileProbe = AlwaysLocalProbe()) -> LibraryStore {
+        LibraryStore(root: root, trasher: trasher, probe: probe, location: location)
+    }
 
     /// A file vault in the test's own folder, never the Keychain. Never the owner build, however
     /// the tests were compiled.
@@ -77,6 +81,8 @@ final class TempLibrary {
     /// replaces the store with no verifier, so a host test can read a Polar licensed store.
     func host(
         licence: LicenceStore? = nil,
+        location: LibraryLocation = LibraryLocation(kind: .thisMac),
+        probe: any CloudFileProbe = AlwaysLocalProbe(),
         maxSaveBytes: Int = NativeHost.maxSaveBytes,
         now: Date = Date(timeIntervalSince1970: 1_794_600_000),
         freeSpace: @escaping @Sendable (URL) -> Int64? = { _ in 500_000_000_000 }
@@ -89,7 +95,9 @@ final class TempLibrary {
             origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
             now: { now },
             trasher: trasher,
-            freeSpace: freeSpace
+            freeSpace: freeSpace,
+            probe: probe,
+            location: { _ in location }
         )
         return NativeHost(environment: environment, maxSaveBytes: maxSaveBytes)
     }

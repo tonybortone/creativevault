@@ -27,6 +27,10 @@ public struct HostEnvironment: Sendable {
     public var freeSpace: @Sendable (URL) -> Int64?
     /// Opens one of the app's own links. Nothing by default, so a test never opens the app.
     public var openURL: @Sendable (URL) -> Bool
+    /// Tells files not downloaded yet apart in a synced library.
+    public var probe: any CloudFileProbe
+    /// Where a library lives, worked out for the store made on each message.
+    public var location: @Sendable (URL) -> LibraryLocation
 
     public init(
         libraryURL: @escaping @Sendable () -> URL?,
@@ -36,7 +40,9 @@ public struct HostEnvironment: Sendable {
         now: @escaping @Sendable () -> Date = { Date() },
         trasher: @escaping LibraryStore.Trasher = LibraryStore.systemTrash,
         freeSpace: @escaping @Sendable (URL) -> Int64? = { DiskSpace.of($0)?.free },
-        openURL: @escaping @Sendable (URL) -> Bool = { _ in false }
+        openURL: @escaping @Sendable (URL) -> Bool = { _ in false },
+        probe: any CloudFileProbe = SystemCloudFileProbe.shared,
+        location: @escaping @Sendable (URL) -> LibraryLocation = { LibraryLocation.of($0) }
     ) {
         self.libraryURL = libraryURL
         self.licence = licence
@@ -46,6 +52,8 @@ public struct HostEnvironment: Sendable {
         self.trasher = trasher
         self.freeSpace = freeSpace
         self.openURL = openURL
+        self.probe = probe
+        self.location = location
     }
 
     /// The real environment: `CREATIVEVAULT_LIBRARY` if set, else the library chosen in the app.
@@ -298,7 +306,7 @@ public struct NativeHost: Sendable {
 
     private func openLibrary() -> LibraryStore? {
         guard let url = environment.libraryURL() else { return nil }
-        let store = LibraryStore(root: url, trasher: environment.trasher)
+        let store = LibraryStore(root: url, trasher: environment.trasher, probe: environment.probe, location: environment.location(url))
         guard store.exists else { return nil }
         try? store.prepare()
         return store

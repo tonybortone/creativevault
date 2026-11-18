@@ -324,6 +324,12 @@ final class AppModel {
             MainActor.assumeIsolated { self?.appBecameActive() }
         }
         startLicenceChecks()
+        // Cache folders of libraries not opened for 90 days go; the open one always stays.
+        let support = AppPaths.supportDirectory
+        let current = config.libraryURL
+        Task.detached(priority: .background) {
+            AppPaths.removeOldLibraryCaches(in: support, keeping: current, now: Date())
+        }
     }
 
     // MARK: Chrome extension in the app
@@ -445,7 +451,15 @@ final class AppModel {
             showError("Couldn\u{2019}t open your library folder. Check that its drive is connected, or choose another in Settings.")
         }
         self.store = store
-        indexer = DerivedIndexer(store: store)
+        let indexer = DerivedIndexer(store: store, support: AppPaths.supportDirectory)
+        self.indexer = indexer
+        // This Mac's search records live in Application Support, never in the library: mark this
+        // library's cache folder as used, and move records an earlier build kept inside it.
+        let support = AppPaths.supportDirectory
+        Task.detached(priority: .utility) {
+            AppPaths.markLibraryCacheUsed(for: url, in: support, now: Date())
+            indexer.migrateLegacy(from: store)
+        }
         manifest = store.loadManifest()
         libraryState = .ready
         reload()
@@ -487,7 +501,7 @@ final class AppModel {
             codeCache.keepOnly(snapshot.items)
             bodyCache.keepOnly(snapshot.items)
             let manifest = store.loadManifest()
-            let usage = store.diskUsage()
+            let usage = store.usage(items: snapshot.items).localBytes
             let space = DiskSpace.of(store.root)
             let websites = snapshot.websites
             await MainActor.run { [weak self] in
