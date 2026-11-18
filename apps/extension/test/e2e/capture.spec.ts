@@ -494,6 +494,34 @@ test.describe('capture', () => {
     });
   }
 
+  test('Image mode saves a picture and an icon inside a frame the page wrote itself', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/tryit.html`);
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="image"]').click();
+    for (const [selector, kind] of [['#pic', 'image'], ['#icon', 'icon']] as const) {
+      const box = (await page.frameLocator('#result').locator(selector).boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 3 });
+      // The outline sits on the picture inside the frame.
+      const outline = page.getByTestId('cv-highlight');
+      await expect.poll(async () => {
+        const r = await outline.boundingBox();
+        return r ? Math.round(r.width - 8) : 0;
+      }).toBe(Math.round(box.width));
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      await waitSaved(page);
+      await expect(page.getByTestId('cv-bar')).toBeVisible();
+    }
+    const [image, icon] = readLibrary(library);
+    expect(image!.save.kind).toBe('image');
+    expect(image!.files).toContain('image.png');
+    expect(icon!.save.kind).toBe('icon');
+    // The box is where the picture shows in the window, frame and all.
+    const pic = (await page.frameLocator('#result').locator('#pic').boundingBox())!;
+    expect(Math.abs(image!.save.box.x + image!.save.box.scrollX - (pic.x + (await page.evaluate(() => scrollX))))).toBeLessThanOrEqual(1);
+    expect(Math.abs(image!.save.box.y + image!.save.box.scrollY - (pic.y + (await page.evaluate(() => scrollY))))).toBeLessThanOrEqual(1);
+  });
+
   test('captures a tall part that does not start at the left edge', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/fixed-header.html`);
     await page.locator('#side').scrollIntoViewIfNeeded();
@@ -665,13 +693,9 @@ test.describe('capture', () => {
     await expectPlaced(page, item!, '#covered-img');
   });
 
-  test('Save to still takes the keys when the page pulls focus back', async ({ page, server, openPopup, library }) => {
+  test('Save to still takes the keys when the page pulls focus back', async ({ page, server, useBar, library }) => {
     await page.goto(`${server.origin}/trap.html`);
-    const popup = await openPopup(page);
-    const closed = popup.waitForEvent('close');
-    await popup.locator('[data-action="link"]').click();
-    await closed;
-    await page.bringToFront();
+    await useBar(page, 'link');
     const picker = page.getByTestId('cv-space-picker');
     await expect(picker.getByRole('option').first()).toBeVisible();
     // The page's focus trap has the focus, not our field.
@@ -683,12 +707,8 @@ test.describe('capture', () => {
     expect(readLibrary(library)[0]!.save.space).toBe('brand-moodboard');
   });
 
-  test('the Found panel is a modal dialog that keeps Tab inside', async ({ page, openPopup }) => {
-    const popup = await openPopup(page);
-    const closed = popup.waitForEvent('close');
-    await popup.locator('[data-action="found"]').click();
-    await closed;
-    await page.bringToFront();
+  test('the Found panel is a modal dialog that keeps Tab inside', async ({ page, useBar }) => {
+    await useBar(page, 'found');
     const panel = page.getByTestId('cv-found');
     await expect(panel).toHaveAttribute('aria-modal', 'true');
     await expect(page.getByTestId('cv-found-save')).toBeEnabled();
@@ -705,12 +725,8 @@ test.describe('capture', () => {
     await expect(panel).toHaveCount(0);
   });
 
-  test('saves the fonts and colours found on the page', async ({ page, server, openPopup, library }) => {
-    const popup = await openPopup(page);
-    const closed = popup.waitForEvent('close');
-    await popup.locator('[data-action="found"]').click();
-    await closed;
-    await page.bringToFront();
+  test('saves the fonts and colours found on the page', async ({ page, server, useBar, library }) => {
+    await useBar(page, 'found');
     const panel = page.getByTestId('cv-found');
     await expect(panel).toContainText('Found on 127.0.0.1');
     const save = page.getByTestId('cv-found-save');
@@ -752,13 +768,9 @@ test.describe('capture', () => {
     }
   });
 
-  test('saves the link and the whole page from the popup', async ({ page, openPopup, library }) => {
+  test('saves the link and the whole page from the bar', async ({ page, useBar, library }) => {
     for (const action of ['link', 'page']) {
-      const popup = await openPopup(page);
-      const closed = popup.waitForEvent('close');
-      await popup.locator(`[data-action="${action}"]`).click();
-      await closed;
-      await page.bringToFront();
+      await useBar(page, action as 'link' | 'page');
       await saveTo(page, 'Landing pages');
       await waitSaved(page);
       // The page works again as soon as it says Saved to: no shield left over it.

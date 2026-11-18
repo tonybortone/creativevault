@@ -16,7 +16,7 @@ html {
 
 body {
   margin: 0;
-  width: 380px;
+  width: 320px;
   background: var(--cv-surface-page);
   color: var(--cv-text-primary);
   font: var(--cv-text-label);
@@ -94,32 +94,6 @@ a:focus-visible {
   background: var(--cv-surface-raised);
 }
 
-.site {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--cv-surface-raised);
-}
-
-.favicon {
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  flex: none;
-  object-fit: cover;
-  background: var(--cv-surface-page);
-}
-
-.site .domain {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .status {
   display: inline-flex;
   align-items: center;
@@ -184,14 +158,6 @@ a:focus-visible {
   text-align: center;
 }
 
-.hint {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font: var(--cv-text-caption);
-  color: var(--cv-text-tertiary);
-}
-
 kbd {
   padding: 2px 6px;
   border-radius: 5px;
@@ -199,82 +165,6 @@ kbd {
   background: var(--cv-surface-raised);
   font: var(--cv-text-micro);
   color: var(--cv-text-tertiary);
-}
-
-.section-title {
-  margin: 0;
-  font: var(--cv-text-label);
-  color: var(--cv-text-secondary);
-}
-
-.actions {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.action {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  /* 40 px rows: the whole popup fits Chrome's 600 px limit without scrolling. */
-  padding: 4px 8px;
-  border-radius: 12px;
-  transition: background-color var(--cv-fast, 160ms) var(--cv-ease, ease-out);
-}
-
-.action:hover,
-.action:focus-visible {
-  background: var(--cv-surface-raised);
-}
-
-.action .tile {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-}
-
-.action[data-tone='blue'] .tile { background: var(--cv-accent-blue-tint); color: var(--cv-accent-blue-solid); }
-.action[data-tone='purple'] .tile { background: var(--cv-accent-purple-tint); color: var(--cv-accent-purple-solid); }
-.action[data-tone='indigo'] .tile { background: var(--cv-accent-indigo-tint); color: var(--cv-accent-indigo-solid); }
-.action[data-tone='pink'] .tile { background: var(--cv-accent-pink-tint); color: var(--cv-accent-pink-solid); }
-.action[data-tone='green'] .tile { background: var(--cv-accent-green-tint); color: var(--cv-accent-green-solid); }
-.action[data-tone='orange'] .tile { background: var(--cv-accent-orange-tint); color: var(--cv-accent-orange-solid); }
-.action[data-tone='teal'] .tile { background: var(--cv-accent-teal-tint); color: var(--cv-accent-teal-solid); }
-
-.action .text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-.action .text strong {
-  font: var(--cv-text-label);
-  color: var(--cv-text-primary);
-}
-
-.action .text span {
-  font: var(--cv-text-caption);
-  color: var(--cv-text-tertiary);
-}
-
-.footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--cv-line-hairline);
-  font: var(--cv-text-caption);
 }
 
 .footer .left {
@@ -295,66 +185,6 @@ kbd {
 .link:hover,
 .link:focus-visible {
   text-decoration: underline;
-}
-
-.banner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 12px;
-  border: 1px solid var(--cv-accent-red-soft);
-  background: var(--cv-accent-red-tint);
-}
-
-.banner[data-tone='warn'] {
-  border-color: var(--cv-accent-orange-soft);
-  background: var(--cv-accent-orange-tint);
-}
-
-.banner .cv-icon {
-  color: var(--cv-accent-red-solid);
-}
-
-.banner[data-tone='warn'] .cv-icon {
-  color: var(--cv-accent-orange-solid);
-}
-
-.banner .text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.banner strong {
-  font: var(--cv-text-label);
-}
-
-.banner span {
-  font: var(--cv-text-caption);
-  color: var(--cv-text-secondary);
-}
-
-.todo {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.todo li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font: var(--cv-text-labelRegular);
-}
-
-.todo .cv-icon {
-  color: var(--cv-text-secondary);
 }
 
 .loading {
@@ -378,16 +208,59 @@ kbd {
   }
 }
 
-/* Calm states: nothing went wrong (Chrome's own pages, right after installing). */
-.banner[data-tone='info'] {
-  border-color: var(--cv-accent-blue-soft);
-  background: var(--cv-accent-blue-tint);
+/* Mini popup: the line that takes the button's place, and the footer's status. */
+.note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.banner[data-tone='info'] .cv-icon {
-  color: var(--cv-accent-blue-solid);
-}
-
-.tip {
+.note p {
   margin: 0;
+  font: var(--cv-text-caption);
+  color: var(--cv-text-secondary);
+}
+
+.button.primary kbd {
+  margin-left: 4px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--cv-text-on-inverse) 16%, transparent);
+  color: var(--cv-text-on-inverse);
+}
+
+.problem {
+  margin: 0;
+  font: var(--cv-text-caption);
+  color: var(--cv-accent-red-text);
+}
+
+.footer .left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.footer .status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.footer .free {
+  flex: none;
+  color: var(--cv-text-tertiary);
+}
+
+.footer .link {
+  flex: none;
+  margin-left: auto;
+}
+
+.status[data-tone='info'] {
+  color: var(--cv-text-secondary);
+}
+
+.status[data-tone='info']::before {
+  background: var(--cv-accent-blue-solid);
 }

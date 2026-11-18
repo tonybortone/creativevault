@@ -68,7 +68,7 @@ See `schema/save.schema.json`. Main fields:
 ## 3. Extension
 
 Flow
-1. The user presses ⌥ C or clicks Pick something on this page.
+1. The user presses ⌃⇧C, or clicks the toolbar button and Start capturing. The capture bar at the bottom of the page holds every kind: Section, Motion, Image, then Fonts and colours, Whole page and Link, then Done.
 2. A content script highlights the element under the cursor. ↑ selects the parent, ↓ the child, Esc stops.
 3. On click, the content script collects: outer HTML, the computed CSS that applies to the element and its children, fonts and colours used, the element box.
 4. The service worker takes a screenshot of the visible tab and crops it to the element box.

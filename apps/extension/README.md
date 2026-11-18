@@ -33,7 +33,7 @@ Run it again after every `npm install`, because npm replaces the link with a rea
 1. `npm run build`
 2. Chrome › Extensions › turn on Developer mode › Load unpacked › pick `apps/extension/dist`.
 3. Until the Mac app exists, install the mock host and name the spaces you want: `npm run host:install -- --space "Moodboard" --space "Web:pink"`. It writes saves to `~/CreativeVault Mock`. Restart Chrome after installing.
-4. Open any website, press ⌃ ⇧ C (or click the toolbar button, then Pick something on this page).
+4. Open any website, press ⌃ ⇧ C (or click the toolbar button, then Start capturing).
 
 The mock library starts empty, like the real app before its setup flow; it only has the spaces you name. It answers like the Swift host in `apps/mac`: `library_missing` while the library folder does not exist, saves counted for ever (deleting one gives nothing back), 50 MB per save in all, the same id in the same space answered with the existing folder, folder names with the whole id in upper case, and `bad_request` for a save that breaks the schema. Environment for tests: `CV_MOCK_FREE_SAVES`, `CV_MOCK_LICENSED=1`, `CV_MOCK_SUPPORT_DIR`, `CV_MOCK_FAIL`. The mock refuses to replace a real CreativeVault host. Options: `--browser chrome|chromium|chrome-for-testing`, `--library <folder>`, `--space <name[:colour]>` (repeat it), `--force`. Remove it with `npm run host:uninstall`.
 
@@ -65,7 +65,7 @@ popup ─┐                                   ┌─ content script (on demand,
 | --- | --- |
 | `src/background` | Service worker: routes messages, injects the content script, screenshots (crop, full size capture, stitch), native messaging client |
 | `src/content` | Content script: `controller.ts` runs the flows; `extract/` reads HTML, CSS, fonts, colours and motion; `ui/` draws the overlay in one shadow root |
-| `src/popup` | Toolbar popup: ready, app missing, Can't capture |
+| `src/popup` | The mini popup: Start capturing, How it works, Settings, one status line and Open library; when saving cannot work, one line and at most one action instead of the button (`view.ts`) |
 | `src/shared` | Messages between the parts, restricted pages, settings |
 | `src/ui` | Icons, tokens from `packages/tokens`, tiny DOM helpers |
 | `../../packages/core` | Shared with the Mac app and MCP: save types, validation, folder names, colour and font helpers, the native messaging contract, Copy for AI |
@@ -76,12 +76,12 @@ popup ─┐                                   ┌─ content script (on demand,
 
 ### Capture flows
 
-- Pick: hover highlights (text picks the block around it), ↑ parent, ↓ child, ← → siblings, Enter or click saves, Esc or Done stops, the shortcut again stops, Tab goes to the capture bar. The bar: Section, Motion and Image (images and icons) pick; Fonts and colours and Whole page save at once; keys 1 to 5. In Motion mode the label says what moves. Clicks while picking never reach the page. After a part is saved, picking carries on for the next one.
+- Pick: hover highlights (text picks the block around it), ↑ parent, ↓ child, ← → siblings, Enter or click saves, Esc or Done stops, the shortcut again stops, Tab goes to the capture bar. The bar holds every kind: Section, Motion and Image (images and icons) pick; Fonts and colours and Whole page save at once; keys 1 to 5. In Motion mode the label says what moves. Clicks while picking never reach the page. After a part is saved, picking carries on for the next one.
 - Section: clean HTML document (no scripts, handlers, typed values, hidden inputs or comments; absolute URLs), the author CSS rules that apply (or computed values when the site blocks its CSS), fonts, colours, the part alone as a WebP preview (stitched for tall parts), and the visible page with the part's box on it.
 - Motion: CSS transitions, keyframes and Web Animations give duration, easing, delay, properties and trigger. JavaScript frame by frame motion is marked `trigger: script`.
 - Image and icon: a preview from the file itself, the visible page with the box, and the `<img>` or `<svg>` markup.
 - Fonts and colours: the Found on this page panel, every font and the palette, each one can be turned off.
-- Link and whole page from the popup.
+- Fonts and colours, Whole page and Link from the bar, after the pick modes. When the window is too narrow, these three fold into More.
 - Save to: with one space a pick saves at once; with more, or Shift, Save to opens at the bar: type to filter, ↑ ↓, Enter, the last space first, and New space “name” for a name no space has (createSpace). Spaces are asked for when picking starts, so it never shows a loading row.
 - The receipt: the progress card shows only for saves over half a second; the preview lifts into the toast, which says what was kept (Code · 4 colours · 2 fonts), shows up to five colours, and has Copy for AI and Open (the app's open message, creativevault://save/<id>). It stays 8 seconds once the pointer and focus leave it.
 - Errors say what happened and the one thing to do, with Try again where it helps (not for trial ended). No app, setup not done or no free saves left show as picking starts. The extension pings the app on install, update and Chrome start.

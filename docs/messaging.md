@@ -63,7 +63,7 @@ The app ignores a shortcut over 32 characters or holding a control character, an
 { "ok": true, "version": "1", "freeSavesLeft": 7, "kinds": ["section", "image", "icon", "font", "colours", "link", "page", "motion", "post", "video", "prompt", "code"] }
 ```
 
-`freeSavesLeft` is optional: an integer, the number of free saves left while there is no licence. The app leaves it out once a licence is active. The extension shows it in the popup when it is there.
+`freeSavesLeft` is optional: an integer, the number of free saves left while there is no licence. The app leaves it out once a licence is active. The extension's popup shows it when five or fewer are left.
 
 `kinds` is optional: the save kinds this app writes from a `save` request. An app that leaves it out writes only `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, `motion`, `post` and `video`. The extension never sends a save whose kind the app does not list, and shows Update CreativeVault to save this instead. `board` is never listed: boards are made in the app.
 

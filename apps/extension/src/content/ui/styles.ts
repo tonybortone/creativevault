@@ -108,6 +108,19 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-bar-rule { width: 1px; height: 20px; margin: 0 4px; background: var(--cv-toast-key); flex: none; }
 .cv-bar .cv-bar-done { color: var(--cv-on-toast); }
 .cv-bar { transition: opacity var(--cv-move) var(--cv-ease), transform var(--cv-move) var(--cv-ease); }
+/* Narrow windows: the second group folds into More, a menu that opens above the bar. */
+.cv-bar-group { display: contents; }
+.cv-bar-group[hidden], .cv-bar-more[hidden] { display: none; }
+.cv-bar-more-wrap { position: relative; display: contents; }
+.cv-bar[data-folded] .cv-bar-more-wrap { display: inline-flex; }
+.cv-bar-menu {
+  position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; gap: 2px; padding: 4px;
+  border-radius: 16px; background: var(--cv-toast-bg);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--cv-surface-toast) 30%, transparent);
+}
+.cv-bar-menu[hidden] { display: none; }
+.cv-bar-menu button { text-align: left; white-space: nowrap; }
 /* Save to opens where the bar is; the bar steps back while it is open. */
 .cv-bar[data-away] { opacity: 0; transform: translateX(-50%) scale(0.96); pointer-events: none; }
 

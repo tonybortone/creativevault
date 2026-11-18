@@ -292,6 +292,8 @@ export class Controller {
     );
     this.bar.setMode(mode);
     this.overlay.layer.append(this.bar.el);
+    // Fonts and colours, Whole page and Link fold into More when the window is narrow.
+    this.bar.fit();
 
     this.attachPickListeners();
 
@@ -311,6 +313,7 @@ export class Controller {
   }
 
   private attachPickListeners() {
+    this.listen('resize', () => this.bar?.fit());
     this.listen('mousemove', (e) => this.onMove(e as MouseEvent));
     this.listen('keydown', (e) => this.onKey(e as KeyboardEvent));
     for (const type of BLOCKING_EVENTS) this.listen(type, (e) => this.onPointer(e as MouseEvent));
@@ -352,6 +355,7 @@ export class Controller {
     if (item === 'done') return this.stop();
     if (item === 'found') return this.openFound('fonts');
     if (item === 'page') return this.chooseSpaceThen((space) => this.savePage(space), 'Whole page');
+    if (item === 'link') return this.chooseSpaceThen((space) => this.saveLink(space), 'Link');
     this.mode = item;
     this.bar?.setMode(item);
     if (this.state === 'choosing') this.backToPicking();

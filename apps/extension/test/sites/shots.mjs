@@ -146,7 +146,8 @@ try {
     await sleep(800);
 
     // Found on this page.
-    await fromPopup(page, '[data-action="found"]');
+    await fromPopup(page, '[data-testid="pick"]');
+    await page.getByTestId('cv-bar').locator('[data-item="found"]').click();
     await page.getByTestId('cv-found').waitFor({ timeout: 20000 });
     await sleep(900);
     await shot(page, site.name, '4-found');
@@ -155,7 +156,8 @@ try {
 
     // An error: the space folder cannot be written.
     chmodSync(spaceDir, 0o555);
-    await fromPopup(page, '[data-action="link"]');
+    await fromPopup(page, '[data-testid="pick"]');
+    await page.getByTestId('cv-bar').locator('[data-item="link"]').click();
     await page.getByTestId('cv-space-picker').getByRole('option').first().waitFor({ timeout: 15000 });
     await page.keyboard.press('Enter');
     await page.waitForFunction(

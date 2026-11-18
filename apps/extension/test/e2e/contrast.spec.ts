@@ -12,7 +12,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   test.describe(`contrast, ${colorScheme} mode`, () => {
     test.use({ colorScheme });
 
-    test('every text on the overlay is readable', async ({ page, server, startPicker, openPopup, library }) => {
+    test('every text on the overlay is readable', async ({ page, server, startPicker, openPopup, useBar, library }) => {
       await page.goto(`${server.origin}/landing.html`);
       const problems: (Low & { state: string })[] = [];
       const check = async (state: string) => problems.push(...(await lowContrast(page)).map((p) => ({ ...p, state })));
@@ -38,11 +38,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await check('saved toast');
       await page.waitForTimeout(3200);
 
-      const popup = await openPopup(page);
-      const closed = popup.waitForEvent('close');
-      await popup.locator('[data-action="found"]').click();
-      await closed;
-      await page.bringToFront();
+      await useBar(page, 'found');
       await expect(page.getByTestId('cv-found-save')).toBeEnabled();
       await page.waitForTimeout(400);
       await check('found');
@@ -50,11 +46,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       chmodSync(join(library, 'spaces', 'inspiration'), 0o555);
       try {
-        const again = await openPopup(page);
-        const gone = again.waitForEvent('close');
-        await again.locator('[data-action="link"]').click();
-        await gone;
-        await page.bringToFront();
+        await useBar(page, 'link');
         await page.getByTestId('cv-space-picker').getByRole('option').first().waitFor();
         await page.keyboard.type('Insp');
         await page.keyboard.press('Enter');
