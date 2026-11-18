@@ -134,6 +134,15 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   background: var(--cv-accent-blue-strong); color: var(--cv-on-accent);
   font: var(--cv-text-caption); white-space: nowrap;
 }
+.cv-area[data-recording] { border-style: solid; border-color: var(--cv-accent-red-solid); }
+.cv-area[data-recording] .cv-area-handle { display: none; }
+.cv-area-label[data-recording] { background: var(--cv-accent-red-strong); padding-right: 8px; }
+/* Motion: the bar once a part or an area is chosen, and while it records. */
+.cv-bar[data-place="top"] { top: 24px; bottom: auto; }
+.cv-rec { display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--cv-on-toast); font: var(--cv-text-caption); font-variant-numeric: tabular-nums; }
+.cv-rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cv-accent-red-solid); animation: cv-rec-pulse 1.2s var(--cv-ease) infinite alternate; }
+@keyframes cv-rec-pulse { to { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .cv-rec-dot { animation: none; } }
 .cv-area-save {
   min-height: 24px; padding: 2px 10px; border-radius: 6px;
   background: var(--cv-on-accent); color: var(--cv-accent-blue-strong); font: var(--cv-text-caption); font-weight: 600;

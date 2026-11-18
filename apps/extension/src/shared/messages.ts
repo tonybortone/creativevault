@@ -52,6 +52,11 @@ export type ToBackground =
    * debugger; the page stitches then. Fails with TAB_LEFT when the tab is no longer in front.
    */
   | { type: 'shot:full'; clip: Rect; dpr: number; radii?: Corners; whole?: boolean }
+  /** Motion: record the area (window coordinates) of this tab, then stop, cancel, or move it when the page scrolls. */
+  | { type: 'rec:start'; crop: Rect; view: { width: number; height: number }; dpr: number }
+  | { type: 'rec:crop'; crop: Rect }
+  | { type: 'rec:stop' }
+  | { type: 'rec:cancel' }
   | { type: 'shot:end' }
   | { type: 'shot:cancel' }
   | { type: 'shortcut:get' }

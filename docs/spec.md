@@ -68,7 +68,7 @@ See `schema/save.schema.json`. Main fields:
 ## 3. Extension
 
 Flow
-1. The user presses ⌃⇧C, or clicks the toolbar button and Start capturing. The capture bar at the bottom of the page holds every kind: Section, Area, Motion, Image, then Fonts and colours, Whole page and Link, then Done. Area saves exactly a rectangle the user drags, as a section.
+1. The user presses ⌃⇧C, or clicks the toolbar button and Start capturing. The capture bar at the bottom of the page holds every kind: Section, Area, Motion, Image, then Fonts and colours, Whole page and Link, then Done. Area saves exactly a rectangle the user drags, as a section. In Motion, a part or a dragged area can be recorded, up to 30 seconds, and the video of just that area is saved with the timing.
 2. A content script highlights the element under the cursor. ↑ selects the parent, ↓ the child, Esc stops.
 3. On click, the content script collects: outer HTML, the computed CSS that applies to the element and its children, fonts and colours used, the element box.
 4. The service worker takes a screenshot of the visible tab and crops it to the element box.

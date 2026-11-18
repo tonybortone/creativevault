@@ -350,6 +350,12 @@ describe('messages', () => {
     expect(requestBytes(request)).toBe(new TextEncoder().encode(JSON.stringify(request)).length);
   });
 
+  it('keeps a Motion recording in the save request, as files.video', () => {
+    const save = createSave({ kind: 'motion', title: 'x', url: 'https://x.com', space: 'a', now: new Date(0) });
+    const video = 'data:video/mp4;base64,AAAAGGZ0eXBpc29t';
+    expect(saveRequest(save, { preview: 'data:image/webp;base64,AA==', video })).toEqual({ type: 'save', save, files: { preview: 'data:image/webp;base64,AA==', video } });
+  });
+
   it('builds only the three CreativeVault links, and checks space names like the app', () => {
     expect(appLink('library')).toBe('creativevault://open');
     expect(appLink('settings')).toBe('creativevault://settings');

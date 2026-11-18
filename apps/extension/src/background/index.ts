@@ -1,6 +1,7 @@
 // Service worker: routes messages, injects the content script on demand,
 // takes screenshots and talks to the Mac app.
 
+import { cancelRecording, moveRecording, startRecording, stopRecording, watchRecordingTab } from './recording';
 import { appLink, domainOf, versionMismatch, type AppTarget } from '@creativevault/core';
 import type { AppOpenReply, PopupAction, PopupState, ToBackground, ToContent } from '../shared/messages';
 import { restrictedReason } from '../shared/restricted';
@@ -122,6 +123,8 @@ const actionDeps: ActionDeps = {
 chrome.commands.onCommand.addListener((command, tab) => void handleCommand(command, tab, actionDeps));
 // The bar's Cancel, a closed tab or DevTools taking over: the capture's debugger is gone.
 chrome.debugger.onDetach.addListener((source) => forgetDebugger(source.tabId));
+// A recording on a tab that closes, navigates or reloads keeps nothing.
+watchRecordingTab();
 chrome.contextMenus.onClicked.addListener((info, tab) => void handleMenuClick(info, tab, actionDeps));
 
 // Playwright can neither press a chrome.commands shortcut nor click Chrome's own menu, so the
@@ -170,6 +173,18 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
     case 'shot:full':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
       return fullShot(tab.id, tab.windowId, message.clip, message.dpr, message.radii, message.whole);
+    case 'rec:start':
+      if (!tab?.id) return Promise.resolve({ ok: false, error: 'No tab' });
+      return startRecording(tab.id, message.crop, message.view, message.dpr);
+    case 'rec:crop':
+      if (tab?.id) void moveRecording(tab.id, message.crop);
+      return Promise.resolve({ ok: true });
+    case 'rec:stop':
+      if (!tab?.id) return Promise.resolve({ ok: false, error: 'No tab' });
+      return stopRecording(tab.id);
+    case 'rec:cancel':
+      if (tab?.id) void cancelRecording(tab.id);
+      return Promise.resolve({ ok: true });
     case 'shot:begin':
       if (!tab?.id) return Promise.resolve({ ok: false });
       beginStitch(tab.id, message.width, message.height, message.dpr, { radii: message.radii, previewHeight: message.previewHeight, whole: message.whole });

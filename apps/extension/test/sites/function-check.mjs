@@ -568,12 +568,111 @@ function writeReport() {
     }, () => page);
     await quiet(page);
 
+    /** Colour of points of a picture or a video frame, decoded in the page. */
+    const sample = (data, kind, points) =>
+      page.evaluate(
+        async ({ data, kind, points }) => {
+          let source;
+          if (kind === 'video') {
+            source = document.createElement('video');
+            source.muted = true;
+            source.src = data;
+            await new Promise((r, no) => {
+              source.onloadeddata = r;
+              source.onerror = () => no(new Error('The video does not play'));
+            });
+            source.currentTime = Math.min(1, source.duration / 2 || 1);
+            await new Promise((r) => (source.onseeked = r));
+          } else {
+            source = new Image();
+            source.src = data;
+            await source.decode();
+          }
+          const w = source.videoWidth || source.naturalWidth;
+          const h = source.videoHeight || source.naturalHeight;
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(source, 0, 0);
+          return { w, h, px: points.map(([x, y]) => [...ctx.getImageData(Math.round(x * w), Math.round(y * h), 1, 1).data.slice(0, 3)]) };
+        },
+        { data, kind, points },
+      );
+    const red = ([r, g, b]) => r > 170 && g < 80 && b < 80;
+    const blue = ([r, g, b]) => b > 170 && r < 80 && g < 80;
+
+    await check('record', 'Motion', 'Record an area for 3 seconds: the video is only that area', async () => {
+      if (!RELEASE) throw new NotHere('Recording needs the toolbar button to have been used on the page, which the release run does');
+      await goto(page, FIX('record-area.html'));
+      const before = folders(lib);
+      await startPicking(c, page);
+      await barItem(c, page, 'motion');
+      const box = await page.locator('#box').boundingBox();
+      await page.mouse.move(box.x, box.y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width, box.y + box.height, { steps: 8 });
+      await page.mouse.up();
+      await c.ui(page).wait('[data-testid="cv-motion-bar"] [data-item="record"]');
+      await c.ui(page).click('[data-testid="cv-motion-bar"] [data-item="record"]');
+      await c.ui(page).wait('[data-testid="cv-motion-bar"] [data-item="stop"]');
+      const label = await c.ui(page).text('[data-testid="cv-area-label"]');
+      await sleep(3000);
+      await c.ui(page).click('[data-testid="cv-motion-bar"] [data-item="stop"]');
+      await chooseSpace(page, 'Inspiration');
+      await saved(c, page);
+      const [s] = await newSaves(lib, before);
+      const videoFile = s?.files.find((f) => /^motion\.(mp4|webm)$/.test(f));
+      if (s?.save.kind !== 'motion' || !videoFile || s.save.motion?.video !== videoFile) throw new Error(`Saved ${s?.save.kind ?? 'nothing'}: ${s?.files.join(', ')}; motion ${JSON.stringify(s?.save.motion)}`);
+      const bytes = readFileSync(join(s.dir, videoFile));
+      const type = videoFile.endsWith('mp4') ? 'video/mp4' : 'video/webm';
+      // One frame of the video and the save's own picture of the same rectangle: red left, blue right.
+      const points = [
+        [0.2, 0.15],
+        [0.8, 0.15],
+        [0.2, 0.85],
+        [0.8, 0.85],
+      ];
+      const frame = await sample(`data:${type};base64,${bytes.toString('base64')}`, 'video', points);
+      const shot = await sample(`data:image/png;base64,${readFileSync(join(s.dir, 'screenshot.png')).toString('base64')}`, 'image', points);
+      const ok = (px) => red(px[0]) && blue(px[1]) && red(px[2]) && blue(px[3]);
+      if (!ok(frame.px) || !ok(shot.px)) throw new Error(`Frame ${JSON.stringify(frame.px)}, screenshot ${JSON.stringify(shot.px)}`);
+      if (Math.abs(frame.w / frame.h - 400 / 300) > 0.02) throw new Error(`The video is ${frame.w} × ${frame.h}, not the area's shape`);
+      return `"${label}"; saved ${videoFile} (${Math.round(bytes.length / 1024)} KB, ${frame.w} × ${frame.h}); one frame and screenshot.png of the same rectangle match, red left and blue right`;
+    }, () => page);
+    await quiet(page);
+
+    await check('record-cancel', 'Motion', 'Cancel a recording: nothing is kept', async () => {
+      if (!RELEASE) throw new NotHere('Recording needs the toolbar button to have been used on the page, which the release run does');
+      await goto(page, FIX('record-area.html'));
+      const before = folders(lib);
+      await startPicking(c, page);
+      await barItem(c, page, 'motion');
+      const box = await page.locator('#box').boundingBox();
+      await page.mouse.move(box.x + 10, box.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 200, box.y + 200, { steps: 6 });
+      await page.mouse.up();
+      await c.ui(page).click('[data-testid="cv-motion-bar"] [data-item="record"]');
+      await c.ui(page).wait('[data-testid="cv-motion-bar"] [data-item="stop"]');
+      await sleep(1000);
+      await c.ui(page).click('[data-testid="cv-motion-bar"] [data-item="cancel"]');
+      await sleep(1500);
+      const added = await newSaves(lib, before, 1, 2000);
+      if (added.length) throw new Error(`Saved ${added.length}`);
+      return 'Cancel stopped the recording and kept nothing';
+    }, () => page);
+    await quiet(page);
+
     await check('motion', 'Save', 'Animation, in Motion mode', async () => {
       await goto(page, FIX('landing.html'));
       const before = folders(lib);
       await startPicking(c, page);
       await barItem(c, page, 'motion');
       await pick(page, '#cta');
+      // Return chooses the part; Save timing keeps its timing alone.
+      await c.ui(page).wait('[data-testid="cv-motion-bar"]');
+      await c.ui(page).click('[data-testid="cv-motion-bar"] [data-item="save-timing"]');
       await chooseSpace(page, 'Inspiration');
       await saved(c, page);
       const [s] = await newSaves(lib, before);

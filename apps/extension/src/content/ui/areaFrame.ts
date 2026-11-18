@@ -1,7 +1,8 @@
 // The frame of an Area: a dashed rectangle just outside the area, with four
 // corner and four edge handles, and its label above it ("Area · 520 × 150")
-// with a small Save button. The frame sits outside the area, and all of it
-// is hidden while the area is captured, so it is never in the picture.
+// with a small Save button. While Motion records the area, the same frame
+// turns red ("Recording this area · 0:03"). The frame sits outside the area,
+// so it is never in the picture or the video.
 
 import { h } from '../../ui/dom';
 import type { Rect } from '../../shared/messages';
@@ -32,7 +33,7 @@ export class AreaFrame {
    * it, or inside its top when there is no room above. `save` false hides the
    * Save button (while drawing).
    */
-  show(area: Rect, words: string, options: { save?: boolean } = {}) {
+  show(area: Rect, words: string, options: { save?: boolean; recording?: boolean } = {}) {
     if (!this.box.isConnected) this.passive.append(this.box);
     if (!this.label.isConnected) this.layer.append(this.label);
     const b = this.box.style;
@@ -41,9 +42,11 @@ export class AreaFrame {
     b.height = `${area.height + OUTSIDE * 2}px`;
     this.text.textContent = words;
     this.save.hidden = options.save === false;
-    // Above the frame, or inside its top edge near the window's top.
+    for (const el of [this.box, this.label]) el.toggleAttribute('data-recording', Boolean(options.recording));
+    // Above the frame; else below it while recording, so the label stays out of the video; else inside its top edge.
     const above = area.y - OUTSIDE - 32;
-    const y = above >= 4 ? above : area.y + 4;
+    const below = area.y + area.height + OUTSIDE + 8;
+    const y = above >= 4 ? above : options.recording && below + 28 <= window.innerHeight ? below : area.y + 4;
     this.label.style.transform = `translate(${Math.max(4, area.x - OUTSIDE)}px, ${y}px)`;
   }
 

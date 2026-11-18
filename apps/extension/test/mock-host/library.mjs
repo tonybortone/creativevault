@@ -394,6 +394,12 @@ export class MockLibrary {
     const imageType = typeof files.image === 'string' ? files.image.slice(5).split(/[;,]/)[0] : null;
     if (files.image !== undefined && !IMAGE_EXT[imageType]) return error('bad_request', 'The image is not a data URL of a web image type.');
     const image = files.image ? decodeDataUrl(files.image, 'image/') : null;
+    // A Motion recording, like the Swift host: WebM, MP4 or QuickTime, 50 MB at most, written as motion.<ext>.
+    const VIDEO_EXT = { 'video/webm': 'webm', 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
+    const videoType = typeof files.video === 'string' ? files.video.slice(5).split(/[;,]/)[0] : null;
+    if (files.video !== undefined && !VIDEO_EXT[videoType]) return error('bad_request', 'The video is not a data URL of WebM, MP4 or QuickTime.');
+    const video = files.video ? decodeDataUrl(files.video, 'video/') : null;
+    if (video && video.length > 50_000_000) return error('too_big', 'The video is over 50 MB.');
     if (image && image.length > MAX_IMAGE_BYTES) return error('too_big', 'The image is over 20 MB.');
     if (image && !imageBytesMatch(imageType, image)) return error('bad_request', 'The image bytes do not match their type.');
     // Font files: plain names, a matching type, 10 of 5 MB at most.
@@ -421,6 +427,7 @@ export class MockLibrary {
       (preview?.length ?? 0) +
       (favicon?.length ?? 0) +
       (image?.length ?? 0) +
+      (video?.length ?? 0) +
       fonts.reduce((sum, f) => sum + f.bytes.length, 0) +
       results.reduce((sum, r) => sum + r.bytes.length, 0) +
       Buffer.byteLength(html) +
@@ -456,6 +463,11 @@ export class MockLibrary {
         writeFileSync(join(tmp, 'code', 'styles.css'), css);
         written.css = 'code/styles.css';
       }
+      if (video) {
+        const name = `motion.${VIDEO_EXT[videoType]}`;
+        writeFileSync(join(tmp, name), video);
+        written.video = name;
+      }
       if (image) {
         const name = `image.${IMAGE_EXT[imageType]}`;
         writeFileSync(join(tmp, name), image);
@@ -489,6 +501,8 @@ export class MockLibrary {
         writeFileSync(join(tmp, `favicon.${faviconExt}`), favicon);
         out.source = { ...save.source, favicon: `favicon.${faviconExt}` };
       }
+      // motion.video names the recording, as the Swift host sets it.
+      if (written.video && out.motion) out.motion = { ...out.motion, video: written.video };
       if (Object.keys(written).length) out.files = written;
       else delete out.files;
       writeFileSync(join(tmp, 'save.json'), `${JSON.stringify(out, null, 2)}\n`);

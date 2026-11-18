@@ -168,7 +168,7 @@ Rules
 | `image` | `image.<ext>` | Data URL of the original image bytes, as the page serves them, up to 20 MB. Any web image type; the extension follows the type: `png`, `jpg` (`image/jpeg`), `gif`, `webp`, `avif`, `svg` (`image/svg+xml`), `ico` (`image/x-icon`, `image/vnd.microsoft.icon`) |
 | `fonts` | `fonts/<name>` | List of `{ "name": "Inter-SemiBold.woff2", "data": "data:font/woff2;base64,..." }`, at most 10 files, each up to 5 MB. Type `font/woff2`, `font/woff`, `font/ttf` or `font/otf`, matching the name |
 | `favicon` | `favicon.png` | PNG data URL: the site's best icon, rendered to 128 px |
-| `video` | `motion.<ext>` | Video data URL (WebM, MP4 or QuickTime), motion saves in version 1.1 |
+| `video` | `motion.<ext>` | Video data URL (WebM, MP4 or QuickTime): a Motion save's recording of the part or area, under 20 MB. The extension records MP4 (H.264) where Chrome can, else WebM |
 | `text` | `prompt.txt`, `prompt.md` or `code/snippet.<ext>` | Plain text. A prompt goes to `prompt.md` when `save.prompt.format` is `markdown`, else `prompt.txt`, up to 1 MB. Code goes to `code/snippet.<ext>`, the extension from `save.code.language` (table in `packages/core/src/code.ts`, `txt` when unknown), up to 2 MB. CR LF becomes LF |
 | `results` | `results/1.<ext>`, `results/2.<ext>` … | List of data URLs, at most 12, in order. Each an image of the `image` types, up to 20 MB |
 

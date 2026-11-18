@@ -322,3 +322,26 @@ describe('mock host save kinds', () => {
     expect(saved(lib, reply)).not.toHaveProperty('files');
   });
 });
+
+describe('mock host video', () => {
+  it('writes a Motion recording as motion.<ext> and names it in motion.video, like the Swift host', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cv-mock-video-'));
+    try {
+      const lib = new MockLibrary(root, { spaces: parseSpaces('Inspiration:blue') });
+      const save = { ...createSave({ kind: 'motion', title: 'Hero', url: 'https://example.com/', space: 'inspiration', now: new Date(0) }), motion: { duration: 240 } };
+      // The first bytes of an MP4 file: a box size, then ftyp.
+      const mp4 = Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0]);
+      const reply = lib.handle({ type: 'save', save: { ...save, files: { video: 'motion.mp4' } }, files: { video: `data:video/mp4;base64,${mp4.toString('base64')}` } });
+      expect(reply).toMatchObject({ ok: true });
+      const dir = join(root, 'spaces', 'inspiration', readdirSync(join(root, 'spaces', 'inspiration')).find((f) => !f.endsWith('.json'))!);
+      expect(readFileSync(join(dir, 'motion.mp4'))).toEqual(mp4);
+      const written = JSON.parse(readFileSync(join(dir, 'save.json'), 'utf8'));
+      expect(written.files.video).toBe('motion.mp4');
+      expect(written.motion).toEqual({ duration: 240, video: 'motion.mp4' });
+      // Not a video: refused.
+      expect(lib.handle({ type: 'save', save: { ...save, id: '01ARZ3NDEKTSV4RRFFQ69G5FAW' }, files: { video: 'data:image/png;base64,AAAA' } })).toMatchObject({ ok: false, error: { code: 'bad_request' } });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

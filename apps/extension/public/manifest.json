@@ -24,7 +24,7 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "permissions": ["activeTab", "scripting", "storage", "nativeMessaging", "contextMenus", "debugger"],
+  "permissions": ["activeTab", "scripting", "storage", "nativeMessaging", "contextMenus", "debugger", "tabCapture", "offscreen"],
   "commands": {
     "start-picker": {
       "suggested_key": { "default": "Alt+Shift+C", "mac": "MacCtrl+Shift+C" },

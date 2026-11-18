@@ -294,7 +294,12 @@ test.describe('capture', () => {
     await startPicker(page);
     await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
     await page.locator('#cta').hover({ force: true });
+    // Return chooses the part; the bar then offers Record, Save timing and Cancel.
     await page.keyboard.press('Enter');
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await expect(motionBar.locator('button')).toHaveText(['Record', 'Save timing', 'Cancel']);
+    await expect(page.getByTestId('cv-area-label')).toContainText('Motion ·');
+    await motionBar.locator('[data-item="save-timing"]').click();
     await saveTo(page, 'Inspiration');
     await waitSaved(page);
     const [item] = readLibrary(library);
@@ -552,6 +557,23 @@ test.describe('capture', () => {
     expect(Math.abs(preview.width / preview.height - 540 / 170)).toBeLessThan(0.01);
     expect(item!.files).toContain('code/index.html');
     expectValid(item!.save);
+  });
+
+  test('Motion: drag an area to choose it, and Cancel keeps nothing', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await page.mouse.move(120, 160);
+    await page.mouse.down();
+    await page.mouse.move(420, 360, { steps: 6 });
+    await page.mouse.up();
+    // An area, not a part: no Save timing.
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await expect(motionBar.locator('button')).toHaveText(['Record', 'Cancel']);
+    await expect(page.getByTestId('cv-area-label')).toContainText('Motion · 300 × 200');
+    await motionBar.locator('[data-item="cancel"]').click();
+    await expect(motionBar).toHaveCount(0);
+    await expect(page.getByTestId('cv-bar')).toBeVisible();
+    expect(readLibrary(library)).toEqual([]);
   });
 
   test('Area: Esc removes the rectangle, and Esc again ends picking', async ({ page, startPicker, library }) => {
