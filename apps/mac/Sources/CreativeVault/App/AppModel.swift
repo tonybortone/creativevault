@@ -237,8 +237,8 @@ final class AppModel {
     /// The space or folder being renamed in place in the sidebar.
     var sidebarRename: SidebarRename?
 
-    // Selection, like the Finder: a click selects, ⌘ click toggles, ⇧ click extends from the
-    // anchor, ⌘A selects all, Escape clears. Actions on a selected save apply to them all.
+    // Selection: one click opens a save (`SaveClick`), ⌘ click toggles, ⇧ click extends from
+    // the anchor, ⌘A selects all, Escape clears. Actions on a selected save apply to them all.
     var selection: Set<String> = []
     @ObservationIgnored var selectionAnchor: String?
     /// Quick Look's current file and the files it can step through.

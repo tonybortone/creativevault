@@ -93,8 +93,8 @@ func isKeyboardFocusChange() -> Bool {
     NSApp.currentEvent?.type == .keyDown
 }
 
-/// Click, keyboard and accessibility behaviour shared by cards and rows: a click selects
-/// (⌘ toggles, ⇧ extends), a double click or Return opens, Space shows Quick Look, ⌘A selects
+/// Click, keyboard and accessibility behaviour shared by cards and rows: one click or Return
+/// opens (⌘ click toggles, ⇧ click extends, `SaveClick`), Space shows Quick Look, ⌘A selects
 /// all, Escape clears, Delete moves to the Trash. The whole save is one Tab stop; its actions
 /// are VoiceOver custom actions, the right click menu and the … menu.
 private struct SaveInteraction: ViewModifier {
@@ -111,7 +111,6 @@ private struct SaveInteraction: ViewModifier {
         content
             .contentShape(Rectangle())
             .onTapGesture { click() }
-            .simultaneousGesture(TapGesture(count: 2).onEnded { model.open(item) })
             .focusable()
             .focusEffectDisabled()
             .focused(focused, equals: item.id)
@@ -148,8 +147,12 @@ private struct SaveInteraction: ViewModifier {
 
     private func click() {
         let flags = NSEvent.modifierFlags
-        model.select(item, in: items, toggle: flags.contains(.command), extend: flags.contains(.shift))
         focused.wrappedValue = item.id
+        switch SaveClick.action(command: flags.contains(.command), shift: flags.contains(.shift)) {
+        case .open: model.open(item)
+        case .toggle: model.select(item, in: items, toggle: true)
+        case .extend: model.select(item, in: items, extend: true)
+        }
     }
 }
 
