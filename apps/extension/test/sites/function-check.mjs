@@ -5,7 +5,13 @@
 // report.json and a screenshot. Not part of npm test: it needs the network,
 // Google Chrome and a built debug host.
 //
-//   CV_REAL_HOST=<debug creativevault-host> CHECK_OUT=<folder> [CHECK_SHOTS=<folder>] [CHECK_ONLY=id,id] npm run test:functions
+//   CV_REAL_HOST=<debug creativevault-host> CHECK_OUT=<folder> [CHECK_SHOTS=<folder>] [CHECK_ONLY=id,id] [CHECK_BUILD=release] npm run test:functions
+//
+// CHECK_BUILD=release runs the plain dist, as people get it: no tabs or
+// <all_urls>, a closed shadow root, and the popup opened as the toolbar
+// button opens it, which grants activeTab. The shortcut and the right click
+// menu cannot be pressed by a script, so those rows run on the test build,
+// through the handlers Chrome calls.
 //
 // Chrome starts through harness.mjs and launch.mjs: a fresh temporary profile,
 // the test build loaded over CDP, the host on a library and support folder in
@@ -30,6 +36,10 @@ if (!HOST || !OUT) {
 }
 const SHOTS = process.env.CHECK_SHOTS || join(OUT, 'shots');
 const ONLY = process.env.CHECK_ONLY ? new Set(process.env.CHECK_ONLY.split(',')) : null;
+const BUILD = process.env.CHECK_BUILD === 'release' ? 'release' : 'test';
+const RELEASE = BUILD === 'release';
+/** A row that cannot run on this build, and why. */
+class NotHere extends Error {}
 mkdirSync(SHOTS, { recursive: true });
 const FIXTURES = fileURLToPath(new URL('../fixtures/', import.meta.url));
 
@@ -104,6 +114,10 @@ function addSpace(library, name, folder, colour = 'pink') {
 
 /** Calls one of the test build's hooks in the service worker for the page's tab. */
 async function hook(c, page, name, extra) {
+  if (RELEASE) {
+    if (name === 'counts' || name === 'otherClients') return null;
+    throw new NotHere(`Chrome cannot press ${name === 'menu' ? 'its right click menu' : 'an extension shortcut'} for a script; the test build calls the same handler`);
+  }
   return c.worker.evaluate(
     async ({ url, name, extra }) => {
       const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
@@ -126,13 +140,19 @@ async function goto(page, url) {
 
 async function startPicking(c, page) {
   await c.runFromPopup(page, 'pick');
-  await page.getByTestId('cv-bar').waitFor({ timeout: 15000 });
+  await c.ui(page).wait('[data-testid="cv-bar"]');
   await sleep(300);
 }
 
+/** A kind in the capture bar, as a click. */
+async function barItem(c, page, item) {
+  await c.ui(page).click(`[data-testid="cv-bar"] [data-item="${item}"]`);
+  await sleep(250);
+}
+
 /** Moves the pointer onto the element, presses ↑ `ups` times, then `key`. */
-async function pick(page, selector, { ups = 0, key = 'Enter', at = 'centre' } = {}) {
-  const el = page.locator(selector).first();
+async function pick(page, selector, { ups = 0, key = 'Enter', at = 'centre', frame = null } = {}) {
+  const el = (frame ? page.frameLocator(frame) : page).locator(selector).first();
   await el.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => undefined);
   const box = await el.boundingBox();
   if (!box) throw new Error(`${selector} is not on the page`);
@@ -143,15 +163,19 @@ async function pick(page, selector, { ups = 0, key = 'Enter', at = 'centre' } = 
     await page.keyboard.press('ArrowUp');
     await sleep(120);
   }
-  const label = await page.getByTestId('cv-label').innerText().catch(() => '');
+  const label = await uiOf(page).text('[data-testid="cv-label"]').catch(() => '');
   await page.keyboard.press(key);
-  return label.replace(/\s+/g, ' ').trim();
+  return label;
 }
+
+/** The extension's UI on this page (set per session). */
+let uiOf = () => {
+  throw new Error('No Chrome yet');
+};
 
 /** Chooses a space in the open Save to by typing, like a keyboard user. */
 async function chooseSpace(page, name) {
-  const picker = page.getByTestId('cv-space-picker');
-  await picker.getByRole('option').first().waitFor({ timeout: 15000 });
+  await uiOf(page).wait('[data-testid="cv-space-picker"] [role="option"]');
   await page.keyboard.type(name.slice(0, 4));
   await sleep(250);
   await page.keyboard.press('Enter');
@@ -200,8 +224,9 @@ async function check(id, area, what, run, shotOf) {
     const detail = await Promise.race([run(), new Promise((_, no) => setTimeout(() => no(new Error('Timed out after 150 s')), 150000))]);
     row = { id, area, what, status: 'works', detail: detail ?? '' };
   } catch (e) {
-    row = { id, area, what, status: 'broken', detail: text(e.message).slice(0, 400) };
+    row = e instanceof NotHere ? { id, area, what, status: 'test build only', detail: e.message } : { id, area, what, status: 'broken', detail: text(e.message).slice(0, 400) };
   }
+  row.build = BUILD;
   row.ms = Date.now() - started;
   const page = shotOf?.();
   if (page) {
@@ -209,18 +234,19 @@ async function check(id, area, what, run, shotOf) {
     row.shot = `${id}.jpg`;
   }
   results.push(row);
-  console.log(`${row.status === 'works' ? 'ok  ' : 'FAIL'} ${id}: ${row.detail}`);
+  console.log(`${row.status === 'works' ? 'ok  ' : row.status === 'broken' ? 'FAIL' : 'n/a '} ${id}: ${row.detail}`);
 }
 
 function writeReport() {
-  writeFileSync(join(OUT, 'report.json'), `${JSON.stringify({ at: new Date().toISOString(), host: HOST, results }, null, 2)}\n`);
+  writeFileSync(join(OUT, 'report.json'), `${JSON.stringify({ at: new Date().toISOString(), host: HOST, build: BUILD, results }, null, 2)}\n`);
 }
 
 // Session A: the real host, two spaces.
 {
   const out = join(OUT, 'two-spaces');
   rmSync(out, { recursive: true, force: true });
-  const c = await startChrome({ out, host: HOST, space: { name: 'Inspiration', folder: 'inspiration', colour: 'blue' } });
+  const c = await startChrome({ out, host: HOST, build: BUILD, space: { name: 'Inspiration', folder: 'inspiration', colour: 'blue' } });
+  uiOf = c.ui;
   addSpace(c.library, 'Moodboard', 'moodboard');
   beforeEach = freshSaves(join(out, 'support'));
   const page = await c.context.newPage();
@@ -230,7 +256,7 @@ function writeReport() {
     await check('start-shortcut', 'Start', 'Start picking with the shortcut (⌃⇧C)', async () => {
       await goto(page, FIX('landing.html'));
       await hook(c, page, 'shortcut');
-      await page.getByTestId('cv-bar').waitFor({ timeout: 10000 });
+      await c.ui(page).wait('[data-testid="cv-bar"]');
       return 'The capture bar shows; nothing selected, so the shortcut starts picking';
     }, () => page);
     await quiet(page);
@@ -238,8 +264,8 @@ function writeReport() {
     await check('start-popup-done', 'Start', 'Start picking from the toolbar popup, then Done', async () => {
       await goto(page, FIX('landing.html'));
       await startPicking(c, page);
-      await page.getByTestId('cv-bar').getByRole('button', { name: 'Done' }).click();
-      await page.getByTestId('cv-bar').waitFor({ state: 'detached', timeout: 5000 });
+      await c.ui(page).click('[data-testid="cv-bar"] [data-item="done"]');
+      await c.ui(page).wait('[data-testid="cv-bar"]', { gone: true, ms: 5000 });
       // The overlay fades out, then goes.
       for (let i = 0; i < 20 && (await page.locator('[data-creativevault]').count()); i++) await sleep(150);
       if (await page.locator('[data-creativevault]').count()) throw new Error('Our overlay stayed on the page 3 s after Done');
@@ -250,11 +276,10 @@ function writeReport() {
       await goto(page, FIX('prompt-card.html'));
       await selectAll(page, '#prompt');
       await hook(c, page, 'menu');
-      const head = page.getByTestId('cv-picker-head');
-      await head.waitFor({ timeout: 10000 });
-      const chip = text(await head.locator('.cv-kind-chip').innerText());
+      await c.ui(page).wait('[data-testid="cv-picker-head"]');
+      const chip = await c.ui(page).text('[data-testid="cv-picker-head"] .cv-kind-chip');
       await page.keyboard.press('Escape');
-      await page.getByTestId('cv-space-picker').waitFor({ state: 'detached', timeout: 5000 });
+      await c.ui(page).wait('[data-testid="cv-space-picker"]', { gone: true, ms: 5000 });
       return `Save to opens with ${chip}; Esc closes it and saves nothing`;
     }, () => page);
     await quiet(page);
@@ -266,9 +291,8 @@ function writeReport() {
       const before = folders(lib);
       await startPicking(c, page);
       const label = await pick(page, 'h1', { ups: 2 });
-      const options = page.getByTestId('cv-space-picker').getByRole('option');
-      await options.first().waitFor({ timeout: 15000 });
-      const names = (await options.allInnerTexts()).map(text);
+      await c.ui(page).wait('[data-testid="cv-space-picker"] [role="option"]');
+      const names = await c.ui(page).texts('[data-testid="cv-space-picker"] [role="option"]');
       if (!names.some((n) => n.includes('Inspiration')) || !names.some((n) => n.includes('Moodboard'))) throw new Error(`Save to lists ${names.join(', ')}`);
       await chooseSpace(page, 'Inspiration');
       const words = await saved(c, page);
@@ -277,7 +301,7 @@ function writeReport() {
       const has = ['save.json', 'preview.webp', 'screenshot.png', 'code/index.html'].filter((f) => !s.files.includes(f));
       if (has.length) throw new Error(`Missing ${has.join(', ')}`);
       // Picking carries on for the next save.
-      await page.getByTestId('cv-bar').waitFor({ timeout: 8000 });
+      await c.ui(page).wait('[data-testid="cv-bar"]', { ms: 8000 });
       return `${label} saved as section "${s.save.title}" to Inspiration (${s.files.length} files); Save to listed ${names.length} spaces; the bar came back. Card: ${words.slice(0, 90)}`;
     }, () => page);
 
@@ -293,18 +317,17 @@ function writeReport() {
     }, () => page);
 
     await check('receipt-copy', 'Receipt', 'The receipt and Copy for AI', async () => {
-      const card = page.getByTestId('cv-progress');
-      const copy = card.getByTestId('cv-copy-ai');
-      if (!(await copy.isVisible().catch(() => false))) {
+      const u = c.ui(page);
+      if (!(await u.visible('[data-testid="cv-copy-ai"]').catch(() => false))) {
         await pick(page, 'h1', { ups: 2 });
         await chooseSpace(page, 'Moodboard');
         await saved(c, page);
       }
-      const sub = text(await card.locator('.cv-sub').innerText().catch(() => ''));
+      const sub = await u.text('[data-testid="cv-progress"] .cv-sub').catch(() => '');
       await c.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://stripe.com' }).catch(() => undefined);
-      await card.getByTestId('cv-copy-ai').click();
+      await u.click('[data-testid="cv-copy-ai"]');
       await sleep(400);
-      const after = text(await card.getByTestId('cv-copy-ai').innerText());
+      const after = await u.text('[data-testid="cv-copy-ai"]');
       const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
       if (after !== 'Copied') throw new Error(`The button says ${after}`);
       return `Receipt: "${sub}". Copy for AI says Copied${clip ? `; the clipboard holds ${clip.length} characters starting "${text(clip).slice(0, 60)}"` : ''}`;
@@ -313,11 +336,9 @@ function writeReport() {
     await check('new-space', 'Save to', 'New space… from Save to', async () => {
       const before = folders(lib);
       await pick(page, 'h1', { ups: 1 });
-      const picker = page.getByTestId('cv-space-picker');
-      await picker.getByRole('option').first().waitFor({ timeout: 15000 });
+      await c.ui(page).wait('[data-testid="cv-space-picker"] [role="option"]');
       await page.keyboard.type('Checked pages');
-      const row = picker.getByRole('option').filter({ hasText: /New space/i });
-      await row.waitFor({ timeout: 5000 });
+      for (let i = 0; i < 25 && !(await c.ui(page).texts('[data-testid="cv-space-picker"] [role="option"]')).some((t) => /New space/i.test(t)); i++) await sleep(200);
       await page.keyboard.press('Enter');
       await saved(c, page);
       const [s] = await newSaves(lib, before);
@@ -332,12 +353,9 @@ function writeReport() {
       await c.declineCookies(page);
       const before = folders(lib);
       await c.runFromPopup(page, 'found');
-      const panel = page.getByTestId('cv-found');
-      await panel.waitFor({ timeout: 20000 });
-      const save = page.getByTestId('cv-found-save');
-      await save.waitFor({ state: 'visible', timeout: 15000 });
-      for (let i = 0; i < 60 && !(await save.isEnabled()); i++) await sleep(250);
-      await save.click();
+      await c.ui(page).wait('[data-testid="cv-found-save"]', { ms: 20000 });
+      for (let i = 0; i < 60 && (await c.ui(page).prop('[data-testid="cv-found-save"]', 'disabled')); i++) await sleep(250);
+      await c.ui(page).click('[data-testid="cv-found-save"]');
       const added = await newSaves(lib, before, 2, 30000);
       const kinds = added.map((s) => s.save.kind);
       if (!kinds.includes('font') || !kinds.includes('colours')) throw new Error(`Saved ${kinds.join(', ') || 'nothing'}`);
@@ -410,12 +428,12 @@ function writeReport() {
         await page.waitForURL(/^https:\/\/chromewebstore\.google\.com\//, { timeout: 20000 });
         await sleep(1000);
       }
-      const popup = await c.openPopup(page);
-      const banner = popup.getByTestId('cannot-capture');
-      await banner.waitFor({ timeout: 10000 });
-      const words = text(await banner.innerText());
-      await popup.screenshot({ path: join(SHOTS, 'blocked-site-popup.jpg'), type: 'jpeg', quality: 80, scale: 'css' }).catch(() => undefined);
-      const pickDisabled = await popup.getByTestId('pick').isDisabled().catch(() => null);
+      const popup = await c.popup(page);
+      for (let i = 0; i < 40 && !(await popup.visible('[data-testid="cannot-capture"]')); i++) await sleep(250);
+      const words = text(await popup.text('[data-testid="cannot-capture"]'));
+      if (!words) throw new Error('The popup shows no cannot capture message');
+      await popup.screenshot(join(SHOTS, 'blocked-site-popup.jpg')).catch(() => undefined);
+      const pickDisabled = await popup.disabled('[data-testid="pick"]').catch(() => null);
       await popup.close();
       return `The popup says "${words}"${pickDisabled ? '; Pick is off' : ''}`;
     }, () => page);
@@ -425,8 +443,7 @@ function writeReport() {
       await goto(page, FIX('landing.html'));
       const before = folders(lib);
       await startPicking(c, page);
-      await page.getByTestId('cv-bar').locator('[data-item="image"]').click();
-      await sleep(200);
+      await barItem(c, page, 'image');
       await pick(page, '#poster');
       await chooseSpace(page, 'Inspiration');
       await saved(c, page);
@@ -446,12 +463,48 @@ function writeReport() {
     }, () => page);
     await quiet(page);
 
+    await check('image-in-frame', 'Save', 'Image and icon inside a frame the page wrote (a Try it page)', async () => {
+      await goto(page, FIX('tryit.html'));
+      const before = folders(lib);
+      await startPicking(c, page);
+      await barItem(c, page, 'image');
+      await pick(page, '#pic', { frame: '#result' });
+      await chooseSpace(page, 'Inspiration');
+      await saved(c, page);
+      await pick(page, '#icon', { frame: '#result' });
+      await chooseSpace(page, 'Inspiration');
+      await saved(c, page);
+      const added = await newSaves(lib, before, 2);
+      const kinds = added.map((s) => s.save.kind).sort();
+      if (kinds.join() !== 'icon,image') throw new Error(`Saved ${kinds.join(', ') || 'nothing'}`);
+      return 'The picture saved as an image with its original file, and the icon as an icon, both from inside the frame';
+    }, () => page);
+    await quiet(page);
+
+    await check('image-w3schools-tryit', 'Save', 'Image mode on a w3schools.com Try it page (the founder’s case)', async () => {
+      await goto(page, 'https://www.w3schools.com/html/tryit.asp?filename=tryhtml_images_w3schools');
+      const consent = page.frameLocator('#fast-cmp-iframe').getByRole('button', { name: /decline|reject/i }).first();
+      if (await consent.isVisible({ timeout: 5000 }).catch(() => false)) {
+        await consent.click();
+        await sleep(1200);
+      }
+      const before = folders(lib);
+      await startPicking(c, page);
+      await barItem(c, page, 'image');
+      const label = await pick(page, 'img', { frame: '#iframeResult' });
+      await chooseSpace(page, 'Inspiration');
+      await saved(c, page);
+      const [s] = await newSaves(lib, before);
+      if (s?.save.kind !== 'image' && s?.save.kind !== 'icon') throw new Error(`Outline "${label}", saved ${s?.save.kind ?? 'nothing'}`);
+      return `${label}: the example picture in the result frame saved as ${s.save.kind}`;
+    }, () => page);
+    await quiet(page);
+
     await check('motion', 'Save', 'Animation, in Motion mode', async () => {
       await goto(page, FIX('landing.html'));
       const before = folders(lib);
       await startPicking(c, page);
-      await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
-      await sleep(200);
+      await barItem(c, page, 'motion');
       await pick(page, '#cta');
       await chooseSpace(page, 'Inspiration');
       await saved(c, page);
@@ -478,10 +531,9 @@ function writeReport() {
       await selectAll(page, '#prompt');
       const before = folders(lib);
       await hook(c, page, 'shortcut');
-      const head = page.getByTestId('cv-picker-head');
-      await head.waitFor({ timeout: 10000 });
-      const chip = text(await head.locator('.cv-kind-chip').innerText());
-      const box = await page.getByTestId('cv-results').isChecked().catch(() => false);
+      await c.ui(page).wait('[data-testid="cv-picker-head"]');
+      const chip = await c.ui(page).text('[data-testid="cv-picker-head"] .cv-kind-chip');
+      const box = await c.ui(page).prop('[data-testid="cv-results"]', 'checked');
       await chooseSpace(page, 'Inspiration');
       await saved(c, page);
       const [s] = await newSaves(lib, before);
@@ -496,9 +548,8 @@ function writeReport() {
       await selectAll(page, '#code code');
       const before = folders(lib);
       await hook(c, page, 'shortcut');
-      const head = page.getByTestId('cv-picker-head');
-      await head.waitFor({ timeout: 10000 });
-      const chip = text(await head.locator('.cv-kind-chip').innerText());
+      await c.ui(page).wait('[data-testid="cv-picker-head"]');
+      const chip = await c.ui(page).text('[data-testid="cv-picker-head"] .cv-kind-chip');
       await chooseSpace(page, 'Inspiration');
       await saved(c, page);
       const [s] = await newSaves(lib, before);
@@ -538,9 +589,10 @@ function writeReport() {
         }
         const after = await hook(c, page, 'counts');
         const [s] = await newSaves(lib, before);
-        if (after.captured !== counts.captured + 1) throw new Error(`Not one render: ${JSON.stringify(after)} (was ${JSON.stringify(counts)})`);
+        if (counts && after.captured !== counts.captured + 1) throw new Error(`Not one render: ${JSON.stringify(after)} (was ${JSON.stringify(counts)})`);
         if (s?.save.box?.height !== 2400) throw new Error(`Box ${JSON.stringify(s?.save.box)}`);
-        return `${label}: one render through the debugger, box ${s.save.box.width} × ${s.save.box.height}`;
+        // On the release build a script is itself a debugging client on the page, so Chrome's rule makes it stitch here.
+        return `${label}: ${counts ? 'one render through the debugger' : 'saved whole (stitched: the script driving Chrome counts as DevTools)'}, box ${s.save.box.width} × ${s.save.box.height}`;
       }, () => page);
       await quiet(page);
     }
@@ -561,7 +613,7 @@ function writeReport() {
       }
       const after = await hook(c, page, 'counts');
       const [s] = await newSaves(lib, before);
-      if (after.refused !== counts.refused + 1 || after.captured !== counts.captured) throw new Error(`Not stitched: ${JSON.stringify(after)}`);
+      if (counts && (after.refused !== counts.refused + 1 || after.captured !== counts.captured)) throw new Error(`Not stitched: ${JSON.stringify(after)}`);
       return `Stitched without a word; box ${s?.save.box?.width} × ${s?.save.box?.height}`;
     }, () => page);
     await quiet(page);
@@ -590,11 +642,12 @@ function writeReport() {
       const [frame] = await newSaves(lib, before);
       if (frame?.save.kind !== 'section') throw new Error(`Frame saved as ${frame?.save.kind ?? 'nothing'}`);
       await quiet(page);
+      if (RELEASE) return `${label}: the frame saved as a section (a selection inside it runs on the test build: Chrome's menu cannot be pressed)`;
       // A selection in the cross origin frame reaches the extension as Chrome's selectionText.
       const before2 = folders(lib);
       const words = 'a lighthouse on a cliff at dusk, soft rim light, film grain, wide shot';
       await hook(c, page, 'menu', { frameId: 7, text: words });
-      await page.getByTestId('cv-picker-head').waitFor({ timeout: 10000 });
+      await c.ui(page).wait('[data-testid="cv-picker-head"]');
       await chooseSpace(page, 'Inspiration');
       await saved(c, page);
       const [sel] = await newSaves(lib, before2);
@@ -613,7 +666,8 @@ function writeReport() {
 {
   const out = join(OUT, 'one-space');
   rmSync(out, { recursive: true, force: true });
-  const c = await startChrome({ out, host: HOST, space: { name: 'Inspiration', folder: 'inspiration', colour: 'blue' } });
+  const c = await startChrome({ out, host: HOST, build: BUILD, space: { name: 'Inspiration', folder: 'inspiration', colour: 'blue' } });
+  uiOf = c.ui;
   beforeEach = () => {};
   const page = await c.context.newPage();
   const lib = c.library;
@@ -627,9 +681,8 @@ function writeReport() {
       if ((await newSaves(lib, before)).length !== 1) throw new Error('The pick did not save at once');
       await sleep(600);
       await pick(page, '#features', { key: 'Shift+Enter' });
-      const options = page.getByTestId('cv-space-picker').getByRole('option');
-      await options.first().waitFor({ timeout: 10000 });
-      const names = (await options.allInnerTexts()).map(text);
+      await c.ui(page).wait('[data-testid="cv-space-picker"] [role="option"]');
+      const names = await c.ui(page).texts('[data-testid="cv-space-picker"] [role="option"]');
       await page.keyboard.press('Escape');
       return `The pick saved at once to Inspiration; Shift opened Save to with ${names.join(', ')}`;
     }, () => page);
@@ -638,14 +691,14 @@ function writeReport() {
     await check('trial-ended', 'Errors', 'The 20 free saves used', async () => {
       for (const name of ['licence-test.json', 'licence.json']) writeFileSync(join(out, 'support', name), `${JSON.stringify({ savesMade: 20 })}\n`);
       await goto(page, FIX('landing.html'));
-      const popup = await c.openPopup(page);
-      const status = text(await popup.getByTestId('status').innerText().catch(() => ''));
-      const left = text(await popup.getByTestId('free-saves').innerText().catch(() => ''));
+      const popup = await c.popup(page);
+      const status = text(await popup.text('[data-testid="status"]').catch(() => ''));
+      const note = text(await popup.text('[data-testid="host-warning"]').catch(() => ''));
+      const start = await popup.visible('[data-testid="pick"]').catch(() => false);
+      await popup.screenshot(join(SHOTS, 'trial-ended-popup.jpg')).catch(() => undefined);
       await popup.close();
-      await c.runFromPopup(page, 'pick');
-      const notice = page.getByTestId('cv-notice');
-      await notice.waitFor({ timeout: 15000 });
-      return `Popup: "${status}" ${left ? `"${left}"` : ''}; picking: "${text(await notice.innerText())}"`;
+      if (!/free saves/i.test(note) || start) throw new Error(`Popup: "${status}" "${note}"${start ? ', with Start capturing' : ''}`);
+      return `Popup: "${status}"; in place of Start capturing: "${note}"`;
     }, () => page);
   } finally {
     writeReport();
@@ -657,7 +710,8 @@ function writeReport() {
 {
   const out = join(OUT, 'mock-open');
   rmSync(out, { recursive: true, force: true });
-  const c = await startChrome({ out, space: { name: 'Inspiration', folder: 'inspiration', colour: 'blue' } });
+  const c = await startChrome({ out, build: BUILD, space: { name: 'Inspiration', folder: 'inspiration', colour: 'blue' } });
+  uiOf = c.ui;
   const page = await c.context.newPage();
   try {
     await check('receipt-open', 'Receipt', 'Open on the receipt (mock host: the real one would start the installed app)', async () => {
@@ -666,7 +720,7 @@ function writeReport() {
       await pick(page, '#hero h1');
       await saved(c, page);
       const [s] = allSaves(c.library);
-      await page.getByTestId('cv-progress').getByTestId('cv-open').click();
+      await c.ui(page).click('[data-testid="cv-open"]');
       const log = join(c.library, '.mock', 'opened.jsonl');
       for (let i = 0; i < 40 && !existsSync(log); i++) await sleep(250);
       const opened = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l).url) : [];
