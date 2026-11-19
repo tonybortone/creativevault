@@ -17,6 +17,8 @@ enum KindExcerpt {
     /// The first 4 KB of a save's text, or nil when it is not on this Mac yet.
     static func read(_ url: URL?) async -> String? {
         guard let url else { return nil }
+        // Not on this Mac yet (iCloud Drive, Dropbox or another provider): asked for, never read.
+        guard await CloudDownloads.shared.isLocalOrRequest(url) else { return nil }
         return await Task.detached(priority: .userInitiated) { () -> String? in
             if let status = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus,
                status == .notDownloaded {
@@ -139,7 +141,7 @@ struct PromptSheetPreview: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .mask(FadeOut())
         }
-        .task(id: KindExcerpt.stamp(item)) {
+        .task(id: KindExcerpt.stamp(item) + "#\(CloudDownloads.shared.token(for: item.textURL))") {
             guard !item.isSkill, let raw = await KindExcerpt.read(item.textURL) else { return }
             text = KindExcerpt.prompt(raw, format: item.save.prompt?.textFormat ?? .text, size: 13)
         }
@@ -163,7 +165,7 @@ struct CodeExcerptPreview: View {
                     .mask(FadeOut())
             }
         }
-        .task(id: KindExcerpt.stamp(item)) {
+        .task(id: KindExcerpt.stamp(item) + "#\(CloudDownloads.shared.token(for: item.textURL))") {
             guard let url = item.textURL, let raw = await KindExcerpt.read(url) else { return }
             code = await HighlightedCode.load(url: url, text: raw, language: item.save.code?.language ?? CodeLanguage.plainText, size: 12, lines: 10)
         }

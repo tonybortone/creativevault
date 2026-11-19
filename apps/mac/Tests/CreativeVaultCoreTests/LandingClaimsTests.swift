@@ -143,7 +143,11 @@ struct LandingClaimsTests {
         }
 
         // Every save looked at and its text read, from its current files.
-        let indexer = DerivedIndexer(store: store)
+        // The records are in the support folder the capture's app used, never in the library.
+        guard let supportPath = Self.value("CREATIVEVAULT_SUPPORT_DIR") else {
+            throw LandingStop("Set CREATIVEVAULT_SUPPORT_DIR to the support folder the capture's app used")
+        }
+        let indexer = DerivedIndexer(store: store, support: URL(fileURLWithPath: supportPath, isDirectory: true))
         indexer.loadFromDisk()
         let unread = snapshot.items.filter { item in
             guard let record = indexer.record(id: item.id), let stamp = DerivedIndexer.stamp(for: item) else { return true }

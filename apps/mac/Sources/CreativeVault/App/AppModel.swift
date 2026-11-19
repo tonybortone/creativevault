@@ -152,6 +152,18 @@ final class AppModel {
     /// Where Back goes from a results page: the page and the save that was open.
     @ObservationIgnored private var resultsReturn: (route: Route, saveID: String?)?
     private(set) var libraryState: LibraryState = .notConfigured
+    /// Where the open library lives: this Mac, a drive, iCloud Drive, Dropbox or another
+    /// provider. Worked out once when it opens.
+    private(set) var libraryLocation = LibraryLocation(kind: .thisMac)
+    /// The library's full size, what of it is on this Mac, and how many saves are here.
+    private(set) var libraryUsage = LibraryUsage()
+    /// iCloud says the newest saves can't upload: the iCloud plan is out of room.
+    private(set) var iCloudFull = false
+    /// Files of a synced library not on this Mac yet, as cards and the detail meet them.
+    @ObservationIgnored let cloud = CloudDownloads.shared
+    @ObservationIgnored private var lastReloadStart = Date.distantPast
+    @ObservationIgnored private var reloadQueued = false
+    @ObservationIgnored private var lastRepair = Date.distantPast
     private(set) var diskUsage: Int64 = 0
     /// Free and total space on the disk that holds the library, read with `diskUsage`.
     private(set) var librarySpace: DiskSpace?
@@ -289,6 +301,8 @@ final class AppModel {
     var launchSearch: String?
     /// Debug builds: `--results <query>` opens the results grid for this query.
     @ObservationIgnored private var launchResults: String?
+    /// Debug builds: `--setup-ask` shows setup's first Mac question or its waiting state.
+    let launchSetupAsk: String?
 
     init(configStore: AppConfigStore = AppConfigStore(), licenceStore: LicenceStore = .live(), launch: LaunchOptions = .current) {
         self.configStore = configStore
@@ -303,6 +317,7 @@ final class AppModel {
         self.launchCompare = launch.compare
         self.launchSearch = launch.search
         self.launchResults = launch.results
+        self.launchSetupAsk = launch.setupAsk
         Motion.forcedReduce = launch.reduceMotion
         viewMode = config.viewMode
         cardSize = config.cardSize
@@ -324,6 +339,12 @@ final class AppModel {
             MainActor.assumeIsolated { self?.appBecameActive() }
         }
         startLicenceChecks()
+        // Cache folders of libraries not opened for 90 days go; the open one always stays.
+        let support = AppPaths.supportDirectory
+        let current = config.libraryURL
+        Task.detached(priority: .background) {
+            AppPaths.removeOldLibraryCaches(in: support, keeping: current, now: Date())
+        }
     }
 
     // MARK: Chrome extension in the app
@@ -430,7 +451,12 @@ final class AppModel {
         duplicateNotices = []
         newSaveIDs = []
         hasLoadedOnce = false
-        let store = LibraryStore(root: url)
+        iCloudFull = false
+        let location = LibraryLocation.of(url)
+        libraryLocation = location
+        libraryUsage = LibraryUsage()
+        let store = LibraryStore(root: url, probe: CloudProbes.current, location: location)
+        cloud.configure(probe: store.probe, location: location)
         guard store.exists else {
             self.store = nil
             indexer = nil
@@ -445,20 +471,58 @@ final class AppModel {
             showError("Couldn\u{2019}t open your library folder. Check that its drive is connected, or choose another in Settings.")
         }
         self.store = store
-        indexer = DerivedIndexer(store: store)
+        let indexer = DerivedIndexer(store: store, support: AppPaths.supportDirectory)
+        self.indexer = indexer
+        // This Mac's search records live in Application Support, never in the library: mark this
+        // library's cache folder as used, and move records an earlier build kept inside it.
+        let support = AppPaths.supportDirectory
+        Task.detached(priority: .utility) {
+            AppPaths.markLibraryCacheUsed(for: url, in: support, now: Date())
+            indexer.migrateLegacy(from: store)
+        }
         manifest = store.loadManifest()
         libraryState = .ready
         reload()
-        let watcher = FolderWatcher(url: url)
-        watcher.start { [weak self] _ in
-            Task { @MainActor in self?.reload() }
+        // A synced folder changes in bursts while it downloads: a longer wait gathers them.
+        let watcher = FolderWatcher(url: url, latency: location.isSynced ? 1.0 : 0.3)
+        watcher.start { [weak self] paths in
+            Task { @MainActor in
+                self?.cloud.folderChanged(paths)
+                self?.reload()
+            }
         }
         self.watcher = watcher
     }
 
-    /// Re-reads the folder in the background and rebuilds the search index.
+    /// Re-reads the folder in the background and rebuilds the search index. While saves are
+    /// still arriving from iCloud or Dropbox, at most once every 1.5 seconds, so a new Mac
+    /// downloading thousands of saves does not rebuild the index for every file.
     func reload() {
+        guard store != nil else { return }
+        if !snapshot.pending.isEmpty {
+            let wait = 1.5 - Date().timeIntervalSince(lastReloadStart)
+            if wait > 0 {
+                guard !reloadQueued else { return }
+                reloadQueued = true
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(wait))
+                    guard let self else { return }
+                    self.reloadQueued = false
+                    self.reload()
+                }
+                return
+            }
+        }
+        lastReloadStart = Date()
+        reloadNow()
+    }
+
+    private func reloadNow() {
         guard let store else { return }
+        let location = libraryLocation
+        // Conflict copies from two Macs are settled after a reload, at most every 10 seconds.
+        let repairs = location.isSynced && Date().timeIntervalSince(lastRepair) >= 10
+        if repairs { lastRepair = Date() }
         reloadGeneration += 1
         let generation = reloadGeneration
         let codeCache = self.codeCache
@@ -474,7 +538,9 @@ final class AppModel {
                 return
             }
             let snapshot = store.load()
-            // What the Mac already worked out about each save, from `.creativevault/derived`.
+            if repairs { _ = SyncRepair(store: store, probe: store.probe).run(snapshot) }
+            let full = location.kind == .iCloudDrive && Self.iCloudIsFull(snapshot)
+            // What the Mac already worked out about each save, in this Mac's cache folder.
             indexer?.loadFromDisk()
             let derived = indexer?.all ?? [:]
             // Only saves whose code files changed are read again.
@@ -487,7 +553,7 @@ final class AppModel {
             codeCache.keepOnly(snapshot.items)
             bodyCache.keepOnly(snapshot.items)
             let manifest = store.loadManifest()
-            let usage = store.diskUsage()
+            let usage = store.usage(items: snapshot.items)
             let space = DiskSpace.of(store.root)
             let websites = snapshot.websites
             await MainActor.run { [weak self] in
@@ -517,7 +583,9 @@ final class AppModel {
                 self.hasLoadedOnce = true
                 self.searchIndex = index
                 self.manifest = manifest
-                self.diskUsage = usage
+                self.diskUsage = usage.localBytes
+                self.libraryUsage = usage
+                self.iCloudFull = full
                 self.librarySpace = space
                 self.libraryState = .ready
                 if let id = self.pendingLinkID, snapshot.item(id: id) != nil {
@@ -531,6 +599,15 @@ final class AppModel {
                 self.lookAtSaves(snapshot)
                 self.applyLaunchState()
             }
+        }
+    }
+
+    /// True when one of the 10 newest saves can't upload because the iCloud plan is full.
+    nonisolated private static func iCloudIsFull(_ snapshot: LibrarySnapshot) -> Bool {
+        snapshot.items.prefix(10).contains { item in
+            let url = item.folderURL.appendingPathComponent("save.json")
+            guard let error = (try? url.resourceValues(forKeys: [.ubiquitousItemUploadingErrorKey]))?.ubiquitousItemUploadingError else { return false }
+            return error.domain == NSCocoaErrorDomain && error.code == CocoaError.ubiquitousFileNotUploadedDueToQuota.rawValue
         }
     }
 
@@ -661,10 +738,10 @@ final class AppModel {
         extensionStatus = ExtensionStatus.load()
     }
 
-    var extensionConnected: Bool {
-        guard let status = extensionStatus else { return false }
-        return Date().timeIntervalSince(status.lastSeen) < 30 * 24 * 3600
-    }
+    /// How the extension last reached the app: connected only when seen in the last 24 hours.
+    var extensionConnection: ExtensionConnection { ExtensionConnection(status: extensionStatus, now: Date()) }
+
+    var extensionConnected: Bool { extensionConnection.isConnected }
 
     func updateSettings(_ change: (inout LibrarySettings) -> Void) {
         guard let store else { return }
@@ -675,17 +752,54 @@ final class AppModel {
         do { try store.saveManifest(manifest) } catch { showError("Couldn\u{2019}t save that change to your library. Try again.") }
     }
 
-    /// Setup step 1: prepares the library, makes a first space named "Inspiration" when it has
-    /// none (renaming happens later in the sidebar), and opens it, so a first save from Chrome
-    /// lands there and shows up while setup is still on screen.
-    func beginSetup(library url: URL) throws {
-        let store = LibraryStore(root: url)
-        try store.prepare()
-        if store.load().spaces.isEmpty {
-            try store.createSpace(name: "Inspiration")
+    /// What setup finds in a folder: a library already there (from another Mac, maybe still
+    /// downloading), room for a new one, or, in a synced folder, nothing yet. Writes nothing.
+    func setupStart(for url: URL) -> LibraryStore.SetupStart {
+        (try? LibraryStore(root: url, location: LibraryLocation.of(url)).prepareForSetup()) ?? .unknown
+    }
+
+    /// Setup step 1: opens the library found in `url` as it is, or makes a new one with a first
+    /// space named "Inspiration" (renaming happens later in the sidebar), so a first save from
+    /// Chrome lands there and shows up while setup is still on screen. In a synced folder with
+    /// no library yet nothing is written and `.unknown` comes back: setup asks first, since the
+    /// library may still be on its way from another Mac.
+    @discardableResult
+    func beginSetup(library url: URL) throws -> LibraryStore.SetupStart {
+        let store = LibraryStore(root: url, location: LibraryLocation.of(url))
+        let start = try store.prepareForSetup()
+        switch start {
+        case .unknown: return start
+        case .new: try store.createLibrary()
+        case .existing: break
         }
         updateConfig { $0.libraryPath = url.standardizedFileURL.path }
         openLibrary(at: url)
+        return start
+    }
+
+    /// Setup's "Yes, start a new library": a new library in `url`, even in a synced folder.
+    func createLibrary(at url: URL) throws {
+        try LibraryStore(root: url, location: LibraryLocation.of(url)).createLibrary()
+        updateConfig { $0.libraryPath = url.standardizedFileURL.path }
+        openLibrary(at: url)
+    }
+
+    /// Setup's "No, wait for it": looks for the library every 3 seconds (the folder may not
+    /// exist yet, so the watcher cannot watch it) and asks for `library.json` once its iCloud
+    /// placeholder appears. True once the library is there; false when setup leaves the step.
+    func waitForLibrary(at url: URL) async -> Bool {
+        let store = LibraryStore(root: url, location: LibraryLocation.of(url))
+        let placeholder = url.appendingPathComponent(".library.json.icloud")
+        var asked = false
+        while !Task.isCancelled {
+            if !asked, FileManager.default.fileExists(atPath: placeholder.path) {
+                store.probe.requestDownload(store.manifestURL)
+                asked = true
+            }
+            if (try? store.prepareForSetup()) == .existing { return true }
+            try? await Task.sleep(for: .seconds(3))
+        }
+        return false
     }
 
     /// Leaves setup for the library.
@@ -1206,6 +1320,7 @@ final class AppModel {
     /// check for 1.5 s). The short toast always shows, since Copy for AI often runs from a
     /// menu or the keyboard.
     func copyForAI(_ item: SavedItem, inline: Bool = false) {
+        guard filesHere(copyForAIFiles(item), then: "Copy for AI") else { return }
         if [.prompt, .code, .board].contains(item.kind) { return copyKindForAI(item, inline: inline) }
         let options = settings.copyForAI
         let input = copyForAIInput(item, settings: options)
@@ -1269,6 +1384,29 @@ final class AppModel {
         show(Toast(style: .success, message: confirmation))
     }
 
+    /// The files Copy for AI reads for a save, with the settings it uses.
+    private func copyForAIFiles(_ item: SavedItem) -> [URL] {
+        let options = settings.copyForAI
+        switch item.kind {
+        case .prompt, .code:
+            return [item.textURL].compactMap { $0 } + (options.screenshot && item.kind == .prompt ? item.resultURLs : [])
+        case .board:
+            return options.screenshot ? item.boardImageURLs : []
+        default:
+            let code = options.code ? [item.htmlURL, item.cssURL] : []
+            let picture = options.screenshot ? [item.previewURL] : []
+            return (code + picture).compactMap { $0 }
+        }
+    }
+
+    /// True when every file an action reads is on this Mac. Otherwise nothing happens, the
+    /// files are asked for, and a toast says to try again in a moment.
+    private func filesHere(_ urls: [URL], then action: String) -> Bool {
+        guard !cloud.notLocal(urls).isEmpty else { return true }
+        show(Toast(style: .info, message: "This save is still downloading from \(cloud.provider). Click \(action) again in a moment."))
+        return false
+    }
+
     // MARK: Exports
 
     func export(_ format: ColourExport, item: SavedItem) {
@@ -1285,7 +1423,7 @@ final class AppModel {
 
     /// Saves a copy of the original image, byte for byte, where the user picks.
     func exportImage(_ item: SavedItem) {
-        guard let source = item.imageURL else { return }
+        guard let source = item.imageURL, filesHere([source], then: "Export") else { return }
         let slug = FolderNames.slug(item.title)
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(slug.isEmpty ? "image" : slug).\(source.pathExtension)"
@@ -1310,6 +1448,7 @@ final class AppModel {
 
     /// Writes fonts.css and copies the saved font files into a folder the user picks.
     func exportFonts(_ item: SavedItem) {
+        guard filesHere(item.fontURLs, then: "Export") else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -1355,7 +1494,16 @@ final class AppModel {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "CreativeVault \(Date().formatted(.iso8601.year().month().day())).zip"
         guard panel.runModal() == .OK, let destination = panel.url else { return }
-        show(Toast(style: .info, message: "Exporting the library…"))
+        if let provider = libraryLocation.providerName {
+            // Every save is read, so the ones still in the cloud download first, here.
+            if let space = librarySpace, space.free < libraryUsage.totalBytes {
+                showError(LibraryError.diskFull(needed: libraryUsage.totalBytes, free: space.free).localizedDescription)
+                return
+            }
+            show(Toast(style: .info, message: "Exporting the library. Saves still in \(provider) download first, so this can take a while."))
+        } else {
+            show(Toast(style: .info, message: "Exporting the library…"))
+        }
         zip(root, to: destination, name: "the library")
     }
 
@@ -1707,7 +1855,9 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(6))
                 guard let self, self.pendingLinkID == id else { return }
                 self.pendingLinkID = nil
-                self.show(Toast(style: .info, message: "That save hasn\u{2019}t arrived yet. If it\u{2019}s syncing from iCloud, it will appear in All saves soon."))
+                let message = self.libraryLocation.providerName.map { "That save hasn\u{2019}t arrived yet. If it\u{2019}s syncing from \($0), it will appear in All saves soon." }
+                    ?? "That save hasn\u{2019}t arrived yet. It will appear in All saves soon."
+                self.show(Toast(style: .info, message: message))
             }
         }
     }
@@ -1942,18 +2092,51 @@ final class AppModel {
 
     // MARK: Problems
 
-    /// iCloud Drive is in use but this Mac is not signed in to iCloud, so nothing syncs.
+    /// iCloud Drive is in use but this Mac is not signed in to iCloud, so nothing syncs. The
+    /// token is there for an unsigned build too, while signed in (checked on a real Mac).
     var iCloudSyncPaused: Bool {
-        guard let url = libraryURL, AppPaths.isInICloudDrive(url) else { return false }
-        return FileManager.default.ubiquityIdentityToken == nil
+        libraryLocation.kind == .iCloudDrive && FileManager.default.ubiquityIdentityToken == nil
+    }
+
+    /// Settings › Library › Sync: a status from where the library lives, never a switch.
+    var syncSubtitle: String {
+        switch libraryLocation.kind {
+        case .iCloudDrive:
+            iCloudSyncPaused ? "Paused \u{00B7} sign in to iCloud in System Settings to sync" : "On \u{00B7} iCloud Drive keeps this library the same on your Macs"
+        case .dropbox: "On \u{00B7} Dropbox keeps this library the same on your Macs"
+        case .otherCloud(let name): "On \u{00B7} \(name) keeps this folder in sync"
+        case .thisMac: "Off \u{00B7} this library is only on this Mac"
+        case .externalDrive(let volume): "Off \u{00B7} this library is on \(volume)"
+        }
+    }
+
+    /// "820 of 1,000 saves are downloaded. The rest download when you open them." Saves whose
+    /// info has not arrived yet count among the rest.
+    var downloadedSummary: String {
+        let total = libraryUsage.saves + snapshot.pending.count
+        let here = min(libraryUsage.savesOnThisMac, total)
+        return "\(here.formatted()) of \(total.formatted()) saves are downloaded. The rest download when you open them."
+    }
+
+    /// Opens System Settings at the Apple Account, where iCloud lives.
+    func openICloudSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preferences.AppleIDPrefPane")!)
     }
 
     /// The disk that holds the library is nearly full: under 5 GB or 5 percent free.
     /// The library has no limit of its own, so this is the only storage warning.
     var diskAlmostFull: Bool { librarySpace?.isNearlyFull ?? false }
 
-    /// "12 KB used, 412 GB free on Macintosh HD".
+    /// "12 KB used, 412 GB free on Macintosh HD"; synced, "1.2 GB in iCloud Drive, 340 MB on
+    /// this Mac · 412 GB free on Macintosh HD".
     var storageSummary: String {
+        if let provider = libraryLocation.providerName {
+            // Small files take a whole disk block each, so what is here never reads as more than all.
+            let here = min(libraryUsage.localBytes, libraryUsage.totalBytes)
+            let used = "\(Formatting.bytes(libraryUsage.totalBytes)) in \(provider), \(Formatting.bytes(here)) on this Mac"
+            guard let space = librarySpace else { return used }
+            return "\(used) \u{00B7} \(Formatting.bytes(space.free)) free on \(space.volumeName)"
+        }
         let used = "\(Formatting.bytes(diskUsage)) used"
         guard let space = librarySpace else { return used }
         return "\(used), \(Formatting.bytes(space.free)) free on \(space.volumeName)"
@@ -1995,6 +2178,9 @@ struct LaunchOptions {
     /// spaces' folders in the sidebar.
     var search: String?
     var results: String?
+    /// Debug builds only: `--setup-ask first-mac` (or `waiting`) shows setup's question for a
+    /// synced folder with no library yet, for the folder `--library` names.
+    var setupAsk: String?
     var expand: [String] = []
 
     static var current: LaunchOptions {
@@ -2020,6 +2206,7 @@ struct LaunchOptions {
         options.search = value("--search")
         options.results = value("--results")
         options.expand = value("--expand")?.split(separator: ",").map(String.init) ?? []
+        options.setupAsk = value("--setup-ask")
         #endif
         if let index = args.firstIndex(of: "--window-size"), index + 1 < args.count {
             let parts = args[index + 1].split(separator: "x").compactMap { Double($0) }

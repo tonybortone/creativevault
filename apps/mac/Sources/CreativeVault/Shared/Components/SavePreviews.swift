@@ -84,6 +84,7 @@ struct EdgeToEdgeImage: View {
     @Environment(\.cvReduceMotion) private var reduceMotion
     @ViewState private var thumb: ThumbnailCache.Thumb?
     @ViewState private var missing = false
+    @ViewState private var downloading = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -96,13 +97,16 @@ struct EdgeToEdgeImage: View {
                 if let thumb {
                     placed(thumb, in: size)
                         .transition(.opacity)
+                } else if downloading {
+                    PreviewDownloading(edge: url.flatMap(ThumbnailCache.shared.edge))
                 } else if missing {
                     PreviewMissing(kind: kind)
                 }
             }
             .frame(width: size.width, height: size.height)
             .clipped()
-            .task(id: "\(url?.path ?? "")#\(target)") { await load(width: target) }
+            // The card loads again when its file arrives from iCloud or Dropbox.
+            .task(id: "\(url?.path ?? "")#\(target)#\(CloudDownloads.shared.token(for: url))") { await load(width: target) }
         }
     }
 
@@ -157,14 +161,33 @@ struct EdgeToEdgeImage: View {
 
     private func load(width: Int) async {
         guard let url else { missing = true; return }
-        if let hit = ThumbnailCache.shared.cached(url, width: width) { thumb = hit; return }
+        if let hit = ThumbnailCache.shared.cached(url, width: width) { thumb = hit; downloading = false; return }
         let loaded = await ThumbnailCache.shared.load(url, width: width)
-        if reduceMotion { thumb = loaded } else { withAnimation(.easeOut(duration: 0.2)) { thumb = loaded } }
-        missing = loaded == nil
+        if reduceMotion { thumb = loaded.value } else { withAnimation(.easeOut(duration: 0.2)) { thumb = loaded.value } }
+        downloading = loaded.isDownloading
+        missing = !downloading && loaded.value == nil
     }
 }
 
-// MARK: Missing
+// MARK: Downloading and missing
+
+/// A preview still on its way from iCloud or Dropbox: the card's own canvas, in the file's
+/// remembered edge colour when there is one, and one quiet icon. No spinner, no shimmer.
+struct PreviewDownloading: View {
+    var edge: RGBColour? = nil
+    var size: CGFloat = 20
+
+    var body: some View {
+        let cloud = CloudDownloads.shared
+        ZStack {
+            edge.map(Color.init) ?? Theme.surfaceCard
+            AppIconImage(cloud.icon, size: size)
+                .foregroundStyle(Theme.textTertiary)
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Preview downloading from \(cloud.provider)")
+    }
+}
 
 /// Only for an unknown kind or a missing file.
 struct PreviewMissing: View {
@@ -224,11 +247,13 @@ struct FontSpecimenPreview: View {
         GeometryReader { proxy in
             let size = proxy.size.height * 0.42
             VStack(spacing: 4) {
+                // Redrawn in the saved font once its file is on this Mac.
                 Text("Aa")
-                    .font(SavedFonts.font(files: item.fontURLs, family: family, size: size))
+                    .font(SavedFonts.font(files: item.fontURLs, family: family, size: size, isLocal: CloudDownloads.shared.isLocalOrRequest))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
+                    .id(CloudDownloads.shared.token(for: item.fontURLs.first))
                 Text(family)
                     .textStyle(.caption)
                     .foregroundStyle(Theme.textSecondary)
@@ -262,34 +287,45 @@ struct SitePreview: View {
     }
 }
 
-/// The animation's video: its first frame as the poster, looping muted while `playing`.
+/// The animation's video: its first frame as the poster, looping muted while `playing`. A
+/// video not on this Mac yet is asked for and never opened: the preview picture is the poster
+/// when it is here, else the downloading placeholder, and hovering plays nothing until it
+/// arrives.
 struct MotionPreview: View {
     let item: SavedItem
     let playing: Bool
     @ViewState private var poster: NSImage?
     @ViewState private var posterLoaded = false
+    @ViewState private var downloading = false
 
     var body: some View {
         if let video = item.videoURL {
+            let cloud = CloudDownloads.shared
             // Edge to edge, like a picture: the poster and the video fill the card's top.
             GeometryReader { proxy in
                 ZStack {
                     if let poster {
                         Image(nsImage: poster).resizable().aspectRatio(contentMode: .fill)
+                    } else if downloading {
+                        PreviewDownloading(edge: item.previewURL.flatMap(ThumbnailCache.shared.edge))
                     }
-                    if playing {
+                    if playing, cloud.isLocal(video) {
                         LoopingVideo(url: video)
                     }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 .clipped()
             }
-            .task(id: video) {
-                if let preview = item.previewURL, let image = await ImageCache.shared.load(preview) {
+            .task(id: "\(video.path)#\(cloud.token(for: video))#\(cloud.token(for: item.previewURL))") {
+                let videoHere = cloud.isLocalOrRequest(video)
+                var preview: PreviewLoad<NSImage>?
+                if let url = item.previewURL { preview = await ImageCache.shared.load(url) }
+                if let image = preview?.value {
                     poster = image
-                } else {
+                } else if videoHere {
                     poster = await VideoPoster.firstFrame(of: video)
                 }
+                downloading = poster == nil && (!videoHere || preview?.isDownloading == true)
                 posterLoaded = true
             }
         } else {
@@ -305,8 +341,10 @@ enum SavedFonts {
     nonisolated(unsafe) private static var descriptors: [URL: CTFontDescriptor] = [:]
     private static let lock = NSLock()
 
-    static func font(files: [URL], family: String, size: CGFloat) -> Font {
-        for url in files {
+    /// Files `isLocal` says are not on this Mac yet are skipped, never handed to Core Text (it
+    /// would wait for the download); the installed family, then the system font, stand in.
+    static func font(files: [URL], family: String, size: CGFloat, isLocal: (URL) -> Bool = { _ in true }) -> Font {
+        for url in files where isLocal(url) {
             if let descriptor = descriptor(for: url) {
                 return Font(NSFont(descriptor: descriptor as NSFontDescriptor, size: size) ?? .systemFont(ofSize: size))
             }

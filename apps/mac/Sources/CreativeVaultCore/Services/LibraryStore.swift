@@ -145,19 +145,26 @@ public struct BoardImage: Sendable, Hashable {
 ///   library.json
 ///   spaces/<space>/space.json
 ///   spaces/<space>/<date>-<slug>-<id>/save.json (+ preview, screenshot, code/, fonts/)
-///   .creativevault/            cache, safe to delete
 /// ```
-/// The folder is always the truth. Nothing is kept only in memory.
+/// The folder is always the truth. Nothing is kept only in memory, and nothing of this Mac's own
+/// (search records, caches) is kept in the folder, so a synced library carries saves only. Every
+/// write is coordinated (`FileCoordination`), and only files on this Mac are read (`probe`).
 public final class LibraryStore: @unchecked Sendable {
     public typealias Trasher = @Sendable (URL) throws -> URL?
 
     public let root: URL
     let trasher: Trasher
     let fm = FileManager.default
+    /// Tells files not downloaded yet apart, so they are never read (which would block).
+    public let probe: any CloudFileProbe
+    /// Where the library lives, worked out once here.
+    public let location: LibraryLocation
 
     public var spacesURL: URL { root.appendingPathComponent("spaces", isDirectory: true) }
     public var manifestURL: URL { root.appendingPathComponent("library.json") }
-    public var cacheURL: URL { root.appendingPathComponent(".creativevault", isDirectory: true) }
+    /// `.creativevault/` of earlier builds, which kept caches inside the library. Only read to move
+    /// old search records out (`DerivedIndexer.migrateLegacy`), and as the last staging place.
+    public var legacyCacheURL: URL { root.appendingPathComponent(".creativevault", isDirectory: true) }
 
     /// Moves a file or folder to the macOS Trash and returns where it went.
     public static let systemTrash: Trasher = { url in
@@ -166,9 +173,17 @@ public final class LibraryStore: @unchecked Sendable {
         return resulting as URL?
     }
 
-    public init(root: URL, trasher: @escaping Trasher = LibraryStore.systemTrash) {
+    /// `location` nil: `LibraryLocation.of(root)`, read once here.
+    public init(
+        root: URL,
+        trasher: @escaping Trasher = LibraryStore.systemTrash,
+        probe: any CloudFileProbe = SystemCloudFileProbe.shared,
+        location: LibraryLocation? = nil
+    ) {
         self.root = root.standardizedFileURL
         self.trasher = trasher
+        self.probe = probe
+        self.location = location ?? LibraryLocation.of(root)
     }
 
     // MARK: Library
@@ -178,39 +193,104 @@ public final class LibraryStore: @unchecked Sendable {
         return fm.fileExists(atPath: root.path, isDirectory: &isDir) && isDir.boolValue
     }
 
-    /// Creates `library.json`, `spaces/` and `.creativevault/` when missing. Removes nothing
-    /// but staging folders older than a day.
+    /// Creates `library.json` and `spaces/` when missing, never a cache folder. A `library.json`
+    /// still downloading (its `.library.json.icloud` placeholder) is left to arrive. Removes
+    /// nothing but staging folders older than a day.
     public func prepare() throws {
         try fm.createDirectory(at: spacesURL, withIntermediateDirectories: true)
-        try fm.createDirectory(at: cacheURL, withIntermediateDirectories: true)
-        if !fm.fileExists(atPath: manifestURL.path) {
-            try JSONFiles.write(LibraryManifest(), to: manifestURL)
+        if !fm.fileExists(atPath: manifestURL.path), !fm.fileExists(atPath: manifestPlaceholderURL.path) {
+            try FileCoordination.write(manifestURL) { try JSONFiles.write(LibraryManifest(), to: $0) }
         }
         removeStaleStaging()
     }
 
+    var manifestPlaceholderURL: URL { root.appendingPathComponent(".library.json.icloud") }
+
     public func loadManifest() -> LibraryManifest {
-        (try? JSONFiles.read(LibraryManifest.self, from: manifestURL)) ?? LibraryManifest()
+        guard probe.state(of: manifestURL) == .local else { return LibraryManifest() }
+        return (try? JSONFiles.read(LibraryManifest.self, from: manifestURL)) ?? LibraryManifest()
     }
 
     public func saveManifest(_ manifest: LibraryManifest) throws {
-        try JSONFiles.write(manifest, to: manifestURL)
+        try FileCoordination.write(manifestURL) { try JSONFiles.write(manifest, to: $0) }
+    }
+
+    // MARK: Setting up
+
+    public enum SetupStart: Equatable, Sendable {
+        /// `library.json` in any state, its placeholder, or `spaces/` is there: use it as it is.
+        case existing
+        /// Not synced, and none of those: `createLibrary()` makes it.
+        case new
+        /// Synced, and the folder is missing or holds none of those: the library may still be on
+        /// its way from another Mac. Nothing is written.
+        case unknown
+    }
+
+    /// What setup finds in the chosen folder. Writes nothing.
+    public func prepareForSetup() throws -> SetupStart {
+        if fm.fileExists(atPath: manifestURL.path) || fm.fileExists(atPath: manifestPlaceholderURL.path)
+            || fm.fileExists(atPath: spacesURL.path) {
+            return .existing
+        }
+        return location.isSynced ? .unknown : .new
+    }
+
+    /// A new library: `library.json`, `spaces/`, and the "Inspiration" space when there is none.
+    public func createLibrary() throws {
+        try prepare()
+        if load().spaces.isEmpty { _ = try createSpace(name: "Inspiration") }
     }
 
     // MARK: Reading
 
-    /// Reads every space and save. Folders that can't be read are listed in `problems`.
+    /// Reads every space and save. Folders that can't be read are listed in `problems`. Only
+    /// files on this Mac are read: a save whose `save.json` is not downloaded yet is a
+    /// `PendingSave` and its `save.json` (small, never its pictures) is requested. When two
+    /// folders hold the same save id, the one with the newest `save.json` is kept and the others
+    /// go to `duplicates`.
     public func load() -> LibrarySnapshot {
         var spaces: [Space] = []
         var items: [SavedItem] = []
         var problems: [LibraryProblem] = []
         var pending: [PendingSave] = []
+        var requested: Set<URL> = []
+        let provider = location.downloadSource
+
+        func request(_ url: URL) {
+            if requested.insert(url).inserted { probe.requestDownload(url) }
+        }
+
+        /// A save, a save on its way, or (nil) a folder that is neither.
+        func visit(_ url: URL, space: String, subfolder: String?) -> Bool? {
+            let saveJSON = url.appendingPathComponent("save.json")
+            switch probe.state(of: saveJSON) {
+            case .local:
+                if let item = readItem(at: url, space: space, subfolder: subfolder, problems: &problems) {
+                    items.append(item)
+                    return true
+                }
+                return false
+            case .notDownloaded, .downloading:
+                pending.append(PendingSave(folderURL: url, spaceFolder: space, subfolder: subfolder, fallbackDate: creationDate(of: url), provider: provider))
+                request(saveJSON)
+                return false
+            case .missing:
+                guard isPendingSave(url) else { return nil }
+                pending.append(PendingSave(folderURL: url, spaceFolder: space, subfolder: subfolder, fallbackDate: creationDate(of: url), provider: provider))
+                request(saveJSON)
+                return false
+            }
+        }
 
         // A `spaces` folder that is a link, or leads out of the library, is not read.
         let spaceFolders = isRealFolder(spacesURL, inside: root) ? directories(in: spacesURL) : []
         for (index, spaceURL) in spaceFolders.enumerated() {
             let folder = spaceURL.lastPathComponent
-            let info = readSpaceInfo(at: spaceURL) ?? SpaceInfo(
+            let spaceJSON = spaceURL.appendingPathComponent("space.json")
+            let spaceState = probe.state(of: spaceJSON)
+            if spaceState == .notDownloaded || spaceState == .downloading { request(spaceJSON) }
+            let info = (spaceState == .local ? readSpaceInfo(at: spaceURL) : nil) ?? SpaceInfo(
                 name: SpaceFolder(name: folder, saveCount: 0).displayName,
                 colour: SpaceColour.allCases[index % SpaceColour.allCases.count],
                 created: creationDate(of: spaceURL)
@@ -218,24 +298,12 @@ public final class LibraryStore: @unchecked Sendable {
             var count = 0
             var folders: [SpaceFolder] = []
             for child in directories(in: spaceURL) {
-                if isSaveFolder(child) {
-                    if let item = readItem(at: child, space: folder, subfolder: nil, problems: &problems) {
-                        items.append(item)
-                        count += 1
-                    }
-                } else if isPendingSave(child) {
-                    pending.append(PendingSave(folderURL: child, spaceFolder: folder, fallbackDate: creationDate(of: child)))
+                if let counted = visit(child, space: folder, subfolder: nil) {
+                    if counted { count += 1 }
                 } else {
                     var inner = 0
-                    for grandchild in directories(in: child) {
-                        if isSaveFolder(grandchild) {
-                            if let item = readItem(at: grandchild, space: folder, subfolder: child.lastPathComponent, problems: &problems) {
-                                items.append(item)
-                                inner += 1
-                            }
-                        } else if isPendingSave(grandchild) {
-                            pending.append(PendingSave(folderURL: grandchild, spaceFolder: folder, subfolder: child.lastPathComponent, fallbackDate: creationDate(of: grandchild)))
-                        }
+                    for grandchild in directories(in: child) where visit(grandchild, space: folder, subfolder: child.lastPathComponent) == true {
+                        inner += 1
                     }
                     folders.append(SpaceFolder(name: child.lastPathComponent, saveCount: inner))
                     count += inner
@@ -249,9 +317,34 @@ public final class LibraryStore: @unchecked Sendable {
             if lhs.info.created != rhs.info.created { return lhs.info.created < rhs.info.created }
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
-        items.sort { $0.createdAt > $1.createdAt }
-        for save in pending { try? fm.startDownloadingUbiquitousItem(at: save.folderURL.appendingPathComponent("save.json")) }
-        return LibrarySnapshot(spaces: spaces, items: items, problems: problems, pending: pending)
+        let (kept, duplicates) = Self.keepNewest(items)
+        let sorted = kept.sorted { $0.createdAt > $1.createdAt }
+        return LibrarySnapshot(spaces: spaces, items: sorted, problems: problems, pending: pending, duplicates: duplicates)
+    }
+
+    /// One item per save id: the folder whose `save.json` was changed last. The others are
+    /// duplicates (a move on one Mac while the other edited), never shown.
+    static func keepNewest(_ items: [SavedItem]) -> (kept: [SavedItem], duplicates: [SavedItem]) {
+        var byID: [String: [SavedItem]] = [:]
+        for item in items { byID[item.id, default: []].append(item) }
+        guard byID.values.contains(where: { $0.count > 1 }) else { return (items, []) }
+        var kept: [SavedItem] = []
+        var duplicates: [SavedItem] = []
+        for group in byID.values {
+            guard group.count > 1 else { kept += group; continue }
+            let ordered = group.sorted { lhs, rhs in
+                let l = modificationDate(lhs.folderURL.appendingPathComponent("save.json"))
+                let r = modificationDate(rhs.folderURL.appendingPathComponent("save.json"))
+                return l != r ? l > r : lhs.folderURL.path < rhs.folderURL.path
+            }
+            kept.append(ordered[0])
+            duplicates += ordered.dropFirst()
+        }
+        return (kept, duplicates)
+    }
+
+    static func modificationDate(_ url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
     }
 
     /// True only for a real space folder: not a symbolic link, and inside `spaces/` once every
@@ -285,31 +378,59 @@ public final class LibraryStore: @unchecked Sendable {
             }
         }
         for candidate in candidates where candidate.url.lastPathComponent.uppercased().contains(key) {
-            if let save = try? JSONFiles.read(Save.self, from: candidate.url.appendingPathComponent("save.json")), save.id == id {
+            // A retry only ever looks for a save this Mac just wrote, which is local: one still
+            // downloading is skipped, never read.
+            let saveJSON = candidate.url.appendingPathComponent("save.json")
+            guard probe.state(of: saveJSON) == .local else { continue }
+            if let save = try? JSONFiles.read(Save.self, from: saveJSON), save.id == id {
                 return SavedItem(save: save, folderURL: candidate.url, spaceFolder: folder, subfolder: candidate.subfolder)
             }
         }
         return nil
     }
 
-    /// Reads a text file, at most `limit` bytes. Used for code and the search index.
+    /// Reads a text file, at most `limit` bytes. Used for code and the search index. A file not
+    /// downloaded yet is requested and nil comes back at once: reading it would block.
     public func readText(_ url: URL?, limit: Int = 512 * 1024) -> String? {
-        guard let url, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard let url else { return nil }
+        switch probe.state(of: url) {
+        case .local: break
+        case .notDownloaded, .downloading:
+            probe.requestDownload(url)
+            return nil
+        case .missing: return nil
+        }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let data = try? handle.read(upToCount: limit) else { return nil }
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Total size of the library folder on disk, in bytes.
-    public func diskUsage() -> Int64 {
-        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isRegularFileKey]
-        guard let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: keys) else { return 0 }
-        var total: Int64 = 0
-        for case let url as URL in enumerator {
-            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
-            total += Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0)
+    /// The library's full size, what of it takes room on this Mac, and how many saves are here.
+    /// `sizes` reads a file's full and allocated size (injected by tests); `items` defaults to
+    /// what `load()` finds.
+    public func usage(items: [SavedItem]? = nil, sizes: ((URL) -> (total: Int64, local: Int64))? = nil) -> LibraryUsage {
+        let keys: [URLResourceKey] = [.fileSizeKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isRegularFileKey]
+        let read = sizes ?? { url in
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            return (Int64(values?.fileSize ?? 0), Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0))
         }
-        return total
+        var usage = LibraryUsage()
+        if let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: keys) {
+            for case let url as URL in enumerator {
+                guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+                let size = read(url)
+                usage.totalBytes += size.total
+                usage.localBytes += size.local
+            }
+        }
+        let saves = items ?? load().items
+        usage.saves = saves.count
+        usage.savesOnThisMac = saves.filter { item in
+            guard let picture = item.previewURL ?? item.screenshotURL else { return true }
+            return probe.state(of: picture) == .local
+        }.count
+        return usage
     }
 
     // MARK: Spaces
@@ -334,29 +455,34 @@ public final class LibraryStore: @unchecked Sendable {
         let existing = Set(directories(in: spacesURL).map(\.lastPathComponent))
         let folder = FolderNames.spaceFolder(for: trimmed, existing: existing)
         let url = spacesURL.appendingPathComponent(folder, isDirectory: true)
-        try fm.createDirectory(at: url, withIntermediateDirectories: true)
         let info = SpaceInfo(name: trimmed, colour: colour ?? SpaceColour.next(after: snapshot.spaces.map(\.colour)), created: now)
-        try JSONFiles.write(info, to: url.appendingPathComponent("space.json"))
+        try FileCoordination.write(url) { target in
+            try fm.createDirectory(at: target, withIntermediateDirectories: true)
+            try JSONFiles.write(info, to: target.appendingPathComponent("space.json"))
+        }
         return Space(folder: folder, info: info, url: url)
     }
 
     /// Rewrites `space.json`. The folder keeps its name so saves keep their `space` value.
     public func updateSpace(_ folder: String, info: SpaceInfo) throws {
         guard spaceExists(folder) else { throw LibraryError.spaceNotFound(folder) }
-        try JSONFiles.write(info, to: spacesURL.appendingPathComponent(folder).appendingPathComponent("space.json"))
+        try FileCoordination.write(spacesURL.appendingPathComponent(folder).appendingPathComponent("space.json")) { target in
+            try JSONFiles.write(info, to: target)
+        }
     }
 
     /// Moves a whole space to the Trash.
     @discardableResult
     public func trashSpace(_ folder: String) throws -> URL? {
         guard spaceExists(folder) else { throw LibraryError.spaceNotFound(folder) }
-        return try trasher(spacesURL.appendingPathComponent(folder))
+        return try trashCoordinated(spacesURL.appendingPathComponent(folder))
     }
 
     // MARK: Writing saves
 
-    /// Writes a new save. Files are staged in `.creativevault/tmp` and moved into place in one step,
-    /// so the folder watcher never sees a half written save.
+    /// Writes a new save. Files are staged outside the library where possible (`stagingOrder`) and
+    /// moved into place in one coordinated step, so the folder watcher and a sync service never see
+    /// a half written save.
     @discardableResult
     public func write(_ save: Save, files: SaveFilesPayload = SaveFilesPayload(), subfolder: String? = nil) throws -> SavedItem {
         try save.validate()
@@ -443,7 +569,7 @@ public final class LibraryStore: @unchecked Sendable {
                 guard isRealFolder(parent, inside: space) else { throw LibraryError.invalidName(subfolder) }
             }
             let destination = uniqueURL(in: parent, name: FolderNames.saveFolder(title: save.displayTitle, id: save.id, date: save.createdAt))
-            try fm.moveItem(at: staging.folder, to: destination)
+            try FileCoordination.write(destination) { target in try fm.moveItem(at: staging.folder, to: target) }
             return SavedItem(save: save, folderURL: destination, spaceFolder: save.space, subfolder: subfolder)
         } catch let error as LibraryError {
             throw error
@@ -480,7 +606,7 @@ public final class LibraryStore: @unchecked Sendable {
             guard isRealFolder(parent, inside: space) else { throw LibraryError.notFound(subfolder) }
         }
         let destination = uniqueURL(in: parent, name: item.folderURL.lastPathComponent)
-        try fm.moveItem(at: item.folderURL, to: destination)
+        try FileCoordination.move(from: item.folderURL, to: destination) { from, to in try fm.moveItem(at: from, to: to) }
         var save = item.save
         save.space = folder
         try writeSaveJSON(save, in: destination)
@@ -499,7 +625,9 @@ public final class LibraryStore: @unchecked Sendable {
         guard !fm.fileExists(atPath: spaceURL.appendingPathComponent(slug).path) else {
             throw LibraryError.folderExists(name.trimmingCharacters(in: .whitespacesAndNewlines))
         }
-        try fm.createDirectory(at: spaceURL.appendingPathComponent(slug, isDirectory: true), withIntermediateDirectories: false)
+        try FileCoordination.write(spaceURL.appendingPathComponent(slug, isDirectory: true)) { target in
+            try fm.createDirectory(at: target, withIntermediateDirectories: false)
+        }
         return slug
     }
 
@@ -513,14 +641,14 @@ public final class LibraryStore: @unchecked Sendable {
         guard !fm.fileExists(atPath: destination.path) else {
             throw LibraryError.folderExists(name.trimmingCharacters(in: .whitespacesAndNewlines))
         }
-        try fm.moveItem(at: url, to: destination)
+        try FileCoordination.move(from: url, to: destination) { from, to in try fm.moveItem(at: from, to: to) }
         return slug
     }
 
     /// Moves a folder of a space, with its saves, to the macOS Trash.
     @discardableResult
     public func trashFolder(_ folder: String, inSpace space: String) throws -> URL? {
-        try trasher(try folderURL(folder, inSpace: space))
+        try trashCoordinated(try folderURL(folder, inSpace: space))
     }
 
     private func folderSlug(_ name: String) throws -> String {
@@ -553,7 +681,7 @@ public final class LibraryStore: @unchecked Sendable {
         }
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
         let destination = fm.fileExists(atPath: original.path) ? uniqueURL(in: parent, name: original.lastPathComponent) : original.standardizedFileURL
-        try fm.moveItem(at: trashed, to: destination)
+        try FileCoordination.move(from: trashed, to: destination) { from, to in try fm.moveItem(at: from, to: to) }
         return destination
     }
 
@@ -574,7 +702,7 @@ public final class LibraryStore: @unchecked Sendable {
             try writeSaveJSON(save, in: staging.folder)
             let parent = item.folderURL.deletingLastPathComponent()
             let destination = uniqueURL(in: parent, name: FolderNames.saveFolder(title: save.title, id: save.id, date: now))
-            try fm.moveItem(at: staging.folder, to: destination)
+            try FileCoordination.write(destination) { target in try fm.moveItem(at: staging.folder, to: target) }
             return SavedItem(save: save, folderURL: destination, spaceFolder: item.spaceFolder, subfolder: item.subfolder)
         } catch {
             throw LibraryError.writeFailed(error.localizedDescription)
@@ -584,14 +712,21 @@ public final class LibraryStore: @unchecked Sendable {
     /// Moves a save folder to the macOS Trash. Returns where it went.
     @discardableResult
     public func trash(_ item: SavedItem) throws -> URL? {
-        try trasher(item.folderURL)
+        try trashCoordinated(item.folderURL)
+    }
+
+    /// The trasher, inside a coordinated delete.
+    func trashCoordinated(_ url: URL) throws -> URL? {
+        var trashed: URL?
+        try FileCoordination.delete(url) { target in trashed = try trasher(target) }
+        return trashed
     }
 
     /// Moves every save to the Trash. Spaces stay. Returns how many saves moved.
     @discardableResult
     public func trashAllSaves() throws -> Int {
         let items = load().items
-        for item in items { _ = try trasher(item.folderURL) }
+        for item in items { _ = try trashCoordinated(item.folderURL) }
         return items.count
     }
 
@@ -715,29 +850,81 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
-    /// Stages on the library's volume but outside the library, so iCloud never uploads a half
-    /// written save. Falls back to `.creativevault/tmp` when the volume has no such folder.
+    /// Where a save can be put together before it moves into the library in one step.
+    public enum StagingPlace: Equatable, Sendable {
+        /// The volume's own replacement folder, outside the library.
+        case itemReplacement
+        /// The Mac's temporary folder.
+        case temporaryDirectory
+        /// `.creativevault/tmp` inside the library, which the folder watcher ignores.
+        case libraryTmp
+    }
+
+    /// The order to try. Not synced: the replacement folder, then `libraryTmp`, then the temporary
+    /// folder. Synced: the replacement folder, then the temporary folder only when it is on the
+    /// library's volume (so the final move is one rename, never a copy the other Mac could see
+    /// half written), then `libraryTmp`. Without a replacement folder each list starts after it.
+    public static func stagingOrder(synced: Bool, replacementAvailable: Bool, temporaryOnSameVolume: Bool) -> [StagingPlace] {
+        var order: [StagingPlace] = replacementAvailable ? [.itemReplacement] : []
+        if synced {
+            if temporaryOnSameVolume { order.append(.temporaryDirectory) }
+            order.append(.libraryTmp)
+        } else {
+            order += [.libraryTmp, .temporaryDirectory]
+        }
+        return order
+    }
+
+    /// Stages on the library's volume but outside the library where possible, so a sync service
+    /// never uploads a half written save (`stagingOrder`).
     func makeStaging() -> Staging {
-        if let container = try? fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: root, create: true) {
-            return Staging(folder: container.appendingPathComponent(UUID().uuidString, isDirectory: true), container: container)
+        let replacement = try? fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: root, create: true)
+        let order = Self.stagingOrder(
+            synced: location.isSynced,
+            replacementAvailable: replacement != nil,
+            temporaryOnSameVolume: sameVolume(fm.temporaryDirectory, root)
+        )
+        for place in order {
+            switch place {
+            case .itemReplacement:
+                if let replacement {
+                    return Staging(folder: replacement.appendingPathComponent(UUID().uuidString, isDirectory: true), container: replacement)
+                }
+            case .libraryTmp:
+                // Only when `.creativevault/tmp` is a real folder of this library, made only now.
+                try? fm.createDirectory(at: stagingFallbackURL, withIntermediateDirectories: true)
+                if isRealFolder(legacyCacheURL, inside: root), isRealFolder(stagingFallbackURL, inside: legacyCacheURL) {
+                    if let replacement { try? fm.removeItem(at: replacement) }
+                    return Staging(folder: stagingFallbackURL.appendingPathComponent(UUID().uuidString, isDirectory: true), container: nil)
+                }
+            case .temporaryDirectory:
+                if let replacement { try? fm.removeItem(at: replacement) }
+                return temporaryStaging()
+            }
         }
-        // The fallback only when `.creativevault/tmp` is a real folder of this library.
-        try? fm.createDirectory(at: stagingFallbackURL, withIntermediateDirectories: true)
-        if isRealFolder(cacheURL, inside: root), isRealFolder(stagingFallbackURL, inside: cacheURL) {
-            return Staging(folder: stagingFallbackURL.appendingPathComponent(UUID().uuidString, isDirectory: true), container: nil)
-        }
+        return temporaryStaging()
+    }
+
+    private func temporaryStaging() -> Staging {
         let container = fm.temporaryDirectory.appendingPathComponent("CreativeVault-\(UUID().uuidString)", isDirectory: true)
         try? fm.createDirectory(at: container, withIntermediateDirectories: true)
         return Staging(folder: container.appendingPathComponent(UUID().uuidString, isDirectory: true), container: container)
     }
 
-    var stagingFallbackURL: URL { cacheURL.appendingPathComponent("tmp", isDirectory: true) }
+    private func sameVolume(_ a: URL, _ b: URL) -> Bool {
+        let first = (try? a.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier) as? NSObject
+        let second = (try? LibraryLocation.nearestExisting(b).resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier) as? NSObject
+        guard let first, let second else { return false }
+        return first.isEqual(second)
+    }
+
+    var stagingFallbackURL: URL { legacyCacheURL.appendingPathComponent("tmp", isDirectory: true) }
 
     /// Removes staging folders a crash or a killed host left in the library, once they are a day
     /// old. Only when `.creativevault` and `tmp` are real folders of this library (never links),
     /// and only real folders named by a UUID, which is all `makeStaging` ever creates.
     private func removeStaleStaging(now: Date = Date()) {
-        guard isRealFolder(cacheURL, inside: root), isRealFolder(stagingFallbackURL, inside: cacheURL) else { return }
+        guard isRealFolder(legacyCacheURL, inside: root), isRealFolder(stagingFallbackURL, inside: legacyCacheURL) else { return }
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isSymbolicLinkKey, .isDirectoryKey]
         for url in (try? fm.contentsOfDirectory(at: stagingFallbackURL, includingPropertiesForKeys: Array(keys))) ?? [] {
             guard UUID(uuidString: url.lastPathComponent) != nil,
@@ -748,8 +935,9 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
+    /// A coordinated write of `save.json` (also used in a staging folder, where it costs nothing).
     func writeSaveJSON(_ save: Save, in folder: URL) throws {
-        try JSONFiles.write(save, to: folder.appendingPathComponent("save.json"))
+        try FileCoordination.write(folder.appendingPathComponent("save.json")) { target in try JSONFiles.write(save, to: target) }
     }
 
     private func readSpaceInfo(at url: URL) -> SpaceInfo? {

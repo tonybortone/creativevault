@@ -57,7 +57,7 @@ struct NothingSavedYet: View {
                 .foregroundStyle(Theme.textTertiary)
             // The tip only works once Chrome can reach the app.
             Group {
-                if model.extensionConnected {
+                if model.extensionConnection.hasBeenSeen {
                     HStack(spacing: 8) {
                         Text("Tip: press")
                         Kbd(keys: model.pickerShortcut, large: false)

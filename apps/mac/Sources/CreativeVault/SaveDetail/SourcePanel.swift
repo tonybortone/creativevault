@@ -81,11 +81,11 @@ struct SourceStrip: View {
         .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Where it came from: \(item.pageTitle), \(item.domain)")
-        .task(id: item.pageScreenshotURL) {
+        .task(id: "\(item.pageScreenshotURL?.path ?? "")#\(CloudDownloads.shared.token(for: item.pageScreenshotURL))") {
             page = nil
             guard showsPage, let url = item.pageScreenshotURL else { return }
             page = ImageCache.shared.cached(url)
-            if page == nil { page = await ImageCache.shared.load(url) }
+            if page == nil { page = await ImageCache.shared.load(url).value }
         }
     }
 }
@@ -179,6 +179,7 @@ struct WebsitePanel: View {
     let item: SavedItem
     @ViewState private var image: NSImage?
     @ViewState private var loaded = false
+    @ViewState private var downloading = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -187,6 +188,8 @@ struct WebsitePanel: View {
             Group {
                 if let image {
                     BrowserWindow(item: item, image: image, room: room)
+                } else if downloading {
+                    PreviewDownloading(size: 28)
                 } else if loaded {
                     SiteCard(item: item)
                 }
@@ -195,10 +198,14 @@ struct WebsitePanel: View {
         }
         .background(Theme.surfaceCard)
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .task(id: item.screenshotURL) {
+        .task(id: "\(item.screenshotURL?.path ?? "")#\(CloudDownloads.shared.token(for: item.screenshotURL))") {
             if let url = item.screenshotURL {
                 image = ImageCache.shared.cached(url)
-                if image == nil { image = await ImageCache.shared.load(url) }
+                if image == nil {
+                    let result = await ImageCache.shared.load(url)
+                    image = result.value
+                    downloading = result.isDownloading
+                }
             }
             loaded = true
         }

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Environment overrides for development and tests: `CREATIVEVAULT_SUPPORT_DIR`,
@@ -37,26 +38,104 @@ public enum AppPaths {
     public static func licence(in dir: URL = supportDirectory) -> URL { dir.appendingPathComponent("licence.json") }
     public static func extensionStatus(in dir: URL = supportDirectory) -> URL { dir.appendingPathComponent("extension.json") }
 
-    /// The default library: iCloud Drive › CreativeVault.
-    public static var defaultLibrary: URL {
-        URL(fileURLWithPath: NSHomeDirectory())
-            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/CreativeVault", isDirectory: true)
+    /// The home folder: `CREATIVEVAULT_HOME` in debug builds (as `HostManifest` reads it), else the
+    /// user's own. Where libraries are looked for and named.
+    public static var homeDirectory: URL {
+        if let override = DevEnvironment.value("CREATIVEVAULT_HOME") {
+            return URL(fileURLWithPath: override, isDirectory: true)
+        }
+        return URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     }
 
-    /// Short name for a library path, for example `iCloud Drive › CreativeVault`.
+    /// The default library: iCloud Drive › CreativeVault.
+    public static var defaultLibrary: URL {
+        homeDirectory.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/CreativeVault", isDirectory: true)
+    }
+
+    /// Short name for a library path, from the path alone: `iCloud Drive › CreativeVault`,
+    /// `Dropbox › CreativeVault`, `Google Drive › CreativeVault` (never the account in the
+    /// provider's folder name), or the folders under the home folder.
     public static func displayName(for url: URL) -> String {
         let path = url.standardizedFileURL.path
-        let icloud = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs").path
+        let homeURL = homeDirectory.standardizedFileURL
+        let home = homeURL.path
+        let icloud = homeURL.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs").path
         if path.hasPrefix(icloud) {
             let rest = path.dropFirst(icloud.count).split(separator: "/").map(String.init)
             return (["iCloud Drive"] + rest).joined(separator: " › ")
         }
-        let home = NSHomeDirectory()
+        let cloud = homeURL.appendingPathComponent("Library/CloudStorage").path + "/"
+        if path.hasPrefix(cloud) {
+            let parts = path.dropFirst(cloud.count).split(separator: "/").map(String.init)
+            if let folder = parts.first {
+                let provider: String
+                switch LibraryLocation.cloudKind(folder: folder) {
+                case .dropbox: provider = "Dropbox"
+                case .otherCloud(let name): provider = name
+                default: provider = folder
+                }
+                return ([provider] + parts.dropFirst()).joined(separator: " › ")
+            }
+        }
         if path.hasPrefix(home) {
             let rest = path.dropFirst(home.count).split(separator: "/").map(String.init)
             return rest.isEmpty ? "Home" : rest.joined(separator: " › ")
         }
         return path.split(separator: "/").map(String.init).joined(separator: " › ")
+    }
+
+    /// The Dropbox folder, when there is one: `~/Library/CloudStorage/Dropbox`, else a folder the
+    /// older Dropbox app lists. For setup's "Use Dropbox instead" only.
+    public static var dropboxFolder: URL? {
+        let fm = FileManager.default
+        let cloud = homeDirectory.appendingPathComponent("Library/CloudStorage/Dropbox", isDirectory: true)
+        if fm.fileExists(atPath: cloud.path) { return cloud }
+        return LibraryLocation.dropboxRoots(home: homeDirectory)
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+            .first { fm.fileExists(atPath: $0.path) }
+    }
+
+    // MARK: Per Mac caches of a library
+
+    /// Where this Mac keeps a library's search records, never inside the library, so nothing
+    /// extra syncs: `<support>/Libraries/<first 16 hex of SHA 256 of the resolved path>/`.
+    public static func libraryCacheDirectory(for root: URL, in support: URL) -> URL {
+        let path = root.resolvingSymlinksInPath().standardizedFileURL.path
+        let hex = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
+        return support.appendingPathComponent("Libraries", isDirectory: true).appendingPathComponent(String(hex.prefix(16)), isDirectory: true)
+    }
+
+    /// Marks a library's cache folder as used today: makes it, writes `library.txt` with the
+    /// library's path (keeping a `migrated:` line), and sets its date to `now`. Called when the
+    /// library opens.
+    public static func markLibraryCacheUsed(for root: URL, in support: URL, now: Date) {
+        let folder = libraryCacheDirectory(for: root, in: support)
+        let file = folder.appendingPathComponent("library.txt")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        let migrated = old.split(separator: "\n").first { $0.hasPrefix("migrated: ") }
+        let text = (["path: \(root.standardizedFileURL.path)"] + (migrated.map { [String($0)] } ?? [])).joined(separator: "\n") + "\n"
+        if text != old { try? Data(text.utf8).write(to: file, options: .atomic) }
+        try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+    }
+
+    /// Removes the cache folders of libraries not opened for 90 days: those whose `library.txt`
+    /// is older. The open library's folder (`keeping`) is never removed, nor any folder whose name
+    /// is not 16 hex characters, nor one without a `library.txt`.
+    public static func removeOldLibraryCaches(in support: URL, keeping current: URL?, now: Date) {
+        let fm = FileManager.default
+        let libraries = support.appendingPathComponent("Libraries", isDirectory: true)
+        let kept = current.map { libraryCacheDirectory(for: $0, in: support).lastPathComponent }
+        let hex = Set("0123456789abcdef")
+        for folder in (try? fm.contentsOfDirectory(at: libraries, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])) ?? [] {
+            let name = folder.lastPathComponent
+            guard name.count == 16, name.allSatisfy(hex.contains), name != kept,
+                  let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  values.isDirectory == true, values.isSymbolicLink != true,
+                  let used = try? folder.appendingPathComponent("library.txt").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            else { continue }
+            if now.timeIntervalSince(used) > 90 * 24 * 3600 { try? fm.removeItem(at: folder) }
+        }
     }
 
     /// At most the last two folders, after a leading "…": `… › onb-light › library`.
@@ -67,14 +146,17 @@ public enum AppPaths {
         return (["…"] + parts.suffix(2)).joined(separator: " › ")
     }
 
+    /// True under `<home>/Library/Mobile Documents/`, from the path alone (no disk reads).
+    /// `LibraryLocation.of` also knows Desktop and Documents in iCloud.
     public static func isInICloudDrive(_ url: URL) -> Bool {
-        url.standardizedFileURL.path.contains("/Library/Mobile Documents/")
+        let base = homeDirectory.standardizedFileURL.appendingPathComponent("Library/Mobile Documents").path + "/"
+        return url.standardizedFileURL.path.hasPrefix(base)
     }
 
     /// The library that stays on this Mac: `~/CreativeVault`. The home folder itself is never
     /// synced by iCloud (unlike Desktop and Documents, which can be).
     public static var localLibrary: URL {
-        URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("CreativeVault", isDirectory: true)
+        homeDirectory.appendingPathComponent("CreativeVault", isDirectory: true)
     }
 
     /// True when iCloud Drive is turned on for this user, so its folder exists.

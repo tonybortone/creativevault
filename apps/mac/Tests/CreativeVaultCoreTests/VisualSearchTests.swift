@@ -12,6 +12,8 @@ final class VisualLibrary {
 
     let temp: TempLibrary
     let store: LibraryStore
+    /// This Mac's support folder for the test: the indexer's records go under it.
+    var support: URL { temp.support }
     private var added = 0
 
     init() throws {
@@ -54,7 +56,7 @@ final class VisualLibrary {
 
     /// Reads every save and returns the index with what was found.
     func index(_ indexer: DerivedIndexer? = nil) -> (SearchIndex, LibrarySnapshot, DerivedIndexer) {
-        let indexer = indexer ?? DerivedIndexer(store: store)
+        let indexer = indexer ?? DerivedIndexer(store: store, support: support)
         let snapshot = store.load()
         indexer.update(snapshot, store: store)
         let records = indexer.all
@@ -317,7 +319,7 @@ extension VisualSearchTests {
             let library = try TempLibrary()
             let store = library.store()
             let snapshot = store.load()
-            let indexer = DerivedIndexer(store: store)
+            let indexer = DerivedIndexer(store: store, support: library.support)
             indexer.update(snapshot, store: store)
             let records = indexer.all
             #expect(records.count == snapshot.items.count)
@@ -444,16 +446,16 @@ extension VisualSearchTests {
 extension VisualSearchTests {
     @Suite("Derived index")
     struct DerivedIndexTests {
-        @Test("records live in .creativevault/derived and only changed saves are read again")
+        @Test("records live in this Mac's cache folder and only changed saves are read again")
         func incremental() throws {
             let library = try VisualLibrary()
             let hero = try library.add("Hero", picture: "hero-indigo-a")
             try library.add("Poster", picture: "poster-dusk", kind: .image)
             try library.add("Pricing", picture: "pricing-dark", fonts: [.init(family: "Inter")])
             let store = library.store
-            let folder = store.cacheURL.appendingPathComponent("derived")
+            let folder = AppPaths.libraryCacheDirectory(for: store.root, in: library.support).appendingPathComponent("derived")
 
-            let first = DerivedIndexer(store: store)
+            let first = DerivedIndexer(store: store, support: library.support)
             var batches: [DerivedIndexer.Progress] = []
             let progress = first.update(store.load(), store: store, onBatch: { _, progress in batches.append(progress) })
             // Two steps per save: how it looks, then the text in its pictures.
@@ -464,7 +466,7 @@ extension VisualSearchTests {
             #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(hero.id).json").path))
 
             // A new launch loads the records from disk and reads nothing.
-            let second = DerivedIndexer(store: store)
+            let second = DerivedIndexer(store: store, support: library.support)
             #expect(second.update(store.load(), store: store).total == 0)
             #expect(second.computedCount == 0)
             #expect(second.all.count == 3)
@@ -480,7 +482,7 @@ extension VisualSearchTests {
 
             // The folder is only a cache: deleted, everything is read again.
             try FileManager.default.removeItem(at: folder)
-            let third = DerivedIndexer(store: store)
+            let third = DerivedIndexer(store: store, support: library.support)
             #expect(third.update(store.load(), store: store).total == 6)
         }
 
@@ -490,7 +492,7 @@ extension VisualSearchTests {
             try library.add("One", picture: "text-get-started")
             try library.add("Two", picture: "pricing-dark")
             let store = library.store
-            let indexer = DerivedIndexer(store: store)
+            let indexer = DerivedIndexer(store: store, support: library.support)
             var seen: [(id: String, textRead: Bool)] = []
             indexer.update(store.load(), store: store, batchSize: 1, onBatch: { records, _ in
                 seen += records.map { ($0.id, $0.textRead) }
@@ -501,11 +503,11 @@ extension VisualSearchTests {
             // Stopped after the looks, the next run only reads the text.
             let fresh = try VisualLibrary()
             try fresh.add("Three", picture: "text-get-started")
-            let other = DerivedIndexer(store: fresh.store)
+            let other = DerivedIndexer(store: fresh.store, support: fresh.support)
             var steps = 0
             other.update(fresh.store.load(), store: fresh.store, batchSize: 1, isCancelled: { steps >= 1 }, onBatch: { records, _ in steps += records.count })
             #expect(other.all.values.first?.textRead == false)
-            let rest = DerivedIndexer(store: fresh.store).update(fresh.store.load(), store: fresh.store)
+            let rest = DerivedIndexer(store: fresh.store, support: fresh.support).update(fresh.store.load(), store: fresh.store)
             #expect(rest.total == 1)
         }
 
@@ -515,7 +517,7 @@ extension VisualSearchTests {
             let keep = try library.add("Keep", picture: "hero-indigo-a")
             let gone = try library.add("Gone", picture: "poster-dusk")
             let store = library.store
-            let indexer = DerivedIndexer(store: store)
+            let indexer = DerivedIndexer(store: store, support: library.support)
             indexer.update(store.load(), store: store)
             try store.trash(gone)
             indexer.update(store.load(), store: store)
@@ -530,7 +532,7 @@ extension VisualSearchTests {
             try library.add("One", picture: "hero-indigo-a")
             try library.add("Two", picture: "poster-dusk")
             let store = library.store
-            let indexer = DerivedIndexer(store: store)
+            let indexer = DerivedIndexer(store: store, support: library.support)
             let snapshot = store.load()
             let stopped = await Task.detached(priority: .utility) {
                 withUnsafeCurrentTask { $0?.cancel() }
@@ -549,7 +551,7 @@ extension VisualSearchTests {
             let before = SearchIndex(snapshot: snapshot)
             #expect(before.search("warm").isEmpty)
             #expect(before.lookedAtCount == 0)
-            let indexer = DerivedIndexer(store: library.store)
+            let indexer = DerivedIndexer(store: library.store, support: library.support)
             indexer.update(snapshot, store: library.store)
             let after = before.updating(Array(indexer.all.values))
             #expect(after.search("warm").map(\.item.id) == [poster.id])

@@ -1,8 +1,10 @@
 import Foundation
 
-/// Keeps `.creativevault/derived/` up to date: one small JSON file per save with what the Mac
-/// worked out by looking at it (`DerivedRecord`). Incremental: a save is read again only when
-/// its files, declared colours or fonts change, and saves iCloud has not downloaded yet wait.
+/// Keeps this Mac's search records of a library up to date, in Application Support, never in the
+/// library (`AppPaths.libraryCacheDirectory`): one small JSON file per save with what the Mac
+/// worked out by looking at it (`DerivedRecord`). Incremental: a save is read again only when its
+/// files, declared colours or fonts change. Saves whose files are not downloaded yet wait, and
+/// are never requested, so indexing never downloads the whole library.
 /// The caller runs `update` on a low priority background queue; it stops between saves when
 /// cancelled, and everything done so far is kept.
 public final class DerivedIndexer: @unchecked Sendable {
@@ -22,17 +24,24 @@ public final class DerivedIndexer: @unchecked Sendable {
     }
 
     public let folder: URL
+    /// Files that are not on this Mac are skipped, never requested.
+    let probe: any CloudFileProbe
     private let lock = NSLock()
     private var records: [String: DerivedRecord] = [:]
     private var loaded = false
     private var computed = 0
 
-    public init(folder: URL) {
+    public init(folder: URL, probe: any CloudFileProbe = SystemCloudFileProbe.shared) {
         self.folder = folder
+        self.probe = probe
     }
 
-    public convenience init(store: LibraryStore) {
-        self.init(folder: store.cacheURL.appendingPathComponent("derived", isDirectory: true))
+    /// The records of `store`'s library on this Mac: `<support>/Libraries/<hash>/derived`.
+    public convenience init(store: LibraryStore, support: URL) {
+        self.init(
+            folder: AppPaths.libraryCacheDirectory(for: store.root, in: support).appendingPathComponent("derived", isDirectory: true),
+            probe: store.probe
+        )
     }
 
     /// Every record in memory, by save id.
@@ -107,14 +116,70 @@ public final class DerivedIndexer: @unchecked Sendable {
         }
     }
 
+    // MARK: Records of earlier builds
+
+    /// Moves the records earlier builds kept inside the library (`.creativevault/derived`) to this
+    /// Mac's cache folder. Only when it is a real folder of the library, never a link. Each record
+    /// on this Mac that is missing here is copied; one not downloaded is skipped, never fetched.
+    /// The first time, `library.txt` gets `migrated: <date>`. `.creativevault/` is removed only when
+    /// nothing in it changed for 30 days: a second Mac on an older version may still write there.
+    public func migrateLegacy(from store: LibraryStore, now: Date = Date()) {
+        let fm = FileManager.default
+        let legacy = store.legacyCacheURL
+        let derived = legacy.appendingPathComponent("derived", isDirectory: true)
+        guard store.isRealFolder(legacy, inside: store.root) else { return }
+        if store.isRealFolder(derived, inside: legacy) {
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            for file in (try? fm.contentsOfDirectory(at: derived, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles])) ?? []
+            where file.pathExtension == "json" {
+                let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                guard values?.isRegularFile == true, values?.isSymbolicLink != true else { continue }
+                let destination = folder.appendingPathComponent(file.lastPathComponent)
+                guard !fm.fileExists(atPath: destination.path), store.probe.state(of: file) == .local else { continue }
+                try? fm.copyItem(at: file, to: destination)
+            }
+            noteMigrated(now: now)
+        }
+        if Self.newestChange(in: legacy).map({ now.timeIntervalSince($0) > 30 * 24 * 3600 }) ?? false {
+            try? fm.removeItem(at: legacy)
+        }
+    }
+
+    /// Adds `migrated: <date>` to `library.txt` next to `derived/`, once.
+    private func noteMigrated(now: Date) {
+        let file = folder.deletingLastPathComponent().appendingPathComponent("library.txt")
+        let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        guard !old.split(separator: "\n").contains(where: { $0.hasPrefix("migrated: ") }) else { return }
+        let date = ISO8601DateFormatter().string(from: now)
+        let text = old + (old.isEmpty || old.hasSuffix("\n") ? "" : "\n") + "migrated: \(date)\n"
+        try? Data(text.utf8).write(to: file, options: .atomic)
+    }
+
+    /// The newest modification date of a folder and everything in it, walked without following
+    /// links. Nil when it cannot be read.
+    static func newestChange(in folder: URL) -> Date? {
+        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        guard var newest = try? folder.resourceValues(forKeys: Set(keys)).contentModificationDate else { return nil }
+        let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys, options: [])
+        while let url = enumerator?.nextObject() as? URL {
+            if let date = try? url.resourceValues(forKeys: Set(keys)).contentModificationDate, date > newest { newest = date }
+        }
+        return newest
+    }
+
     // MARK: Work
 
     /// The inputs of a save's record: each file's name, size and date, plus the colours and
-    /// fonts `save.json` declares. Nil while a file is still downloading from iCloud.
+    /// fonts `save.json` declares. Nil while a file is still downloading.
     public static func stamp(for item: SavedItem) -> String? {
+        stamp(for: item, probe: SystemCloudFileProbe.shared)
+    }
+
+    static func stamp(for item: SavedItem, probe: any CloudFileProbe) -> String? {
         var parts = ["v\(DerivedRecord.currentVersion)"]
         for url in inputFiles(of: item) {
-            if CodeTextCache.isNotDownloaded(url) { return nil }
+            let state = probe.state(of: url)
+            if state == .notDownloaded || state == .downloading { return nil }
             let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
             let date = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
             parts.append("\(url.lastPathComponent):\(values?.fileSize ?? -1):\(Int(date))")
@@ -137,13 +202,13 @@ public final class DerivedIndexer: @unchecked Sendable {
 
     /// True when the save has no record, or one made from other inputs.
     public func needsWork(_ item: SavedItem) -> Bool {
-        guard let stamp = Self.stamp(for: item) else { return false }
+        guard let stamp = Self.stamp(for: item, probe: probe) else { return false }
         return record(id: item.id)?.stamp != stamp
     }
 
     /// True when the save has been looked at but its text not read yet.
     func needsText(_ item: SavedItem) -> Bool {
-        guard let stamp = Self.stamp(for: item), let record = record(id: item.id) else { return false }
+        guard let stamp = Self.stamp(for: item, probe: probe), let record = record(id: item.id) else { return false }
         return record.stamp == stamp && !record.textRead
     }
 
@@ -184,7 +249,7 @@ public final class DerivedIndexer: @unchecked Sendable {
         }
         for item in looks {
             if isCancelled() { break }
-            guard let stamp = Self.stamp(for: item) else { continue }
+            guard let stamp = Self.stamp(for: item, probe: probe) else { continue }
             let record = autoreleasepool { Self.makeRecord(for: item, store: store, stamp: stamp, readingText: false) }
             lock.lock()
             computed += 1

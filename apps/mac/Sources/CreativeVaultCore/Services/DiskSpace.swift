@@ -83,3 +83,22 @@ public struct DiskSpace: Equatable, Sendable {
         return false
     }
 }
+
+/// How big a library is, and how much of it is on this Mac. In a synced library many saves may
+/// still be in the cloud, so the full size and the room taken here differ.
+public struct LibraryUsage: Equatable, Sendable {
+    /// Every file's full size, wherever its contents are.
+    public var totalBytes: Int64
+    /// What takes room on this Mac (allocated size; a file not downloaded takes none).
+    public var localBytes: Int64
+    public var saves: Int
+    /// Saves whose preview or screenshot is on this Mac (a save with neither counts as here).
+    public var savesOnThisMac: Int
+
+    public init(totalBytes: Int64 = 0, localBytes: Int64 = 0, saves: Int = 0, savesOnThisMac: Int = 0) {
+        self.totalBytes = totalBytes
+        self.localBytes = localBytes
+        self.saves = saves
+        self.savesOnThisMac = savesOnThisMac
+    }
+}

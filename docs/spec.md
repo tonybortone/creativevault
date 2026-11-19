@@ -33,7 +33,6 @@ CreativeVault/
         save.json           a board save
         preview.jpg         the cover, drawn by the app from the first four pictures
         board/              the pictures: 1.jpg, 2.png … up to 60
-  .creativevault/           app cache and search index, safe to delete
 ```
 
 Rules
@@ -42,6 +41,7 @@ Rules
 - `save.json` is the only required file. Everything else is optional and listed in it.
 - The text of a prompt or a code save is a plain file next to `save.json`, UTF 8 with LF line ends, so it opens in any editor and an agent can read it. `files.text` names it, and readers open that path.
 - Deleting a save moves its folder to the macOS Trash.
+- Each Mac keeps its search index and caches in `~/Library/Application Support/CreativeVault/Libraries/`, never in the library, so nothing extra syncs.
 
 ## 2. What a save is
 
@@ -80,7 +80,7 @@ Pages Chrome does not allow (chrome:// pages, the Web Store, some protected vide
 ## 4. Mac app
 
 - Watches the library folder, so changes from Finder or another Mac appear live.
-- Builds a search index in `.creativevault/` (title, domain, kind, space, note, words in code, colours, fonts and the words in pictures). Each result says why it matched.
+- Builds a search index on this Mac, in Application Support (title, domain, kind, space, note, words in code, colours, fonts and the words in pictures). Each result says why it matched.
 - Makes boards from selected saves or dropped images. ⌘V with copied text makes a prompt or a code save; dragging a `.md`, `.txt`, skill or code file in imports it as one.
 - Copy for AI builds Markdown (format below) and puts it on the clipboard with the screenshot.
 - Exports: colours as CSS variables, Tailwind theme, JSON tokens, Adobe swatches (.ase); fonts as CSS.

@@ -88,7 +88,7 @@ flowchart LR
 4. The Mac app watches the folder, so saves from the extension, from Finder or from another Mac appear live.
 5. AI gets a save in two ways: Copy for AI puts Markdown on the clipboard, and the MCP server lets AI apps search and read the folder.
 
-The library folder is the truth. Any cache or index lives in `.creativevault/` inside it and is safe to delete.
+The library folder is the truth. Caches and the search index live on each Mac in `~/Library/Application Support/CreativeVault/Libraries/`, never in the library, and are safe to delete.
 
 ## Contracts
 

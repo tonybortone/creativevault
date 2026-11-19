@@ -28,6 +28,7 @@ extension LibraryStore {
     /// The whole text of a prompt or a code save, up to its kind's limit (1 MB or 2 MB), not
     /// `readText`'s 512 KB. Every path that needs the text reads it here; only the card
     /// excerpt reads less.
+    /// A text not downloaded yet is requested and nil comes back at once (`readText`).
     public func readSaveText(_ item: SavedItem) -> String? {
         guard let url = item.textURL else { return nil }
         // A save changed between kinds keeps its text whole: read up to the larger limit.
@@ -130,7 +131,7 @@ extension LibraryStore {
         try place(text: normal, at: destination)
         let updated = try rewrite(item, save)
         if let current, current.standardizedFileURL.path != destination.standardizedFileURL.path {
-            try? fm.removeItem(at: current)
+            try? FileCoordination.delete(current) { target in try fm.removeItem(at: target) }
         }
         removeStrayTexts(of: updated)
         return updated
@@ -246,7 +247,7 @@ extension LibraryStore {
         do {
             return (try rewrite(item, save), RemovedFile(path: path, index: index, trashed: trashed))
         } catch {
-            if let trashed, let url = Self.destination(path, in: item.folderURL) { try? fm.moveItem(at: trashed, to: url) }
+            if let trashed, let url = Self.destination(path, in: item.folderURL) { try? moveBack(trashed, to: url) }
             throw error
         }
     }
@@ -325,7 +326,7 @@ extension LibraryStore {
             if index < 4 { try drawCover(&save, in: item.folderURL) }
             return (try rewrite(item, save), RemovedBoardImage(entry: entry, index: index, trashed: trashed))
         } catch {
-            if let trashed, let url = Self.destination(path, in: item.folderURL) { try? fm.moveItem(at: trashed, to: url) }
+            if let trashed, let url = Self.destination(path, in: item.folderURL) { try? moveBack(trashed, to: url) }
             throw error
         }
     }
@@ -492,10 +493,12 @@ extension LibraryStore {
         let destination = item.folderURL.appendingPathComponent(path)
         if current.standardizedFileURL.path != destination.standardizedFileURL.path {
             try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if fm.fileExists(atPath: destination.path) {
-                _ = try fm.replaceItemAt(destination, withItemAt: current)
-            } else {
-                try fm.moveItem(at: current, to: destination)
+            try FileCoordination.move(from: current, to: destination) { from, to in
+                if fm.fileExists(atPath: to.path) {
+                    _ = try fm.replaceItemAt(to, withItemAt: from)
+                } else {
+                    try fm.moveItem(at: from, to: to)
+                }
             }
         }
         var files = save.files ?? Save.Files()
@@ -533,13 +536,17 @@ extension LibraryStore {
                 .filter { $0 != current }
         }
         for stray in strays {
-            if let url = item.fileURL(stray), fm.fileExists(atPath: url.path) { try? fm.removeItem(at: url) }
+            if let url = item.fileURL(stray), fm.fileExists(atPath: url.path) {
+                try? FileCoordination.delete(url) { target in try fm.removeItem(at: target) }
+            }
         }
     }
 
     private func removeEmptyCodeFolder(of item: SavedItem) {
         let code = item.folderURL.appendingPathComponent(TextFiles.codeFolder, isDirectory: true)
-        if let contents = try? fm.contentsOfDirectory(atPath: code.path), contents.isEmpty { try? fm.removeItem(at: code) }
+        if let contents = try? fm.contentsOfDirectory(atPath: code.path), contents.isEmpty {
+            try? FileCoordination.delete(code) { target in try fm.removeItem(at: target) }
+        }
     }
 
     /// Writes text as UTF 8 with no byte order mark, making its folder when needed.
@@ -569,10 +576,12 @@ extension LibraryStore {
             let staged = staging.folder.appendingPathComponent(destination.lastPathComponent)
             try make(staged)
             try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if fm.fileExists(atPath: destination.path) {
-                _ = try fm.replaceItemAt(destination, withItemAt: staged)
-            } else {
-                try fm.moveItem(at: staged, to: destination)
+            try FileCoordination.write(destination) { target in
+                if fm.fileExists(atPath: target.path) {
+                    _ = try fm.replaceItemAt(target, withItemAt: staged)
+                } else {
+                    try fm.moveItem(at: staged, to: target)
+                }
             }
         } catch let error where DiskSpace.isOutOfSpace(error) {
             throw LibraryError.diskFull(needed: 0, free: DiskSpace.of(root)?.free ?? 0)
@@ -584,7 +593,7 @@ extension LibraryStore {
         guard let url, fm.fileExists(atPath: url.path) else { return nil }
         // Without a place in the Trash there is nothing for Undo; the original path then
         // fails to restore with notFound, as a file emptied from the Trash would.
-        return try trasher(url) ?? url
+        return try trashCoordinated(url) ?? url
     }
 
     /// Where a file comes back inside the save folder: its path or, when another file sits
@@ -613,7 +622,7 @@ extension LibraryStore {
         guard let trashed else { return }
         guard fm.fileExists(atPath: trashed.path) else { throw LibraryError.notFound(url.lastPathComponent) }
         try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try fm.moveItem(at: trashed, to: url)
+        try FileCoordination.move(from: trashed, to: url) { from, to in try fm.moveItem(at: from, to: to) }
     }
 
     /// The numbers already used by files in a results or board folder (`3.png`, `3-2.jpg`).
@@ -632,7 +641,7 @@ extension LibraryStore {
             try place(at: cover) { staged in try data.write(to: staged) }
             files.preview = TextFiles.cover
         } else {
-            if files.preview == TextFiles.cover { try? fm.removeItem(at: cover) }
+            if files.preview == TextFiles.cover { try? FileCoordination.delete(cover) { target in try fm.removeItem(at: target) } }
             files.preview = nil
         }
         save.files = files.isEmpty ? nil : files

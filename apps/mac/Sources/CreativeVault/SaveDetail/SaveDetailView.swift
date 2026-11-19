@@ -88,6 +88,8 @@ struct SaveDetailView: View {
         .onAppear {
             withAnimation(reduceMotion ? Motion.fade : Motion.spring.delay(0.06)) { appeared = true }
         }
+        // An open save downloads whole: its pictures, code, text, fonts and video.
+        .task(id: item.id) { CloudDownloads.shared.requestAll(item.downloadableFiles) }
     }
 
     private var editing: Bool { model.editingPromptID == item.id }
@@ -418,7 +420,8 @@ private struct FontRow: View {
     var body: some View {
         HStack(spacing: 16) {
             Text("Aa")
-                .font(SavedFonts.font(files: files, family: font.family, size: 26))
+                .font(SavedFonts.font(files: files, family: font.family, size: 26, isLocal: CloudDownloads.shared.isLocalOrRequest))
+                .id(CloudDownloads.shared.token(for: files.first))
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: 56, height: 56)
                 .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.control))

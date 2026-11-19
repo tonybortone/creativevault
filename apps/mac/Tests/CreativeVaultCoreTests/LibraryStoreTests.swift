@@ -49,7 +49,7 @@ struct LibraryStoreTests {
         #expect(!KindFilter.colours.matches(.font))
     }
 
-    @Test("prepare creates library.json, spaces and the cache folder")
+    @Test("prepare creates library.json and spaces, and never a cache folder in the library")
     func prepareCreatesStructure() throws {
         let library = try TempLibrary(copyFixture: false)
         let store = library.store()
@@ -57,7 +57,7 @@ struct LibraryStoreTests {
         let fm = FileManager.default
         #expect(fm.fileExists(atPath: library.root.appendingPathComponent("library.json").path))
         #expect(fm.fileExists(atPath: library.root.appendingPathComponent("spaces").path))
-        #expect(fm.fileExists(atPath: library.root.appendingPathComponent(".creativevault").path))
+        #expect(!fm.fileExists(atPath: library.root.appendingPathComponent(".creativevault").path))
         #expect(store.loadManifest().version == 1)
         #expect(store.loadManifest().settings == LibrarySettings())
     }
@@ -203,7 +203,9 @@ struct LibraryStoreTests {
         #expect(html.utf8.count == 20)
         #expect(hero.fileURL("../../../library.json") == nil)
         #expect(hero.fileURL("/etc/hosts") == nil)
-        #expect(store.diskUsage() > 0)
+        let usage = store.usage()
+        #expect(usage.localBytes > 0 && usage.totalBytes > 0)
+        #expect(usage.saves == store.load().items.count && usage.savesOnThisMac == usage.saves)
     }
 }
 
@@ -464,6 +466,12 @@ struct LibraryHygieneTests {
         let tmp = store.stagingFallbackURL
         #expect(((try? fm.contentsOfDirectory(atPath: tmp.path)) ?? []).isEmpty)
 
+        // A synced library stages the same way, and never makes a cache folder in the library.
+        let synced = library.store(location: LibraryLocation(kind: .iCloudDrive))
+        try synced.write(Sample.save(title: "Staged for iCloud"), files: SaveFilesPayload(html: "<p></p>"))
+        try synced.duplicate(try #require(synced.load().items.first))
+        #expect(!fm.fileExists(atPath: synced.legacyCacheURL.path))
+
         let old = tmp.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let fresh = tmp.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let notOurs = tmp.appendingPathComponent("notes", isDirectory: true)
@@ -541,6 +549,7 @@ struct LibrarySymlinkTests {
         let outside = try outsideFolder(library)
         let store = library.store()
         try store.prepare()
+        try fm.createDirectory(at: store.legacyCacheURL, withIntermediateDirectories: true)
         try? fm.removeItem(at: store.stagingFallbackURL)
         try fm.createSymbolicLink(at: store.stagingFallbackURL, withDestinationURL: outside)
         try store.prepare()
@@ -549,8 +558,8 @@ struct LibrarySymlinkTests {
         #expect(try fm.contentsOfDirectory(atPath: outside.path).count == 2)
 
         // The same when the whole .creativevault folder is a link.
-        try fm.removeItem(at: store.cacheURL)
-        try fm.createSymbolicLink(at: store.cacheURL, withDestinationURL: outside)
+        try fm.removeItem(at: store.legacyCacheURL)
+        try fm.createSymbolicLink(at: store.legacyCacheURL, withDestinationURL: outside)
         try fm.createDirectory(at: outside.appendingPathComponent("tmp"), withIntermediateDirectories: true)
         try store.prepare()
         #expect(try fm.contentsOfDirectory(atPath: outside.path).count == 3)
