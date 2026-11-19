@@ -167,6 +167,7 @@ kbd {
   color: var(--cv-text-tertiary);
 }
 
+.footer { display: flex; align-items: center; gap: 8px; }
 .footer .left {
   flex: 1;
   color: var(--cv-text-tertiary);

@@ -89,14 +89,14 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 /* Capture bar -------------------------------------------------------- */
 .cv-bar {
   position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%);
-  display: flex; gap: 4px; padding: 4px;
+  display: flex; gap: 4px; padding: 4px; width: max-content;
   border-radius: 20px;
   background: var(--cv-toast-bg);
   box-shadow: 0 12px 32px color-mix(in srgb, var(--cv-surface-toast) 30%, transparent);
   animation: cv-rise-bar var(--cv-move) var(--cv-ease);
 }
 .cv-bar button {
-  min-height: 32px; padding: 8px 16px; border-radius: 16px;
+  min-height: 32px; padding: 8px 16px; border-radius: 16px; white-space: nowrap;
   font: var(--cv-text-caption); line-height: 16px;
   color: var(--cv-on-toast-muted);
   transition: background-color var(--cv-fast) var(--cv-ease), color var(--cv-fast) var(--cv-ease);
