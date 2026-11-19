@@ -444,10 +444,46 @@ export function recordingTypes(supported: (type: string) => boolean, size?: Size
 
 /**
  * How long the recorder waits for the tab's first frame. A browser sends one
- * within a few tens of milliseconds of lending the tab, even of a still page;
- * one that sends none in this time sends no picture of the tab at all.
+ * within a few tens of milliseconds of lending the tab, even of a still page,
+ * and a busy Mac may take a second or more; one that sends none in this time
+ * sends no picture of the tab at all.
  */
-export const FIRST_FRAME_MS = 1200;
+export const FIRST_FRAME_MS = 2000;
+
+/** Said when every frame the tab sent at the start was black, while the tab itself shows something. */
+export const BLACK_PICTURE = 'The browser sent a black picture of the tab';
+
+/** A pixel no brighter than this, in every channel, is black: the tab's frames at the start. */
+export const DARK_LEVEL = 8;
+
+/** The tab's own picture (taken another way) shows something only when a pixel is brighter than this: a near black page is a black page. */
+export const LIT_LEVEL = 24;
+
+/** How long after a black first frame the recorder waits for one that is not black, before it asks whether the tab itself is black. */
+export const DARK_WAIT_MS = 500;
+
+/** True when every pixel of `data` (RGBA, as getImageData gives it) is no brighter than `level` in each of red, green and blue. */
+export function allDark(data: Uint8ClampedArray, level: number): boolean {
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i]! > level || data[i + 1]! > level || data[i + 2]! > level) return false;
+  }
+  return true;
+}
+
+/** An encoder that fails within this long of starting failed to start: the next format is tried. */
+export const FORMAT_TRY_MS = 1000;
+
+/**
+ * The format to try next when the encoder of format `i` (of `count`) fails
+ * `sinceStart` ms after it started, or null when the recording fails
+ * instead. Only an encoder that failed as it started, before any video came,
+ * goes again: later, starting again would throw away the video so far
+ * without a word.
+ */
+export function nextFormat(i: number, count: number, sinceStart: number, hasData: boolean): number | null {
+  if (hasData || sinceStart > FORMAT_TRY_MS || i + 1 >= count) return null;
+  return i + 1;
+}
 
 /** What `first` gives within `ms`, or null. */
 export function firstWithin<T>(first: Promise<T>, ms: number): Promise<T | null> {
@@ -465,7 +501,7 @@ export const fileType = (type: string) => type.split(';')[0]!;
  * replaced: CreativeVault ended it, because another tab started recording.
  * refused: the browser would not lend the tab, as after the extension was
  * updated. busy: another capture holds the tab. blank: the browser lent the
- * tab but sent no picture of it. declined: the person did not share the tab
+ * tab but sent no picture of it, or only a black one. declined: the person did not share the tab
  * when the browser asked. updated: this copy of the content script lost its
  * extension.
  */
@@ -490,7 +526,7 @@ export function endReason(error: string): RecordingEnd {
   if (/context invalidated/i.test(error)) return 'updated';
   if (/cannot record video/i.test(error)) return 'unsupported';
   if (/active stream/i.test(error)) return 'busy';
-  if (/no picture/i.test(error)) return 'blank';
+  if (/no picture|black picture/i.test(error)) return 'blank';
   if (/not shared/i.test(error)) return 'declined';
   if (/not been invoked|activeTab|cannot be captured|cannot capture|permission|not allowed/i.test(error)) return 'refused';
   if (/empty/i.test(error)) return 'empty';

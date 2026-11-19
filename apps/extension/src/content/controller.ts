@@ -190,6 +190,9 @@ export function targetFor(el: Element | null, mode: PickMode, opts: { codeBlocks
   }
 }
 
+/** What Motion records: a part of the page, or an area drawn; `recorded` is what of it is in the window, once Record cut it. */
+type MotionTarget = { el: Element | null; area: Rect; recorded?: Rect };
+
 export class Controller {
   private overlay = new Overlay();
   private state: State = 'idle';
@@ -209,17 +212,26 @@ export class Controller {
    * coordinates), and once Record starts, the rectangle recorded: the part of
    * it the window showed, since tab capture sees only the window.
    */
-  private motionTarget: { el: Element | null; area: Rect; recorded?: Rect } | null = null;
+  private motionTarget: MotionTarget | null = null;
   private motionBar: MotionBar | null = null;
   /** A press in Motion, until it turns into a drag or a click. */
   private motionPress: Point | null = null;
   private motionDragged = false;
   /** A recording, and where it runs: the background's recorder, or this page on a tab the person shared. */
   private recording: { started: number; timer: ReturnType<typeof setInterval>; stopping: boolean; link: RecorderLink } | null = null;
-  /** This browser sent no picture of the tab through the extension: Record asks the person to share the tab instead. */
-  private shareTab = false;
+  /**
+   * Starts in a row of which the browser sent no picture of the tab through
+   * the extension. After one, the next Record asks the extension first again
+   * (that first frame may only have been late); after two, Record asks the
+   * person to share the tab at once.
+   */
+  private blankStarts = 0;
   /** Record was pressed: the frame turns red before the recorder starts, so no frame of the video shows it as it was. */
   private recordLook = false;
+  /** What the red frame's label says until the recorder records: it is starting, or the browser asks to share the tab. */
+  private recordWaiting = 'Starting to record';
+  /** A start still on its way, until it answered and, when cancelled meanwhile, was let go: the next Record waits for it. */
+  private recordStarting: Promise<void> | null = null;
   /** While Motion records and the page scrolls: the timer that shows the frame again once it is still. */
   private recordScroll: ReturnType<typeof setTimeout> | null = null;
   /** Where the window was scrolled at the last scroll event of a recording: an element scrolling inside the page leaves it. */
@@ -993,7 +1005,8 @@ export class Controller {
     // page scrolls under a recording the bar stays put, and moves once the
     // page is still (scrollEnded), rather than jumping with every turn.
     const moved = this.recordScroll ? false : (this.motionBar?.placeAway(client) ?? false);
-    this.areaFrame.show(client, recording ? recordingLabel(elapsed) : `Motion · ${Math.round(r.width)} × ${Math.round(r.height)}`, { save: false, recording });
+    const label = this.recording ? recordingLabel(elapsed) : this.recordLook ? this.recordWaiting : `Motion · ${Math.round(r.width)} × ${Math.round(r.height)}`;
+    this.areaFrame.show(client, label, { save: false, recording });
     return moved;
   }
 
@@ -1029,6 +1042,23 @@ export class Controller {
   private async record() {
     const t = this.motionTarget;
     if (!t || this.recording || this.recordLook || this.state !== 'motion') return;
+    // A start cancelled a moment ago may still be on its way: its cancel goes to the background before this start does.
+    const before = this.recordStarting;
+    if (before) {
+      await before;
+      if (this.motionTarget !== t || this.recording || this.recordLook || this.state !== 'motion') return;
+    }
+    let started!: () => void;
+    const starting = (this.recordStarting = new Promise<void>((r) => (started = r)));
+    try {
+      await this.startRecording(t);
+    } finally {
+      if (this.recordStarting === starting) this.recordStarting = null;
+      started();
+    }
+  }
+
+  private async startRecording(t: MotionTarget) {
     // All of it in view first: only what is in the window can be recorded.
     let client = toClient(t.area, this.scroll);
     if (client.y < 0 || client.y + client.height > window.innerHeight || client.x < 0 || client.x + client.width > window.innerWidth) {
@@ -1046,6 +1076,8 @@ export class Controller {
       t.recorded = { ...inView, x: inView.x + scroll.x, y: inView.y + scroll.y };
       // The frame turns red (its handles go) and is on screen before the
       // recorder starts, so the video's very first frame is already right.
+      // Its label says it is starting, until the recorder records.
+      this.recordWaiting = 'Starting to record';
       this.recordLook = true;
       this.renderMotion();
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -1056,15 +1088,16 @@ export class Controller {
     const shownCrop = inView ? inVisualViewport(inView, visualZoom()) : null;
     let reply: SharedStart | { ok: false; error: string; reason?: RecordingEnd };
     if (!shownCrop) reply = { ok: false, error: 'The area is not in the window' };
-    else if (this.shareTab) reply = await this.recordShared(shownCrop, dpr);
+    else if (this.blankStarts >= 2) reply = await this.recordShared(shownCrop, dpr);
     else {
       const started = await send<{ ok: true } | { ok: false; error: string; reason?: RecordingEnd }>({ type: 'rec:start', crop: shownCrop, view, dpr }).catch((e: unknown) => ({ ok: false as const, error: String(e) }));
       reply = started.ok ? { ok: true, link: backgroundRecorder } : started;
+      const blank = !started.ok && (('reason' in started && started.reason) || endReason(started.error)) === 'blank';
+      this.blankStarts = blank ? this.blankStarts + 1 : started.ok ? 0 : this.blankStarts;
       // The browser lent the tab but sent no picture of it: this page asks
       // the person to share the tab with it instead, and records it here.
-      if (!started.ok && (('reason' in started && started.reason) || endReason(started.error)) === 'blank' && this.state === 'motion' && this.motionTarget === t) {
+      if (!started.ok && blank && this.state === 'motion' && this.motionTarget === t) {
         console.warn('CreativeVault:', started.error);
-        this.shareTab = true;
         reply = await this.recordShared(shownCrop, dpr);
       }
     }
@@ -1317,6 +1350,10 @@ export class Controller {
 
   /** Records here, on this tab shared by the person, when the browser sent no picture of it to the extension. */
   private recordShared(crop: Rect, dpr: number): Promise<SharedStart> {
+    // The browser's prompt names the website, not CreativeVault: the label says who asks, and why.
+    this.recordWaiting = 'Share this tab so CreativeVault can record it';
+    this.renderMotion();
+    this.overlay.announce('This browser sends no picture to extensions. Share this tab so CreativeVault can record it.');
     return recordSharedTab(crop, dpr, (error) => {
       const r = this.recording;
       if (!r?.link.here || r.stopping) return;

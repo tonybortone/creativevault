@@ -18,9 +18,18 @@
 //
 // When the background ends or loses a recording, it tells the page, so the
 // bar ends at once with the reason, instead of counting on.
+//
+// Starts, stops and ends run one at a time, in the order they came: a start
+// that fails and closes the recorder never closes one a newer start opened.
+//
+// A recorder whose frames were all black at the start may be recording a
+// black page, or a browser may send a black picture of the tab (its tab
+// surfaces cannot be read back). The background then takes the tab's picture
+// another way (captureVisibleTab): when that shows something, or cannot be
+// taken, the browser sent no real picture, and the page offers sharing.
 
 import type { Rect } from '../shared/messages';
-import { RECORD_SECONDS, endReason, recordingBitrate, recordingSize, type RecordingEnd } from '../shared/recording';
+import { BLACK_PICTURE, LIT_LEVEL, RECORD_SECONDS, allDark, endReason, recordingBitrate, recordingSize, type RecordingEnd } from '../shared/recording';
 import type { RecorderMessage, RecordingReply } from '../offscreen/recorder';
 
 const OFFSCREEN = 'offscreen/index.html';
@@ -49,6 +58,8 @@ export interface RecordingDeps {
   tell(tabId: number, documentId: string | undefined, reason: RecordingEnd): Promise<void>;
   /** The page that recorded went away: the tab's next page says why, when Chrome lets the extension in. */
   tellNextPage(tabId: number): void;
+  /** Does the tab's own picture, taken another way, show something? null when it cannot be taken. */
+  pageShows(tabId: number): Promise<boolean | null>;
   load(): Promise<Live | null>;
   save(live: Live | null): Promise<void>;
   now(): number;
@@ -77,6 +88,22 @@ export function chromeRecordingDeps(tellNextPage: (tabId: number) => void): Reco
       await chrome.tabs.sendMessage(tabId, { type: 'rec:ended', reason }, where(documentId));
     },
     tellNextPage,
+    pageShows: async (tabId) => {
+      try {
+        const tab = await chrome.tabs.get(tabId);
+        if (!tab.active) return null;
+        const url = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 60 });
+        const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+        const small = new OffscreenCanvas(32, 18);
+        const ctx = small.getContext('2d', { willReadFrequently: true })!;
+        ctx.drawImage(bitmap, 0, 0, small.width, small.height);
+        bitmap.close();
+        return !allDark(ctx.getImageData(0, 0, small.width, small.height).data, LIT_LEVEL);
+      } catch (e) {
+        console.warn('CreativeVault: the tab could not be looked at', e);
+        return null;
+      }
+    },
     load: async () => {
       const { [STORE_KEY]: stored } = await chrome.storage.session.get(STORE_KEY);
       return isLive(stored) ? stored : null;
@@ -88,6 +115,8 @@ export function chromeRecordingDeps(tellNextPage: (tabId: number) => void): Reco
 
 export class Recordings {
   private live: Live | null = null;
+  /** The last start, stop or end, which the next waits for. */
+  private turn: Promise<unknown> = Promise.resolve();
   /** The recording kept in storage, picked up once as the worker starts. Every call waits for it. */
   private readonly ready: Promise<void>;
 
@@ -107,7 +136,18 @@ export class Recordings {
     await this.deps.tell(stored.tabId, stored.documentId, 'stopped').catch(() => undefined);
   }
 
-  async start(tabId: number, documentId: string | undefined, crop: Rect, view: { width: number; height: number }, dpr: number): Promise<StartReply> {
+  /** Runs `work` after every start, stop and end before it. */
+  private inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.turn.then(work, work);
+    this.turn = run.catch(() => undefined);
+    return run;
+  }
+
+  start(tabId: number, documentId: string | undefined, crop: Rect, view: { width: number; height: number }, dpr: number): Promise<StartReply> {
+    return this.inTurn(() => this.startNow(tabId, documentId, crop, view, dpr));
+  }
+
+  private async startNow(tabId: number, documentId: string | undefined, crop: Rect, view: { width: number; height: number }, dpr: number): Promise<StartReply> {
     await this.ready;
     const prior = this.live;
     // A recording in another tab ends: CreativeVault ended it, and its page says so.
@@ -118,6 +158,13 @@ export class Recordings {
         const error = reply?.error ?? 'The recorder did not answer';
         await this.deps.closeRecorder().catch(() => undefined);
         return { ok: false, error, reason: endReason(error) };
+      }
+      // Every frame black at the start: a black page, or no real picture of the tab.
+      if (reply.dark && (await this.deps.pageShows(tabId).catch(() => null)) !== false) {
+        console.warn('CreativeVault:', BLACK_PICTURE);
+        await this.deps.toRecorder({ target: 'offscreen', type: 'rec:cancel' }).catch(() => undefined);
+        await this.deps.closeRecorder().catch(() => undefined);
+        return { ok: false, error: BLACK_PICTURE, reason: 'blank' };
       }
       this.live = { tabId, documentId, started: this.deps.now() };
       await this.deps.save(this.live).catch(() => undefined);
@@ -134,7 +181,7 @@ export class Recordings {
    * A tab still held by a capture (one of ours that did not let go) is let go
    * by closing the recorder, and asked for once more.
    */
-  private async startRecorder(tabId: number, crop: Rect, view: { width: number; height: number }, dpr: number, again = true): Promise<{ ok: true; type: string } | { ok: false; error: string }> {
+  private async startRecorder(tabId: number, crop: Rect, view: { width: number; height: number }, dpr: number, again = true): Promise<{ ok: true; type: string; dark?: boolean } | { ok: false; error: string }> {
     if (!(await this.deps.hasRecorder())) await this.deps.openRecorder();
     let streamId: string;
     try {
@@ -144,7 +191,7 @@ export class Recordings {
       await this.deps.closeRecorder().catch(() => undefined);
       return this.startRecorder(tabId, crop, view, dpr, false);
     }
-    return this.deps.toRecorder<{ ok: true; type: string } | { ok: false; error: string }>({ target: 'offscreen', type: 'rec:start', streamId, crop, view, dpr, size: recordingSize(crop, dpr), bitrate: recordingBitrate() });
+    return this.deps.toRecorder<{ ok: true; type: string; dark?: boolean } | { ok: false; error: string }>({ target: 'offscreen', type: 'rec:start', streamId, crop, view, dpr, size: recordingSize(crop, dpr), bitrate: recordingBitrate() });
   }
 
   /** The area moved in the window (the page scrolled), our UI moved over it, or the window changed size: the crop, the cover and the window follow. */
@@ -161,7 +208,11 @@ export class Recordings {
     await this.deps.toRecorder({ target: 'offscreen', type: 'rec:hold' }).catch(() => undefined);
   }
 
-  async stop(tabId: number): Promise<StopReply> {
+  stop(tabId: number): Promise<StopReply> {
+    return this.inTurn(() => this.stopNow(tabId));
+  }
+
+  private async stopNow(tabId: number): Promise<StopReply> {
     await this.ready;
     const live = this.live;
     if (!live || live.tabId !== tabId) return { ok: false, error: 'Nothing is recording on this tab', reason: 'stopped' };
@@ -178,7 +229,11 @@ export class Recordings {
    * going away (left), whose next page then says why. Only the document that
    * recorded can end it.
    */
-  async cancel(tabId: number, from: { documentId?: string; left?: boolean }) {
+  cancel(tabId: number, from: { documentId?: string; left?: boolean }) {
+    return this.inTurn(() => this.cancelNow(tabId, from));
+  }
+
+  private async cancelNow(tabId: number, from: { documentId?: string; left?: boolean }) {
     await this.ready;
     const live = this.live;
     if (live && live.tabId === tabId && (!from.documentId || !live.documentId || live.documentId === from.documentId)) await this.end(live, null);
@@ -187,9 +242,11 @@ export class Recordings {
   }
 
   /** The tab closed: nothing is kept, and there is nobody to tell. */
-  async tabRemoved(tabId: number) {
-    await this.ready;
-    if (this.live?.tabId === tabId) await this.end(this.live, null);
+  tabRemoved(tabId: number) {
+    return this.inTurn(async () => {
+      await this.ready;
+      if (this.live?.tabId === tabId) await this.end(this.live, null);
+    });
   }
 
   /**
@@ -198,6 +255,10 @@ export class Recordings {
    */
   async tabUpdated(tabId: number, change: { status?: string; url?: string }) {
     if (change.status === undefined && change.url === undefined) return;
+    await this.inTurn(() => this.tabUpdatedNow(tabId));
+  }
+
+  private async tabUpdatedNow(tabId: number) {
     await this.ready;
     const live = this.live;
     if (!live || live.tabId !== tabId) return;
@@ -208,10 +269,12 @@ export class Recordings {
   }
 
   /** The recorder lost the tab's picture (the browser stopped lending it), or could not go on recording it. */
-  async lost(error?: string) {
-    await this.ready;
-    if (!this.live) return;
-    await this.end(this.live, error ? endReason(error) : 'stopped');
+  lost(error?: string) {
+    return this.inTurn(async () => {
+      await this.ready;
+      if (!this.live) return;
+      await this.end(this.live, error ? endReason(error) : 'stopped');
+    });
   }
 
   /** Throws the recording away; the page hears why when it did not end it itself. */

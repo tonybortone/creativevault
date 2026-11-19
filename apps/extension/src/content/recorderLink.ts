@@ -1,7 +1,7 @@
 // Where a Motion recording runs, as the page sees it. Most of the time in the
 // background's offscreen recorder, on the tab the browser lends through
 // chrome.tabCapture. A browser may lend the tab and send no picture of it,
-// though (the recorder says so within about a second): then this page asks
+// though, or only a black one (the start says so within 2 seconds): then this page asks
 // the browser to share this tab with it (getDisplayMedia, preferring this
 // tab: the browser shows its own prompt, and while it records, its own
 // sharing bar), and records it itself, the same way (shared/tabVideo). No

@@ -14,6 +14,12 @@ import {
   VideoOutput,
   clock,
   firstWithin,
+  BLACK_PICTURE,
+  DARK_LEVEL,
+  LIT_LEVEL,
+  allDark,
+  endReason,
+  nextFormat,
   inVisualViewport,
   colourEdges,
   coverInVideo,
@@ -582,9 +588,8 @@ describe('a steady video', () => {
 });
 
 describe('the first frame', () => {
-  it('waits for it a little over a second at most', async () => {
-    expect(FIRST_FRAME_MS).toBeGreaterThanOrEqual(1000);
-    expect(FIRST_FRAME_MS).toBeLessThanOrEqual(1500);
+  it('waits for it 2 seconds at most: a first frame late on a busy Mac is still a picture', async () => {
+    expect(FIRST_FRAME_MS).toBe(2000);
     expect(await firstWithin(Promise.resolve('frame'), 50)).toBe('frame');
     // A tab that never sends a picture.
     vi.useFakeTimers();
@@ -610,5 +615,28 @@ describe('the format', () => {
   it('knows what to try next when an encoder fails to start: every format this browser records, best first', () => {
     expect(recordingTypes((t) => t !== 'video/mp4', { width: 800, height: 600 })).toEqual(['video/mp4;codecs=avc1.42E01F', 'video/webm;codecs=vp9', 'video/webm']);
     expect(recordingTypes(() => false)).toEqual([]);
+  });
+});
+
+describe('a black picture of the tab', () => {
+  const pixels = (rgb: number[][]) => new Uint8ClampedArray(rgb.flatMap(([r, g, b]) => [r!, g!, b!, 255]));
+
+  it('is black only when every pixel is, and says so in words the page reads as blank', () => {
+    expect(allDark(pixels([[0, 0, 0], [3, 2, 1], [DARK_LEVEL, 0, 0]]), DARK_LEVEL)).toBe(true);
+    expect(allDark(pixels([[0, 0, 0], [0, DARK_LEVEL + 1, 0]]), DARK_LEVEL)).toBe(false);
+    // The page's own picture shows something only when clearly lit: a near black page is a black page.
+    expect(LIT_LEVEL).toBeGreaterThan(DARK_LEVEL);
+    expect(allDark(pixels([[0, 0, 0], [12, 12, 12]]), LIT_LEVEL)).toBe(true);
+    expect(endReason(BLACK_PICTURE)).toBe('blank');
+  });
+});
+
+describe('an encoder that fails', () => {
+  it('starts again in the next format only when it failed as it started, before any video came', () => {
+    expect(nextFormat(0, 4, 200, false)).toBe(1);
+    expect(nextFormat(3, 4, 200, false)).toBeNull();
+    expect(nextFormat(0, 4, 200, true)).toBeNull();
+    // Seconds in, the video so far would be lost without a word: it fails instead.
+    expect(nextFormat(0, 4, 2000, false)).toBeNull();
   });
 });

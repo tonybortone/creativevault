@@ -21,6 +21,10 @@ interface Fake {
   /** streamId fails with streamError this many times, then works. */
   streamErrors: number;
   startReply: unknown;
+  /** Replies to rec:start, one each, before startReply. */
+  startReplies: unknown[];
+  /** What the tab's own picture (captureVisibleTab) shows: lit, black, or nothing to tell. */
+  shows: boolean | null;
   order: string[];
 }
 
@@ -36,6 +40,8 @@ function fake(stored: Live | null = null, recorderOpen = false): Fake {
     streamError: null,
     streamErrors: Infinity,
     startReply: { ok: true, type: 'video/mp4' },
+    startReplies: [],
+    shows: true,
     order: [],
     deps: undefined as unknown as RecordingDeps,
   };
@@ -50,13 +56,14 @@ function fake(stored: Live | null = null, recorderOpen = false): Fake {
     closeRecorder: async () => void (f.order.push('close'), (f.recorder.open = false)),
     toRecorder: async <T>(m: { type: string }) => {
       f.sent.push(m.type);
-      if (m.type === 'rec:start') return f.startReply as T;
+      if (m.type === 'rec:start') return (f.startReplies.length ? f.startReplies.shift() : f.startReply) as T;
       if (m.type === 'rec:stop') return f.recorder.stop as T;
       return { ok: true } as T;
     },
     answers: async (_tabId, documentId) => f.pages.get(documentId ?? '') ?? false,
     tell: async (tabId, documentId, reason) => void f.told.push({ tabId, documentId, reason }),
     tellNextPage: (tabId) => void f.nextPage.push(tabId),
+    pageShows: async () => (f.order.push('peek'), f.shows),
     load: async () => f.stored.value,
     save: async (live) => void (f.stored.value = live),
     now: () => 1000,
@@ -189,6 +196,50 @@ describe('what the page is told', () => {
     expect(await r.start(7, 'doc-a', crop, view, 2)).toMatchObject({ ok: false, reason: 'blank' });
     expect(f.recorder.open).toBe(false);
     expect(f.stored.value).toBeNull();
+  });
+
+  it('a recorder whose tab picture is black, while the tab itself shows something, sends no picture: blank, and the recorder closes', async () => {
+    const f = fake();
+    f.startReply = { ok: true, type: 'video/mp4', dark: true };
+    const r = new Recordings(f.deps);
+    expect(await r.start(7, 'doc-a', crop, view, 2)).toMatchObject({ ok: false, reason: 'blank', error: 'The browser sent a black picture of the tab' });
+    expect(f.sent).toContain('rec:cancel');
+    expect(f.recorder.open).toBe(false);
+    expect(f.stored.value).toBeNull();
+    // Nothing to compare with (the browser would not show the tab another way): blank too, and the page offers sharing.
+    const g = fake();
+    g.startReply = { ok: true, type: 'video/mp4', dark: true };
+    g.shows = null;
+    expect(await new Recordings(g.deps).start(7, 'doc-a', crop, view, 2)).toMatchObject({ ok: false, reason: 'blank' });
+  });
+
+  it('a black page is a black page: when the tab itself is black too, it records', async () => {
+    const f = fake();
+    f.startReply = { ok: true, type: 'video/mp4', dark: true };
+    f.shows = false;
+    expect(await new Recordings(f.deps).start(7, 'doc-a', crop, view, 2)).toMatchObject({ ok: true });
+    expect(f.recorder.open).toBe(true);
+    // A picture that is not black is never checked again.
+    const g = fake();
+    await recording(g);
+    expect(g.order).not.toContain('peek');
+  });
+
+  it('starts one at a time: a start that fails never closes the recorder a newer start opened', async () => {
+    const f = fake();
+    let answerFirst!: (v: unknown) => void;
+    f.startReplies = [new Promise((r) => (answerFirst = r))];
+    const r = new Recordings(f.deps);
+    const first = r.start(7, 'doc-a', crop, view, 2);
+    await new Promise((res) => setTimeout(res, 10));
+    // Cancelled, the area drawn again, and Record pressed while the first still waits for a picture.
+    const second = r.start(7, 'doc-a', crop, view, 2);
+    await new Promise((res) => setTimeout(res, 10));
+    answerFirst({ ok: false, error: 'The browser sent no picture of the tab' });
+    expect(await first).toMatchObject({ ok: false, reason: 'blank' });
+    expect(await second).toMatchObject({ ok: true });
+    expect(f.recorder.open).toBe(true);
+    expect(f.stored.value).toMatchObject({ tabId: 7 });
   });
 
   it('a stop that finds an empty or too large video says which', async () => {

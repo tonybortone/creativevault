@@ -7,9 +7,12 @@
 //
 // It waits for the tab's first frame before it says it records: a browser
 // that sends none in FIRST_FRAME_MS sends no picture of the tab at all, and
-// the start says so at once instead of an empty video at the stop.
+// the start says so at once instead of an empty video at the stop. Asked to
+// (checkDark), it also says whether every frame at the start was black, so
+// that the background can tell a black page from a browser that sends a
+// black picture of the tab.
 
-import { AreaPainter, FIRST_FRAME_MS, OUTPUT_DELAY_MS, RECORD_SECONDS, VIDEO_FPS, VideoOutput, colourEdges, fileType, firstWithin, recordingTypes, sameRect, sameRects } from './recording';
+import { AreaPainter, DARK_LEVEL, DARK_WAIT_MS, FIRST_FRAME_MS, OUTPUT_DELAY_MS, RECORD_SECONDS, VIDEO_FPS, VideoOutput, allDark, colourEdges, fileType, firstWithin, nextFormat, recordingTypes, sameRect, sameRects } from './recording';
 import type { Rect } from './messages';
 
 /** Chrome's insertable streams; not in the DOM typings yet. */
@@ -33,6 +36,8 @@ export interface TabVideoOptions {
   size: Size;
   bitrate: number;
   firstFrameMs?: number;
+  /** Look at the frames at the start: were they all black? */
+  checkDark?: boolean;
 }
 
 export type TabVideoResult = { ok: true; blob: Blob; type: string; ms: number } | { ok: false; error: string };
@@ -63,7 +68,7 @@ const stopTracks = (stream: MediaStream) => {
  * it records (with the reason). The stream is the recording's from here on:
  * it stops its tracks when it ends, or when it cannot start.
  */
-export async function recordTab(stream: MediaStream, options: TabVideoOptions, lost: (error?: string) => void): Promise<{ ok: true; video: TabVideo } | { ok: false; error: string }> {
+export async function recordTab(stream: MediaStream, options: TabVideoOptions, lost: (error?: string) => void): Promise<{ ok: true; video: TabVideo; dark: boolean } | { ok: false; error: string }> {
   const track = stream.getVideoTracks()[0];
   if (!track || typeof MediaStreamTrackProcessor === 'undefined' || typeof MediaStreamTrackGenerator === 'undefined' || typeof VideoFrame === 'undefined') {
     stopTracks(stream);
@@ -135,6 +140,20 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
   const keptCtx = kept.getContext('2d')!;
   let firstFrame: () => void = () => undefined;
   const first = new Promise<true>((resolve) => (firstFrame = () => resolve(true)));
+  // While the start is checked, each frame of the whole tab is looked at,
+  // small, until one is not black.
+  let checking = Boolean(options.checkDark);
+  let litFrame: () => void = () => undefined;
+  const lit = new Promise<true>((resolve) => (litFrame = () => resolve(true)));
+  const probe = checking ? new OffscreenCanvas(32, 18) : null;
+  const probeCtx = probe?.getContext('2d', { willReadFrequently: true }) ?? null;
+  const look = (frame: VideoFrame) => {
+    if (!checking || !probe || !probeCtx) return;
+    probeCtx.drawImage(frame, 0, 0, probe.width, probe.height);
+    if (allDark(probeCtx.getImageData(0, 0, probe.width, probe.height).data, DARK_LEVEL)) return;
+    checking = false;
+    litFrame();
+  };
   // Every frame of the tab, cut to the area and drawn at the video's size.
   // Only the part of the area in the window is drawn, where it belongs in
   // the video; what has scrolled out of the window keeps its last picture
@@ -144,6 +163,7 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
     const now = performance.now();
     const size = { width: frame.displayWidth, height: frame.displayHeight };
     if (!size.width || !size.height) return;
+    look(frame);
     painter.frame(
       now,
       crop.now,
@@ -202,7 +222,8 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
     output.close();
     stopTracks(stream);
     generator.stop();
-    for (const c of [canvas, last, kept, ...copies]) c.width = c.height = 0;
+    checking = false;
+    for (const c of [canvas, last, kept, ...copies, ...(probe ? [probe] : [])]) c.width = c.height = 0;
   };
 
   if (!(await firstWithin(first, options.firstFrameMs ?? FIRST_FRAME_MS))) {
@@ -215,11 +236,14 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
   // writes every frame it owes, each with its own time.
   pump = setInterval(() => output.tick(performance.now()), 1000 / VIDEO_FPS / 2);
   // MediaRecorder, in the best format this browser records. One whose
-  // encoder fails before it gave any video goes again in the next format.
+  // encoder fails as it starts, before it gave any video, goes again in the
+  // next format, and the video starts from then. One that fails later ends
+  // the recording, with why: starting again would lose the video so far.
   const recorded = new MediaStream([generator]);
   let chunks: Blob[] = [];
   let recorder!: MediaRecorder;
   let stopped!: Promise<void>;
+  let started = performance.now();
   const record = (i: number) => {
     const type = types[i]!;
     const r = new MediaRecorder(recorded, { mimeType: type, videoBitsPerSecond: options.bitrate });
@@ -232,14 +256,15 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
       if (r !== recorder || ended) return;
       const message = (e as Event & { error?: DOMException }).error?.message ?? 'MediaRecorder failed';
       console.warn(`CreativeVault: recording as ${type} failed: ${message}`);
-      if (!chunks.length && i + 1 < types.length) return record(i + 1);
+      const next = nextFormat(i, types.length, performance.now() - started, chunks.length > 0);
+      if (next !== null) return record(next);
       lost(`The recorder failed: ${message}`);
     });
     recorder = r;
+    started = performance.now();
     r.start(1000);
   };
   record(0);
-  const started = performance.now();
   // Stopping: no new frames, and the video's frames still owed go in at
   // their own pace, as they would have, and only then does the recorder
   // stop. MediaRecorder leaves out frames that come all at once just before it stops.
@@ -292,5 +317,8 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
       chunks = [];
     },
   };
-  return { ok: true, video };
+  // Every frame so far black: a moment more for one that is not, as a page may paint late.
+  const dark = Boolean(options.checkDark) && !(await firstWithin(lit, DARK_WAIT_MS));
+  checking = false;
+  return { ok: true, video, dark };
 }

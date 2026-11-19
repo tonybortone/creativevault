@@ -8,7 +8,9 @@
 // tab's picture ends by itself, or the recorder fails.
 //
 // It says it records only once the tab's first frame came: a browser that
-// lends the tab but sends no picture of it hears so at once.
+// lends the tab but sends no picture of it hears so at once. It also says
+// when every frame at the start was black (dark), and the background then
+// looks at the tab another way, to tell a black page from a black picture.
 
 import { recordTab, type TabVideo } from '../shared/tabVideo';
 import type { Rect } from '../shared/messages';
@@ -26,7 +28,7 @@ let session: TabVideo | null = null;
 /** Each start, so a start that ends after a newer one began leaves it alone. */
 let starts = 0;
 
-async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): Promise<{ ok: true; type: string } | { ok: false; error: string }> {
+async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): Promise<{ ok: true; type: string; dark: boolean } | { ok: false; error: string }> {
   cancel();
   const mine = ++starts;
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -42,7 +44,7 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
     } as MediaTrackConstraints,
   });
   let video: TabVideo | null = null;
-  const started = await recordTab(stream, { crop: message.crop, view: message.view, size: message.size, bitrate: message.bitrate }, (error) => {
+  const started = await recordTab(stream, { crop: message.crop, view: message.view, size: message.size, bitrate: message.bitrate, checkDark: true }, (error) => {
     // The browser stopped lending the tab (it crashed, or another capture
     // took it), or the recorder failed: nothing is kept, and the background
     // tells the page at once.
@@ -59,7 +61,7 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
     return { ok: false, error: 'Nothing is recording' };
   }
   session = video = started.video;
-  return { ok: true, type: started.video.type };
+  return { ok: true, type: started.video.type, dark: started.dark };
 }
 
 async function stop(): Promise<RecordingReply> {

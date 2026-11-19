@@ -88,10 +88,24 @@ async function pressRecord() {
   controller.startPicking('motion');
   (root() as ShadowRoot & { elementFromPoint(): Element | null }).elementFromPoint = () => null;
   await Promise.resolve();
+  await drawAndRecord();
+}
+
+/** The area drawn again in Motion, and Record pressed. */
+async function drawAndRecord() {
+  await vi.waitFor(() => expect(motionBar()).toBeNull());
   pointer(shield(), 'pointerdown', 120, 160, 1);
   pointer(shield(), 'pointermove', 420, 360, 1);
   pointer(bar(), 'pointerup', 420, 360, 0);
   click(motionBar()!.querySelector('[data-item="record"]')!);
+}
+
+/** Motion started again from the CreativeVault button after a notice, an area drawn, and Record pressed. */
+async function recordAgain() {
+  controller!.startPicking('motion');
+  (root() as ShadowRoot & { elementFromPoint(): Element | null }).elementFromPoint = () => null;
+  await Promise.resolve();
+  await drawAndRecord();
 }
 
 /** Recording, the bar showing Stop. */
@@ -113,6 +127,49 @@ describe('cancelling while the recorder starts', () => {
     await wait(20);
     expect(types().slice(types().indexOf('rec:start'))).toContain('rec:cancel');
     expect(motionBar()?.querySelector('[data-item="stop"]') ?? null).toBeNull();
+  });
+
+  it('a Record pressed again meanwhile waits for the first start to be cancelled, so that cancel never ends the new recording', async () => {
+    const start = deferred<unknown>();
+    answer['rec:start'] = () => start.promise;
+    await pressRecord();
+    await vi.waitFor(() => expect(types()).toContain('rec:start'));
+    click(motionBar()!.querySelector('[data-item="cancel"]')!);
+    delete answer['rec:start'];
+    await drawAndRecord();
+    await wait(50);
+    // Nothing goes to the background before the first start has answered and been cancelled.
+    expect(types().filter((t) => t === 'rec:start')).toHaveLength(1);
+    start.resolve({ ok: true, type: 'video/mp4', maxMs: 30_000 });
+    await vi.waitFor(() => expect(motionBar()?.querySelector('[data-item="stop"]')).not.toBeNull());
+    const after = types().slice(types().indexOf('rec:start') + 1);
+    expect(after.indexOf('rec:cancel')).toBeGreaterThanOrEqual(0);
+    expect(after.indexOf('rec:cancel')).toBeLessThan(after.indexOf('rec:start'));
+  });
+});
+
+describe('the label while the recorder starts', () => {
+  const label = () => root().querySelector('[data-testid="cv-area-label"]')?.textContent ?? '';
+
+  it('says it is starting, not recording, until the recorder records', async () => {
+    const start = deferred<unknown>();
+    answer['rec:start'] = () => start.promise;
+    await pressRecord();
+    await vi.waitFor(() => expect(types()).toContain('rec:start'));
+    expect(label()).toContain('Starting to record');
+    expect(label()).not.toContain('Recording');
+    start.resolve({ ok: true, type: 'video/mp4', maxMs: 30_000 });
+    await vi.waitFor(() => expect(label()).toMatch(/^Recording this area/));
+  });
+
+  it('while the browser asks to share the tab, says why it asks', async () => {
+    answer['rec:start'] = () => Promise.resolve({ ok: false, error: 'The browser sent no picture of the tab', reason: 'blank' });
+    const share = deferred<MediaStream>();
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getDisplayMedia: () => share.promise } });
+    await pressRecord();
+    await vi.waitFor(() => expect(label()).toContain('Share this tab so CreativeVault can record it'));
+    share.resolve(Promise.reject(new DOMException('Permission denied', 'NotAllowedError')) as unknown as MediaStream);
+    await vi.waitFor(() => expect(notice()).toContain('The tab was not shared'));
   });
 });
 
@@ -222,5 +279,24 @@ describe('a browser that sends no picture of the tab', () => {
     await pressRecord();
     await vi.waitFor(() => expect(notice()).toContain('The tab was not shared, so nothing was recorded.'));
     expect(asked).toEqual([expect.objectContaining({ preferCurrentTab: true, audio: false })]);
+  });
+
+  it('asks the extension first again after one start with no picture; only after two in a row does it go straight to sharing', async () => {
+    answer['rec:start'] = blank;
+    let asked = 0;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getDisplayMedia: () => (asked++, Promise.reject(new DOMException('Permission denied', 'NotAllowedError'))) },
+    });
+    const starts = () => types().filter((t) => t === 'rec:start').length;
+    await pressRecord();
+    await vi.waitFor(() => expect(asked).toBe(1));
+    await recordAgain();
+    await vi.waitFor(() => expect(asked).toBe(2), { timeout: 4000 });
+    // A late first frame once is not a browser that sends none.
+    expect(starts()).toBe(2);
+    await recordAgain();
+    await vi.waitFor(() => expect(asked).toBe(3), { timeout: 4000 });
+    expect(starts()).toBe(2);
   });
 });

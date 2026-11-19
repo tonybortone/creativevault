@@ -31,8 +31,9 @@ const hasFfmpeg = (() => {
  * messages the recorder gets are kept in `got`, with the time each came
  * (Date.now), and `startDelay` holds the start back, as a slow tab does.
  * `frames` is what the tab sends: every frame (a page that repaints), only
- * the first one (a still page), or none at all (a browser that lends the
- * tab and sends no picture of it).
+ * the first one (a still page), none at all (a browser that lends the
+ * tab and sends no picture of it), or only black ones (a browser whose tab
+ * surfaces cannot be read back).
  */
 async function standInRecorder(context: BrowserContext, worker: Worker): Promise<Page> {
   await worker.evaluate(async () => {
@@ -45,7 +46,7 @@ async function standInRecorder(context: BrowserContext, worker: Worker): Promise
   const recorder = await opened;
   await recorder.waitForLoadState();
   await recorder.evaluate(() => {
-    const w = window as unknown as { pageY: number; t0: number; got: unknown[]; startDelay: number; label: number | null; frames: 'all' | 'one' | 'none' };
+    const w = window as unknown as { pageY: number; t0: number; got: unknown[]; startDelay: number; label: number | null; frames: 'all' | 'one' | 'none' | 'black' };
     w.pageY = 0;
     w.startDelay = 0;
     w.frames = 'all';
@@ -68,8 +69,12 @@ async function standInRecorder(context: BrowserContext, worker: Worker): Promise
       const timer = setInterval(() => {
         if (w.frames === 'none' || (w.frames === 'one' && sent)) return;
         sent++;
-        ctx.fillStyle = '#00c000';
+        ctx.fillStyle = w.frames === 'black' ? '#000000' : '#00c000';
         ctx.fillRect(0, 0, 2560, 1600);
+        if (w.frames === 'black') {
+          writer.write(new VideoFrame(canvas, { timestamp: Math.round((performance.now() - t0) * 1000) })).catch(() => clearInterval(timer));
+          return;
+        }
         const top = (120 - w.pageY) * 2;
         ['#ff0000', '#0000ff', '#ffff00'].forEach((colour, i) => {
           ctx.fillStyle = colour;
@@ -525,14 +530,31 @@ test.describe('recording', () => {
     }
   });
 
-  test('a tab of which the browser sends no picture: the recorder says so within about a second, never an empty video later', async ({ context, worker }) => {
+  test('a tab of which the browser sends no picture: the recorder says so within 2 seconds, never an empty video later', async ({ context, worker }) => {
     const recorder = await standInRecorder(context, worker);
     await recorder.evaluate(() => ((window as unknown as { frames: string }).frames = 'none'));
     const send = (message: object) => worker.evaluate((m) => chrome.runtime.sendMessage(m), message);
     const t = Date.now();
     const started = (await send({ target: 'offscreen', type: 'rec:start', streamId: 'stand-in', crop: { x: 100, y: 120, width: 400, height: 300 }, view: { width: 1280, height: 800 }, dpr: 2, size: { width: 800, height: 600 }, bitrate: 5_000_000 })) as { ok: boolean; error?: string };
     expect(started).toEqual({ ok: false, error: 'The browser sent no picture of the tab' });
-    expect(Date.now() - t).toBeLessThan(2500);
+    expect(Date.now() - t).toBeLessThan(3000);
+  });
+
+  test('a tab of which the browser sends only black frames: the recorder says so at the start, so the background can look at the tab another way', async ({ context, worker }) => {
+    const recorder = await standInRecorder(context, worker);
+    const send = (message: object) => worker.evaluate((m) => chrome.runtime.sendMessage(m), message);
+    const start = { target: 'offscreen', type: 'rec:start', streamId: 'stand-in', crop: { x: 100, y: 120, width: 400, height: 300 }, view: { width: 1280, height: 800 }, dpr: 2, size: { width: 800, height: 600 }, bitrate: 5_000_000 };
+    await recorder.evaluate(() => ((window as unknown as { frames: string }).frames = 'black'));
+    const t = Date.now();
+    expect(await send(start)).toMatchObject({ ok: true, dark: true });
+    expect(Date.now() - t).toBeLessThan(2000);
+    await send({ target: 'offscreen', type: 'rec:cancel' });
+    // A tab that shows its page is never dark, and starts at once.
+    await recorder.evaluate(() => ((window as unknown as { frames: string }).frames = 'all'));
+    const u = Date.now();
+    expect(await send(start)).toMatchObject({ ok: true, dark: false });
+    expect(Date.now() - u).toBeLessThan(400);
+    await send({ target: 'offscreen', type: 'rec:cancel' });
   });
 
   test('a part bigger than the window records what the window shows, and saves that', async ({ context, worker, page, server, startPicker, library }) => {
