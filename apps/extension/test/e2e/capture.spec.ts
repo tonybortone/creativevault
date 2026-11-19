@@ -614,6 +614,20 @@ test.describe('capture', () => {
     await expect(page.getByTestId('cv-area-label')).toContainText('Motion ·');
   });
 
+  test('Motion: a mode key in the middle of a drag leaves no frame behind', async ({ page, startPicker }) => {
+    await startPicker(page);
+    const bar = page.getByTestId('cv-bar');
+    await bar.locator('[data-item="motion"]').click();
+    await page.mouse.move(120, 160);
+    await page.mouse.down();
+    await page.mouse.move(420, 360, { steps: 6 });
+    await page.keyboard.press('1');
+    await page.mouse.up();
+    await expect(bar.locator('[data-item="section"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('cv-area-label')).toHaveCount(0);
+    await expect(page.getByTestId('cv-area')).toHaveCount(0);
+  });
+
   test('Area: Save on the frame saves the area after Motion framed a part', async ({ page, startPicker, library }) => {
     await startPicker(page);
     const bar = page.getByTestId('cv-bar');
@@ -1062,6 +1076,26 @@ test.describe('capture', () => {
       const picker = page.getByTestId('cv-space-picker');
       await expect(picker.getByRole('option')).toHaveText([/Inspiration/]);
       await expect(picker).not.toContainText('Loading');
+    });
+
+    test('Area: Return with the button still held ends the drag, and the page stops scrolling', async ({ page, server, startPicker, library }) => {
+      await page.goto(`${server.origin}/tall-band.html`);
+      await startPicker(page);
+      await page.getByTestId('cv-bar').locator('[data-item="area"]').click();
+      const height = await page.evaluate(() => innerHeight);
+      await page.mouse.move(60, 40);
+      await page.mouse.down();
+      await page.mouse.move(700, height - 4, { steps: 6 });
+      await expect.poll(() => page.evaluate(() => scrollY), { timeout: 10000 }).toBeGreaterThan(0);
+      // One space: Return saves at once while the button is still down.
+      await page.keyboard.press('Enter');
+      const scrolled = await page.evaluate(() => scrollY);
+      await waitSaved(page);
+      await page.mouse.up();
+      await page.waitForTimeout(600);
+      expect(await page.evaluate(() => scrollY)).toBe(scrolled);
+      expect(readLibrary(library)).toHaveLength(1);
+      expect(readLibrary(library)[0]!.save.kind).toBe('section');
     });
   });
 

@@ -11,15 +11,19 @@ const SPACES = [
   { name: 'Inspiration', folder: 'inspiration', colour: 'blue', count: 3 },
   { name: 'Moodboard', folder: 'moodboard', colour: 'pink', count: 1 },
 ];
+let spaces = SPACES;
 
 beforeEach(() => {
   sent.length = 0;
+  spaces = SPACES;
   vi.stubGlobal('chrome', {
     runtime: {
       sendMessage: (message: { type: string }) => {
         sent.push(message);
         if (message.type === 'host:ping') return Promise.resolve({ ok: true, freeSavesLeft: 10 });
-        if (message.type === 'host:spaces') return Promise.resolve({ ok: true, spaces: SPACES });
+        if (message.type === 'host:spaces') return Promise.resolve({ ok: true, spaces });
+        // The screenshot takes its time, so the save is still running while we look.
+        if (message.type.startsWith('shot:')) return new Promise(() => undefined);
         return Promise.resolve({ ok: true });
       },
     },
@@ -120,6 +124,22 @@ describe('an Area drag', () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(scrollBy).not.toHaveBeenCalled();
   });
+
+  it('ends when Return saves it while the button is still held', async () => {
+    // One space: Return saves at once, with no Save to in between.
+    spaces = [SPACES[0]!];
+    await dragArea();
+    pointer(shield(), 'pointermove', 620, innerHeight - 2, 1);
+    trusted(window, new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    // The save has begun before the button comes up.
+    await vi.waitFor(() => expect(root().querySelector('[data-testid="cv-bar"]')).toBeNull());
+    pointer(shield(), 'pointerup', 620, innerHeight - 2, 0);
+    const scrollBy = vi.spyOn(window, 'scrollBy');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(scrollBy).not.toHaveBeenCalled();
+    // The drag is over, so nothing brings the frame back while the area is saved.
+    expect(label()).toBeNull();
+  });
 });
 
 describe('a Motion drag', () => {
@@ -130,6 +150,18 @@ describe('a Motion drag', () => {
     pointer(bar(), 'pointerup', 420, 360, 0);
     expect(root().querySelector('[data-testid="cv-motion-bar"]')).not.toBeNull();
     expect(label()?.textContent).toContain('Motion · 300 × 200');
+  });
+
+  it('leaves no frame behind when a mode key switches to Section in the middle', async () => {
+    await start('motion');
+    pointer(shield(), 'pointerdown', 120, 160, 1);
+    pointer(shield(), 'pointermove', 420, 360, 1);
+    trusted(window, new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true }));
+    pointer(shield(), 'pointerup', 420, 360, 0);
+    expect(bar().querySelector('[data-item="section"]')?.getAttribute('aria-pressed')).toBe('true');
+    // No stale frame with a Save button that would do nothing in Section.
+    expect(label()).toBeNull();
+    expect(root().querySelector('[data-testid="cv-area"]')).toBeNull();
   });
 });
 

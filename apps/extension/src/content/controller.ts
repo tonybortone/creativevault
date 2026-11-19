@@ -411,7 +411,8 @@ export class Controller {
     if (item === 'found') return this.openFound('fonts');
     if (item === 'page') return this.chooseSpaceThen((space) => this.savePage(space), 'Whole page');
     if (item === 'link') return this.chooseSpaceThen((space) => this.saveLink(space), 'Link');
-    if (this.mode === 'area' && item !== 'area') this.leaveArea();
+    // Leaving Area, or a Motion drag for a mode with no area: the rectangle goes.
+    if ((this.mode === 'area' || this.areaDrag) && item !== 'area' && item !== this.mode) this.leaveArea();
     this.mode = item;
     this.bar?.setMode(item);
     if (this.state === 'choosing') this.backToPicking();
@@ -853,6 +854,8 @@ export class Controller {
 
   /** Save to for the area, as for a pick: with one space it saves at once, unless Shift. */
   private async selectArea(shift: boolean) {
+    // Return while the button is still held: the drag ends here, as a release would.
+    if (this.areaDrag) this.areaUp();
     const area = this.area ? rounded(this.area) : null;
     if (!area || !bigEnough(area) || this.state !== 'picking') return;
     this.state = 'choosing';
