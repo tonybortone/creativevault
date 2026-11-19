@@ -42,10 +42,11 @@ describe('picking', () => {
     expect(motionHintFrom(still, [])).toBe('No motion here');
   });
 
-  it('numbers the bar 1 to 5: three pick modes, then the two things it saves at once', () => {
-    expect(['1', '2', '3', '4', '5', '6'].map((k) => CaptureBar.itemForKey(k))).toEqual(['section', 'motion', 'image', 'found', 'page', null]);
+  it('numbers the bar 1 to 7: four pick modes, then the three things it saves at once', () => {
+    expect(['1', '2', '3', '4', '5', '6', '7', '8'].map((k) => CaptureBar.itemForKey(k))).toEqual(['section', 'area', 'motion', 'image', 'found', 'page', 'link', null]);
     const bar = new CaptureBar(() => undefined, () => undefined);
-    expect([...bar.el.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Section', 'Motion', 'Image', 'Fonts and colours', 'Whole page', 'Done']);
+    // More shows only when the window is too narrow.
+    expect([...bar.el.querySelectorAll('button:not([hidden])')].map((b) => b.textContent)).toEqual(['Section', 'Area', 'Motion', 'Image', 'Fonts and colours', 'Whole page', 'Link', 'Done']);
     // Only the pick modes have a pressed state; Icon shows as Image.
     bar.setMode('icon');
     expect([...bar.el.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent)).toEqual(['Image']);

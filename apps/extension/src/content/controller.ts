@@ -16,7 +16,7 @@ import {
   type HostError,
   type Space,
 } from '@creativevault/core';
-import { TAB_LEFT, type AppOpenReply, type HostCreateSpaceReply, type HostPingReply, type HostSpacesReply, type PickMode, type PopupAction, type ShotReply, type ToBackground } from '../shared/messages';
+import { TAB_LEFT, type Rect, type AppOpenReply, type HostCreateSpaceReply, type HostPingReply, type HostSpacesReply, type PickMode, type PopupAction, type ShotReply, type ToBackground } from '../shared/messages';
 import { collectColours, collectFonts } from './extract/collect';
 import { cleanCopy } from './extract/html';
 import { watchScriptedMotion } from './extract/motion';
@@ -30,7 +30,7 @@ import { pageFavicon } from './favicon';
 import { collectFontFiles } from './fontFiles';
 import { originalImageFile, originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
 import { linkKind } from '../shared/pagePicture';
-import { screenshotElement, screenshotView, screenshotViewport } from './screenshot';
+import { screenshotArea, screenshotElement, screenshotView, screenshotViewport } from './screenshot';
 import { CaptureBar, type BarItem } from './ui/captureBar';
 import { FoundPanel } from './ui/foundPanel';
 import { Highlight } from './ui/highlight';
@@ -41,8 +41,16 @@ import { freeSavesNote, liftAndLand, receiptCopyText, receiptNote, receiptParts,
 import { SpacePicker, type PickerHeader } from './ui/spacePicker';
 import { plural } from '../ui/dom';
 import { blockAround, motionHint, sectionTarget } from './picking';
+import { elementsThroughFrames, isSvg, styleOf } from './frames';
+import { MAX_AREA_HEIGHT, MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, edgeScroll, fromPoints, handleAt, intersect, rounded, toClient, toPage, type Handle, type Point } from './area';
+import { AreaFrame } from './ui/areaFrame';
+import { MotionBar } from './ui/motionBar';
+import { clock, recordingLabel, timeIsUp } from '../shared/recording';
+import type { RecordingReply } from '../offscreen/recorder';
 
-type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog';
+type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog' | 'motion' | 'recording';
+/** In Motion, a press that moves this far draws an area instead of clicking a part. */
+const DRAG_START = 6;
 
 /** What the app said when picking started: the spaces, the last space used and the free saves left. */
 /** After a save: where the picture lifts from, and whether picking carries on. */
@@ -66,7 +74,9 @@ interface Prefetched {
   kinds?: string[];
 }
 
-const MODE_LABEL: Record<PickMode, string> = { section: 'Section', motion: 'Motion', image: 'Image', icon: 'Icon' };
+const MODE_LABEL: Record<PickMode, string> = { section: 'Section', area: 'Area', motion: 'Motion', image: 'Image', icon: 'Icon' };
+/** The pointer over an Area's handle: the cursor that says what a drag does. */
+const AREA_CURSORS: Record<Handle, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', move: 'move' };
 const BLOCKING_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick'] as const;
 
 function send<T>(message: ToBackground): Promise<T> {
@@ -90,7 +100,7 @@ function visible(el: Element): boolean {
 }
 
 function hasBackgroundImage(el: Element): boolean {
-  return /url\(/.test(getComputedStyle(el).backgroundImage);
+  return /url\(/.test(styleOf(el).backgroundImage);
 }
 
 function outermostSvg(el: Element): Element | null {
@@ -124,7 +134,7 @@ async function pickSessions(): Promise<number> {
 export function targetInStack(stack: Element[], mode: PickMode, opts: { codeBlocks?: boolean } = {}): Element | null {
   if (mode === 'image' || mode === 'icon') {
     for (const el of stack) {
-      const media = MEDIA.has(el.tagName) || el instanceof SVGSVGElement;
+      const media = MEDIA.has(el.tagName) || isSvg(el);
       if (media) {
         const t = targetFor(el, mode);
         if (t) return t;
@@ -137,8 +147,12 @@ export function targetInStack(stack: Element[], mode: PickMode, opts: { codeBloc
 /** The element a mode cares about at this spot, or null. */
 export function targetFor(el: Element | null, mode: PickMode, opts: { codeBlocks?: boolean } = {}): Element | null {
   if (!el) return null;
-  if (el === document.documentElement || el === document.body) return null;
+  // The page itself, or the page of a frame Image mode looked into.
+  if (el === el.ownerDocument.documentElement || el === el.ownerDocument.body) return null;
   switch (mode) {
+    case 'area':
+      // An area is drawn, not picked: nothing to outline under the pointer.
+      return null;
     case 'section':
       // A code block whole when the app writes code saves; else, as for text, the block around it.
       return sectionTarget(el, { codeBlocks: Boolean(opts.codeBlocks) });
@@ -149,7 +163,7 @@ export function targetFor(el: Element | null, mode: PickMode, opts: { codeBlocks
       const media = outermostSvg(el) ?? el.closest('picture,img,video,canvas');
       if (media) return media;
       let p: Element | null = el;
-      while (p && p !== document.body) {
+      while (p && p !== p.ownerDocument.body) {
         if (hasBackgroundImage(p)) return p;
         p = p.parentElement;
       }
@@ -176,6 +190,19 @@ export class Controller {
   private bar: CaptureBar | null = null;
   private current: Element | null = null;
   private downStack: Element[] = [];
+  /** Area mode: the rectangle in page coordinates, and the drag drawing, resizing or moving it. */
+  private area: Rect | null = null;
+  private areaDrag: { handle: Handle | 'draw'; from: Point; start: Rect | null } | null = null;
+  private areaFrame: AreaFrame | null = null;
+  private areaPointer: Point | null = null;
+  private areaScrollFrame = 0;
+  /** Motion: the part or area chosen to record (its rectangle in page coordinates), and the recording under way. */
+  private motionTarget: { el: Element | null; area: Rect } | null = null;
+  private motionBar: MotionBar | null = null;
+  /** A press in Motion, until it turns into a drag or a click. */
+  private motionPress: Point | null = null;
+  private motionDragged = false;
+  private recording: { started: number; timer: ReturnType<typeof setInterval>; stopping: boolean } | null = null;
   private picker: SpacePicker | null = null;
   /** The key hint rides along for the first few picking sessions, and for keyboard users. */
   private showKeys = true;
@@ -235,6 +262,12 @@ export class Controller {
     this.current = null;
     this.downStack = [];
     this.prefetch = null;
+    this.leaveArea();
+    this.areaFrame = null;
+    this.endRecording();
+    this.motionTarget = null;
+    this.motionBar = null;
+    this.motionPress = null;
     this.overlay.hideShield();
     this.overlay.fadeAway(() => this.state === 'idle');
     this.state = 'idle';
@@ -290,6 +323,8 @@ export class Controller {
     );
     this.bar.setMode(mode);
     this.overlay.layer.append(this.bar.el);
+    // Fonts and colours, Whole page and Link fold into More when the window is narrow.
+    this.bar.fit();
 
     this.attachPickListeners();
 
@@ -301,15 +336,25 @@ export class Controller {
       // The very first times, one line says what to do.
       if (n <= INTRO_SESSIONS) this.highlight?.flash('Hover anything, click to save it', 3000);
     });
-    const start = targetInStack(this.overlay.pageElementsAt(window.innerWidth / 2, window.innerHeight / 3), mode, { codeBlocks: this.codeBlocks });
+    const start = mode === 'area' ? null : targetInStack(this.elementsAt(window.innerWidth / 2, window.innerHeight / 3, mode), mode, { codeBlocks: this.codeBlocks });
     if (start) this.setCurrent(start);
+    if (mode === 'area') this.enterArea();
     this.overlay.announce(
       `Picking a ${MODE_LABEL[mode].toLowerCase()}. Move the mouse or use the arrow keys. Enter saves, Escape stops, Tab goes to the capture bar.`,
     );
   }
 
   private attachPickListeners() {
+    this.listen('resize', () => this.bar?.fit());
+    // The area is in page coordinates: its frame follows the page as it scrolls.
+    this.listen('scroll', () => {
+      if (this.state === 'motion') this.renderMotion();
+      else if (this.mode === 'area' || this.areaDrag) this.renderArea();
+    });
     this.listen('mousemove', (e) => this.onMove(e as MouseEvent));
+    // Picking cancels pointerdown, so Chrome sends no mouse events while a button is held:
+    // an Area drag follows the pointer events instead.
+    this.listen('pointermove', (e) => (this.areaDrag || this.motionPress) && this.onMove(e as MouseEvent));
     this.listen('keydown', (e) => this.onKey(e as KeyboardEvent));
     for (const type of BLOCKING_EVENTS) this.listen(type, (e) => this.onPointer(e as MouseEvent));
   }
@@ -328,6 +373,18 @@ export class Controller {
       if (!this.bar.el.isConnected) this.overlay.layer.append(this.bar.el);
     }
     this.attachPickListeners();
+    if (mode === 'motion') {
+      this.motionTarget = null;
+      this.motionBar?.el.remove();
+      this.leaveArea();
+    }
+    if (mode === 'area') {
+      // The saved area is done: draw the next one.
+      this.leaveArea();
+      this.enterArea();
+      this.overlay.announce('Saved. Drag to draw another area, Escape when done.');
+      return;
+    }
     this.highlight?.flash('Saved. Click to save another, Esc when done', 2000);
   }
 
@@ -350,9 +407,16 @@ export class Controller {
     if (item === 'done') return this.stop();
     if (item === 'found') return this.openFound('fonts');
     if (item === 'page') return this.chooseSpaceThen((space) => this.savePage(space), 'Whole page');
+    if (item === 'link') return this.chooseSpaceThen((space) => this.saveLink(space), 'Link');
+    if (this.mode === 'area' && item !== 'area') this.leaveArea();
     this.mode = item;
     this.bar?.setMode(item);
     if (this.state === 'choosing') this.backToPicking();
+    if (item === 'area') {
+      this.enterArea();
+      this.overlay.announce('Area mode. Drag to draw an area, then press Return to save it.');
+      return;
+    }
     const retarget = targetFor(this.current, item, { codeBlocks: this.codeBlocks });
     if (retarget) this.setCurrent(retarget);
     else {
@@ -392,7 +456,7 @@ export class Controller {
    */
   private outlineCodeAgain() {
     const at = this.lastPointer ?? { x: window.innerWidth / 2, y: window.innerHeight / 3 };
-    const stack = this.overlay.pageElementsAt(at.x, at.y);
+    const stack = this.elementsAt(at.x, at.y);
     if (!this.current || this.current !== targetInStack(stack, this.mode, { codeBlocks: !this.codeBlocks })) return;
     const el = targetInStack(stack, this.mode, { codeBlocks: this.codeBlocks });
     if (!el) return;
@@ -401,10 +465,43 @@ export class Controller {
     this.setCurrent(el);
   }
 
+  /**
+   * Every page element at a point, top first. Image mode also looks into a
+   * frame from this site under the pointer (a code playground's result), so
+   * a picture there can be saved; the other modes take the frame as a whole.
+   */
+  private elementsAt(x: number, y: number, mode: PickMode = this.mode): Element[] {
+    const stack = this.overlay.pageElementsAt(x, y);
+    return mode === 'image' || mode === 'icon' ? elementsThroughFrames(stack, x, y) : stack;
+  }
+
   private onMove(e: MouseEvent) {
-    if (!e.isTrusted || this.state !== 'picking' || this.ownUi(e)) return;
+    if (!e.isTrusted || this.state !== 'picking') return;
+    const at = { x: e.clientX, y: e.clientY };
+    if (this.areaDrag) {
+      this.areaPointer = at;
+      this.areaMoveTo(at);
+      return;
+    }
+    if (this.mode === 'area') {
+      if (!this.ownUi(e)) this.areaCursor(at);
+      return;
+    }
+    // Motion: a press that moves draws an area to record.
+    if (this.mode === 'motion' && this.motionPress && Math.hypot(at.x - this.motionPress.x, at.y - this.motionPress.y) >= DRAG_START) {
+      this.areaDrag = { handle: 'draw', from: toPage(this.motionPress, this.scroll), start: null };
+      this.areaPointer = at;
+      this.motionPress = null;
+      this.motionDragged = true;
+      this.current = null;
+      this.highlight?.hide();
+      this.areaScrollLoop();
+      this.areaMoveTo(at);
+      return;
+    }
+    if (this.ownUi(e)) return;
     this.lastPointer = { x: e.clientX, y: e.clientY };
-    const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks });
+    const el = targetInStack(this.elementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks });
     if (el && el !== this.current) {
       this.downStack = [];
       this.setCurrent(el);
@@ -417,8 +514,34 @@ export class Controller {
     if (this.state !== 'picking' && !this.overlay.onShield(e)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (this.state === 'picking' && this.mode === 'area') {
+      if (e.button !== 0) return;
+      if (e.type === 'pointerdown') this.areaDown(e);
+      else if (e.type === 'pointerup') this.areaUp();
+      return;
+    }
+    if (this.state === 'picking' && this.mode === 'motion' && e.button === 0) {
+      if (e.type === 'pointerdown') {
+        this.motionPress = { x: e.clientX, y: e.clientY };
+        this.motionDragged = false;
+      } else if (e.type === 'pointerup') {
+        this.motionPress = null;
+        if (this.areaDrag) {
+          this.areaUp();
+          if (this.area) this.chooseMotion({ el: null, area: this.area });
+        }
+      } else if (e.type === 'click') {
+        // The click that ends a drag chose an area already.
+        if (this.motionDragged) this.motionDragged = false;
+        else {
+          const el = targetInStack(this.elementsAt(e.clientX, e.clientY), this.mode) ?? this.current;
+          if (el) this.chooseMotion({ el });
+        }
+      }
+      return;
+    }
     if (this.state === 'picking' && e.type === 'click' && e.button === 0) {
-      const el = targetInStack(this.overlay.pageElementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks }) ?? this.current;
+      const el = targetInStack(this.elementsAt(e.clientX, e.clientY), this.mode, { codeBlocks: this.codeBlocks }) ?? this.current;
       if (el) {
         if (el !== this.current) this.setCurrent(el);
         void this.select(e.shiftKey, { asSection: e.altKey });
@@ -428,6 +551,17 @@ export class Controller {
 
   private onKey(e: KeyboardEvent) {
     if (!e.isTrusted || this.overlay.owns(e)) return;
+    if (this.state === 'motion') {
+      // Return records; Esc goes back to picking.
+      if (e.key === 'Enter') void this.record();
+      else if (e.key === 'Escape') this.cancelMotion();
+      else if (e.key !== 'Tab') return;
+      if (e.key !== 'Tab') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      return;
+    }
     if (this.state !== 'picking') {
       if (e.key === 'Escape' && (this.state === 'choosing' || this.state === 'panel')) {
         e.preventDefault();
@@ -445,13 +579,15 @@ export class Controller {
   private pickKey(e: KeyboardEvent): boolean {
     // ⌥ only with Return: it saves a code block as a section.
     if (e.metaKey || e.ctrlKey || (e.altKey && e.key !== 'Enter')) return false;
+    if (this.mode === 'area') return this.areaKey(e);
     const cur = this.current;
     switch (e.key) {
       case 'Escape':
         this.stop();
         return true;
       case 'Enter':
-        if (cur) void this.select(e.shiftKey, { asSection: e.altKey });
+        if (cur && this.mode === 'motion') this.chooseMotion({ el: cur });
+        else if (cur) void this.select(e.shiftKey, { asSection: e.altKey });
         return true;
       case 'ArrowUp': {
         this.usedKeys = true;
@@ -570,7 +706,403 @@ export class Controller {
     this.picker = null;
     this.bar?.el.removeAttribute('data-away');
     this.state = 'picking';
+    if (this.mode === 'area') return this.renderArea();
     if (this.current) this.setCurrent(this.current);
+  }
+
+  // Area ------------------------------------------------------------------
+
+  private get scroll(): Point {
+    return { x: window.scrollX, y: window.scrollY };
+  }
+
+  private docSize() {
+    const root = document.documentElement;
+    return { width: Math.max(root.scrollWidth, window.innerWidth), height: Math.max(root.scrollHeight, window.innerHeight) };
+  }
+
+  /** Area mode: no outline under the pointer, a crosshair, and the rectangle when there is one. */
+  private enterArea() {
+    this.current = null;
+    this.currentCode = null;
+    this.highlight?.hide();
+    this.overlay.shield.style.cursor = 'crosshair';
+    this.renderArea();
+  }
+
+  private leaveArea() {
+    this.area = null;
+    this.areaDrag = null;
+    cancelAnimationFrame(this.areaScrollFrame);
+    this.areaFrame?.hide();
+    this.overlay.shield.style.cursor = '';
+  }
+
+  private renderArea() {
+    if (!this.area) return void this.areaFrame?.hide();
+    this.areaFrame ??= new AreaFrame(this.overlay.passive, this.overlay.layer, () => void this.selectArea(false));
+    const r = rounded(this.area);
+    this.areaFrame.show(toClient(r, this.scroll), this.areaDrag ? areaLabel(r) : `${areaLabel(r)} · Return to save`, { save: !this.areaDrag });
+  }
+
+  private areaDown(e: MouseEvent) {
+    const p = toPage({ x: e.clientX, y: e.clientY }, this.scroll);
+    const handle = this.area ? handleAt(this.area, p) : null;
+    this.areaDrag = handle && this.area ? { handle, from: p, start: { ...this.area } } : { handle: 'draw', from: p, start: null };
+    this.areaPointer = { x: e.clientX, y: e.clientY };
+    this.areaScrollLoop();
+  }
+
+  private areaMoveTo(client: Point) {
+    const d = this.areaDrag;
+    if (!d) return;
+    const p = toPage(client, this.scroll);
+    const next = d.handle === 'draw' ? fromPoints(d.from, p) : adjust(d.start!, d.handle, p.x - d.from.x, p.y - d.from.y);
+    this.area = clampTo(next, this.docSize());
+    this.renderArea();
+  }
+
+  private areaUp() {
+    const d = this.areaDrag;
+    this.areaDrag = null;
+    cancelAnimationFrame(this.areaScrollFrame);
+    if (this.area && !bigEnough(this.area)) {
+      // A click, or a drag too small to save: a fresh draw goes; an adjusted one keeps the minimum.
+      this.area = d?.handle === 'draw' ? null : { ...this.area, width: Math.max(this.area.width, MIN_AREA), height: Math.max(this.area.height, MIN_AREA) };
+    }
+    this.renderArea();
+    if (this.area) this.overlay.announce(`${areaLabel(rounded(this.area))}. Return saves it, Escape removes it.`);
+  }
+
+  /** While a drag holds the pointer near the window's top or bottom, the page scrolls and the area follows. */
+  private areaScrollLoop() {
+    cancelAnimationFrame(this.areaScrollFrame);
+    const tick = () => {
+      if (!this.areaDrag || !this.areaPointer) return;
+      const dy = edgeScroll(this.areaPointer.y, window.innerHeight);
+      if (dy) {
+        window.scrollBy({ top: dy, behavior: 'instant' as ScrollBehavior });
+        this.areaMoveTo(this.areaPointer);
+      }
+      this.areaScrollFrame = requestAnimationFrame(tick);
+    };
+    this.areaScrollFrame = requestAnimationFrame(tick);
+  }
+
+  private areaCursor(client: Point) {
+    const handle = this.area ? handleAt(this.area, toPage(client, this.scroll)) : null;
+    this.overlay.shield.style.cursor = handle ? AREA_CURSORS[handle] : 'crosshair';
+  }
+
+  private areaKey(e: KeyboardEvent): boolean {
+    switch (e.key) {
+      case 'Escape':
+        // Esc removes the area; Esc again ends picking.
+        if (this.area) {
+          this.leaveArea();
+          this.enterArea();
+          this.overlay.announce('Area removed. Drag to draw another, or Escape to stop.');
+        } else this.stop();
+        return true;
+      case 'Enter':
+        if (this.area) void this.selectArea(e.shiftKey);
+        return true;
+      case 'Tab':
+        if (e.shiftKey) return false;
+        this.bar?.focus();
+        return true;
+      default: {
+        const item = CaptureBar.itemForKey(e.key);
+        if (item) {
+          this.chooseBarItem(item);
+          return true;
+        }
+        return false;
+      }
+    }
+  }
+
+  /** Save to for the area, as for a pick: with one space it saves at once, unless Shift. */
+  private async selectArea(shift: boolean) {
+    const area = this.area ? rounded(this.area) : null;
+    if (!area || !bigEnough(area) || this.state !== 'picking') return;
+    this.state = 'choosing';
+    const p = await this.spacesNow();
+    if (this.state !== 'choosing') return;
+    const cut = { ...area, height: Math.min(area.height, MAX_AREA_HEIGHT) };
+    const save = (space: Space) => this.saveArea(cut, space);
+    const only = p.result.ok && p.result.spaces.length === 1 && !shift ? p.result.spaces[0]! : null;
+    if (only) {
+      void send({ type: 'storage:lastSpace', folder: only.folder });
+      return save(only);
+    }
+    void this.showPicker(save, () => this.backToPicking());
+  }
+
+  /** The smallest element that holds the whole area: its code is the area's code. */
+  private areaContainer(area: Rect): Element {
+    const client = toClient(area, this.scroll);
+    const x = Math.min(Math.max(client.x + client.width / 2, 0), window.innerWidth - 1);
+    const y = Math.min(Math.max(client.y + client.height / 2, 0), window.innerHeight - 1);
+    for (let el: Element | null = this.overlay.pageElementsAt(x, y)[0] ?? document.body; el && el !== document.documentElement; el = el.parentElement) {
+      const r = el.getBoundingClientRect();
+      if (contains({ x: r.x + window.scrollX, y: r.y + window.scrollY, width: r.width, height: r.height }, area)) return el;
+    }
+    return document.body ?? document.documentElement;
+  }
+
+  /** The nearest heading inside the area, else "Area on <domain>". */
+  private areaTitle(container: Element, area: Rect): string {
+    const headings = [...container.querySelectorAll('h1, h2, h3, h4, h5, h6')]
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const page = { x: r.x + window.scrollX, y: r.y + window.scrollY, width: r.width, height: r.height };
+        const inside = intersect(page, area);
+        return { el, top: page.y, share: inside && page.width * page.height > 0 ? (inside.width * inside.height) / (page.width * page.height) : 0 };
+      })
+      .filter((h) => h.share >= 0.5 && (h.el.textContent ?? '').trim())
+      .sort((a, b) => a.top - b.top);
+    const text = (headings[0]?.el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    return text ? text.slice(0, 120) : `Area on ${location.hostname.replace(/^www\./, '')}`;
+  }
+
+  // Motion: choose, record, save ---------------------------------------------
+
+  /** A part (its border box) or an area, framed, with Record, Save timing for a part, and Cancel. */
+  private chooseMotion(target: { el: Element; area?: undefined } | { el: null; area: Rect }) {
+    const area = target.el ? (() => {
+      const r = target.el.getBoundingClientRect();
+      return { x: r.x + window.scrollX, y: r.y + window.scrollY, width: r.width, height: r.height };
+    })() : target.area;
+    this.motionTarget = { el: target.el, area: rounded(area) };
+    this.state = 'motion';
+    this.current = null;
+    this.highlight?.hide();
+    this.bar?.el.setAttribute('data-away', '');
+    this.motionBar ??= new MotionBar({
+      record: () => void this.record(),
+      saveTiming: () => this.saveTiming(),
+      stop: () => void this.stopRecording(),
+      cancel: () => (this.recording ? void this.cancelRecording() : this.cancelMotion()),
+    });
+    this.motionBar.choose(Boolean(target.el));
+    if (!this.motionBar.el.isConnected) this.overlay.layer.append(this.motionBar.el);
+    this.renderMotion();
+    this.overlay.announce(`${target.el ? 'This part' : 'This area'} is chosen. Return records it, Escape goes back.`);
+  }
+
+  private renderMotion() {
+    const t = this.motionTarget;
+    if (!t) return;
+    this.areaFrame ??= new AreaFrame(this.overlay.passive, this.overlay.layer, () => undefined);
+    const client = toClient(t.area, this.scroll);
+    const elapsed = this.recording ? performance.now() - this.recording.started : 0;
+    this.areaFrame.show(client, this.recording ? recordingLabel(elapsed) : `Motion · ${t.area.width} × ${t.area.height}`, { save: false, recording: Boolean(this.recording) });
+    this.motionBar?.placeAway(client);
+  }
+
+  /** Back to picking in Motion, nothing kept. */
+  private cancelMotion() {
+    this.motionTarget = null;
+    this.motionBar?.el.remove();
+    this.areaFrame?.hide();
+    this.area = null;
+    this.bar?.el.removeAttribute('data-away');
+    this.state = 'picking';
+    this.overlay.announce('Motion mode.');
+  }
+
+  /** Save timing: the chosen part's timing alone, as Motion saved it before recording came. */
+  private saveTiming() {
+    const el = this.motionTarget?.el;
+    if (!el) return;
+    this.motionBar?.el.remove();
+    this.areaFrame?.hide();
+    this.motionTarget = null;
+    this.state = 'picking';
+    this.setCurrent(el);
+    void this.select(false);
+  }
+
+  /**
+   * Records the chosen part or area. The page is the person's again while it
+   * records (no shield), so they can hover, click and scroll in it; the frame
+   * and the bar sit outside the area, so they are not in the video.
+   */
+  private async record() {
+    const t = this.motionTarget;
+    if (!t || this.recording || this.state !== 'motion') return;
+    // All of it in view first: only what is in the window can be recorded.
+    let client = toClient(t.area, this.scroll);
+    if (client.y < 0 || client.y + client.height > window.innerHeight || client.x < 0 || client.x + client.width > window.innerWidth) {
+      window.scrollTo({ left: Math.max(0, t.area.x - Math.max(0, (window.innerWidth - t.area.width) / 2)), top: Math.max(0, t.area.y - Math.max(0, (window.innerHeight - t.area.height) / 2)), behavior: 'instant' as ScrollBehavior });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      client = toClient(t.area, this.scroll);
+    }
+    const reply = await send<{ ok: true } | { ok: false; error: string }>({ type: 'rec:start', crop: client, view: { width: window.innerWidth, height: window.innerHeight }, dpr: window.devicePixelRatio }).catch((e: unknown) => ({ ok: false as const, error: String(e) }));
+    if (this.state !== 'motion') return;
+    if (!reply.ok) {
+      console.warn('CreativeVault:', reply.error);
+      this.cancelMotion();
+      this.showWords('Couldn’t record this area', 'Start capturing again from the CreativeVault button, then record.');
+      return;
+    }
+    this.state = 'recording';
+    this.removeListeners();
+    this.overlay.hideShield();
+    this.listen('keydown', (e) => {
+      const k = e as KeyboardEvent;
+      if (!k.isTrusted || k.key !== 'Escape') return;
+      k.preventDefault();
+      k.stopImmediatePropagation();
+      void this.cancelRecording();
+    });
+    this.listen('scroll', () => {
+      this.renderMotion();
+      if (this.motionTarget) void send({ type: 'rec:crop', crop: toClient(this.motionTarget.area, this.scroll) }).catch(() => undefined);
+    });
+    document.addEventListener('visibilitychange', this.onRecordingHidden);
+    this.recording = { started: performance.now(), stopping: false, timer: setInterval(() => this.tickRecording(), 250) };
+    this.motionBar?.recording();
+    this.renderMotion();
+    this.overlay.announce('Recording. Stop and save, or Escape to cancel. It stops by itself after 30 seconds.');
+  }
+
+  private tickRecording() {
+    const r = this.recording;
+    if (!r) return;
+    const elapsed = performance.now() - r.started;
+    this.motionBar?.setTime(clock(elapsed));
+    this.renderMotion();
+    if (timeIsUp(elapsed)) void this.stopRecording();
+  }
+
+  /** Switching to another tab mid recording: it stops, nothing is kept, and the page says so. */
+  private readonly onRecordingHidden = () => {
+    if (document.visibilityState !== 'visible' && this.recording) void this.cancelRecording({ title: 'Recording stopped', detail: 'You switched tabs, so nothing was kept.' });
+  };
+
+  /** Stops the timers and listeners of a recording; nothing is sent. */
+  private endRecording() {
+    const r = this.recording;
+    if (!r) return;
+    clearInterval(r.timer);
+    this.recording = null;
+    document.removeEventListener('visibilitychange', this.onRecordingHidden);
+    void send({ type: 'rec:cancel' }).catch(() => undefined);
+  }
+
+  private async cancelRecording(words?: { title: string; detail: string }) {
+    if (!this.recording) return;
+    this.endRecording();
+    this.removeListeners();
+    if (words) {
+      this.motionTarget = null;
+      this.motionBar?.el.remove();
+      this.areaFrame?.hide();
+      this.showWords(words.title, words.detail);
+      return;
+    }
+    // Back to Motion, the same part or area still chosen.
+    this.overlay.showShield();
+    this.attachPickListeners();
+    const t = this.motionTarget;
+    this.state = 'picking';
+    if (t) this.chooseMotion(t.el ? { el: t.el } : { el: null, area: t.area });
+  }
+
+  /** Stop and save, or the 30 seconds are up: the video, then Save to as for a pick. */
+  private async stopRecording() {
+    const r = this.recording;
+    const t = this.motionTarget;
+    if (!r || r.stopping || !t) return;
+    r.stopping = true;
+    clearInterval(r.timer);
+    const video = await send<RecordingReply>({ type: 'rec:stop' }).catch((e: unknown) => ({ ok: false as const, error: String(e) }));
+    this.recording = null;
+    document.removeEventListener('visibilitychange', this.onRecordingHidden);
+    this.removeListeners();
+    this.motionBar?.el.remove();
+    this.areaFrame?.hide();
+    if (!video.ok) {
+      console.warn('CreativeVault:', video.error);
+      this.motionTarget = null;
+      this.showWords('Couldn’t keep the recording', 'Record it again, a little shorter.');
+      return;
+    }
+    this.overlay.showShield();
+    this.state = 'choosing';
+    const p = await this.spacesNow();
+    if (this.state !== 'choosing') return;
+    const save = (space: Space) => this.saveRecording(t, video, space);
+    const only = p.result.ok && p.result.spaces.length === 1 ? p.result.spaces[0]! : null;
+    if (only) {
+      void send({ type: 'storage:lastSpace', folder: only.folder });
+      return save(only);
+    }
+    void this.showPicker(save, () => this.stop());
+  }
+
+  /** A Motion save with its video: files.video and motion.video, next to the timing read from the page. */
+  private async saveRecording(t: { el: Element | null; area: Rect }, video: Extract<RecordingReply, { ok: true }>, space: Space) {
+    this.state = 'saving';
+    const container = t.el ?? this.areaContainer(t.area);
+    const title = t.el ? titleFor(t.el, 'motion') : this.areaTitle(container, t.area);
+    const card = this.startCard([
+      { id: 'part', kind: 'section', label: title },
+      { id: 'motion', kind: 'motion', label: `Video · ${clock(video.ms)}` },
+    ]);
+    card.setSubtitle(`to ${space.name}`);
+    card.setProgress(5);
+    try {
+      const capture = await captureSection(container, { kind: 'motion', ...(t.el ? {} : { within: toClient(t.area, this.scroll) }) });
+      card.setProgress(30);
+      const shot = t.el ? await screenshotElement(t.el, this.shotOptions(card)) : await screenshotArea(t.area, this.shotOptions(card));
+      card.partDone('part');
+      card.partDone('motion');
+      const built = buildPartSave({
+        kind: 'motion',
+        space: space.folder,
+        capture: { ...capture, title, ...(t.el ? {} : { box: { width: t.area.width, height: t.area.height } }) },
+        shot: okShot(shot),
+        motion: { ...(capture.motion.main ?? {}) },
+      });
+      built.files.video = video.data;
+      built.save.files = { ...built.save.files, video: `motion.${video.type === 'video/mp4' ? 'mp4' : 'webm'}` };
+      built.bytes += video.bytes;
+      this.motionTarget = null;
+      await this.deliver(card, [built], space.name, { from: container, resume: 'motion' });
+    } catch (e) {
+      this.escapeStops();
+      console.warn('CreativeVault:', e);
+      card.error('Couldn’t save the recording', 'Record it again, or reload the page and try again.');
+    }
+  }
+
+  /** An Area, saved as a Section whose picture, preview and box are exactly the rectangle. */
+  private async saveArea(area: Rect, space: Space) {
+    this.state = 'saving';
+    this.removeListeners();
+    this.bar?.el.remove();
+    this.areaFrame?.hide();
+    const container = this.areaContainer(area);
+    const title = this.areaTitle(container, area);
+    const card = this.startCard([{ id: 'part', kind: 'section', label: title }]);
+    card.setSubtitle(`to ${space.name}`);
+    card.setProgress(5);
+    try {
+      const capture = await captureSection(container, { kind: 'section', within: toClient(area, this.scroll) });
+      card.setProgress(30);
+      const shot = await screenshotArea(area, this.shotOptions(card));
+      card.partDone('part');
+      const built = buildPartSave({ kind: 'section', space: space.folder, capture: { ...capture, title, box: { width: area.width, height: area.height } }, shot: okShot(shot) });
+      await this.deliver(card, [built], space.name, { from: container, resume: 'area' });
+    } catch (e) {
+      this.escapeStops();
+      console.warn('CreativeVault:', e);
+      if (e instanceof TabLeftError) card.error('Save stopped', 'You switched tabs while it was saving. Stay on this tab and try again.', () => void this.saveArea(area, space));
+      else card.error('Couldn’t capture this area', 'Try a smaller area, or reload the page and try again.');
+    }
   }
 
   /** Makes a space in the app. Null when it could not, with the reason on screen. */
@@ -923,7 +1455,7 @@ export class Controller {
         card.setProgress(30);
         // The file itself when the page lets us read it: the SVG of an icon, the original of an image.
         let shot: ShotReply | null = null;
-        if (el instanceof SVGSVGElement) {
+        if (isSvg(el)) {
           const icon = await svgIconShot(el);
           if (icon) {
             shot = icon.shot;
@@ -1132,7 +1664,7 @@ function okShot(shot: ShotReply): ShotReply | null {
 
 /** Image mode saves an SVG, or a picture up to 160 px, as an icon. Exported for tests. */
 export function mediaKind(el: Element): 'image' | 'icon' {
-  if (el instanceof SVGSVGElement) return 'icon';
+  if (isSvg(el)) return 'icon';
   const r = el.getBoundingClientRect();
   return el.tagName === 'IMG' && r.width <= 160 && r.height <= 160 && r.width > 0 ? 'icon' : 'image';
 }

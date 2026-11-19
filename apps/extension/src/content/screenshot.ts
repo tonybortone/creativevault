@@ -8,6 +8,7 @@
 // visible tab as it was at that moment, headers and all, and the box says
 // where the element is on it (SaveBox), so the app can outline it there.
 
+import { rectInTop, styleOf } from './frames';
 import { centredClip, cornerRadii, expandRect, noInsets, overlaps, pageClip, shadowExtents, symmetric, type Insets } from '../shared/crop';
 import { TAB_LEFT, type Corners, type PlacedBox, type Rect, type ShotReply, type ToBackground, type ViewReply } from '../shared/messages';
 import { nextFrame, wait } from '../ui/dom';
@@ -54,7 +55,7 @@ async function loadTallPart(part: Element, isLeft: () => boolean): Promise<() =>
       else e.setAttribute('loading', value);
     });
 
-  const r = part.getBoundingClientRect();
+  const r = rectInTop(part);
   const bottom = startY + Math.min(r.bottom, r.top + MAX_HEIGHT);
   const last = bottom - window.innerHeight;
   if (last > startY) {
@@ -162,7 +163,8 @@ export function pageSize(doc: Document = document, win: Window = window): { widt
 
 /** Where the element is in the window now, which is where it is on a capture taken now (SaveBox). */
 export function placeOnView(el: Element): PlacedBox {
-  const r = el.getBoundingClientRect();
+  // In the top window, also for a picture inside a frame from this site.
+  const r = rectInTop(el);
   return {
     x: r.left,
     y: r.top,
@@ -196,10 +198,10 @@ export interface ShotOptions {
  * shadow, and the corner radii to cut out when no shadow paints outside it.
  */
 export function cropFor(el: Element): { pad: Insets; radii?: Corners } {
-  const cs = getComputedStyle(el);
+  const cs = styleOf(el);
   // Even on opposite sides, so the element is centred in its preview.
   const pad = symmetric(shadowExtents(cs.boxShadow));
-  const r = el.getBoundingClientRect();
+  const r = rectInTop(el);
   if (!noInsets(pad)) return { pad };
   const radii = cornerRadii([cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius], r.width, r.height);
   return { pad, radii: radii.some((v) => v > 0) ? radii : undefined };
@@ -224,7 +226,7 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
   // The element alone: its border box and its shadow, nothing of the page around.
   const { pad, radii } = wholePage ? { pad: { top: 0, right: 0, bottom: 0, left: 0 }, radii: undefined } : cropFor(el);
   const borderBox = () => {
-    const b = el.getBoundingClientRect();
+    const b = rectInTop(el);
     return { x: b.left, y: b.top, width: b.width, height: b.height };
   };
   const boxOf = () => expandRect(borderBox(), pad);
@@ -384,7 +386,7 @@ export async function screenshotView(el: Element, options: ShotOptions): Promise
   const showScrollbars = hidePageScrollbars();
   try {
     await options.hide();
-    const r = el.getBoundingClientRect();
+    const r = rectInTop(el);
     // Picked a moment ago, so normally in view; if the page moved it away, bring it back.
     if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) {
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' as ScrollBehavior });
@@ -414,6 +416,120 @@ export async function screenshotViewport(options: ShotOptions): Promise<ShotRepl
       viewportWidth: window.innerWidth,
     });
   } finally {
+    showScrollbars();
+    options.show();
+  }
+}
+
+/**
+ * An Area (extension-popup-area-recording 3): exactly the rectangle, in page
+ * coordinates, as screenshot.png and the preview. The box is the area too:
+ * its own viewport, scrolled to its corner, so it covers screenshot.png
+ * whole. An area that fits the window is one capture as the person sees it;
+ * a taller one is scrolled through once for what loads on scroll, then drawn
+ * whole by Chrome with fixed and sticky elements hidden, or stitched when
+ * Chrome will not lend its debugger.
+ */
+export async function screenshotArea(area: Rect, options: ShotOptions): Promise<ShotReply> {
+  const startX = window.scrollX;
+  const startY = window.scrollY;
+  const box: PlacedBox = {
+    x: 0,
+    y: 0,
+    width: Math.round(area.width),
+    height: Math.round(area.height),
+    scrollX: Math.round(area.x),
+    scrollY: Math.round(area.y),
+    viewportWidth: Math.round(area.width),
+    viewportHeight: Math.round(area.height),
+  };
+  let left = document.visibilityState !== 'visible';
+  const onVisibility = () => {
+    if (document.visibilityState !== 'visible') left = true;
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  const hidden: { el: HTMLElement; value: string; priority: string; hadStyle: boolean }[] = [];
+  let stitching = false;
+  const showScrollbars = hidePageScrollbars();
+  const tabLeft: ShotReply = { ok: false, error: TAB_LEFT };
+  try {
+    await options.hide();
+    const { width: vw, height: vh } = pageSize();
+    const windowWidth = window.innerWidth;
+    if (area.height <= vh && area.width <= vw) {
+      // In view with the least scrolling, as the person framed it.
+      let x = window.scrollX;
+      let y = window.scrollY;
+      if (area.y < y || area.y + area.height > y + vh) y = Math.max(0, area.y - (vh - area.height) / 2);
+      if (area.x < x || area.x + area.width > x + vw) x = Math.max(0, area.x - (vw - area.width) / 2);
+      if (x !== window.scrollX || y !== window.scrollY) {
+        window.scrollTo({ left: x, top: y, behavior: 'instant' as ScrollBehavior });
+        await settle();
+      }
+      if (left) return tabLeft;
+      options.onProgress?.(1);
+      const clip = { x: area.x - window.scrollX, y: area.y - window.scrollY, width: area.width, height: area.height };
+      const shot = await send<ShotReply>({ type: 'shot:single', clip, dpr: window.devicePixelRatio, viewportWidth: windowWidth, whole: true });
+      return shot.ok ? { ...shot, box } : shot;
+    }
+
+    // Taller than the window: once through, for pictures and frames that load on scroll, then back.
+    const step = Math.max(200, Math.round(vh * 0.9));
+    for (let y = area.y; y < area.y + area.height - vh + step && !left; y += step) {
+      scrollToY(Math.min(y, area.y + area.height - vh), window.scrollX);
+      await nextFrame();
+      await wait(60);
+    }
+    window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
+    await settle();
+    // Fixed and sticky elements would sit over it, or repeat down it.
+    for (const f of floatingElements(document.documentElement, true)) {
+      hidden.push({ el: f, value: f.style.getPropertyValue('visibility'), priority: f.style.getPropertyPriority('visibility'), hadStyle: f.hasAttribute('style') });
+      f.style.setProperty('visibility', 'hidden', 'important');
+    }
+    await nextFrame();
+    await nextFrame();
+    if (left) return tabLeft;
+    const full = await send<ShotReply>({ type: 'shot:full', clip: area, dpr: window.devicePixelRatio, whole: true });
+    if (left || (!full.ok && full.error === TAB_LEFT)) return tabLeft;
+    if (full.ok) {
+      options.onProgress?.(1);
+      return { ...full, box };
+    }
+
+    // Chrome would not lend its debugger: the area screen by screen.
+    const view = pageSize();
+    const width = Math.min(area.width, view.width);
+    const scrollLeft = area.x + width > window.scrollX + view.width || area.x < window.scrollX ? Math.max(0, area.x) : window.scrollX;
+    await send({ type: 'shot:begin', width, height: area.height, dpr: window.devicePixelRatio, whole: true });
+    stitching = true;
+    let y = 0;
+    while (y < area.height) {
+      if (left) return tabLeft;
+      window.scrollTo({ left: scrollLeft, top: area.y + y, behavior: 'instant' as ScrollBehavior });
+      await settle();
+      if (left) return tabLeft;
+      const viewTop = area.y + y - window.scrollY;
+      const slice = Math.min(view.height - viewTop, area.height - y);
+      if (slice <= 0) break;
+      const part = await send<{ ok: boolean; error?: string }>({
+        type: 'shot:part',
+        clip: { x: area.x - window.scrollX, y: viewTop, width, height: slice },
+        destY: y,
+        viewportWidth: window.innerWidth,
+      });
+      if (!part.ok) return { ok: false, error: part.error ?? 'Capture failed' };
+      y += slice;
+      options.onProgress?.(y / area.height);
+    }
+    stitching = false;
+    const shot = await send<ShotReply>({ type: 'shot:end' });
+    return shot.ok ? { ...shot, box } : shot;
+  } finally {
+    document.removeEventListener('visibilitychange', onVisibility);
+    if (stitching) void send({ type: 'shot:cancel' }).catch(() => undefined);
+    for (const h of hidden.splice(0)) restoreStyle(h.el, 'visibility', h.value, h.priority, h.hadStyle);
+    window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
     showScrollbars();
     options.show();
   }

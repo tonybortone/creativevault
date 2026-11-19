@@ -196,6 +196,10 @@ interface TestFixtures {
   failSaves: (code: string | null) => void;
   /** Starts the picker from the popup and returns once the capture bar shows. */
   startPicker: (target: Page) => Promise<void>;
+  /** The shortcut (⌃⇧C), through the handler Chrome calls: it starts picking also when the popup shows a problem instead of Start capturing. */
+  shortcut: (target: Page) => Promise<void>;
+  /** Fonts and colours, Whole page or Link: start capturing, then that item in the bar, where every kind lives. */
+  useBar: (target: Page, item: 'found' | 'page' | 'link' | 'motion' | 'image') => Promise<void>;
 }
 
 interface WorkerFixtures {
@@ -318,7 +322,8 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
       expect(tabId, `tab for ${url}`).not.toBeNull();
       const popup = await context.newPage();
       // Chrome's popup: as wide as the body (380 px), at most 600 px tall.
-      await popup.setViewportSize({ width: 380, height: 600 });
+      // Chrome's popup: as wide as the body (320 px), at most 600 px tall.
+      await popup.setViewportSize({ width: 320, height: 600 });
       await popup.goto(`chrome-extension://${extensionId}/popup/index.html?tab=${tabId}`);
       if (options.waitUntilReady !== false) await popup.locator('#app:not([aria-busy])').waitFor();
       return popup;
@@ -345,6 +350,23 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
       await target.bringToFront();
       // Picking starts, or a notice says why it can't (no app, no free saves left).
       await expect(target.getByTestId('cv-bar').or(target.getByTestId('cv-notice'))).toBeVisible();
+    });
+  },
+
+  shortcut: async ({ worker }, use) => {
+    await use(async (target) => {
+      await worker.evaluate(async (url) => {
+        const tab = (await chrome.tabs.query({})).find((t) => t.url === url)!;
+        await (globalThis as unknown as { __cvTest: { handleCommand(c: string, t: chrome.tabs.Tab): Promise<void> } }).__cvTest.handleCommand('start-picker', tab);
+      }, target.url());
+      await expect(target.getByTestId('cv-bar').or(target.getByTestId('cv-notice'))).toBeVisible();
+    });
+  },
+
+  useBar: async ({ startPicker }, use) => {
+    await use(async (target, item) => {
+      await startPicker(target);
+      await target.getByTestId('cv-bar').locator(`[data-item="${item}"]`).click();
     });
   },
 });

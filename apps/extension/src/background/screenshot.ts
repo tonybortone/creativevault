@@ -114,7 +114,7 @@ function clampClip(clip: Rect, bitmap: ImageBitmap, scale: number) {
  * One capture: the element cut out of it for the preview and, with view,
  * the whole visible tab as the screenshot.
  */
-export async function singleShot(tabId: number, windowId: number, clip: Rect, viewportWidth: number, dpr: number, radii?: Corners, view = false): Promise<ShotReply> {
+export async function singleShot(tabId: number, windowId: number, clip: Rect, viewportWidth: number, dpr: number, radii?: Corners, view = false, whole = false): Promise<ShotReply> {
   try {
     const { bitmap, dataUrl, bytes } = await captureTab(tabId, windowId);
     const scale = scaleOf(bitmap, viewportWidth, dpr);
@@ -122,7 +122,8 @@ export async function singleShot(tabId: number, windowId: number, clip: Rect, vi
     const canvas = new OffscreenCanvas(sw, sh);
     canvas.getContext('2d')!.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
     bitmap.close();
-    const shot = await encode(canvas, { scale, radii });
+    // whole: the crop itself is screenshot.png too (an Area is exactly its rectangle).
+    const shot = await encode(canvas, { scale, radii, whole });
     return shot.ok && view ? { ...shot, screenshot: dataUrl, bytes: shot.bytes + bytes } : shot;
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -329,7 +330,7 @@ export async function captureWithDebugger(
 }
 
 /** A tall part in one capture, as preview.webp. The caller stitches instead when it fails, unless the person left the tab. */
-export async function fullShot(tabId: number, windowId: number, clip: Rect, dpr: number, radii?: Corners): Promise<ShotReply> {
+export async function fullShot(tabId: number, windowId: number, clip: Rect, dpr: number, radii?: Corners, whole = false): Promise<ShotReply> {
   try {
     const data = await captureWithDebugger(tabId, windowId, clip, dpr);
     const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
@@ -338,7 +339,7 @@ export async function fullShot(tabId: number, windowId: number, clip: Rect, dpr:
     canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
     bitmap.close();
     fullCaptureCounts.captured++;
-    return encode(canvas, { scale: canvas.width / clip.width, radii });
+    return encode(canvas, { scale: canvas.width / clip.width, radii, whole });
   } catch (e) {
     return { ok: false, error: errorText(e) };
   }

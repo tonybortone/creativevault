@@ -28,6 +28,7 @@ ${scope} {
   --cv-on-solid: var(--cv-text-on-inverse);
   --cv-accent-blue-strong: var(--cv-accent-blue-text);
   --cv-accent-green-strong: var(--cv-accent-green-text);
+  --cv-accent-red-strong: var(--cv-accent-red-text);
   --cv-scrim: color-mix(in srgb, var(--cv-surface-toast) 45%, transparent);
   /* One motion language: one curve, three lengths. */
   --cv-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -46,6 +47,7 @@ ${scope} {
     --cv-on-solid: var(--cv-surface-inverse);
     --cv-accent-blue-strong: var(--cv-accent-blue-solid);
     --cv-accent-green-strong: var(--cv-accent-green-solid);
+    --cv-accent-red-strong: var(--cv-accent-red-solid);
   }
 }
 ${forcedDark} {
@@ -58,5 +60,6 @@ ${forcedDark} {
   --cv-on-solid: var(--cv-surface-inverse);
   --cv-accent-blue-strong: var(--cv-accent-blue-solid);
   --cv-accent-green-strong: var(--cv-accent-green-solid);
+  --cv-accent-red-strong: var(--cv-accent-red-solid);
 }
 `;

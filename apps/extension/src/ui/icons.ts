@@ -13,6 +13,7 @@ import cursorArrow from './icons/cursor-arrow.svg?raw';
 import download from './icons/download.svg?raw';
 import droplet from './icons/droplet.svg?raw';
 import folder from './icons/folder.svg?raw';
+import help from './icons/help.svg?raw';
 import image from './icons/image.svg?raw';
 import info from './icons/info.svg?raw';
 import layers from './icons/layers.svg?raw';
@@ -37,6 +38,7 @@ const LINE_ICONS = {
   crosshair,
   download,
   droplet,
+  help,
   image,
   info,
   layers,

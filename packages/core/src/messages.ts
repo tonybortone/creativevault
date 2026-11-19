@@ -98,6 +98,8 @@ export interface SaveFilesPayload {
   text?: string;
   /** Prompt saves: what the prompt made, image data URLs in order, at most 12 of 20 MB. Written as results/<n>.<ext>. */
   results?: string[];
+  /** Motion saves: the recording of the part or area, data:video/mp4 or data:video/webm, under 20 MB. Written as motion.<ext>, with motion.video set. */
+  video?: string;
 }
 
 export interface FontFile {
@@ -265,7 +267,7 @@ export function isAppLink(url: string): boolean {
 export const saveRequest = (save: Save, files: SaveFilesPayload): HostRequest => {
   const clean: SaveFilesPayload = {};
   const fitted = fitFiles(files).files;
-  for (const key of ['screenshot', 'preview', 'html', 'css', 'favicon', 'image'] as const) {
+  for (const key of ['screenshot', 'preview', 'html', 'css', 'favicon', 'image', 'video'] as const) {
     const v = fitted[key];
     if (typeof v === 'string' && v.length > 0) clean[key] = v;
   }

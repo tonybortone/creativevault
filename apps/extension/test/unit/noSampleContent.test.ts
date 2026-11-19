@@ -34,13 +34,14 @@ describe('shipped source', () => {
     expect(hits).toEqual([]);
   });
 
-  it('promises no version 1.1 feature: no recording, no direct AI connection', () => {
+  // Recording an area in Motion was approved for this release (extension-popup-area-recording 4); a direct AI connection was not.
+  it('promises no direct AI connection', () => {
     // User facing strings only: text between quotes. The tool table in
     // packages/core/src/prompt.ts names the tool a prompt was written for,
     // which promises no connection to it (founder answer, save-kinds 1.5.1
     // option a): that block alone is left out, and checked below.
     const strings = sources.flatMap((path) => withoutToolTable(readFileSync(path, 'utf8')).match(/(['"`])(?:(?!\1).)*\1/g) ?? []);
-    const promises = strings.filter((s) => /\brecord(s|ing)?\b|\bMCP\b|\b(Claude|ChatGPT|Gemini|Cursor)\b/.test(s));
+    const promises = strings.filter((s) => /\bMCP\b|\b(Claude|ChatGPT|Gemini|Cursor)\b/.test(s));
     expect(promises).toEqual([]);
   });
 

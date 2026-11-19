@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Try it</title>
+    <style>
+      body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #fff; color: #18181b; }
+      .bar { height: 56px; padding: 0 24px; display: flex; align-items: center; background: #282a35; color: #fff; }
+      iframe { display: block; width: 720px; height: 480px; margin: 24px; border: 1px solid #d4d4d8; }
+    </style>
+  </head>
+  <body>
+    <div class="bar">Result</div>
+    <!-- Like a code playground: the page writes the example into an empty frame of its own. -->
+    <iframe id="result" title="Result"></iframe>
+    <script>
+      const doc = document.getElementById('result').contentDocument;
+      doc.open();
+      doc.write(`<!doctype html><html><body style="margin:24px;font:16px system-ui">
+        <h2>Images</h2>
+        <img id="pic" src="/images/poster-800.png" width="320" height="200" alt="Poster">
+        <p><svg id="icon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#5E6AD2" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></p>
+      </body></html>`);
+      doc.close();
+    </script>
+  </body>
+</html>

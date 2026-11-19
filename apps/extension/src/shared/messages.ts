@@ -2,7 +2,7 @@
 
 import type { AppTarget, CreateSpaceReply, ErrorReply, ListSpacesReply, PingReply, Save, SaveFilesPayload, SaveReply } from '@creativevault/core';
 
-export type PickMode = 'section' | 'motion' | 'image' | 'icon';
+export type PickMode = 'section' | 'area' | 'motion' | 'image' | 'icon';
 
 /** What the popup asks for. */
 export type PopupAction =
@@ -36,7 +36,7 @@ export type ToBackground =
   | { type: 'popup:open'; tabId: number; target: AppTarget }
   | { type: 'host:save'; save: Save; files: SaveFilesPayload }
   /** view: also send the whole visible tab as the screenshot (screenshot.png). */
-  | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number; radii?: Corners; view?: boolean }
+  | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number; radii?: Corners; view?: boolean; whole?: boolean }
   /** The visible tab alone, for screenshot.png. */
   | { type: 'shot:view' }
   /** whole: the whole page, which keeps the stitched image as its screenshot. */
@@ -51,7 +51,12 @@ export type ToBackground =
    * left. Fails when DevTools or another client is on the tab, or Chrome will not lend the
    * debugger; the page stitches then. Fails with TAB_LEFT when the tab is no longer in front.
    */
-  | { type: 'shot:full'; clip: Rect; dpr: number; radii?: Corners }
+  | { type: 'shot:full'; clip: Rect; dpr: number; radii?: Corners; whole?: boolean }
+  /** Motion: record the area (window coordinates) of this tab, then stop, cancel, or move it when the page scrolls. */
+  | { type: 'rec:start'; crop: Rect; view: { width: number; height: number }; dpr: number }
+  | { type: 'rec:crop'; crop: Rect }
+  | { type: 'rec:stop' }
+  | { type: 'rec:cancel' }
   | { type: 'shot:end' }
   | { type: 'shot:cancel' }
   | { type: 'shortcut:get' }

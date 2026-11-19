@@ -26,6 +26,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         popup: here('./src/popup/index.html'),
+        // Motion's recorder: MediaRecorder needs a document, which a service worker is not.
+        offscreen: here('./src/offscreen/index.html'),
         background: here('./src/background/index.ts'),
       },
       output: {

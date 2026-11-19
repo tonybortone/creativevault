@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Record an area</title>
+    <style>
+      body { margin: 0; background: #fff; }
+      /* The area to record: red on the left, blue on the right, a white square sliding along the middle. */
+      #box { position: absolute; left: 100px; top: 120px; width: 400px; height: 300px; display: flex; }
+      #box .l { flex: 1; background: #e00000; }
+      #box .r { flex: 1; background: #0000e0; }
+      #dot { position: absolute; left: 0; top: 130px; width: 40px; height: 40px; background: #fff; animation: slide 1.5s linear infinite alternate; }
+      @keyframes slide { to { transform: translateX(360px); } }
+    </style>
+  </head>
+  <body>
+    <div id="box"><div class="l"></div><div class="r"></div><div id="dot"></div></div>
+  </body>
+</html>

@@ -294,7 +294,12 @@ test.describe('capture', () => {
     await startPicker(page);
     await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
     await page.locator('#cta').hover({ force: true });
+    // Return chooses the part; the bar then offers Record, Save timing and Cancel.
     await page.keyboard.press('Enter');
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await expect(motionBar.locator('button')).toHaveText(['Record', 'Save timing', 'Cancel']);
+    await expect(page.getByTestId('cv-area-label')).toContainText('Motion ·');
+    await motionBar.locator('[data-item="save-timing"]').click();
     await saveTo(page, 'Inspiration');
     await waitSaved(page);
     const [item] = readLibrary(library);
@@ -318,9 +323,9 @@ test.describe('capture', () => {
       await waitSaved(page);
       await page.waitForTimeout(1600);
     };
-    await pick('#photo', '3'); // Image, an SVG file
-    await pick('#poster', '3'); // Image, a PNG with a srcset
-    await pick('#icon-bolt', '3'); // Image mode saves an inline SVG as an icon
+    await pick('#photo', '4'); // Image, an SVG file
+    await pick('#poster', '4'); // Image, a PNG with a srcset
+    await pick('#icon-bolt', '4'); // Image mode saves an inline SVG as an icon
 
     const [image, poster, icon] = readLibrary(library);
     for (const item of [image!, poster!, icon!]) {
@@ -494,6 +499,125 @@ test.describe('capture', () => {
     });
   }
 
+  test('Image mode saves a picture and an icon inside a frame the page wrote itself', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/tryit.html`);
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="image"]').click();
+    for (const [selector, kind] of [['#pic', 'image'], ['#icon', 'icon']] as const) {
+      const box = (await page.frameLocator('#result').locator(selector).boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 3 });
+      // The outline sits on the picture inside the frame.
+      const outline = page.getByTestId('cv-highlight');
+      await expect.poll(async () => {
+        const r = await outline.boundingBox();
+        return r ? Math.round(r.width - 8) : 0;
+      }).toBe(Math.round(box.width));
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      await waitSaved(page);
+      await expect(page.getByTestId('cv-bar')).toBeVisible();
+    }
+    const [image, icon] = readLibrary(library);
+    expect(image!.save.kind).toBe('image');
+    expect(image!.files).toContain('image.png');
+    expect(icon!.save.kind).toBe('icon');
+    // The box is where the picture shows in the window, frame and all.
+    const pic = (await page.frameLocator('#result').locator('#pic').boundingBox())!;
+    expect(Math.abs(image!.save.box.x + image!.save.box.scrollX - (pic.x + (await page.evaluate(() => scrollX))))).toBeLessThanOrEqual(1);
+    expect(Math.abs(image!.save.box.y + image!.save.box.scrollY - (pic.y + (await page.evaluate(() => scrollY))))).toBeLessThanOrEqual(1);
+  });
+
+  test('Area: drag a rectangle, adjust it, and Return saves exactly that area as a section', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="area"]').click();
+    await page.mouse.move(100, 150);
+    await page.mouse.down();
+    await page.mouse.move(400, 260, { steps: 4 });
+    await page.mouse.move(620, 300, { steps: 4 });
+    await page.mouse.up();
+    const label = page.getByTestId('cv-area-label');
+    await expect(label).toContainText('Area · 520 × 150');
+    // The bottom right handle makes it 20 px bigger each way.
+    await page.mouse.move(620, 300);
+    await page.mouse.down();
+    await page.mouse.move(640, 320, { steps: 3 });
+    await page.mouse.up();
+    await expect(label).toContainText('Area · 540 × 170');
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    // Area carries on: the next one can be drawn at once.
+    await expect(page.getByTestId('cv-bar')).toBeVisible();
+    const [item] = readLibrary(library);
+    expect(item!.save.kind).toBe('section');
+    // The box is the area, and screenshot.png is exactly it, at the device pixel ratio.
+    expect(item!.save.box).toMatchObject({ x: 0, y: 0, width: 540, height: 170, scrollX: 100, scrollY: 150, viewportWidth: 540, viewportHeight: 170 });
+    expect(pngSize(join(item!.dir, 'screenshot.png'))).toEqual({ width: 1080, height: 340 });
+    const preview = webpSize(join(item!.dir, 'preview.webp'));
+    expect(Math.abs(preview.width / preview.height - 540 / 170)).toBeLessThan(0.01);
+    expect(item!.files).toContain('code/index.html');
+    expectValid(item!.save);
+  });
+
+  test('Motion: drag an area to choose it, and Cancel keeps nothing', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await page.mouse.move(120, 160);
+    await page.mouse.down();
+    await page.mouse.move(420, 360, { steps: 6 });
+    await page.mouse.up();
+    // An area, not a part: no Save timing.
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await expect(motionBar.locator('button')).toHaveText(['Record', 'Cancel']);
+    await expect(page.getByTestId('cv-area-label')).toContainText('Motion · 300 × 200');
+    await motionBar.locator('[data-item="cancel"]').click();
+    await expect(motionBar).toHaveCount(0);
+    await expect(page.getByTestId('cv-bar')).toBeVisible();
+    expect(readLibrary(library)).toEqual([]);
+  });
+
+  test('Area: Esc removes the rectangle, and Esc again ends picking', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    await page.keyboard.press('2');
+    await page.mouse.move(80, 120);
+    await page.mouse.down();
+    await page.mouse.move(300, 260, { steps: 4 });
+    await page.mouse.up();
+    await expect(page.getByTestId('cv-area')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('cv-area')).toHaveCount(0);
+    await expect(page.getByTestId('cv-bar')).toBeVisible();
+    // A click without a drag draws nothing.
+    await page.mouse.click(200, 200);
+    await expect(page.getByTestId('cv-area')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('cv-bar')).toHaveCount(0);
+    expect(readLibrary(library)).toEqual([]);
+  });
+
+  test('Area: a drag held at the bottom edge scrolls the page, and the tall area is saved whole', async ({ page, server, worker, startPicker, library }) => {
+    await page.goto(`${server.origin}/tall-band.html`);
+    const before = await fullCaptures(worker);
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="area"]').click();
+    const height = await page.evaluate(() => innerHeight);
+    await page.mouse.move(60, 40);
+    await page.mouse.down();
+    await page.mouse.move(700, height - 4, { steps: 6 });
+    // Held at the edge: the page scrolls and the area grows with it.
+    await expect.poll(() => page.evaluate(() => scrollY), { timeout: 10000 }).toBeGreaterThan(height);
+    await page.mouse.move(700, height - 200, { steps: 3 });
+    await page.mouse.up();
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    expect(item!.save.box.height).toBeGreaterThan(height);
+    expect(item!.save.box.width).toBe(640);
+    expect(pngSize(join(item!.dir, 'screenshot.png'))).toEqual({ width: 1280, height: item!.save.box.height * 2 });
+    expect((await fullCaptures(worker)).captured).toBe(before.captured + 1);
+  });
+
   test('captures a tall part that does not start at the left edge', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/fixed-header.html`);
     await page.locator('#side').scrollIntoViewIfNeeded();
@@ -653,7 +777,7 @@ test.describe('capture', () => {
   test('picks an image under a transparent link', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/cards.html`);
     await startPicker(page);
-    await page.keyboard.press('3'); // Image
+    await page.keyboard.press('4'); // Image (key 3 is Motion since Area came second)
     await page.locator('#covered-img').hover({ force: true });
     await expect(page.getByTestId('cv-label')).toContainText('Image · 320 × 200');
     await page.keyboard.press('Enter');
@@ -665,13 +789,9 @@ test.describe('capture', () => {
     await expectPlaced(page, item!, '#covered-img');
   });
 
-  test('Save to still takes the keys when the page pulls focus back', async ({ page, server, openPopup, library }) => {
+  test('Save to still takes the keys when the page pulls focus back', async ({ page, server, useBar, library }) => {
     await page.goto(`${server.origin}/trap.html`);
-    const popup = await openPopup(page);
-    const closed = popup.waitForEvent('close');
-    await popup.locator('[data-action="link"]').click();
-    await closed;
-    await page.bringToFront();
+    await useBar(page, 'link');
     const picker = page.getByTestId('cv-space-picker');
     await expect(picker.getByRole('option').first()).toBeVisible();
     // The page's focus trap has the focus, not our field.
@@ -683,12 +803,8 @@ test.describe('capture', () => {
     expect(readLibrary(library)[0]!.save.space).toBe('brand-moodboard');
   });
 
-  test('the Found panel is a modal dialog that keeps Tab inside', async ({ page, openPopup }) => {
-    const popup = await openPopup(page);
-    const closed = popup.waitForEvent('close');
-    await popup.locator('[data-action="found"]').click();
-    await closed;
-    await page.bringToFront();
+  test('the Found panel is a modal dialog that keeps Tab inside', async ({ page, useBar }) => {
+    await useBar(page, 'found');
     const panel = page.getByTestId('cv-found');
     await expect(panel).toHaveAttribute('aria-modal', 'true');
     await expect(page.getByTestId('cv-found-save')).toBeEnabled();
@@ -705,12 +821,8 @@ test.describe('capture', () => {
     await expect(panel).toHaveCount(0);
   });
 
-  test('saves the fonts and colours found on the page', async ({ page, server, openPopup, library }) => {
-    const popup = await openPopup(page);
-    const closed = popup.waitForEvent('close');
-    await popup.locator('[data-action="found"]').click();
-    await closed;
-    await page.bringToFront();
+  test('saves the fonts and colours found on the page', async ({ page, server, useBar, library }) => {
+    await useBar(page, 'found');
     const panel = page.getByTestId('cv-found');
     await expect(panel).toContainText('Found on 127.0.0.1');
     const save = page.getByTestId('cv-found-save');
@@ -752,13 +864,9 @@ test.describe('capture', () => {
     }
   });
 
-  test('saves the link and the whole page from the popup', async ({ page, openPopup, library }) => {
+  test('saves the link and the whole page from the bar', async ({ page, useBar, library }) => {
     for (const action of ['link', 'page']) {
-      const popup = await openPopup(page);
-      const closed = popup.waitForEvent('close');
-      await popup.locator(`[data-action="${action}"]`).click();
-      await closed;
-      await page.bringToFront();
+      await useBar(page, action as 'link' | 'page');
       await saveTo(page, 'Landing pages');
       await waitSaved(page);
       // The page works again as soon as it says Saved to: no shield left over it.
@@ -848,8 +956,13 @@ test.describe('capture', () => {
   test.describe('with the free saves used', () => {
     test.use({ savesMade: 20 });
 
-    test('says the free saves are used as picking starts, with no Try again', async ({ page, startPicker, library }) => {
-      await startPicker(page);
+    test('says the free saves are used in the popup, and as picking starts, with no Try again', async ({ page, openPopup, shortcut, library }) => {
+      // The popup says so in place of Start capturing.
+      const popup = await openPopup(page);
+      await expect(popup.getByTestId('host-warning')).toContainText('You’ve used your 20 free saves');
+      await expect(popup.getByTestId('pick')).toHaveCount(0);
+      await popup.close();
+      await shortcut(page);
       const notice = page.getByTestId('cv-notice');
       await expect(notice).toContainText('free saves');
       await expect(notice.getByRole('button', { name: 'Try again' })).toHaveCount(0);

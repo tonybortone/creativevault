@@ -89,9 +89,11 @@ try {
   const runFromPopup = async (page, action) => {
     const popup = await openPopup(page);
     const closed = popup.waitForEvent('close', { timeout: 15000 });
-    await popup.locator(action === 'pick' ? '[data-testid="pick"]' : `[data-action="${action}"]`).click();
+    // Every kind but Section is in the bar now: Start capturing, then that item.
+    await popup.locator('[data-testid="pick"]').click();
     await closed;
     await page.bringToFront();
+    if (action !== 'pick') await page.getByTestId('cv-bar').locator(`[data-item="${action}"]`).click();
   };
 
   // With one space there is no Save to: the pick saves at once.

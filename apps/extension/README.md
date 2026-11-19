@@ -33,7 +33,7 @@ Run it again after every `npm install`, because npm replaces the link with a rea
 1. `npm run build`
 2. Chrome › Extensions › turn on Developer mode › Load unpacked › pick `apps/extension/dist`.
 3. Until the Mac app exists, install the mock host and name the spaces you want: `npm run host:install -- --space "Moodboard" --space "Web:pink"`. It writes saves to `~/CreativeVault Mock`. Restart Chrome after installing.
-4. Open any website, press ⌃ ⇧ C (or click the toolbar button, then Pick something on this page).
+4. Open any website, press ⌃ ⇧ C (or click the toolbar button, then Start capturing).
 
 The mock library starts empty, like the real app before its setup flow; it only has the spaces you name. It answers like the Swift host in `apps/mac`: `library_missing` while the library folder does not exist, saves counted for ever (deleting one gives nothing back), 50 MB per save in all, the same id in the same space answered with the existing folder, folder names with the whole id in upper case, and `bad_request` for a save that breaks the schema. Environment for tests: `CV_MOCK_FREE_SAVES`, `CV_MOCK_LICENSED=1`, `CV_MOCK_SUPPORT_DIR`, `CV_MOCK_FAIL`. The mock refuses to replace a real CreativeVault host. Options: `--browser chrome|chromium|chrome-for-testing`, `--library <folder>`, `--space <name[:colour]>` (repeat it), `--force`. Remove it with `npm run host:uninstall`.
 
@@ -65,7 +65,7 @@ popup ─┐                                   ┌─ content script (on demand,
 | --- | --- |
 | `src/background` | Service worker: routes messages, injects the content script, screenshots (crop, full size capture, stitch), native messaging client |
 | `src/content` | Content script: `controller.ts` runs the flows; `extract/` reads HTML, CSS, fonts, colours and motion; `ui/` draws the overlay in one shadow root |
-| `src/popup` | Toolbar popup: ready, app missing, Can't capture |
+| `src/popup` | The mini popup: Start capturing, How it works, Settings, one status line and Open library; when saving cannot work, one line and at most one action instead of the button (`view.ts`) |
 | `src/shared` | Messages between the parts, restricted pages, settings |
 | `src/ui` | Icons, tokens from `packages/tokens`, tiny DOM helpers |
 | `../../packages/core` | Shared with the Mac app and MCP: save types, validation, folder names, colour and font helpers, the native messaging contract, Copy for AI |
@@ -76,12 +76,14 @@ popup ─┐                                   ┌─ content script (on demand,
 
 ### Capture flows
 
-- Pick: hover highlights (text picks the block around it), ↑ parent, ↓ child, ← → siblings, Enter or click saves, Esc or Done stops, the shortcut again stops, Tab goes to the capture bar. The bar: Section, Motion and Image (images and icons) pick; Fonts and colours and Whole page save at once; keys 1 to 5. In Motion mode the label says what moves. Clicks while picking never reach the page. After a part is saved, picking carries on for the next one.
+- Pick: hover highlights (text picks the block around it), ↑ parent, ↓ child, ← → siblings, Enter or click saves, Esc or Done stops, the shortcut again stops, Tab goes to the capture bar. The bar holds every kind: Section, Motion and Image (images and icons) pick; Fonts and colours and Whole page save at once; keys 1 to 5. In Motion mode the label says what moves. Clicks while picking never reach the page. After a part is saved, picking carries on for the next one.
 - Section: clean HTML document (no scripts, handlers, typed values, hidden inputs or comments; absolute URLs), the author CSS rules that apply (or computed values when the site blocks its CSS), fonts, colours, the part alone as a WebP preview (stitched for tall parts), and the visible page with the part's box on it.
+- Area: drag a rectangle with the crosshair; four corner and four edge handles adjust it, dragging inside moves it, and dragging near the window's top or bottom scrolls the page, so an area can be taller than the window. The label reads "Area · 520 × 150" with a Save button; Return saves, Esc removes the rectangle and Esc again ends. Saved as a Section whose screenshot.png and preview are exactly the rectangle (one capture when it fits the window, else Chrome's one render, else the stitch), whose box is the rectangle (its own viewport, scrolled to its corner), whose fonts and colours come from what shows inside it, and whose code is the smallest element that holds it all. Title: the nearest heading inside, else "Area on <domain>". At least 24 × 24, at most 12000 tall.
+- Motion, recorded: in Motion, click a part or drag an area, and the bar offers Record, Save timing (a part's timing alone) and Cancel. While it records, the page works as usual, the frame turns red with "Recording this area · 0:03", and the bar shows the time, Stop and save, and Cancel (at the top when the area is near the bottom). It stops by itself at 30 seconds, counting down the last 5. The video is only the area: Chrome lends the tab's picture (`chrome.tabCapture`), and an offscreen document crops every frame to the area at the page's density up to 2x, longest side 1600 px, 30 frames a second, no sound, under 20 MB (the bitrate gives way, never the length), MP4 (H.264) where Chrome records it, else WebM. Saved as `files.video` and `motion.video` next to the timing. Cancel, closing or reloading the tab, or switching tabs keeps nothing, and the page says so.
 - Motion: CSS transitions, keyframes and Web Animations give duration, easing, delay, properties and trigger. JavaScript frame by frame motion is marked `trigger: script`.
 - Image and icon: a preview from the file itself, the visible page with the box, and the `<img>` or `<svg>` markup.
 - Fonts and colours: the Found on this page panel, every font and the palette, each one can be turned off.
-- Link and whole page from the popup.
+- Fonts and colours, Whole page and Link from the bar, after the pick modes. When the window is too narrow, these three fold into More.
 - Save to: with one space a pick saves at once; with more, or Shift, Save to opens at the bar: type to filter, ↑ ↓, Enter, the last space first, and New space “name” for a name no space has (createSpace). Spaces are asked for when picking starts, so it never shows a loading row.
 - The receipt: the progress card shows only for saves over half a second; the preview lifts into the toast, which says what was kept (Code · 4 colours · 2 fonts), shows up to five colours, and has Copy for AI and Open (the app's open message, creativevault://save/<id>). It stays 8 seconds once the pointer and focus leave it.
 - Errors say what happened and the one thing to do, with Try again where it helps (not for trial ended). No app, setup not done or no free saves left show as picking starts. The extension pings the app on install, update and Chrome start.
@@ -110,9 +112,11 @@ The extension tells `other_copy` from `not_allowed` by its own ID: Chrome gives 
 
 ### Permissions
 
-`activeTab`, `scripting`, `storage`, `nativeMessaging`, `contextMenus` and `debugger`. No host permissions and no content scripts on every page: the extension only reads a page after the user clicks the toolbar button, presses the shortcut or chooses Save selection to CreativeVault. A unit test keeps it that way.
+`activeTab`, `scripting`, `storage`, `nativeMessaging`, `contextMenus`, `debugger`, `tabCapture` and `offscreen`. No host permissions and no content scripts on every page: the extension only reads a page after the user clicks the toolbar button, presses the shortcut or chooses Save selection to CreativeVault. A unit test keeps it that way.
 
 `debugger` is used only while a part taller than the window is captured, on the tab in front: the extension attaches to that tab, holds the page at the window size the person saw (`Emulation.setDeviceMetricsOverride` with the tab's own size, since Chrome's "started debugging this browser" bar makes the window shorter for that moment), asks for one `Page.captureScreenshot` of the part beyond the window (the clip in device independent pixels, so browser zoom is covered), then puts the size back and lets go at once, also when the capture fails. Chrome lets several debugging clients share a tab, so before attaching the extension asks `chrome.debugger.getTargets()`: when DevTools or another client is on the tab, it stitches instead and never touches the device size that client may hold. It also stitches when Chrome refuses to attach. The person is told nothing either way. Store listing note: the debugger permission is used only during a capture, on the tab being saved, to draw the part the person picked; it reads nothing from the page through it.
+
+`tabCapture` and `offscreen` are used only while Motion records an area the person chose: Chrome lends that tab's picture after the person started capturing on it, and an offscreen document records it, cropped to the area, until Stop and save, Cancel or 30 seconds. Store listing note: tabCapture and offscreen record only the area the person chose, only while the red frame shows; no sound is recorded.
 
 ## Previews, screenshot and box
 

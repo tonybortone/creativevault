@@ -1,4 +1,5 @@
-// The toolbar popup: ready, app missing, Can't capture, and the first run.
+// The mini popup (extension-popup-area-recording 1): one status line, Start
+// capturing or one line with at most one action, and the library link.
 
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,23 +9,26 @@ test.describe('popup', () => {
   test('fits Chrome\'s popup without scrolling', async ({ page, server, openPopup }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
-    const size = await popup.evaluate(() => ({ h: document.documentElement.scrollHeight, w: document.documentElement.scrollWidth }));
+    const size = await popup.evaluate(() => ({ h: document.documentElement.scrollHeight, w: document.documentElement.scrollWidth, body: document.body.getBoundingClientRect().width }));
     expect(size.h).toBeLessThanOrEqual(600);
-    expect(size.w).toBeLessThanOrEqual(380);
+    expect(size.w).toBeLessThanOrEqual(320);
+    expect(size.body).toBe(320);
   });
 
-  test('is ready when the app answers, and lists the other ways to save', async ({ page, server, openPopup }) => {
+  test('is ready when the app answers: Start capturing with the shortcut, and nothing else to read', async ({ page, server, openPopup }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
-    await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
-    await expect(popup.getByTestId('free-saves')).toHaveText('20 free saves left');
-    await expect(popup.locator('.domain')).toHaveText('127.0.0.1');
+    await expect(popup.getByTestId('status')).toHaveText('Ready on 127.0.0.1');
+    // Twenty left is not few: no count.
+    await expect(popup.getByTestId('free-saves')).toHaveCount(0);
     await expect(popup.getByTestId('pick')).toBeFocused();
-    const actions = await popup.locator('.action strong').allTextContents();
-    // The main button picks a section, so the list does not repeat it.
-    expect(actions).toEqual(['Motion', 'Image or icon', 'Fonts and colours', 'Whole page', 'Link']);
-    await expect(popup.getByRole('heading', { name: 'More ways to save' })).toBeVisible();
-    await expect(popup.getByRole('button', { name: 'Open CreativeVault settings' })).toBeVisible();
+    await expect(popup.getByTestId('pick')).toContainText('Start capturing');
+    await expect(popup.getByRole('button', { name: 'How it works' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'CreativeVault settings' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Open library ↗' })).toBeVisible();
+    // The kinds of capture live in the bar now.
+    await expect(popup.getByText('More ways to save')).toHaveCount(0);
+    await expect(popup.locator('[data-action]')).toHaveCount(0);
     await expect(popup.getByTestId('host-warning')).toHaveCount(0);
     // Every action is reachable with the keyboard.
     await popup.keyboard.press('Tab');
@@ -37,22 +41,24 @@ test.describe('popup', () => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     await expect(popup.getByTestId('status')).toHaveText('App not answering');
-    await expect(popup.getByTestId('host-warning')).toContainText('Open CreativeVault on your Mac, then try again');
-    // The app is there, so the banner offers to open it.
+    await expect(popup.getByTestId('host-warning')).toContainText('CreativeVault didn’t answer');
+    // The app is there, so the one action opens it, in place of Start capturing.
     await expect(popup.getByTestId('host-warning').getByRole('button', { name: 'Open CreativeVault' })).toBeVisible();
+    await expect(popup.getByTestId('pick')).toHaveCount(0);
   });
 
   test('shows a calm Can’t capture state on pages Chrome keeps to itself', async ({ context, openPopup }) => {
     const blank = await context.newPage();
     await blank.goto('about:blank');
     const popup = await openPopup(blank);
-    const banner = popup.getByTestId('cannot-capture');
-    await expect(banner).toContainText('This page can’t be captured');
+    await expect(popup.getByTestId('status')).toHaveText('This page can’t be captured');
+    const note = popup.getByTestId('cannot-capture');
+    await expect(note).toContainText('Chrome doesn’t let extensions read its own pages');
     // Nothing went wrong: a status, not an alert.
-    await expect(banner).toHaveAttribute('role', 'status');
-    await expect(popup.getByText('File › Add a Post')).toBeVisible();
+    await expect(note).toHaveAttribute('role', 'status');
     await expect(popup.getByTestId('pick')).toHaveCount(0);
-    await expect(popup.getByRole('button', { name: 'Open library' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'How it works' })).toHaveCount(0);
+    await expect(popup.getByRole('button', { name: 'Open library ↗' })).toBeVisible();
   });
 });
 
@@ -68,7 +74,7 @@ test('says hello to the app as soon as it is installed, before any click', async
 test.describe('popup without the app', () => {
   test.use({ withHost: false });
 
-  test('says the app is not found but still lets you pick', async ({ page, server, openPopup }) => {
+  test('says the app is not found, with nothing to click that could not work', async ({ page, server, openPopup }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     await expect(popup.getByTestId('status')).toHaveText('App not found');
@@ -76,13 +82,13 @@ test.describe('popup without the app', () => {
     await expect(popup.getByRole('button', { name: /Open library|Open CreativeVault/ })).toHaveCount(0);
     // Not installed and installed but never opened look the same to Chrome: opening the app comes first.
     await expect(popup.getByTestId('host-warning')).toContainText('Open the CreativeVault app once');
-    await expect(popup.getByTestId('host-warning')).toContainText('Not installed yet? Install CreativeVault on your Mac first');
-    await expect(popup.getByTestId('pick')).toBeEnabled();
+    await expect(popup.getByTestId('pick')).toHaveCount(0);
   });
 
-  test('explains the missing app as picking starts, before anything is picked', async ({ page, server, startPicker }) => {
+  test('explains the missing app as picking starts, before anything is picked', async ({ page, server, shortcut }) => {
     await page.goto(`${server.origin}/landing.html`);
-    await startPicker(page);
+    // The popup shows the problem instead of Start capturing; the shortcut still starts picking.
+    await shortcut(page);
     await expect(page.getByTestId('cv-notice')).toContainText('Open the CreativeVault app once');
     // Picking stopped: no outline, and the page takes clicks again.
     await expect(page.getByTestId('cv-bar')).toHaveCount(0);
@@ -107,22 +113,23 @@ test.describe('first run', () => {
     const ext = await context.newPage();
     await ext.goto('chrome://extensions');
     const popup = await openPopup(ext);
-    await expect(popup.getByTestId('cannot-capture')).toContainText('CreativeVault is ready');
-    await expect(popup.getByText('Pin it: click the puzzle piece')).toBeVisible();
+    await expect(popup.getByTestId('status')).toHaveText('CreativeVault is ready');
+    await expect(popup.getByTestId('cannot-capture')).toContainText('Open any website and');
   });
 });
 
 test.describe('before setup chose a library', () => {
-  test('says to finish setup in the app, not that a space is gone', async ({ page, server, startPicker, library, openPopup }) => {
+  test('says to finish setup in the app, not that a space is gone', async ({ page, server, shortcut, library, openPopup }) => {
     rmSync(library, { recursive: true, force: true });
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
     // ping answers before a library is chosen; the popup asks for the spaces too, so it already says so.
     await expect(popup.getByTestId('status')).toHaveText('Setup not finished');
     await expect(popup.getByTestId('host-warning')).toContainText('Finish setup in the CreativeVault app');
+    await expect(popup.getByTestId('pick')).toHaveCount(0);
     await popup.close();
-    // The notice comes as picking starts, before anything is picked.
-    await startPicker(page);
+    // The notice comes as picking starts with the shortcut, before anything is picked.
+    await shortcut(page);
     const notice = page.getByTestId('cv-notice');
     await expect(notice).toContainText('Finish setup in the CreativeVault app');
     await expect(notice).not.toContainText('space is gone');
@@ -137,8 +144,8 @@ test.describe('first use with an empty library', () => {
   test('shows only what the app reports, and makes the first space from Save to', async ({ page, server, openPopup, startPicker, library }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
-    await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
-    await expect(popup.getByTestId('free-saves')).toHaveText('20 free saves left');
+    await expect(popup.getByTestId('status')).toHaveText('Ready on 127.0.0.1');
+    await expect(popup.getByTestId('free-saves')).toHaveCount(0);
     await popup.close();
 
     await startPicker(page);
