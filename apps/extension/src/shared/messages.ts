@@ -55,15 +55,18 @@ export type ToBackground =
   | { type: 'shot:full'; clip: Rect; dpr: number; radii?: Corners; whole?: boolean }
   /** Motion: record the area (window coordinates) of this tab, then stop, cancel, or move it when the page scrolls. */
   | { type: 'rec:start'; crop: Rect; view: { width: number; height: number }; dpr: number }
-  /** cover: what our bar or label covers of the area, in window coordinates, which the video keeps as it last was. */
-  | { type: 'rec:crop'; crop: Rect; cover?: Rect[] }
+  /**
+   * cover: what our bar or label covers of the area, in window coordinates, which the video keeps as it last was.
+   * view: the window's CSS size now, when it changed since the recording started (a resize, a zoom).
+   */
+  | { type: 'rec:crop'; crop: Rect; cover?: Rect[]; view?: { width: number; height: number } }
   /** Motion: the window is about to scroll (or our bar moved): the recorder holds its last right picture until things are still. */
   | { type: 'rec:hold' }
   | { type: 'rec:stop' }
   /** left: the page is going away (pagehide) while it records, or had just ended its recording as it went. */
   | { type: 'rec:cancel'; reason?: 'left' }
-  /** From the offscreen recorder: the tab's picture ended, Chrome no longer lends it. */
-  | { type: 'rec:lost' }
+  /** From the offscreen recorder: the tab's picture ended (the browser no longer lends it), or the recorder failed (error). */
+  | { type: 'rec:lost'; error?: string }
   | { type: 'shot:end' }
   | { type: 'shot:cancel' }
   | { type: 'shortcut:get' }

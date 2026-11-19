@@ -110,13 +110,13 @@ export class Recordings {
   async start(tabId: number, documentId: string | undefined, crop: Rect, view: { width: number; height: number }, dpr: number): Promise<StartReply> {
     await this.ready;
     const prior = this.live;
-    if (prior) await this.end(prior, prior.tabId === tabId && prior.documentId === documentId ? null : 'stopped');
+    // A recording in another tab ends: CreativeVault ended it, and its page says so.
+    if (prior) await this.end(prior, prior.tabId === tabId ? null : 'replaced');
     try {
-      const streamId = await this.deps.streamId(tabId);
-      if (!(await this.deps.hasRecorder())) await this.deps.openRecorder();
-      const reply = await this.deps.toRecorder<{ ok: true; type: string } | { ok: false; error: string }>({ target: 'offscreen', type: 'rec:start', streamId, crop, view, dpr, size: recordingSize(crop, dpr), bitrate: recordingBitrate() });
+      const reply = await this.startRecorder(tabId, crop, view, dpr);
       if (!reply?.ok) {
         const error = reply?.error ?? 'The recorder did not answer';
+        await this.deps.closeRecorder().catch(() => undefined);
         return { ok: false, error, reason: endReason(error) };
       }
       this.live = { tabId, documentId, started: this.deps.now() };
@@ -124,15 +124,34 @@ export class Recordings {
       return { ok: true, type: reply.type, maxMs: RECORD_SECONDS * 1000 };
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
+      await this.deps.closeRecorder().catch(() => undefined);
       return { ok: false, error, reason: endReason(error) };
     }
   }
 
-  /** The area moved in the window (the page scrolled), or our UI moved over it: the crop and the cover follow. */
-  async move(tabId: number, crop: Rect, cover: Rect[] = []) {
+  /**
+   * The recorder first, then the tab's stream id, which lasts only a moment.
+   * A tab still held by a capture (one of ours that did not let go) is let go
+   * by closing the recorder, and asked for once more.
+   */
+  private async startRecorder(tabId: number, crop: Rect, view: { width: number; height: number }, dpr: number, again = true): Promise<{ ok: true; type: string } | { ok: false; error: string }> {
+    if (!(await this.deps.hasRecorder())) await this.deps.openRecorder();
+    let streamId: string;
+    try {
+      streamId = await this.deps.streamId(tabId);
+    } catch (e) {
+      if (!again || endReason(e instanceof Error ? e.message : String(e)) !== 'busy') throw e;
+      await this.deps.closeRecorder().catch(() => undefined);
+      return this.startRecorder(tabId, crop, view, dpr, false);
+    }
+    return this.deps.toRecorder<{ ok: true; type: string } | { ok: false; error: string }>({ target: 'offscreen', type: 'rec:start', streamId, crop, view, dpr, size: recordingSize(crop, dpr), bitrate: recordingBitrate() });
+  }
+
+  /** The area moved in the window (the page scrolled), our UI moved over it, or the window changed size: the crop, the cover and the window follow. */
+  async move(tabId: number, crop: Rect, cover: Rect[] = [], view?: { width: number; height: number }) {
     await this.ready;
     if (this.live?.tabId !== tabId) return;
-    await this.deps.toRecorder({ target: 'offscreen', type: 'rec:crop', crop, cover }).catch(() => undefined);
+    await this.deps.toRecorder({ target: 'offscreen', type: 'rec:crop', crop, cover, ...(view ? { view } : {}) }).catch(() => undefined);
   }
 
   /** The window is about to scroll, or our bar moved: the recorder holds its last right picture until things are still. */
@@ -188,10 +207,11 @@ export class Recordings {
     this.deps.tellNextPage(tabId);
   }
 
-  /** The recorder lost the tab's picture: Chrome stopped lending it. */
-  async lost() {
+  /** The recorder lost the tab's picture (the browser stopped lending it), or could not go on recording it. */
+  async lost(error?: string) {
     await this.ready;
-    if (this.live) await this.end(this.live, 'stopped');
+    if (!this.live) return;
+    await this.end(this.live, error ? endReason(error) : 'stopped');
   }
 
   /** Throws the recording away; the page hears why when it did not end it itself. */

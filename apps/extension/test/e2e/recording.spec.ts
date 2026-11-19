@@ -30,6 +30,9 @@ const hasFfmpeg = (() => {
  * blue and yellow from the top; `pageY` of the stand in moves the page. The
  * messages the recorder gets are kept in `got`, with the time each came
  * (Date.now), and `startDelay` holds the start back, as a slow tab does.
+ * `frames` is what the tab sends: every frame (a page that repaints), only
+ * the first one (a still page), or none at all (a browser that lends the
+ * tab and sends no picture of it).
  */
 async function standInRecorder(context: BrowserContext, worker: Worker): Promise<Page> {
   await worker.evaluate(async () => {
@@ -42,9 +45,10 @@ async function standInRecorder(context: BrowserContext, worker: Worker): Promise
   const recorder = await opened;
   await recorder.waitForLoadState();
   await recorder.evaluate(() => {
-    const w = window as unknown as { pageY: number; t0: number; got: unknown[]; startDelay: number; label: number | null };
+    const w = window as unknown as { pageY: number; t0: number; got: unknown[]; startDelay: number; label: number | null; frames: 'all' | 'one' | 'none' };
     w.pageY = 0;
     w.startDelay = 0;
+    w.frames = 'all';
     // A dark label at this row of the window, as ours is for a moment over the area while the page scrolls.
     w.label = null;
     w.got = [];
@@ -60,7 +64,10 @@ async function standInRecorder(context: BrowserContext, worker: Worker): Promise
       const canvas = new OffscreenCanvas(2560, 1600);
       const ctx = canvas.getContext('2d')!;
       const t0 = (w.t0 = performance.now());
+      let sent = 0;
       const timer = setInterval(() => {
+        if (w.frames === 'none' || (w.frames === 'one' && sent)) return;
+        sent++;
         ctx.fillStyle = '#00c000';
         ctx.fillRect(0, 0, 2560, 1600);
         const top = (120 - w.pageY) * 2;
@@ -82,6 +89,12 @@ async function standInRecorder(context: BrowserContext, worker: Worker): Promise
 }
 
 const got = (recorder: Page) => recorder.evaluate(() => (window as unknown as { got: Got[] }).got);
+
+/** Frames and length of a video file, as a player reads them. */
+function videoFrames(file: string): { frames: number; seconds: number } {
+  const [frames, seconds] = execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames:format=duration', '-of', 'default=nw=1:nk=1', file], { encoding: 'utf8' }).trim().split('\n').map(Number);
+  return { frames: frames!, seconds: seconds! };
+}
 
 /** Width and height of a video file. */
 function videoSize(file: string): { width: number; height: number } {
@@ -461,7 +474,7 @@ test.describe('recording', () => {
     expect(count).toBeGreaterThanOrEqual(Math.floor((t1 - t0) / 33) - 3);
   });
 
-  test('while the window is not as it was when the recording started (zoomed, pinched, resized), the recorder holds and the frame hides', async ({ context, worker, page, server, startPicker }) => {
+  test('a window resized or zoomed under the recording holds only while it changes, then the crop follows it', async ({ context, worker, page, server, startPicker }) => {
     const recorder = await standInRecorder(context, worker);
     await page.goto(`${server.origin}/record-area.html`);
     await page.bringToFront();
@@ -476,19 +489,50 @@ test.describe('recording', () => {
     const holds = async () => (await got(recorder)).filter((m) => m.type === 'rec:hold').length;
     await page.waitForTimeout(300);
     const before = await holds();
-    // The window as a zoom or a resize leaves it.
+    // The window as a zoom or a resize leaves it, and as it stays.
     const cdp = await context.newCDPSession(page);
-    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 800, deviceScaleFactor: 2, mobile: false });
-    await page.waitForTimeout(800);
-    // Held all along, not once.
-    expect(await holds()).toBeGreaterThanOrEqual(before + 3);
-    expect(await hidden()).toBe('hidden');
-    await cdp.send('Emulation.clearDeviceMetricsOverride');
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 700, deviceScaleFactor: 2, mobile: false });
+    // The frame hides while it changes, and shows again once it is still, while it stays changed.
     await expect.poll(hidden).toBe('');
-    const after = await holds();
-    await page.waitForTimeout(600);
-    expect(await holds()).toBe(after);
+    await page.waitForTimeout(800);
+    expect(await hidden()).toBe('');
+    // Held for the change, not for as long as it lasts.
+    expect(await holds()).toBeLessThanOrEqual(before + 2);
+    const last = (await got(recorder)).filter((m) => m.type === 'rec:crop').at(-1) as Got & { view?: { width: number; height: number } };
+    expect(last.view).toEqual({ width: 1080, height: 700 });
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
     await motionBar.locator('[data-item="cancel"]').click();
+  });
+
+  test('a still area, of which the tab sends one frame, makes a whole video at 30 frames a second', async ({ context, worker, runDir }) => {
+    const recorder = await standInRecorder(context, worker);
+    await recorder.evaluate(() => ((window as unknown as { frames: string }).frames = 'one'));
+    const send = (message: object) => worker.evaluate((m) => chrome.runtime.sendMessage(m), message);
+    for (const ms of [3000, 600]) {
+      const started = (await send({ target: 'offscreen', type: 'rec:start', streamId: 'stand-in', crop: { x: 100, y: 120, width: 400, height: 300 }, view: { width: 1280, height: 800 }, dpr: 2, size: { width: 800, height: 600 }, bitrate: 5_000_000 })) as { ok: boolean; error?: string };
+      expect(started, started.error).toMatchObject({ ok: true });
+      await recorder.waitForTimeout(ms);
+      const stopped = (await send({ target: 'offscreen', type: 'rec:stop' })) as { ok: boolean; data: string; type: string; ms: number; error?: string };
+      expect(stopped, stopped.error).toMatchObject({ ok: true });
+      const file = join(runDir, `still-${ms}.${stopped.type === 'video/mp4' ? 'mp4' : 'webm'}`);
+      writeFileSync(file, Buffer.from(stopped.data.split(',')[1]!, 'base64'));
+      const { frames, seconds } = videoFrames(file);
+      // The whole length, at 30 a second, though the tab sent one frame.
+      expect(Math.abs(seconds - stopped.ms / 1000), `${seconds} s long, recorded ${stopped.ms} ms`).toBeLessThan(0.25);
+      expect(Math.abs(frames - (stopped.ms / 1000) * 30), `${frames} frames in ${stopped.ms} ms`).toBeLessThanOrEqual(4);
+      // The red band, where the area's top is.
+      expect(isRed(frameAt(file, seconds / 2, videoSize(file), [[0.5, 0.1]])[0]!)).toBe(true);
+    }
+  });
+
+  test('a tab of which the browser sends no picture: the recorder says so within about a second, never an empty video later', async ({ context, worker }) => {
+    const recorder = await standInRecorder(context, worker);
+    await recorder.evaluate(() => ((window as unknown as { frames: string }).frames = 'none'));
+    const send = (message: object) => worker.evaluate((m) => chrome.runtime.sendMessage(m), message);
+    const t = Date.now();
+    const started = (await send({ target: 'offscreen', type: 'rec:start', streamId: 'stand-in', crop: { x: 100, y: 120, width: 400, height: 300 }, view: { width: 1280, height: 800 }, dpr: 2, size: { width: 800, height: 600 }, bitrate: 5_000_000 })) as { ok: boolean; error?: string };
+    expect(started).toEqual({ ok: false, error: 'The browser sent no picture of the tab' });
+    expect(Date.now() - t).toBeLessThan(2500);
   });
 
   test('a part bigger than the window records what the window shows, and saves that', async ({ context, worker, page, server, startPicker, library }) => {
@@ -620,10 +664,49 @@ test.describe('a recording while the page changes', () => {
     // The recorder tells the background the tab's picture ended.
     await recorder.evaluate(() => chrome.runtime.sendMessage({ target: 'background', type: 'rec:lost' }));
     const notice = page.getByTestId('cv-notice');
-    await expect(notice).toContainText('Chrome stopped the recording, so nothing was kept.');
+    await expect(notice).toContainText('The browser stopped the recording, so nothing was kept.');
     await expect(motionBar).toHaveCount(0);
     await expect(page.getByTestId('cv-area-label')).not.toBeVisible();
     expect(readLibrary(library)).toEqual([]);
+  });
+});
+
+test.describe('a browser that sends no picture of the tab', () => {
+  test.skip(!hasFfmpeg, 'Reading the video needs ffmpeg and ffprobe.');
+
+  test('the page asks to share this tab, records it itself, and saves a playable video of the area', async ({ context, worker, page, server, startPicker, library }) => {
+    const recorder = await standInRecorder(context, worker);
+    await recorder.evaluate(() => ((window as unknown as { frames: string }).frames = 'none'));
+    await page.goto(`${server.origin}/record-area.html`);
+    await page.bringToFront();
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await drawArea(page, { x: 100, y: 120, width: 400, height: 300 });
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await motionBar.locator('[data-item="record"]').click();
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    await expect(page.getByTestId('cv-area-label')).toContainText('Recording this area');
+    await page.waitForTimeout(2500);
+    await motionBar.locator('[data-item="stop"]').click();
+    const picker = page.getByTestId('cv-space-picker');
+    await expect(picker.getByRole('option').first()).toBeVisible();
+    await page.keyboard.type('Insp');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('cv-progress')).toHaveAttribute('data-state', 'saved');
+    // The background's recorder was asked once, and let go of: the page recorded instead.
+    expect((await got(recorder)).map((m) => m.type)).toEqual(['rec:start']);
+    const [item] = readLibrary(library);
+    const video = item!.files.find((f) => /^motion\.(mp4|webm)$/.test(f))!;
+    expect(video, item!.files.join(', ')).toBeTruthy();
+    const file = join(item!.dir, video);
+    expect(videoSize(file)).toEqual({ width: 800, height: 600 });
+    const { frames, seconds } = videoFrames(file);
+    expect(seconds).toBeGreaterThan(2);
+    expect(Math.abs(frames - seconds * 30), `${frames} frames in ${seconds} s`).toBeLessThanOrEqual(4);
+    // The area itself: red on the left, blue on the right.
+    const [left, right] = frameAt(file, seconds / 2, { width: 800, height: 600 }, [[0.2, 0.1], [0.8, 0.9]]);
+    expect(near([224, 0, 0])(left!), `left is ${left}`).toBe(true);
+    expect(near([0, 0, 224])(right!), `right is ${right}`).toBe(true);
   });
 });
 

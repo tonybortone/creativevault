@@ -18,6 +18,10 @@ interface Fake {
   recorder: { open: boolean; stop: unknown };
   pages: Map<string, boolean>;
   streamError: string | null;
+  /** streamId fails with streamError this many times, then works. */
+  streamErrors: number;
+  startReply: unknown;
+  order: string[];
 }
 
 /** A Chrome of our own: the recorder, the pages that answer, and chrome.storage.session. */
@@ -30,19 +34,23 @@ function fake(stored: Live | null = null, recorderOpen = false): Fake {
     recorder: { open: recorderOpen, stop: video },
     pages: new Map(),
     streamError: null,
+    streamErrors: Infinity,
+    startReply: { ok: true, type: 'video/mp4' },
+    order: [],
     deps: undefined as unknown as RecordingDeps,
   };
   f.deps = {
     streamId: async () => {
-      if (f.streamError) throw new Error(f.streamError);
+      f.order.push('streamId');
+      if (f.streamError && f.streamErrors-- > 0) throw new Error(f.streamError);
       return 'stream';
     },
     hasRecorder: async () => f.recorder.open,
-    openRecorder: async () => void (f.recorder.open = true),
-    closeRecorder: async () => void (f.recorder.open = false),
+    openRecorder: async () => void (f.order.push('open'), (f.recorder.open = true)),
+    closeRecorder: async () => void (f.order.push('close'), (f.recorder.open = false)),
     toRecorder: async <T>(m: { type: string }) => {
       f.sent.push(m.type);
-      if (m.type === 'rec:start') return { ok: true, type: 'video/mp4' } as T;
+      if (m.type === 'rec:start') return f.startReply as T;
       if (m.type === 'rec:stop') return f.recorder.stop as T;
       return { ok: true } as T;
     },
@@ -138,11 +146,11 @@ describe('what the page is told', () => {
     expect(f.recorder.open).toBe(false);
   });
 
-  it('when another tab starts recording, the first page hears its recording stopped', async () => {
+  it('when another tab starts recording, the first page hears that, not that the browser stopped it', async () => {
     const f = fake();
     const r = await recording(f);
     expect(await r.start(9, 'doc-b', crop, view, 2)).toMatchObject({ ok: true });
-    expect(f.told).toEqual([{ tabId: 7, documentId: 'doc-a', reason: 'stopped' }]);
+    expect(f.told).toEqual([{ tabId: 7, documentId: 'doc-a', reason: 'replaced' }]);
     expect(f.stored.value).toMatchObject({ tabId: 9, documentId: 'doc-b' });
   });
 
@@ -151,6 +159,35 @@ describe('what the page is told', () => {
     f.streamError = 'Extension has not been invoked for the current page (see activeTab permission). Chrome pages cannot be captured.';
     const r = new Recordings(f.deps);
     expect(await r.start(7, 'doc-a', crop, view, 2)).toMatchObject({ ok: false, reason: 'refused' });
+    expect(f.stored.value).toBeNull();
+  });
+
+  it('opens the recorder before it asks for the tab, whose id lasts only a moment', async () => {
+    const f = fake();
+    await recording(f);
+    expect(f.order.slice(0, 2)).toEqual(['open', 'streamId']);
+  });
+
+  it('a tab still held by a capture of ours is let go and asked for again, once', async () => {
+    const f = fake();
+    f.streamError = 'Cannot capture a tab with an active stream.';
+    f.streamErrors = 1;
+    const r = new Recordings(f.deps);
+    expect(await r.start(7, 'doc-a', crop, view, 2)).toMatchObject({ ok: true });
+    expect(f.order).toEqual(['open', 'streamId', 'close', 'open', 'streamId']);
+    // Held by something else: it says so, and never tells the person to refresh.
+    const g = fake();
+    g.streamError = 'Cannot capture a tab with an active stream.';
+    expect(await new Recordings(g.deps).start(7, 'doc-a', crop, view, 2)).toMatchObject({ ok: false, reason: 'busy' });
+    expect(g.recorder.open).toBe(false);
+  });
+
+  it('a browser that lends the tab but sends no picture of it says so at once, and the recorder closes', async () => {
+    const f = fake();
+    f.startReply = { ok: false, error: 'The browser sent no picture of the tab' };
+    const r = new Recordings(f.deps);
+    expect(await r.start(7, 'doc-a', crop, view, 2)).toMatchObject({ ok: false, reason: 'blank' });
+    expect(f.recorder.open).toBe(false);
     expect(f.stored.value).toBeNull();
   });
 

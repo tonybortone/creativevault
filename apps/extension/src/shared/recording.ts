@@ -87,20 +87,22 @@ export function recordedRect(area: Rect, view: Size, room = { label: 0, bar: 0 }
 
 /**
  * How one frame of the tab is drawn on the video. The frame shows the window
- * (its CSS size is `view`), so the area scales by the frame's width over the
- * window's. Only the part of the area inside the frame is drawn (`source`, in
- * the frame's pixels), at the place and scale it has in the video (`dest`, in
- * the video's pixels); the rest of the video keeps what was drawn there last.
- * Null when none of the area is in the frame: the video keeps its last picture.
+ * (its CSS size is `view`), fitted inside it with one scale for both ways and
+ * centred, as a browser that pads its frames does. Only the part of the area
+ * inside the frame is drawn (`source`, in the frame's pixels), at the place
+ * and scale it has in the video (`dest`, in the video's pixels); the rest of
+ * the video keeps what was drawn there last. Null when none of the area is in
+ * the frame: the video keeps its last picture.
  */
 export function cropInFrame(area: Rect, frame: Size, view: Size, video: Size): { source: Rect; dest: Rect } | null {
-  const sx = frame.width / Math.max(1, view.width);
-  const sy = frame.height / Math.max(1, view.height);
+  const k = Math.min(frame.width / Math.max(1, view.width), frame.height / Math.max(1, view.height));
+  const ox = (frame.width - view.width * k) / 2;
+  const oy = (frame.height - view.height * k) / 2;
   // The area's edges in the frame's pixels, wherever they are.
-  const left = area.x * sx;
-  const top = area.y * sy;
-  const right = (area.x + area.width) * sx;
-  const bottom = (area.y + area.height) * sy;
+  const left = ox + area.x * k;
+  const top = oy + area.y * k;
+  const right = ox + (area.x + area.width) * k;
+  const bottom = oy + (area.y + area.height) * k;
   const clamp = (n: number, max: number) => Math.min(Math.max(0, Math.round(n)), max);
   const x1 = clamp(left, frame.width);
   const y1 = clamp(top, frame.height);
@@ -115,6 +117,17 @@ export function cropInFrame(area: Rect, frame: Size, view: Size, video: Size): {
   const dy2 = Math.round((y2 - top) * ky);
   if (x2 <= x1 || y2 <= y1 || dx2 <= dx1 || dy2 <= dy1) return null;
   return { source: { x: x1, y: y1, width: x2 - x1, height: y2 - y1 }, dest: { x: dx1, y: dy1, width: dx2 - dx1, height: dy2 - dy1 } };
+}
+
+/**
+ * A rectangle of the window (CSS pixels of the page's layout) where the
+ * screen shows it while the page is pinch zoomed: the tab's frames show the
+ * zoomed part of the page across the whole window.
+ */
+export function inVisualViewport(r: Rect, viewport: { offsetLeft: number; offsetTop: number; scale: number }): Rect {
+  const s = viewport.scale || 1;
+  if (Math.abs(s - 1) < 0.001 && !viewport.offsetLeft && !viewport.offsetTop) return r;
+  return { x: (r.x - viewport.offsetLeft) * s, y: (r.y - viewport.offsetTop) * s, width: r.width * s, height: r.height * s };
 }
 
 /** What the painter does to the video (the recorder's canvases; tests pass their own). */
@@ -234,10 +247,12 @@ export class AreaPainter {
   private heldAt: number | null = null;
   /** Times (ms) whose frames are held, oldest first. The last one may still grow. */
   private spans: Array<{ from: number; to: number }> = [];
+  /** The window changed size since the last frame: what was drawn where the area was goes back to the right copy. */
+  private viewMoved = false;
 
   constructor(
     private readonly canvases: VideoCanvases,
-    private readonly view: Size,
+    private view: Size,
     private readonly video: Size,
     private readonly lag = CROP_LAG_MS,
     private readonly before = HOLD_BEFORE_MS,
@@ -260,6 +275,18 @@ export class AreaPainter {
     while (this.spans.length > 1 && this.spans[0]!.to < now - 10_000) this.spans.shift();
   }
 
+  /**
+   * The window is another size now (resized, zoomed, or a bar of the
+   * browser's over the tab), at `now`: frames are cut with it from now on,
+   * and held only a moment around the change, as for a scroll.
+   */
+  setView(view: Size, now: number) {
+    if (view.width === this.view.width && view.height === this.view.height) return;
+    this.view = view;
+    this.viewMoved = true;
+    this.scrolling(now);
+  }
+
   /** Is the frame that reached the recorder at `at` held? Final once `at` is OUTPUT_DELAY_MS old. */
   held(at: number): boolean {
     return this.spans.some((s) => at >= s.from && at < s.to);
@@ -273,10 +300,11 @@ export class AreaPainter {
   frame(now: number, crop: Rect, frame: Size, draw: (source: Rect, dest: Rect, holes: readonly Rect[]) => void, cover: readonly Rect[] = []) {
     const c = cropInFrame(crop, frame, this.view, this.video);
     const holes = coverInVideo(crop, cover, this.video);
-    if (this.crop && (!sameRect(this.crop, crop) || !sameRects(this.holes, holes))) {
+    if (this.crop && (this.viewMoved || !sameRect(this.crop, crop) || !sameRects(this.holes, holes))) {
       this.canvases.restore(c?.dest ?? null, holes);
       this.scrolling(now);
     }
+    this.viewMoved = false;
     this.crop = crop;
     this.holes = holes;
     if (c) draw(c.source, c.dest, holes);
@@ -293,35 +321,50 @@ export class AreaPainter {
 
 /** What VideoOutput does with frames (the recorder's VideoFrames; tests pass their own). */
 export interface FrameSink<F> {
-  /** Into the video. The sink owns the frame from then on. */
-  send(frame: F): void;
-  /** Remembers the frame's picture, the last one that went in. */
+  /** Remembers the frame's picture: the one the video shows from now on. */
   keep(frame: F): void;
-  /** A new frame of the picture kept last, with this timestamp. */
-  repeat(timestamp: number): F;
+  /** One frame of the video, of the picture kept last, with this timestamp (microseconds from the start). */
+  emit(timestamp: number): void;
   close(frame: F): void;
 }
 
 /**
- * The frames on their way into the video. Each waits OUTPUT_DELAY_MS, then
- * goes in as it is, or, when the painter says it is held, as the last
- * picture that went in (with its own timestamp, so the video's time runs
- * on). Held frames before any picture went in are left out.
+ * The video's frames. The tab sends a frame only when the page repaints, so
+ * a still area may send one at the start and none after: the video still
+ * gets VIDEO_FPS frames a second, each the last right picture at its moment,
+ * from the first frame of the tab to the stop.
+ *
+ * Each frame of the tab waits OUTPUT_DELAY_MS before it counts, so that a
+ * word that the page scrolls can still hold the frames that came just before
+ * it. A held frame changes nothing: the video goes on showing the last right
+ * picture. Until a right picture has gone in, though, held frames go in as
+ * they are: a hold can make the video keep its picture, never make it empty.
  */
 export class VideoOutput<F> {
-  private queue: Array<{ at: number; frame: F; timestamp: number }> = [];
-  /** A picture has gone in, and the sink keeps it. */
+  private queue: Array<{ at: number; frame: F }> = [];
+  /** A picture that was not held has gone in. */
   private kept = false;
+  /** Some picture has gone in, held or not. */
+  private shown = false;
+  /** When the first frame of the tab came (ms), the video's time zero. */
+  private start: number | null = null;
+  /** The next frame of the video. */
+  private next = 0;
+  private received = 0;
+  private written = 0;
 
   constructor(
     private readonly held: (at: number) => boolean,
     private readonly sink: FrameSink<F>,
     private readonly delay = OUTPUT_DELAY_MS,
+    private readonly fps = VIDEO_FPS,
   ) {}
 
   /** A frame of the video drawn from the tab's frame that reached the recorder at `at` (ms). */
-  push(at: number, frame: F, timestamp: number) {
-    this.queue.push({ at, frame, timestamp });
+  push(at: number, frame: F) {
+    this.start ??= at;
+    this.received++;
+    this.queue.push({ at, frame });
   }
 
   /** How many frames are still on their way. */
@@ -329,40 +372,87 @@ export class VideoOutput<F> {
     return this.queue.length;
   }
 
-  /** Sends every frame that has waited long enough by `now`. */
-  release(now: number) {
-    while (this.queue.length && this.queue[0]!.at <= now - this.delay) this.out(this.queue.shift()!);
+  /** Frames of the tab that came, and frames of the video written. */
+  counts(): { in: number; written: number } {
+    return { in: this.received, written: this.written };
   }
 
-  /** Sends every frame now: the recording stops. */
-  flush() {
-    while (this.queue.length) this.out(this.queue.shift()!);
+  /** Writes every frame of the video whose moment has waited long enough by `now`, also when the timer that calls this ran late. */
+  tick(now: number) {
+    this.until(now - this.delay);
   }
 
-  /** Throws every frame away: the recording is cancelled. */
+  /** The recording stops at `end`: the video runs to that moment, and what is left goes. */
+  flush(end: number) {
+    this.until(end);
+    this.close();
+  }
+
+  /** Throws every frame still waiting away: the recording is cancelled, or stopped. */
   close() {
     for (const { frame } of this.queue) this.sink.close(frame);
     this.queue = [];
   }
 
-  private out({ at, frame, timestamp }: { at: number; frame: F; timestamp: number }) {
+  private until(time: number) {
+    if (this.start === null) return;
+    const step = 1000 / this.fps;
+    for (;;) {
+      const at = this.start + this.next * step;
+      if (at > time + 1e-6) return;
+      while (this.queue.length && this.queue[0]!.at <= at + 1e-6) this.take(this.queue.shift()!);
+      if (!this.shown) return;
+      this.sink.emit(Math.round((this.next * 1_000_000) / this.fps));
+      this.written++;
+      this.next++;
+    }
+  }
+
+  private take({ at, frame }: { at: number; frame: F }) {
     if (!this.held(at)) {
       this.sink.keep(frame);
-      this.kept = true;
-      this.sink.send(frame);
-      return;
+      this.kept = this.shown = true;
+    } else if (!this.kept) {
+      this.sink.keep(frame);
+      this.shown = true;
     }
     this.sink.close(frame);
-    if (this.kept) this.sink.send(this.sink.repeat(timestamp));
   }
 }
 
 /** The formats to record in, best first: MP4 (H.264), which the Mac plays, then WebM. */
 export const RECORDING_TYPES = ['video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'] as const;
 
-/** The first format this browser records, or null. */
-export function recordingType(supported: (type: string) => boolean): string | null {
-  return RECORDING_TYPES.find((t) => supported(t)) ?? null;
+/** H.264 level 3.1 (avc1.42E01F) allows this many 16 × 16 blocks a frame, about 1280 × 720. */
+const LEVEL_31_BLOCKS = 3600;
+
+/**
+ * The first format this browser records, or null. A video bigger than H.264
+ * level 3.1 allows asks for level 5.0, which fits 1600 × 1600; an encoder
+ * held to a level too small for the frames may refuse them.
+ */
+export function recordingType(supported: (type: string) => boolean, size?: Size): string | null {
+  return recordingTypes(supported, size)[0] ?? null;
+}
+
+/** Every format this browser records, best first: what to try next when an encoder fails to start. */
+export function recordingTypes(supported: (type: string) => boolean, size?: Size): string[] {
+  const blocks = size ? Math.ceil(size.width / 16) * Math.ceil(size.height / 16) : 0;
+  const types: readonly string[] = blocks > LEVEL_31_BLOCKS ? ['video/mp4;codecs=avc1.42E032', ...RECORDING_TYPES.slice(1)] : RECORDING_TYPES;
+  return types.filter((t) => supported(t));
+}
+
+/**
+ * How long the recorder waits for the tab's first frame. A browser sends one
+ * within a few tens of milliseconds of lending the tab, even of a still page;
+ * one that sends none in this time sends no picture of the tab at all.
+ */
+export const FIRST_FRAME_MS = 1200;
+
+/** What `first` gives within `ms`, or null. */
+export function firstWithin<T>(first: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([first, new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)))]).finally(() => clearTimeout(timer));
 }
 
 /** The file type without codecs, for the data URL: video/mp4 or video/webm. */
@@ -371,16 +461,37 @@ export const fileType = (type: string) => type.split(';')[0]!;
 /**
  * Why a recording ended without a video. left: the page that recorded went
  * away (reloaded or another page, the next page can tell which: reloaded or
- * navigated). stopped: Chrome stopped it, or the recorder lost it. refused:
- * Chrome would not lend the tab, as after the extension was updated.
- * updated: this copy of the content script lost its extension.
+ * navigated). stopped: the browser stopped it, or the recorder lost it.
+ * replaced: CreativeVault ended it, because another tab started recording.
+ * refused: the browser would not lend the tab, as after the extension was
+ * updated. busy: another capture holds the tab. blank: the browser lent the
+ * tab but sent no picture of it. declined: the person did not share the tab
+ * when the browser asked. updated: this copy of the content script lost its
+ * extension.
  */
-export type RecordingEnd = 'left' | 'reloaded' | 'navigated' | 'stopped' | 'refused' | 'empty' | 'too-large' | 'unsupported' | 'updated' | 'failed';
+export type RecordingEnd =
+  | 'left'
+  | 'reloaded'
+  | 'navigated'
+  | 'stopped'
+  | 'replaced'
+  | 'refused'
+  | 'busy'
+  | 'blank'
+  | 'declined'
+  | 'empty'
+  | 'too-large'
+  | 'unsupported'
+  | 'updated'
+  | 'failed';
 
-/** The reason in what Chrome, the recorder or the background said. */
+/** The reason in what the browser, the recorder or the background said. */
 export function endReason(error: string): RecordingEnd {
   if (/context invalidated/i.test(error)) return 'updated';
   if (/cannot record video/i.test(error)) return 'unsupported';
+  if (/active stream/i.test(error)) return 'busy';
+  if (/no picture/i.test(error)) return 'blank';
+  if (/not shared/i.test(error)) return 'declined';
   if (/not been invoked|activeTab|cannot be captured|cannot capture|permission|not allowed/i.test(error)) return 'refused';
   if (/empty/i.test(error)) return 'empty';
   if (/exceeded|too large|too big/i.test(error)) return 'too-large';
@@ -398,15 +509,23 @@ export function endWords(reason: RecordingEnd): { title: string; detail: string 
     case 'navigated':
       return { title: 'Recording stopped', detail: 'The page went to another page, so nothing was kept.' };
     case 'stopped':
-      return { title: 'Recording stopped', detail: 'Chrome stopped the recording, so nothing was kept. Record it again.' };
+      return { title: 'Recording stopped', detail: 'The browser stopped the recording, so nothing was kept. Record it again.' };
+    case 'replaced':
+      return { title: 'Recording stopped', detail: 'A recording started in another tab, so nothing was kept here.' };
     case 'refused':
-      return { title: 'Couldn’t record this tab', detail: 'Chrome would not lend the tab. Refresh the page, then start capturing again.' };
+      return { title: 'Couldn’t record this tab', detail: 'The browser would not lend the tab. Refresh the page, then start capturing again.' };
+    case 'busy':
+      return { title: 'Couldn’t record this tab', detail: 'Something else is recording this tab. Stop it, then record again.' };
+    case 'blank':
+      return { title: 'Couldn’t record this tab', detail: 'This browser does not let extensions record a tab.' };
+    case 'declined':
+      return { title: 'Nothing was recorded', detail: 'The tab was not shared, so nothing was recorded.' };
     case 'empty':
       return { title: 'Nothing was recorded', detail: 'The recording was empty. Record it again.' };
     case 'too-large':
       return { title: 'Couldn’t keep the recording', detail: 'The video was too large. Record it again, a little shorter.' };
     case 'unsupported':
-      return { title: 'Couldn’t record this tab', detail: 'This Chrome can’t record video. Update Chrome, then try again.' };
+      return { title: 'Couldn’t record this tab', detail: 'This browser can’t record video. Update it, then try again.' };
     case 'updated':
       return { title: 'Recording stopped', detail: 'CreativeVault was updated, so nothing was kept. Start capturing again.' };
     case 'failed':
