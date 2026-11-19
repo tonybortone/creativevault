@@ -101,6 +101,8 @@ enum Shadows {
     static let dialogColor = Color.black.opacity(0.18)
     /// Dim behind dialogs.
     static let dim = Color.black.opacity(0.22)
+    /// Under a card's picture, where it sits on its blurred copy.
+    static let artColor = Color.black.opacity(0.4)
 }
 
 extension View {

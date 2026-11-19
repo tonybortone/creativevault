@@ -171,9 +171,10 @@ struct InspectorView: View {
     private var details: some View {
         let space = model.space(item.spaceFolder)
         let spaceName = space?.name ?? item.spaceFolder
+        let saved = item.createdAt.formatted(date: .abbreviated, time: .shortened)
         return InspectorGroup("Details") {
             InspectorRow("Space", divider: false) {
-                moveMenu {
+                moveMenu(named: spaceName) {
                     SpaceFolderIcon(colour: space?.colour ?? .neutral, size: 16)
                     Text(spaceName)
                 }
@@ -181,15 +182,24 @@ struct InspectorView: View {
             }
             if let folder = item.subfolder.map({ SpaceFolder(name: $0, saveCount: 0).displayName }) {
                 InspectorRow("Folder") {
-                    moveMenu { Text(folder) }
+                    moveMenu(named: folder) { Text(folder) }
                         .accessibilityLabel("Folder, \(folder). Moves the save")
                 }
             }
+            // A 12 hour clock makes the date too long for one line ("Nov 18, 2026 at 2:04 PM"):
+            // then the date and the time take a line each, never an ellipsis.
             InspectorRow("Saved") {
-                Text(item.createdAt.formatted(date: .abbreviated, time: .shortened))
-                    .inspectorValue()
+                ViewThatFits(in: .horizontal) {
+                    Text(saved).inspectorValue()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(item.createdAt.formatted(date: .abbreviated, time: .omitted)).inspectorValue()
+                        Text(item.createdAt.formatted(date: .omitted, time: .shortened)).inspectorValue()
+                    }
+                }
             }
-            .accessibilityElement(children: .combine)
+            .help(saved)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Saved \(saved)")
             if let box = item.save.box, let width = box.width, let height = box.height {
                 InspectorRow("Size") {
                     Text(verbatim: "\(Int(width)) × \(Int(height))")
@@ -204,8 +214,9 @@ struct InspectorView: View {
     }
 
     /// The menu that moves the save, to any space or one of its folders. Both the Space row
-    /// and the Folder row open it.
-    private func moveMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+    /// and the Folder row open it. A long name takes a second line, and the tooltip starts
+    /// with the name, whole.
+    private func moveMenu<Label: View>(named name: String, @ViewBuilder label: () -> Label) -> some View {
         Menu {
             ForEach(model.snapshot.spaces) { space in
                 if space.folders.isEmpty {
@@ -224,18 +235,18 @@ struct InspectorView: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 label()
                 AppIconImage(.caretUpDown, size: 11)
                     .foregroundStyle(Theme.textTertiary)
             }
-            .inspectorValue()
+            .inspectorValue(lines: 2)
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .help("Move this save to another space or folder")
+        .help("\(name). Move this save to another space or folder")
     }
 
     private var noteGroup: some View {
@@ -418,17 +429,22 @@ struct InspectorDivider: View {
 }
 
 extension View {
-    /// The look of a value in a card row: 14 pt, the primary text colour, one line.
-    func inspectorValue() -> some View {
+    /// The look of a value in a card row: 14 pt, the primary text colour, one line. A name
+    /// someone typed (a space, a folder, a tool) gets two lines, right aligned, so it is
+    /// not cut where one line is too short.
+    func inspectorValue(lines: Int = 1) -> some View {
         textStyle(.labelRegular)
             .foregroundStyle(Theme.textPrimary)
-            .lineLimit(1)
+            .lineLimit(lines)
+            .multilineTextAlignment(.trailing)
+            .fixedSize(horizontal: false, vertical: lines > 1)
     }
 }
 
 /// A font the save uses: the family on the left, its weights on the right. A click finds the
-/// saves set in it. A long family name takes a second line; more than four weights are
-/// counted ("9 weights"), with the full list in the tooltip and for VoiceOver.
+/// saves set in it. When the two do not fit on one line, the family takes the whole row, on
+/// as many lines as it needs, and the weights go under it. More than four weights are counted
+/// ("9 weights"), with the full list in the tooltip and for VoiceOver.
 private struct FontRow: View {
     @Environment(AppModel.self) private var model
     let font: DerivedFont
@@ -436,23 +452,38 @@ private struct FontRow: View {
     private var allWeights: String { font.weights.map(String.init).joined(separator: ", ") }
     private var shownWeights: String { font.weights.count > 4 ? Formatting.plural(font.weights.count, "weight") : allWeights }
 
+    private var family: some View {
+        Text(font.family)
+            .textStyle(.labelRegular)
+            .foregroundStyle(Theme.textPrimary)
+    }
+
+    @ViewBuilder
+    private var weights: some View {
+        if !font.weights.isEmpty {
+            Text(shownWeights)
+                .font(.system(size: 12, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize()
+        }
+    }
+
     var body: some View {
         Button { model.showResults(.text(font.family)) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(font.family)
-                    .textStyle(.labelRegular)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if !font.weights.isEmpty {
-                    Text(shownWeights)
-                        .font(.system(size: 12, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textTertiary)
-                        .fixedSize()
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    family.lineLimit(1).fixedSize()
+                    Spacer(minLength: 0)
+                    weights
                 }
+                VStack(alignment: .leading, spacing: 2) {
+                    family
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    weights
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .contentShape(Rectangle())
         }
@@ -646,6 +677,7 @@ private struct PromptInspectorGroup: View {
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
+                .help(PromptTool.name(of: item.save.prompt) ?? "No tool")
                 .accessibilityLabel("Tool, \(PromptTool.name(of: item.save.prompt) ?? "none")")
             }
             InspectorRow("Format") {
@@ -664,7 +696,7 @@ private struct PromptInspectorGroup: View {
                 if let name = skill.name {
                     InspectorRow("Name") {
                         Text(name)
-                            .inspectorValue()
+                            .inspectorValue(lines: 2)
                             .truncationMode(.middle)
                             .help(name)
                     }
@@ -726,16 +758,17 @@ private struct CodeInspectorGroup: View {
     }
 }
 
-/// The label of a menu row in the inspector: the value and an up and down caret.
+/// The label of a menu row in the inspector: the value and an up and down caret. A long value
+/// (a tool someone named) takes a second line.
 private struct InspectorMenuLabel: View {
     let text: String
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(text)
             AppIconImage(.caretUpDown, size: 11).foregroundStyle(Theme.textTertiary)
         }
-        .inspectorValue()
+        .inspectorValue(lines: 2)
         .contentShape(Rectangle())
     }
 }
