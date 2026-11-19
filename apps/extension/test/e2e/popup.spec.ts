@@ -18,14 +18,15 @@ test.describe('popup', () => {
   test('is ready when the app answers: Start capturing with the shortcut, and nothing else to read', async ({ page, server, openPopup }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
-    await expect(popup.getByTestId('status')).toHaveText('Ready on 127.0.0.1');
+    await expect(popup.getByTestId('site')).toHaveText('127.0.0.1');
+    await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
     // Twenty left is not few: no count.
     await expect(popup.getByTestId('free-saves')).toHaveCount(0);
     await expect(popup.getByTestId('pick')).toBeFocused();
     await expect(popup.getByTestId('pick')).toContainText('Start capturing');
     await expect(popup.getByRole('button', { name: 'How it works' })).toBeVisible();
     await expect(popup.getByRole('button', { name: 'CreativeVault settings' })).toBeVisible();
-    await expect(popup.getByRole('button', { name: 'Open library ↗' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Open library' })).toBeVisible();
     // The kinds of capture live in the bar now.
     await expect(popup.getByText('More ways to save')).toHaveCount(0);
     await expect(popup.locator('[data-action]')).toHaveCount(0);
@@ -51,14 +52,15 @@ test.describe('popup', () => {
     const blank = await context.newPage();
     await blank.goto('about:blank');
     const popup = await openPopup(blank);
-    await expect(popup.getByTestId('status')).toHaveText('This page can’t be captured');
+    await expect(popup.getByTestId('status')).toHaveText('Can’t capture here');
+    await expect(popup.getByTestId('site')).toHaveText('No website in this tab');
     const note = popup.getByTestId('cannot-capture');
-    await expect(note).toContainText('Chrome doesn’t let extensions read its own pages');
+    await expect(note).toContainText('This tab shows no website');
     // Nothing went wrong: a status, not an alert.
     await expect(note).toHaveAttribute('role', 'status');
     await expect(popup.getByTestId('pick')).toHaveCount(0);
     await expect(popup.getByRole('button', { name: 'How it works' })).toHaveCount(0);
-    await expect(popup.getByRole('button', { name: 'Open library ↗' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Open library' })).toBeVisible();
   });
 });
 
@@ -113,8 +115,9 @@ test.describe('first run', () => {
     const ext = await context.newPage();
     await ext.goto('chrome://extensions');
     const popup = await openPopup(ext);
-    await expect(popup.getByTestId('status')).toHaveText('CreativeVault is ready');
-    await expect(popup.getByTestId('cannot-capture')).toContainText('Open any website and');
+    await expect(popup.getByTestId('site')).toHaveText('CreativeVault is ready');
+    await expect(popup.getByTestId('status')).toHaveText('Installed');
+    await expect(popup.getByTestId('cannot-capture')).toContainText('Open any website, then');
   });
 });
 
@@ -144,7 +147,8 @@ test.describe('first use with an empty library', () => {
   test('shows only what the app reports, and makes the first space from Save to', async ({ page, server, openPopup, startPicker, library }) => {
     await page.goto(`${server.origin}/landing.html`);
     const popup = await openPopup(page);
-    await expect(popup.getByTestId('status')).toHaveText('Ready on 127.0.0.1');
+    await expect(popup.getByTestId('site')).toHaveText('127.0.0.1');
+    await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
     await expect(popup.getByTestId('free-saves')).toHaveCount(0);
     await popup.close();
 

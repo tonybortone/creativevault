@@ -48,23 +48,52 @@ async function run(tabId: number, action: PopupAction) {
 
 function showProblem(text: string) {
   app.querySelector('[data-testid="run-error"]')?.remove();
-  app.querySelector('.footer')?.before(h('p', { class: 'problem', role: 'alert', 'data-testid': 'run-error' }, text));
+  app.querySelector('.card')?.append(h('p', { class: 'problem', role: 'alert', 'data-testid': 'run-error' }, text));
 }
 
 function head(state: PopupState, view: PopupView): HTMLElement {
   return h(
     'header',
     { class: 'head' },
-    svg(appIconSvg(22)),
+    svg(appIconSvg(20)),
     h('h1', {}, 'CreativeVault'),
     view.help ? h('button', { type: 'button', class: 'icon-button', 'aria-label': 'How it works', 'data-testid': 'how-it-works', onclick: () => run(state.tabId, { action: 'howItWorks' }) }, svg(icon('help', 16))) : '',
     view.app ? h('button', { type: 'button', class: 'icon-button', 'aria-label': 'CreativeVault settings', onclick: () => void openApp(state.tabId, 'settings') }, svg(icon('settings', 16))) : '',
   );
 }
 
+/** The first letter of the site, when it has no icon (or the icon does not load). */
+function monogram(title: string): HTMLElement {
+  return h('span', { class: 'monogram', 'aria-hidden': 'true' }, (title.replace(/^www\./, '')[0] ?? '·').toUpperCase());
+}
+
+/** The tile at the left of the card: the site's icon, the app icon, or an info mark. */
+function mark(view: PopupView): HTMLElement {
+  const tile = h('span', { class: 'mark', 'data-mark': view.site.mark });
+  if (view.site.mark === 'app') tile.append(svg(appIconSvg(32)));
+  else if (view.site.mark === 'info') tile.append(svg(icon('info', 16)));
+  else if (view.site.favicon) {
+    const img = h('img', { src: view.site.favicon, alt: '', width: '16', height: '16', referrerpolicy: 'no-referrer' }) as HTMLImageElement;
+    img.addEventListener('error', () => img.replaceWith(monogram(view.site.title)), { once: true });
+    tile.append(img);
+  } else tile.append(monogram(view.site.title));
+  return tile;
+}
+
+/** The shortcut as separate key caps, read out as one shortcut. */
+function keys(shortcut: string): HTMLElement {
+  // formatShortcut puts a space between keys: "⌃ ⇧ C", or "Ctrl Shift C" elsewhere.
+  return h('span', { class: 'keys', role: 'img', 'aria-label': `Shortcut ${shortcut}` }, ...shortcut.split(' ').filter(Boolean).map((k) => h('kbd', {}, k)));
+}
+
 function noteAction(state: PopupState, action: NoteAction): HTMLElement | string {
   if (!action) return '';
-  const onclick = action.does === 'open-extensions' ? () => void chrome.tabs.create({ url: 'chrome://extensions' }) : () => void openApp(state.tabId, 'library');
+  const onclick =
+    action.does === 'open-extensions'
+      ? () => void chrome.tabs.create({ url: 'chrome://extensions' })
+      : action.does === 'open-extension-details'
+        ? () => void chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` })
+        : () => void openApp(state.tabId, 'library');
   return h('button', { type: 'button', class: 'button secondary', 'data-testid': 'note-action', onclick }, action.label);
 }
 
@@ -75,29 +104,53 @@ function render(state: PopupState, shortcut: string | null) {
       ? h(
           'button',
           { type: 'button', class: 'button primary', 'data-testid': 'pick', onclick: () => run(state.tabId, { action: 'pick', mode: 'section' }) },
-          svg(icon('mouse-pointer', 16)),
-          'Start capturing',
-          view.main.shortcut ? h('kbd', { 'aria-label': `Shortcut ${view.main.shortcut}` }, view.main.shortcut) : '',
+          h('span', { class: 'label' }, svg(icon('mouse-pointer', 16)), 'Start capturing'),
+          view.main.shortcut ? keys(view.main.shortcut) : '',
         )
-      : h('div', { class: 'note', role: 'status', 'data-testid': view.main.testid }, h('p', {}, view.main.text), noteAction(state, view.main.action));
+      : h(
+          'div',
+          { class: 'note', role: 'status', 'data-testid': view.main.testid },
+          h('p', { class: 'note-text' }, view.main.text),
+          view.main.hint ? h('p', { class: 'note-hint' }, view.main.hint) : '',
+          noteAction(state, view.main.action),
+        );
 
   app.replaceChildren(
     head(state, view),
-    main,
     h(
-      'footer',
-      { class: 'footer' },
+      'section',
+      { class: 'card', 'aria-label': 'This page' },
       h(
-        'span',
-        { class: 'left' },
-        h('span', { class: 'status', 'data-tone': view.status.tone, 'data-testid': 'status' }, view.status.text),
-        view.freeSaves ? h('span', { class: 'free', 'data-testid': 'free-saves' }, view.freeSaves) : '',
+        'div',
+        { class: 'site' },
+        mark(view),
+        h(
+          'div',
+          { class: 'site-text' },
+          h('p', { class: 'site-title', 'data-testid': 'site' }, view.site.title),
+          h('p', { class: 'status', 'data-tone': view.status.tone, 'data-testid': 'status' }, view.status.text),
+        ),
       ),
-      view.app ? h('button', { type: 'button', class: 'link', 'data-testid': 'open-library', onclick: () => void openApp(state.tabId, 'library') }, 'Open library ↗') : '',
+      main,
     ),
+    view.app || view.freeSaves
+      ? h(
+          'footer',
+          { class: 'footer' },
+          view.app
+            ? h('button', { type: 'button', class: 'link', 'data-testid': 'open-library', onclick: () => void openApp(state.tabId, 'library') }, 'Open library', svg(icon('arrow-up-right', 14)))
+            : '',
+          view.freeSaves ? h('span', { class: 'free', 'data-testid': 'free-saves' }, view.freeSaves) : '',
+        )
+      : '',
   );
+  // Focus lands on the one action for the keyboard; its ring shows once a key is pressed.
   (app.querySelector<HTMLElement>('[data-testid="pick"], [data-testid="note-action"]') ?? null)?.focus();
 }
+
+// No focus ring on the button that is focused as the popup opens, only once the keyboard is used.
+document.documentElement.dataset.quietFocus = '';
+addEventListener('keydown', () => delete document.documentElement.dataset.quietFocus, { once: true });
 
 async function main() {
   app.replaceChildren(h('p', { class: 'loading' }, 'Loading…'));

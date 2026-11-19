@@ -1,5 +1,6 @@
-/* Toolbar popup. Figma: "27 Extension / Popup" and "32 Extension / Cannot
-   capture", light and dark. Tokens only. */
+/* Toolbar popup: the app's name, one card for the page in front (its site, a
+   status line, then Start capturing or a short note), and a quiet footer.
+   Tokens only, light and dark. */
 @import '../../../../packages/tokens/dist/tokens.css';
 
 *,
@@ -23,6 +24,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+p {
+  margin: 0;
+}
+
 button {
   font: inherit;
   color: inherit;
@@ -40,17 +45,30 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
+/* The button focused as the popup opens shows no ring until a key is pressed. */
+:root[data-quiet-focus] :focus-visible {
+  outline: none;
+}
+
 #app {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px;
+  padding: 12px;
   min-height: 120px;
 }
 
 /* Content arrives with a short fade and rise, the same curve as the page UI. */
 #app > * {
   animation: cv-pop-in var(--cv-fast, 160ms) var(--cv-ease, ease-out) both;
+}
+
+#app > :nth-child(2) {
+  animation-delay: 30ms;
+}
+
+#app > :nth-child(3) {
+  animation-delay: 60ms;
 }
 
 @keyframes cv-pop-in {
@@ -66,48 +84,122 @@ a:focus-visible {
   line-height: 0;
 }
 
+/* Header: the app, then How it works and Settings. */
 .head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  height: 28px;
+  padding: 0 0 0 4px;
 }
 
 .head h1 {
   flex: 1;
   margin: 0;
-  font: var(--cv-text-callout);
+  font: var(--cv-text-label);
+  font-weight: 600;
+  letter-spacing: -0.2px;
 }
 
 .icon-button {
-  width: 32px;
-  height: 32px;
-  margin: -8px -8px -8px 0;
+  width: 28px;
+  height: 28px;
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--cv-text-secondary);
+  color: var(--cv-text-tertiary);
+  transition:
+    background-color var(--cv-fast, 160ms) var(--cv-ease, ease-out),
+    color var(--cv-fast, 160ms) var(--cv-ease, ease-out);
 }
 
 .icon-button:hover,
 .icon-button:focus-visible {
-  background: var(--cv-surface-raised);
+  background: var(--cv-surface-card);
+  color: var(--cv-text-primary);
+}
+
+/* The card for the page in front. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px;
+  border-radius: var(--cv-radius-panel);
+  background: var(--cv-surface-card);
+  border: 1px solid var(--cv-line-hairline);
+}
+
+.site {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mark {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--cv-surface-page);
+  border: 1px solid var(--cv-line-hairline);
+  color: var(--cv-text-secondary);
+}
+
+.mark img {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+}
+
+/* The app icon fills its tile; it carries its own edge. */
+.mark[data-mark='app'] {
+  border: 0;
+  background: none;
+}
+
+.monogram {
+  font: var(--cv-text-callout);
+  font-weight: 600;
+  color: var(--cv-text-secondary);
+}
+
+.site-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.site-title {
+  font: var(--cv-text-label);
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  color: var(--cv-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .status {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font: var(--cv-text-caption);
+  gap: 6px;
+  font: var(--cv-text-micro);
+  color: var(--cv-text-secondary);
   white-space: nowrap;
 }
 
 .status::before {
   content: '';
-  width: 8px;
-  height: 8px;
-  border-radius: 4px;
-  background: currentColor;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--cv-accent-blue-solid);
 }
 
 .status[data-tone='ok'] {
@@ -116,6 +208,7 @@ a:focus-visible {
 
 .status[data-tone='ok']::before {
   background: var(--cv-accent-green-solid);
+  box-shadow: 0 0 0 3px var(--cv-accent-green-tint);
 }
 
 .status[data-tone='warn'] {
@@ -124,21 +217,26 @@ a:focus-visible {
 
 .status[data-tone='warn']::before {
   background: var(--cv-accent-orange-solid);
+  box-shadow: 0 0 0 3px var(--cv-accent-orange-tint);
 }
 
+/* Buttons. */
 .button {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   width: 100%;
-  min-height: 36px;
-  padding: 8px 16px;
-  border-radius: 999px;
-  font: var(--cv-text-label);
-  letter-spacing: -0.28px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font: var(--cv-text-caption);
+  font-weight: 600;
+  letter-spacing: -0.1px;
   white-space: nowrap;
-  transition: transform var(--cv-fast, 160ms) var(--cv-ease, ease-out);
+  transition:
+    transform var(--cv-fast, 160ms) var(--cv-ease, ease-out),
+    opacity var(--cv-fast, 160ms) var(--cv-ease, ease-out);
 }
 
 .button:active {
@@ -146,8 +244,19 @@ a:focus-visible {
 }
 
 .button.primary {
+  justify-content: space-between;
   background: var(--cv-surface-inverse);
   color: var(--cv-text-on-inverse);
+}
+
+.button.primary:hover {
+  opacity: 0.88;
+}
+
+.button .label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .button.secondary {
@@ -155,37 +264,96 @@ a:focus-visible {
   color: var(--cv-text-primary);
   border: 1px solid var(--cv-line-hairline);
   box-shadow: var(--cv-shadow-hairline);
-  text-align: center;
 }
 
-kbd {
-  padding: 2px 6px;
+.button.secondary:hover {
+  border-color: var(--cv-line-strong);
+}
+
+/* The shortcut as key caps, inside the dark button. */
+.keys {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.keys kbd {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
   border-radius: 5px;
-  border: 1px solid var(--cv-line-hairline);
-  background: var(--cv-surface-raised);
+  display: inline-grid;
+  place-items: center;
   font: var(--cv-text-micro);
+  font-weight: 500;
+  background: color-mix(in srgb, var(--cv-text-on-inverse) 14%, transparent);
+  color: color-mix(in srgb, var(--cv-text-on-inverse) 80%, transparent);
+}
+
+/* The note in place of Start capturing. */
+.note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.note-text {
+  font: var(--cv-text-caption);
+  font-weight: 400;
+  color: var(--cv-text-secondary);
+}
+
+.note-hint {
+  font: var(--cv-text-caption);
+  font-weight: 400;
   color: var(--cv-text-tertiary);
 }
 
-.footer { display: flex; align-items: center; gap: 8px; }
-.footer .left {
-  flex: 1;
-  color: var(--cv-text-tertiary);
+.note .button {
+  margin-top: 4px;
+}
+
+.problem {
+  font: var(--cv-text-caption);
+  font-weight: 400;
+  color: var(--cv-accent-red-text);
+}
+
+/* Footer: the library at the left, free saves at the right. */
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 4px;
 }
 
 .link {
   /* Text links get a 24 px target (WCAG 2.5.8). */
   display: inline-flex;
   align-items: center;
-  min-height: 24px;
-  padding: 4px 0;
-  color: var(--cv-accent-blue-text);
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  margin-left: -8px;
+  border-radius: 8px;
+  color: var(--cv-text-secondary);
   font: var(--cv-text-caption);
+  transition:
+    background-color var(--cv-fast, 160ms) var(--cv-ease, ease-out),
+    color var(--cv-fast, 160ms) var(--cv-ease, ease-out);
 }
 
 .link:hover,
 .link:focus-visible {
-  text-decoration: underline;
+  background: var(--cv-surface-card);
+  color: var(--cv-text-primary);
+}
+
+.free {
+  margin-left: auto;
+  font: var(--cv-text-micro);
+  color: var(--cv-text-tertiary);
+  white-space: nowrap;
 }
 
 .loading {
@@ -207,61 +375,4 @@ kbd {
   from {
     opacity: 0;
   }
-}
-
-/* Mini popup: the line that takes the button's place, and the footer's status. */
-.note {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.note p {
-  margin: 0;
-  font: var(--cv-text-caption);
-  color: var(--cv-text-secondary);
-}
-
-.button.primary kbd {
-  margin-left: 4px;
-  border-color: transparent;
-  background: color-mix(in srgb, var(--cv-text-on-inverse) 16%, transparent);
-  color: var(--cv-text-on-inverse);
-}
-
-.problem {
-  margin: 0;
-  font: var(--cv-text-caption);
-  color: var(--cv-accent-red-text);
-}
-
-.footer .left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.footer .status {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.footer .free {
-  flex: none;
-  color: var(--cv-text-tertiary);
-}
-
-.footer .link {
-  flex: none;
-  margin-left: auto;
-}
-
-.status[data-tone='info'] {
-  color: var(--cv-text-secondary);
-}
-
-.status[data-tone='info']::before {
-  background: var(--cv-accent-blue-solid);
 }

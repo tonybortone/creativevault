@@ -46,6 +46,9 @@ case "$("$APP/Contents/MacOS/creativevault-host" --version)" in
     *"owner build, this Mac"*) ;;
     *) echo "error: $APP is not an owner build bound to this Mac" >&2; exit 1 ;;
 esac
+# A checkout in an iCloud synced folder (Desktop, Documents) tags files with Finder info,
+# which codesign refuses. Strip extended attributes first.
+xattr -cr "$APP"
 codesign --force --deep --sign - "$APP"
 
 DEST="/Applications/CreativeVault.app"

@@ -1,19 +1,10 @@
 // Pages Chrome does not let extensions read. The popup shows the
 // "This page can't be captured" state for these.
 
-const BLOCKED_PROTOCOLS = new Set([
-  'chrome:',
-  'chrome-extension:',
-  'chrome-search:',
-  'chrome-untrusted:',
-  'devtools:',
-  'edge:',
-  'about:',
-  'view-source:',
-  'data:',
-  'blob:',
-  'javascript:',
-]);
+/** Chrome's own pages: no extension may read them. */
+const CHROME_PROTOCOLS = new Set(['chrome:', 'chrome-extension:', 'chrome-search:', 'chrome-untrusted:', 'devtools:', 'edge:']);
+/** Tabs that show no website: blank, a page's source, inline data. */
+const NO_SITE_PROTOCOLS = new Set(['about:', 'view-source:', 'data:', 'blob:', 'javascript:']);
 
 const STORE_HOSTS = new Set(['chromewebstore.google.com', 'microsoftedge.microsoft.com']);
 
@@ -22,30 +13,32 @@ export interface RestrictedInfo {
   detail: string;
 }
 
+const CHROME_PAGE: RestrictedInfo = {
+  title: 'One of Chrome’s own pages',
+  detail: 'Chrome doesn’t let any extension capture New Tab, Settings or the Web Store.',
+};
+
 export function restrictedReason(url: string | undefined, fileAccess = false): RestrictedInfo | null {
-  if (!url) return { title: 'This tab has no page yet', detail: 'Open a website first, then try again.' };
+  // Without the "tabs" permission Chrome hides the address only on its own pages
+  // (New Tab above all): every website the person clicks CreativeVault on is shown.
+  if (!url) return CHROME_PAGE;
   let u: URL;
   try {
     u = new URL(url);
   } catch {
     return { title: 'This page can’t be captured', detail: 'Open a normal website and try again.' };
   }
-  if (BLOCKED_PROTOCOLS.has(u.protocol)) {
-    return {
-      title: 'This page can’t be captured',
-      detail: 'Chrome doesn’t let extensions read its own pages, like Settings and the Web Store.',
-    };
+  if (CHROME_PROTOCOLS.has(u.protocol)) return CHROME_PAGE;
+  if (NO_SITE_PROTOCOLS.has(u.protocol)) {
+    return { title: 'No website in this tab', detail: 'This tab shows no website, so there is nothing to capture yet.' };
   }
   if (STORE_HOSTS.has(u.hostname) || (u.hostname === 'chrome.google.com' && u.pathname.startsWith('/webstore'))) {
-    return {
-      title: 'This page can’t be captured',
-      detail: 'Chrome doesn’t let extensions read its own pages, like Settings and the Web Store.',
-    };
+    return { title: 'The Chrome Web Store', detail: 'Chrome doesn’t let any extension capture the Web Store.' };
   }
   if (u.protocol === 'file:' && !fileAccess) {
     return {
       title: 'Files on your Mac need one more step',
-      detail: 'Turn on “Allow access to file URLs” for CreativeVault in Chrome’s extension settings.',
+      detail: 'Turn on “Allow access to file URLs” for CreativeVault in its Chrome settings.',
     };
   }
   if (/\.pdf($|[?#])/i.test(u.pathname)) {

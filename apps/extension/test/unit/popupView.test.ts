@@ -1,7 +1,8 @@
-// The mini popup (extension-popup-area-recording 1): every state is one status
-// line, then Start capturing or one line with at most one action.
+// The mini popup: one card for the page in front (its name, a status line),
+// then Start capturing or a short note with a hint and at most one action.
 
 import { popupView } from '../../src/popup/view';
+import { restrictedReason } from '../../src/shared/restricted';
 import type { PopupState } from '../../src/shared/messages';
 
 const ready = (over: Partial<PopupState> = {}): PopupState => ({
@@ -18,9 +19,10 @@ const ready = (over: Partial<PopupState> = {}): PopupState => ({
 const failing = (code: string, over: Partial<PopupState> = {}) => ready({ host: { ok: false, error: { code, message: '' } } as PopupState['host'], ...over });
 
 describe('popupView', () => {
-  it('ready: Start capturing with the shortcut, "Ready on" the site, the help and the app links', () => {
-    expect(popupView(ready(), '⌃⇧C')).toEqual({
-      status: { tone: 'ok', text: 'Ready on w3schools.com' },
+  it('ready: the site in the card, Ready to capture, Start capturing with the shortcut, the help and the app links', () => {
+    expect(popupView(ready({ favicon: 'https://www.w3schools.com/favicon.ico' }), '⌃⇧C')).toEqual({
+      site: { title: 'w3schools.com', mark: 'favicon', favicon: 'https://www.w3schools.com/favicon.ico' },
+      status: { tone: 'ok', text: 'Ready to capture' },
       freeSaves: null,
       main: { kind: 'start', shortcut: '⌃⇧C' },
       help: true,
@@ -41,7 +43,7 @@ describe('popupView', () => {
   it('the 20 free saves used: the line and Open CreativeVault instead of the button', () => {
     const v = popupView(ready({ host: { ok: true, version: '1', freeSavesLeft: 0 } as PopupState['host'] }), '⌃⇧C');
     expect(v.status).toEqual({ tone: 'warn', text: 'Free saves used' });
-    expect(v.main).toEqual({ kind: 'note', testid: 'host-warning', text: 'You’ve used your 20 free saves', action: { label: 'Open CreativeVault', does: 'open-library' } });
+    expect(v.main).toEqual({ kind: 'note', testid: 'host-warning', text: 'You’ve used your 20 free saves', hint: null, action: { label: 'Open CreativeVault', does: 'open-library' } });
   });
 
   it.each([
@@ -58,18 +60,35 @@ describe('popupView', () => {
     expect(v.app).toBe(app);
   });
 
-  it('a page Chrome keeps to itself: calm, no help, no button', () => {
-    const v = popupView(ready({ url: 'https://chromewebstore.google.com/', capturable: false, reason: 'This page can’t be captured. Chrome doesn’t let extensions read its own pages, like Settings and the Web Store.' }), '⌃⇧C');
-    expect(v.status).toEqual({ tone: 'info', text: 'This page can’t be captured' });
-    expect(v.main).toEqual({ kind: 'note', testid: 'cannot-capture', text: 'Chrome doesn’t let extensions read its own pages, like Settings and the Web Store.', action: null });
+  it('a page Chrome keeps to itself: calm, what kind of page it is, why, and where it works; no help, no button', () => {
+    const { title, detail } = restrictedReason(undefined)!;
+    const v = popupView(ready({ url: '', domain: '', capturable: false, reason: `${title}. ${detail}` }), '⌃⇧C');
+    expect(v.site).toEqual({ title: 'One of Chrome’s own pages', mark: 'info', favicon: null });
+    expect(v.status).toEqual({ tone: 'info', text: 'Can’t capture here' });
+    expect(v.main).toEqual({
+      kind: 'note',
+      testid: 'cannot-capture',
+      text: 'Chrome doesn’t let any extension capture New Tab, Settings or the Web Store.',
+      hint: 'Open any website, then press ⌃⇧C.',
+      action: null,
+    });
     expect(v.help).toBe(false);
+    expect(popupView(ready({ url: '', capturable: false, reason: `${title}. ${detail}` }), null).main).toMatchObject({ hint: 'Open any website, then click this icon.' });
+  });
+
+  it('a file with file access off: the step, and the button to the extension’s settings', () => {
+    const { title, detail } = restrictedReason('file:///Users/me/page.html', false)!;
+    const v = popupView(ready({ url: 'file:///Users/me/page.html', capturable: false, reason: `${title}. ${detail}` }), '⌃⇧C');
+    expect(v.site.title).toBe('Files on your Mac need one more step');
+    expect(v.main).toMatchObject({ hint: null, action: { label: 'Open extension settings', does: 'open-extension-details' } });
   });
 
   it('right after installing, on chrome://extensions: CreativeVault is ready, and how to start', () => {
-    const v = popupView(ready({ url: 'chrome://extensions/', capturable: false, reason: 'This page can’t be captured. Chrome doesn’t let extensions read its own pages.' }), '⌃⇧C');
-    expect(v.status.text).toBe('CreativeVault is ready');
-    expect(v.main).toMatchObject({ text: 'Open any website and press ⌃⇧C.' });
-    expect(popupView(ready({ url: 'chrome://extensions/', capturable: false, reason: 'x' }), null).main).toMatchObject({ text: 'Open any website and click this icon there.' });
+    const v = popupView(ready({ url: 'chrome://extensions/', capturable: false, reason: 'One of Chrome’s own pages. x' }), '⌃⇧C');
+    expect(v.site).toEqual({ title: 'CreativeVault is ready', mark: 'app', favicon: null });
+    expect(v.status).toEqual({ tone: 'ok', text: 'Installed' });
+    expect(v.main).toMatchObject({ hint: 'Open any website, then press ⌃⇧C.' });
+    expect(popupView(ready({ url: 'chrome://extensions/', capturable: false, reason: 'x' }), null).main).toMatchObject({ hint: 'Open any website, then click this icon.' });
   });
 
   it('keeps every line short enough for one line at 320 px', () => {
