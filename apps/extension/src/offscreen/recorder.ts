@@ -64,12 +64,15 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
   const processor = new MediaStreamTrackProcessor<VideoFrame>({ track });
   const generator = new MediaStreamTrackGenerator({ kind: 'video' });
   // Every frame of the tab, cut to the area and drawn at the video's size.
+  // Only the part of the area in the window is drawn, where it belongs in
+  // the video; the canvas is never cleared, so what has scrolled out of the
+  // window keeps its last picture instead of being stretched or replaced.
   void processor.readable
     .pipeThrough(
       new TransformStream<VideoFrame, VideoFrame>({
         transform(frame, controller) {
-          const c = cropInFrame(session?.crop ?? state.crop, { width: frame.displayWidth, height: frame.displayHeight }, message.view);
-          ctx.drawImage(frame, c.x, c.y, c.width, c.height, 0, 0, canvas.width, canvas.height);
+          const c = cropInFrame(session?.crop ?? state.crop, { width: frame.displayWidth, height: frame.displayHeight }, message.view, canvas);
+          if (c) ctx.drawImage(frame, c.source.x, c.source.y, c.source.width, c.source.height, c.dest.x, c.dest.y, c.dest.width, c.dest.height);
           const timestamp = frame.timestamp;
           frame.close();
           controller.enqueue(new VideoFrame(canvas, { timestamp }));

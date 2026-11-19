@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Record a part bigger than the window</title>
+    <style>
+      body { margin: 0; background: #fff; }
+      /* An 800 × 2000 part in a 1280 × 800 window, with room below it to scroll. */
+      #tall { margin: 0 0 600px 240px; width: 800px; height: 2000px; background: linear-gradient(#e00000, #0000e0); transition: opacity 200ms ease; }
+      #tall:hover { opacity: 0.9; }
+    </style>
+  </head>
+  <body>
+    <div id="tall"></div>
+  </body>
+</html>
