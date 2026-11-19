@@ -306,7 +306,7 @@ export class ProgressCard {
     );
     this.body.replaceChildren(banner('error', '', detail), actions);
     this.mountNow();
-    (actions.lastElementChild as HTMLButtonElement | null)?.focus({ preventScroll: true });
+    focusQuietly(actions.lastElementChild as HTMLButtonElement | null, this.el);
   }
 
   /** Fades out and removes itself. */
@@ -324,8 +324,26 @@ export function banner(tone: 'info' | 'error', title: string, detail: string): H
     'div',
     { class: 'cv-banner', 'data-tone': tone },
     svg(icon(tone === 'error' ? 'x-circle' : 'info', 20)),
-    h('div', { class: 'cv-banner-text' }, title ? h('div', { class: 'cv-banner-title' }, title) : null, h('div', { class: 'cv-banner-detail' }, detail)),
+    h('div', { class: 'cv-banner-text' }, title ? h('div', { class: 'cv-banner-title' }, title) : null, detail ? h('div', { class: 'cv-banner-detail' }, detail) : null),
   );
+}
+
+/**
+ * Gives a card's button the focus, so Return, Space and Tab work at once,
+ * without the focus ring: the ring shows once a key is pressed, as in the
+ * popup. Focused as the card appears, Chrome would otherwise ring it even
+ * for a mouse user.
+ */
+export function focusQuietly(button: HTMLElement | null | undefined, card: HTMLElement) {
+  if (!button) return;
+  const win = card.ownerDocument.defaultView;
+  card.setAttribute('data-quiet-focus', '');
+  const ring = () => {
+    card.removeAttribute('data-quiet-focus');
+    win?.removeEventListener('keydown', ring, true);
+  };
+  win?.addEventListener('keydown', ring, true);
+  button.focus({ preventScroll: true });
 }
 
 /** A small card for problems that happen before a save starts. */

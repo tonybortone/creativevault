@@ -151,6 +151,15 @@ test.describe('capture', () => {
     await page.locator('#cta').click();
   });
 
+  test('Escape with the focus in the capture bar ends picking at once', async ({ page, startPicker }) => {
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('cv-bar').locator('button:focus')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-creativevault]')).toHaveCount(0);
+  });
+
   test('the page never enters its hover state while picking and saving', async ({ page, startPicker }) => {
     await startPicker(page);
     const cta = page.locator('#cta');
@@ -698,6 +707,50 @@ test.describe('capture', () => {
     expect((await fullCaptures(worker)).captured).toBe(before.captured + 1);
   });
 
+  for (const path of ['one render', 'stitched'] as const) {
+    test(`Area taller than the window (${path}): a sticky table head inside it is drawn once where it sits, and the site bar and fixed button are left out`, async ({ page, server, worker, startPicker, library }) => {
+      await page.goto(`${server.origin}/sticky-head.html`);
+      // Another client on the tab: Chrome will not lend the debugger, so the area is stitched.
+      if (path === 'stitched') await holdDebugger(worker, page, true);
+      await startPicker(page);
+      await page.keyboard.press('2');
+      const height = await page.evaluate(() => innerHeight);
+      // From just above the table, down past the window's bottom edge.
+      await page.mouse.move(100, 220);
+      await page.mouse.down();
+      await page.mouse.move(700, height - 4, { steps: 6 });
+      await expect.poll(() => page.evaluate(() => scrollY), { timeout: 10000 }).toBeGreaterThan(height);
+      await page.mouse.move(700, height - 200, { steps: 3 });
+      await page.mouse.up();
+      await page.getByTestId('cv-area-save').click();
+      await saveTo(page, 'Inspiration');
+      await waitSaved(page);
+      const [item] = readLibrary(library);
+      const box = item!.save.box!;
+      expect(box.height).toBeGreaterThan(height);
+      const preview = join(item!.dir, 'preview.webp');
+      const { width: w, height: h } = webpSize(preview);
+      const scale = w / box.width;
+      // The area starts 20 px above the table: the head is red near its top, where it sits with the page at the area, not a blank gap.
+      const [above, head, body, low, corner] = await pixels(page, preview, [
+        [Math.round(300 * scale), Math.round(10 * scale)],
+        [Math.round(300 * scale), Math.round(60 * scale)],
+        [Math.round(300 * scale), Math.round(200 * scale)],
+        [Math.round(300 * scale), h - Math.round(30 * scale)],
+        [w - Math.round(20 * scale), h - Math.round(20 * scale)],
+      ]);
+      expect(isWhite(above!)).toBe(true);
+      expect(isRed(head!)).toBe(true);
+      // Once only: green below it, and no site bar or chat button anywhere down the area.
+      expect(isRed(body!) || isBlue(body!)).toBe(false);
+      expect(isRed(low!) || isBlue(low!)).toBe(false);
+      expect(isBlue(corner!)).toBe(false);
+      // The page is as it was.
+      for (const id of ['site', 'head', 'chat']) expect(await page.evaluate((id) => document.getElementById(id)!.getAttribute('style'), id)).toBeNull();
+      if (path === 'stitched') await holdDebugger(worker, page, false);
+    });
+  }
+
   test('captures a tall part that does not start at the left edge', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/fixed-header.html`);
     await page.locator('#side').scrollIntoViewIfNeeded();
@@ -1003,6 +1056,12 @@ test.describe('capture', () => {
     await page.keyboard.press('Enter');
     await saveTo(page, 'Inspiration');
     await expect(page.getByTestId('cv-progress')).toHaveAttribute('data-state', 'error');
+    // Its button has the focus, with no ring until a key is pressed.
+    const focused = page.getByTestId('cv-progress').locator('button:focus');
+    await expect(focused).toHaveText('Try again');
+    await expect(focused).toHaveCSS('outline-style', 'none');
+    await page.keyboard.press('Shift');
+    await expect(focused).not.toHaveCSS('outline-style', 'none');
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-creativevault]')).toHaveCount(0);
     lockSpace(library, 'inspiration', false);

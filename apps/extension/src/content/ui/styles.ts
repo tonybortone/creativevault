@@ -26,6 +26,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--cv-accent-blue-solid);
   outline-offset: 2px;
 }
+/* A card focuses its button as it appears: no ring until a key is pressed. */
+[data-quiet-focus] :focus-visible { outline: none; }
 .cv-icon { display: inline-flex; flex: none; line-height: 0; }
 .cv-visually-hidden {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;

@@ -85,4 +85,29 @@ test.describe('captures with the page’s scrollbars drawn', () => {
     expect(await page.evaluate(() => document.documentElement.getAttribute('style'))).toBeNull();
     expect(await page.evaluate(() => document.getElementById('bar')!.getAttribute('style'))).toBeNull();
   });
+
+  test('an Area drawn to the window’s right edge stops at the page, with no grey scrollbar strip', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/classic-scrollbar.html`);
+    const width = await page.evaluate(() => document.documentElement.clientWidth);
+    const height = await page.evaluate(() => innerHeight);
+    // The page styles its scrollbar, so it is a classic one: grey, beside the page.
+    expect(await page.evaluate(() => innerWidth - document.documentElement.clientWidth)).toBe(16);
+    await startPicker(page);
+    await page.keyboard.press('2');
+    await page.mouse.move(width - 300, 200);
+    await page.mouse.down();
+    await page.mouse.move(width + 10, Math.min(450, height - 100), { steps: 4 });
+    await page.mouse.up();
+    await expect(page.getByTestId('cv-area-label')).toContainText('Area · 300 ×');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('cv-space-picker').getByRole('option').first()).toBeVisible();
+    await page.keyboard.type('Insp');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('cv-progress')).toHaveAttribute('data-state', 'saved');
+    const [item] = readLibrary(library);
+    expect(item!.save.box!.width).toBe(300);
+    // Green to its right edge: no scrollbar in it.
+    expect(await offBand(page, readFileSync(join(item!.dir, 'preview.webp')), 'image/webp', 8)).toBeLessThan(0.002);
+    expect(await offBand(page, readFileSync(join(item!.dir, 'screenshot.png')), 'image/png', 8)).toBeLessThan(0.002);
+  });
 });

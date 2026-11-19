@@ -30,19 +30,19 @@ import { pageFavicon } from './favicon';
 import { collectFontFiles } from './fontFiles';
 import { originalImageFile, originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
 import { linkKind } from '../shared/pagePicture';
-import { pageSize, screenshotArea, screenshotElement, screenshotView, screenshotViewport } from './screenshot';
+import { onPage, pageSize, screenshotArea, screenshotElement, screenshotView, screenshotViewport } from './screenshot';
 import { CaptureBar, type BarItem } from './ui/captureBar';
 import { FoundPanel } from './ui/foundPanel';
 import { Highlight } from './ui/highlight';
 import { howItWorks } from './ui/howItWorks';
 import { Overlay } from './ui/overlay';
-import { ProgressCard, noticeCard, type Part, type SavedThumb } from './ui/progress';
+import { ProgressCard, focusQuietly, noticeCard, type Part, type SavedThumb } from './ui/progress';
 import { freeSavesNote, liftAndLand, receiptCopyText, receiptNote, receiptParts, receiptSwatches } from './ui/receipt';
 import { SpacePicker, type PickerHeader } from './ui/spacePicker';
 import { plural } from '../ui/dom';
 import { blockAround, motionHint, sectionTarget } from './picking';
 import { elementsThroughFrames, isSvg, styleOf } from './frames';
-import { MAX_AREA_HEIGHT, MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, edgeScroll, fromPoints, handleAt, intersect, rounded, toClient, toPage, type Handle, type Point } from './area';
+import { MAX_AREA_HEIGHT, MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, cutTo, edgeScroll, fromPoints, handleAt, intersect, rounded, toClient, toPage, type Handle, type Point } from './area';
 import { AreaFrame, LABEL_ROOM } from './ui/areaFrame';
 import { BAND, MotionBar, SHADOW } from './ui/motionBar';
 import { clock, endReason, endWords, recordedRect, recordingLabel, timeIsUp, type RecordingEnd } from '../shared/recording';
@@ -190,7 +190,8 @@ export class Controller {
   private downStack: Element[] = [];
   /** Area mode: the rectangle in page coordinates, and the drag drawing, resizing or moving it. */
   private area: Rect | null = null;
-  private areaDrag: { handle: Handle | 'draw'; from: Point; start: Rect | null } | null = null;
+  /** moved: the pointer has moved since the press, so the edge scroll may start. */
+  private areaDrag: { handle: Handle | 'draw'; from: Point; start: Rect | null; moved: boolean } | null = null;
   private areaFrame: AreaFrame | null = null;
   private areaPointer: Point | null = null;
   private areaScrollFrame = 0;
@@ -220,6 +221,8 @@ export class Controller {
   private recordHidden: ReturnType<typeof setTimeout> | null = null;
   /** A recording ended just now as the tab was hidden: the page going away still says it was recording. */
   private recordHiddenEnded = false;
+  /** An older copy may still hold this page's clicks: see oldCopyOnPage. */
+  private oldCopy = false;
   /** This copy stopped for good: its extension was reloaded or updated, or a new copy took the page over. */
   private retired = false;
   /** Stops listening to the visual viewport (a pinch zoom). */
@@ -243,7 +246,17 @@ export class Controller {
   /** Where focus was on the page before a dialog took it, given back on close. */
   private returnFocus: HTMLElement | null = null;
 
+  /**
+   * A copy of the content script from an older build is still on the page
+   * and may take its clicks (instance.ts). It cannot be reached, so every
+   * flow asks for a refresh instead.
+   */
+  oldCopyOnPage() {
+    this.oldCopy = true;
+  }
+
   run(action: PopupAction) {
+    if (this.oldCopy) return this.showWords('Refresh this page to use CreativeVault here');
     switch (action.action) {
       case 'pick': {
         // The shortcut again while picking ends it.
@@ -358,12 +371,18 @@ export class Controller {
     // Stays up through Save to and the save, so the screenshot never shows hover.
     this.overlay.showShield();
     this.highlight = new Highlight(this.overlay.passive);
+    // Back from the bar to the page: focus leaves our UI.
+    const leaveBar = () => {
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      this.overlay.host.blur();
+    };
     this.bar = new CaptureBar(
       (item) => this.chooseBarItem(item),
+      leaveBar,
+      // Esc in the bar does what Esc does on the page: an area goes first, then picking ends.
       () => {
-        // Back from the bar to the page: focus leaves our UI.
-        (document.activeElement as HTMLElement | null)?.blur?.();
-        this.overlay.host.blur();
+        if (!this.removesArea()) leaveBar();
+        this.escape();
       },
     );
     this.bar.setMode(mode);
@@ -530,6 +549,8 @@ export class Controller {
     if ((this.areaDrag || this.motionPress) && e.buttons === 0) return this.endDrag();
     const at = { x: e.clientX, y: e.clientY };
     if (this.areaDrag) {
+      // A press alone never scrolls the page: the edge scroll waits for the pointer to move.
+      if (!this.areaDrag.moved && this.areaPointer && (at.x !== this.areaPointer.x || at.y !== this.areaPointer.y)) this.areaDrag.moved = true;
       this.areaPointer = at;
       this.areaMoveTo(at);
       return;
@@ -540,7 +561,7 @@ export class Controller {
     }
     // Motion: a press that moves draws an area to record.
     if (this.mode === 'motion' && this.motionPress && Math.hypot(at.x - this.motionPress.x, at.y - this.motionPress.y) >= DRAG_START) {
-      this.areaDrag = { handle: 'draw', from: toPage(this.motionPress, this.scroll), start: null };
+      this.areaDrag = { handle: 'draw', from: toPage(this.motionPress, this.scroll), start: null, moved: true };
       this.areaPointer = at;
       this.motionPress = null;
       this.motionDragged = true;
@@ -637,7 +658,7 @@ export class Controller {
     const cur = this.current;
     switch (e.key) {
       case 'Escape':
-        this.stop();
+        this.escape();
         return true;
       case 'Enter':
         if (cur && this.mode === 'motion') this.chooseMotion({ el: cur });
@@ -689,6 +710,22 @@ export class Controller {
         return false;
       }
     }
+  }
+
+  /** Will Esc now only remove the area drawn, and keep picking? */
+  private removesArea(): boolean {
+    return this.state === 'picking' && this.mode === 'area' && Boolean(this.area);
+  }
+
+  /** Esc while picking, on the page or in the bar: in Area it removes the area first; else picking ends. */
+  private escape() {
+    if (this.removesArea()) {
+      this.leaveArea();
+      this.enterArea();
+      this.overlay.announce('Area removed. Drag to draw another, or Escape to stop.');
+      return;
+    }
+    this.stop();
   }
 
   private announceCurrent() {
@@ -770,9 +807,15 @@ export class Controller {
     return { x: window.scrollX, y: window.scrollY };
   }
 
+  /**
+   * The page an area can cover: its content, at least the part of the window
+   * it shows. Never a classic scrollbar beside it (pageSize), which would be
+   * drawn into the picture as a grey strip.
+   */
   private docSize() {
     const root = document.documentElement;
-    return { width: Math.max(root.scrollWidth, window.innerWidth), height: Math.max(root.scrollHeight, window.innerHeight) };
+    const view = pageSize();
+    return { width: Math.max(root.scrollWidth, view.width), height: Math.max(root.scrollHeight, view.height) };
   }
 
   /** Area mode: no outline under the pointer, a crosshair, and the rectangle when there is one. */
@@ -812,7 +855,7 @@ export class Controller {
   private areaDown(e: MouseEvent) {
     const p = toPage({ x: e.clientX, y: e.clientY }, this.scroll);
     const handle = this.area ? handleAt(this.area, p) : null;
-    this.areaDrag = handle && this.area ? { handle, from: p, start: { ...this.area } } : { handle: 'draw', from: p, start: null };
+    this.areaDrag = handle && this.area ? { handle, from: p, start: { ...this.area }, moved: false } : { handle: 'draw', from: p, start: null, moved: false };
     this.areaPointer = { x: e.clientX, y: e.clientY };
     this.areaScrollLoop();
   }
@@ -822,7 +865,8 @@ export class Controller {
     if (!d) return;
     const p = toPage(client, this.scroll);
     const next = d.handle === 'draw' ? fromPoints(d.from, p) : adjust(d.start!, d.handle, p.x - d.from.x, p.y - d.from.y);
-    this.area = clampTo(next, this.docSize());
+    // Moving keeps the size and slides back inside; drawing or resizing is cut at the edge.
+    this.area = d.handle === 'move' ? clampTo(next, this.docSize()) : cutTo(next, this.docSize());
     this.renderArea();
   }
 
@@ -854,7 +898,7 @@ export class Controller {
     cancelAnimationFrame(this.areaScrollFrame);
     const tick = () => {
       if (!this.areaDrag || !this.areaPointer) return;
-      const dy = edgeScroll(this.areaPointer.y, window.innerHeight);
+      const dy = this.areaDrag.moved ? edgeScroll(this.areaPointer.y, window.innerHeight) : 0;
       if (dy) {
         window.scrollBy({ top: dy, behavior: 'instant' as ScrollBehavior });
         this.areaMoveTo(this.areaPointer);
@@ -872,12 +916,7 @@ export class Controller {
   private areaKey(e: KeyboardEvent): boolean {
     switch (e.key) {
       case 'Escape':
-        // Esc removes the area; Esc again ends picking.
-        if (this.area) {
-          this.leaveArea();
-          this.enterArea();
-          this.overlay.announce('Area removed. Drag to draw another, or Escape to stop.');
-        } else this.stop();
+        this.escape();
         return true;
       case 'Enter':
         if (this.area) void this.selectArea(e.shiftKey);
@@ -906,7 +945,8 @@ export class Controller {
     this.state = 'choosing';
     const p = await this.spacesNow();
     if (this.state !== 'choosing') return;
-    const cut = { ...area, height: Math.min(area.height, MAX_AREA_HEIGHT) };
+    // The page only, never a classic scrollbar beside it, and no taller than a section.
+    const cut = onPage({ ...area, height: Math.min(area.height, MAX_AREA_HEIGHT) });
     const save = (space: Space) => this.saveArea(cut, space);
     const only = p.result.ok && p.result.spaces.length === 1 && !shift ? p.result.spaces[0]! : null;
     if (only) {
@@ -1494,7 +1534,7 @@ export class Controller {
     } } : undefined);
     this.card = card;
     this.overlay.layer.append(card);
-    (card.querySelector('.cv-btn-primary, .cv-btn-secondary') as HTMLButtonElement | null)?.focus({ preventScroll: true });
+    focusQuietly(card.querySelector<HTMLButtonElement>('.cv-btn-primary, .cv-btn-secondary'), card);
   }
 
   // Saving ------------------------------------------------------------------
@@ -1627,7 +1667,7 @@ export class Controller {
     const card = noticeCard(title, detail, () => this.stop());
     this.card = card;
     this.overlay.layer.append(card);
-    (card.querySelector('.cv-btn-secondary') as HTMLButtonElement | null)?.focus({ preventScroll: true });
+    focusQuietly(card.querySelector<HTMLButtonElement>('.cv-btn-secondary'), card);
   }
 
   /**

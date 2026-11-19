@@ -7,7 +7,7 @@ import type { ToContent } from '../shared/messages';
 import { Controller } from './controller';
 import { watchScriptedMotion } from './extract/motion';
 import { captureSection } from './extract/section';
-import { TAKEOVER_EVENT, runtimeAlive, takeOver, whenLinkCut } from './instance';
+import { TAKEOVER_EVENT, oldCopyLeft, runtimeAlive, takeOver, whenLinkCut } from './instance';
 import { screenshotElement } from './screenshot';
 
 declare global {
@@ -18,6 +18,8 @@ declare global {
 
 if (takeOver(window, { alive: runtimeAlive })) {
   const controller = new Controller();
+  // An older copy still holds the page: every flow asks for a refresh instead.
+  if (oldCopyLeft()) controller.oldCopyOnPage();
   // This copy lost its extension: its UI goes, and a recording says why.
   whenLinkCut(() => controller.orphaned());
   // A new copy took the page over: this one stops, if it really lost its extension.

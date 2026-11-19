@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sticky head</title>
+<style>
+  /*
+   * A long table whose head is sticky, under a sticky site bar, and a fixed
+   * chat button. An area taller than the window keeps the table head once,
+   * at the top of the table, and leaves out the site bar and the button.
+   */
+  body { margin: 0; background: #ffffff; font: 16px system-ui, sans-serif; }
+  #site { position: sticky; top: 0; z-index: 2; height: 40px; background: #0000ff; }
+  #gap { height: 200px; }
+  #table { height: 2400px; background: #00a000; }
+  #head { position: sticky; top: 40px; z-index: 1; height: 48px; background: #ff0000; }
+  #chat { position: fixed; right: 20px; bottom: 20px; width: 60px; height: 60px; background: #0000ff; }
+  footer { height: 600px; }
+</style>
+</head>
+<body>
+  <div id="site">Site</div>
+  <div id="gap"></div>
+  <div id="table"><div id="head">Name</div></div>
+  <footer></footer>
+  <div id="chat"></div>
+</body>
+</html>

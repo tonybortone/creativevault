@@ -84,4 +84,19 @@ describe('CaptureBar', () => {
     press(document.activeElement!, 'Escape');
     expect(left()).toBe(1);
   });
+
+  it('Esc on the bar does what Esc does on the page; Shift Tab only gives the keys back', () => {
+    const escaped: string[] = [];
+    let left = 0;
+    const bar = new CaptureBar(() => undefined, () => left++, () => escaped.push('escape'));
+    document.body.replaceChildren(bar.el);
+    bar.setMode('section');
+    bar.focus();
+    press(document.activeElement!, 'Escape');
+    expect(escaped).toEqual(['escape']);
+    expect(left).toBe(0);
+    press(document.activeElement!, 'Tab', true);
+    expect(left).toBe(1);
+    expect(escaped).toEqual(['escape']);
+  });
 });

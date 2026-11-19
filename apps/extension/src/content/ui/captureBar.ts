@@ -40,6 +40,8 @@ export class CaptureBar {
   constructor(
     private readonly onChoose: (item: BarItem) => void,
     private readonly onLeave: () => void,
+    /** Esc on the bar: what Esc does on the page. Without it, Esc only leaves the bar. */
+    private readonly onEscape?: () => void,
   ) {
     const button = (item: { id: BarItem; label: string }, key: string | null) =>
       h(
@@ -185,7 +187,13 @@ export class CaptureBar {
       const next = row[(Math.max(i, 0) + (e.key === 'ArrowRight' ? 1 : -1) + row.length) % row.length]!;
       for (const b of [...row, ...this.actions]) b.tabIndex = b === next ? 0 : -1;
       next.focus();
-    } else if (e.key === 'Escape' || (e.key === 'Tab' && e.shiftKey)) {
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.closeMenu();
+      if (this.onEscape) this.onEscape();
+      else this.onLeave();
+    } else if (e.key === 'Tab' && e.shiftKey) {
       e.preventDefault();
       e.stopPropagation();
       this.closeMenu();

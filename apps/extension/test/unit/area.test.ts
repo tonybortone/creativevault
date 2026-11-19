@@ -1,7 +1,7 @@
 // Area capture's rectangle (extension-popup-area-recording 3): drawing, the handles,
 // scrolling at the edge, and the clip Chrome is sent at each browser zoom.
 
-import { MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, edgeScroll, fromPoints, handleAt, intersect, rounded, toClient, toPage } from '../../src/content/area';
+import { MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, cutTo, edgeScroll, fromPoints, handleAt, intersect, rounded, toClient, toPage } from '../../src/content/area';
 import { captureScale, scaleRect } from '../../src/shared/crop';
 
 const r = { x: 100, y: 200, width: 520, height: 150 };
@@ -52,6 +52,22 @@ describe('handles', () => {
     expect(clampTo({ x: -20, y: -5, width: 100, height: 100 }, { width: 1280, height: 4000 })).toEqual({ x: 0, y: 0, width: 100, height: 100 });
     expect(clampTo({ x: 1250, y: 3990, width: 100, height: 100 }, { width: 1280, height: 4000 })).toEqual({ x: 1180, y: 3900, width: 100, height: 100 });
     expect(rounded({ x: 10.4, y: 20.6, width: 99.8, height: 50.2 })).toEqual({ x: 10, y: 21, width: 100, height: 50 });
+  });
+});
+
+describe('drawing or resizing past an edge', () => {
+  const doc = { width: 1265, height: 4000 };
+  it('cuts the rectangle at the edge, so the far side stays where the drag started', () => {
+    // Past the left edge, and past the top at the page top.
+    expect(cutTo({ x: -80, y: -30, width: 580, height: 330 }, doc)).toEqual({ x: 0, y: 0, width: 500, height: 300 });
+    // Past the right edge and past the bottom at the page end.
+    expect(cutTo({ x: 1000, y: 3800, width: 400, height: 300 }, doc)).toEqual({ x: 1000, y: 3800, width: 265, height: 200 });
+    // Inside: unchanged.
+    expect(cutTo({ x: 10, y: 20, width: 30, height: 40 }, doc)).toEqual({ x: 10, y: 20, width: 30, height: 40 });
+  });
+
+  it('never leaves less than nothing when the drag is wholly outside', () => {
+    expect(cutTo({ x: -200, y: 10, width: 100, height: 50 }, doc)).toEqual({ x: 0, y: 10, width: 0, height: 50 });
   });
 });
 
