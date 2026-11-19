@@ -178,6 +178,85 @@ export function placeOnView(el: Element): PlacedBox {
   };
 }
 
+/**
+ * The part of an area, in page coordinates, that is the page: never wider
+ * than its content or the window's page area (pageSize), so a classic
+ * scrollbar beside the page is never in it.
+ */
+export function onPage(area: Rect, doc: Document = document, win: Window = window): Rect {
+  const root = doc.documentElement;
+  const view = pageSize(doc, win);
+  const width = Math.max(root?.scrollWidth ?? 0, view.width);
+  const height = Math.max(root?.scrollHeight ?? 0, view.height);
+  const x = Math.min(Math.max(0, area.x), width);
+  const y = Math.min(Math.max(0, area.y), height);
+  return { x, y, width: Math.max(0, Math.min(area.x + area.width, width) - x), height: Math.max(0, Math.min(area.y + area.height, height) - y) };
+}
+
+const PLACE = ['position', 'top', 'right', 'bottom', 'left'] as const;
+
+/** Sets inline styles for a capture; the undo puts back exactly what the element had, attribute and all. */
+function holdStyles(el: HTMLElement, values: Partial<Record<string, string>>): () => void {
+  const hadStyle = el.hasAttribute('style');
+  const before = Object.keys(values).map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)] as const);
+  for (const [p, v] of Object.entries(values)) if (v !== undefined) el.style.setProperty(p, v, 'important');
+  return () => {
+    for (const [p, value, priority] of before) restoreStyle(el, p, value, priority, true);
+    if (!hadStyle && el.style.length === 0) {
+      el.getAttribute('style');
+      el.removeAttribute('style');
+    }
+  };
+}
+
+/**
+ * For an area taller than the window, with the page scrolled to the area's
+ * top. Fixed elements are hidden: they would sit over the area or repeat down
+ * it. A sticky element that belongs inside the area (its place in the page is
+ * in it: a table head, a sidebar) is held where it shows now, so the one
+ * render or the stitch draws it once, there, and leaves no gap; any other
+ * sticky element is hidden. Holding it is position relative with offsets,
+ * which takes the same room in the page. Returns the undo. Exported for tests.
+ */
+export function holdFloatingFor(area: Rect): () => void {
+  const undo: (() => void)[] = [];
+  const floating = floatingElements(document.documentElement, true).map((el) => {
+    const cs = getComputedStyle(el);
+    return { el, sticky: cs.position === 'sticky', bottom: parseFloat(cs.bottom), now: el.getBoundingClientRect() };
+  });
+  for (const { el, sticky, bottom, now } of floating) {
+    if (sticky) {
+      const release = holdStyles(el, { position: 'relative', top: 'auto', right: 'auto', bottom: 'auto', left: 'auto' });
+      const own = el.getBoundingClientRect();
+      const place = { x: own.x + window.scrollX, y: own.y + window.scrollY, width: own.width, height: own.height };
+      const inside = overlaps(place, area) && own.width > 0 && own.height > 0;
+      if (inside) {
+        el.style.setProperty('top', `${stuckOffset(now.y - own.y, place, area, bottom)}px`, 'important');
+        el.style.setProperty('left', `${now.x - own.x}px`, 'important');
+        undo.push(release);
+        continue;
+      }
+      release();
+    }
+    undo.push(holdStyles(el, { visibility: 'hidden' }));
+  }
+  return () => undo.splice(0).reverse().forEach((fn) => fn());
+}
+
+/**
+ * How far a sticky element sits from its place in a window as tall as the
+ * area, from how far it sits now (moved, with the page at the area's top).
+ * Stuck by its top, it is where a window starting at the area puts it. Stuck
+ * by its bottom, it was pulled up to the bottom of this shorter window: a
+ * window as tall as the area pulls it up only as far as the area's bottom,
+ * and not at all while its place is inside. Exported for tests.
+ */
+export function stuckOffset(moved: number, place: Rect, area: Rect, bottom: number): number {
+  if (moved >= 0) return moved;
+  if (!Number.isFinite(bottom)) return 0;
+  return Math.max(moved, Math.min(0, area.y + area.height - bottom - (place.y + place.height)));
+}
+
 /** Fixed or sticky elements that are painted over this area of the window. */
 function covering(floating: HTMLElement[], area: Rect): HTMLElement[] {
   return floating.filter((f) => {
@@ -431,7 +510,8 @@ export async function screenshotViewport(options: ShotOptions): Promise<ShotRepl
  * whole by Chrome with fixed and sticky elements hidden, or stitched when
  * Chrome will not lend its debugger.
  */
-export async function screenshotArea(area: Rect, options: ShotOptions): Promise<ShotReply> {
+export async function screenshotArea(drawn: Rect, options: ShotOptions): Promise<ShotReply> {
+  const area = onPage(drawn);
   const startX = window.scrollX;
   const startY = window.scrollY;
   const box: PlacedBox = {
@@ -449,7 +529,7 @@ export async function screenshotArea(area: Rect, options: ShotOptions): Promise<
     if (document.visibilityState !== 'visible') left = true;
   };
   document.addEventListener('visibilitychange', onVisibility);
-  const hidden: { el: HTMLElement; value: string; priority: string; hadStyle: boolean }[] = [];
+  let showFloating = () => {};
   let stitching = false;
   const showScrollbars = hidePageScrollbars();
   const tabLeft: ShotReply = { ok: false, error: TAB_LEFT };
@@ -481,15 +561,12 @@ export async function screenshotArea(area: Rect, options: ShotOptions): Promise<
       await nextFrame();
       await wait(60);
     }
+    // At the area's top, sticky elements inside it show where they belong: held there.
+    scrollToY(area.y, startX);
+    await settle();
+    showFloating = holdFloatingFor(area);
     window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
     await settle();
-    // Fixed and sticky elements would sit over it, or repeat down it.
-    for (const f of floatingElements(document.documentElement, true)) {
-      hidden.push({ el: f, value: f.style.getPropertyValue('visibility'), priority: f.style.getPropertyPriority('visibility'), hadStyle: f.hasAttribute('style') });
-      f.style.setProperty('visibility', 'hidden', 'important');
-    }
-    await nextFrame();
-    await nextFrame();
     if (left) return tabLeft;
     const full = await send<ShotReply>({ type: 'shot:full', clip: area, dpr: window.devicePixelRatio, whole: true });
     if (left || (!full.ok && full.error === TAB_LEFT)) return tabLeft;
@@ -529,7 +606,7 @@ export async function screenshotArea(area: Rect, options: ShotOptions): Promise<
   } finally {
     document.removeEventListener('visibilitychange', onVisibility);
     if (stitching) void send({ type: 'shot:cancel' }).catch(() => undefined);
-    for (const h of hidden.splice(0)) restoreStyle(h.el, 'visibility', h.value, h.priority, h.hadStyle);
+    showFloating();
     window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
     showScrollbars();
     options.show();

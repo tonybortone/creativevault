@@ -64,11 +64,22 @@ export function adjust(start: Rect, handle: Handle, dx: number, dy: number, min 
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-/** Kept inside the document: never left of or above it, never past its far edges. */
+/** Moved back inside the document, its size kept: for moving the whole rectangle. */
 export function clampTo(r: Rect, doc: { width: number; height: number }): Rect {
   const width = Math.min(r.width, doc.width);
   const height = Math.min(r.height, doc.height);
   return { x: Math.min(Math.max(0, r.x), doc.width - width), y: Math.min(Math.max(0, r.y), doc.height - height), width, height };
+}
+
+/**
+ * Cut where it passes the document's edges, for drawing and resizing: the
+ * side being dragged stops at the edge, and the far side stays where the
+ * drag started, instead of the whole rectangle sliding back in.
+ */
+export function cutTo(r: Rect, doc: { width: number; height: number }): Rect {
+  const x = Math.min(Math.max(0, r.x), doc.width);
+  const y = Math.min(Math.max(0, r.y), doc.height);
+  return { x, y, width: Math.max(0, Math.min(r.x + r.width, doc.width) - x), height: Math.max(0, Math.min(r.y + r.height, doc.height) - y) };
 }
 
 /** Whole CSS pixels, as the label and the save show them. */

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sticky foot</title>
+<style>
+  /*
+   * A long form whose Send bar sticks to the window's bottom until its own
+   * place, at the form's end, comes into view. An area taller than the
+   * window that holds the whole form draws the bar once, at its place, and
+   * never over the fields at the bottom of the first window.
+   */
+  body { margin: 0; background: #ffffff; font: 16px system-ui, sans-serif; }
+  #form { background: #00a000; }
+  #fields { height: 1360px; }
+  #send { position: sticky; bottom: 0; height: 40px; background: #ff0000; }
+  footer { height: 1600px; }
+</style>
+</head>
+<body>
+  <div id="form"><div id="fields"></div><div id="send">Send</div></div>
+  <footer></footer>
+</body>
+</html>

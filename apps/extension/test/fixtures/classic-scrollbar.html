@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Classic scrollbar</title>
+<style>
+  /*
+   * A styled scrollbar is a classic one: it takes 16 px beside the page, in
+   * grey, even where the system draws overlay scrollbars. The band is green
+   * right up to the page's edge.
+   */
+  ::-webkit-scrollbar { width: 16px; height: 16px; background: #808080; }
+  ::-webkit-scrollbar-thumb { background: #404040; }
+  body { margin: 0; background: #00a000; }
+  main { height: 3000px; }
+</style>
+</head>
+<body>
+  <main></main>
+</body>
+</html>

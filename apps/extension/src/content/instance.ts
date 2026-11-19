@@ -53,9 +53,21 @@ export function takeOver(win: Window & { __creativevault?: unknown }, me: Instan
   // Chrome may run the new copy in an isolated world of its own, where the old
   // one left nothing: what is already on the page is the old copy's, either way.
   win.document.dispatchEvent(new CustomEvent(TAKEOVER_EVENT));
-  for (const host of win.document.querySelectorAll('[data-creativevault]')) host.remove();
+  // A copy that heard it took its UI away. UI still there is from a build
+  // before the takeover (814176c or earlier), which was in use: its window
+  // listeners may still take the page's clicks, and nothing reaches them now.
+  const left = [...win.document.querySelectorAll('[data-creativevault]')];
+  oldCopy = left.length > 0;
+  for (const host of left) host.remove();
   win.__creativevault = me;
   return true;
+}
+
+let oldCopy = false;
+
+/** Did the takeover find a copy it could not stop, so the page needs a refresh? */
+export function oldCopyLeft(): boolean {
+  return oldCopy;
 }
 
 let onCut: (() => void) | null = null;
