@@ -71,6 +71,7 @@ public struct ChromiumBrowser: Equatable, Sendable {
     public static let all: [ChromiumBrowser] = [
         .init(name: "Chrome", bundleID: "com.google.Chrome"),
         .init(name: "Arc", bundleID: "company.thebrowser.Browser"),
+        .init(name: "Dia", bundleID: "company.thebrowser.dia"),
         .init(name: "Brave", bundleID: "com.brave.Browser"),
         .init(name: "Edge", bundleID: "com.microsoft.edgemac"),
         .init(name: "Chromium", bundleID: "org.chromium.Chromium"),

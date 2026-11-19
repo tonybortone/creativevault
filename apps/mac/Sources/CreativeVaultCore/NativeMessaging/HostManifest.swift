@@ -37,6 +37,7 @@ public struct HostManifest: Codable, Hashable, Sendable {
             "BraveSoftware/Brave-Browser",
             "Microsoft Edge",
             "Arc/User Data",
+            "Dia/User Data",
         ].map { support.appendingPathComponent($0).appendingPathComponent("NativeMessagingHosts", isDirectory: true) }
     }
 

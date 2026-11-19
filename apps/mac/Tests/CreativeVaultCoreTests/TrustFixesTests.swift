@@ -53,6 +53,7 @@ struct ChromiumBrowserTests {
         let installed: Set = ["com.google.Chrome", "company.thebrowser.Browser"]
         #expect(ChromiumBrowser.pick(defaultBrowser: "company.thebrowser.Browser") { installed.contains($0) }?.name == "Arc")
         #expect(ChromiumBrowser.pick(defaultBrowser: "COM.BRAVE.BROWSER") { _ in false }?.name == "Brave")
+        #expect(ChromiumBrowser.pick(defaultBrowser: "company.thebrowser.dia") { installed.contains($0) }?.name == "Dia")
     }
 
     @Test("otherwise the first installed one, Chrome first; none gives nil")

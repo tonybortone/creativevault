@@ -454,6 +454,22 @@ struct NativeHostTests {
         #expect(!HostManifest.isValidExtensionID("ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP"))
     }
 
+    @Test("Dia gets the manifest in its own folder when it is installed, and nothing when it is not")
+    func diaManifest() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let manifest = HostManifest(executable: URL(fileURLWithPath: "/Applications/CreativeVault.app/Contents/MacOS/creativevault-host"), extensionIDs: ["mlpepodlbdlfobmbcnfmamochhhnohgg"])
+        let dia = home.appendingPathComponent("Library/Application Support/Dia/User Data/NativeMessagingHosts/com.designcheer.creativevault.json")
+
+        #expect(!(try manifest.install(home: home)).contains(dia))
+        #expect(!FileManager.default.fileExists(atPath: dia.path))
+
+        try FileManager.default.createDirectory(at: home.appendingPathComponent("Library/Application Support/Dia/User Data", isDirectory: true), withIntermediateDirectories: true)
+        #expect(try manifest.install(home: home).contains(dia))
+        #expect(HostManifest.destinations(home: home).contains(dia))
+        #expect(try JSONFiles.read(HostManifest.self, from: dia) == manifest)
+    }
+
     /// A fake `CreativeVault.app/Contents/MacOS` with both executables in it.
     func fakeApp(in base: URL, named name: String) throws -> URL {
         let macOS = base.appendingPathComponent("\(name)/Contents/MacOS", isDirectory: true)
