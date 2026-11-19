@@ -33,10 +33,10 @@ export async function startRecording(tabId: number, crop: Rect, view: { width: n
   }
 }
 
-/** The area moved in the window (the page scrolled): the crop follows it. */
-export async function moveRecording(tabId: number, crop: Rect) {
+/** The area moved in the window (the page scrolled), or our UI moved over it: the crop and the cover follow. */
+export async function moveRecording(tabId: number, crop: Rect, cover: Rect[] = []) {
   if (recordingTab !== tabId) return;
-  await toRecorder({ target: 'offscreen', type: 'rec:crop', crop }).catch(() => undefined);
+  await toRecorder({ target: 'offscreen', type: 'rec:crop', crop, cover }).catch(() => undefined);
 }
 
 /** The window is about to scroll, or our bar moved: the recorder holds its last right picture until things are still. */

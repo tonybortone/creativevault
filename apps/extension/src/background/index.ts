@@ -177,7 +177,7 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       if (!tab?.id) return Promise.resolve({ ok: false, error: 'No tab' });
       return startRecording(tab.id, message.crop, message.view, message.dpr);
     case 'rec:crop':
-      if (tab?.id) void moveRecording(tab.id, message.crop);
+      if (tab?.id) void moveRecording(tab.id, message.crop, message.cover);
       return Promise.resolve({ ok: true });
     case 'rec:hold':
       if (tab?.id) void holdRecording(tab.id);

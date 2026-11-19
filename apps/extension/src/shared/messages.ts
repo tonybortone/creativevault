@@ -54,7 +54,8 @@ export type ToBackground =
   | { type: 'shot:full'; clip: Rect; dpr: number; radii?: Corners; whole?: boolean }
   /** Motion: record the area (window coordinates) of this tab, then stop, cancel, or move it when the page scrolls. */
   | { type: 'rec:start'; crop: Rect; view: { width: number; height: number }; dpr: number }
-  | { type: 'rec:crop'; crop: Rect }
+  /** cover: what our bar or label covers of the area, in window coordinates, which the video keeps as it last was. */
+  | { type: 'rec:crop'; crop: Rect; cover?: Rect[] }
   /** Motion: the window is about to scroll (or our bar moved): the recorder holds its last right picture until things are still. */
   | { type: 'rec:hold' }
   | { type: 'rec:stop' }

@@ -6,7 +6,7 @@
 // and stops or cancels it. It stops by itself a moment after 30 seconds, in
 // case nothing else does.
 
-import { AreaPainter, RECORD_SECONDS, VideoOutput, fileType, recordingType, sameRect } from '../shared/recording';
+import { AreaPainter, OUTPUT_DELAY_MS, RECORD_SECONDS, VideoOutput, colourEdges, fileType, recordingType, sameRect, sameRects } from '../shared/recording';
 import type { Rect } from '../shared/messages';
 
 /** Chrome's insertable streams; not in the DOM typings yet. */
@@ -21,7 +21,7 @@ declare class MediaStreamTrackGenerator extends MediaStreamTrack {
 
 export type RecorderMessage =
   | { target: 'offscreen'; type: 'rec:start'; streamId: string; crop: Rect; view: { width: number; height: number }; dpr: number; size: { width: number; height: number }; bitrate: number }
-  | { target: 'offscreen'; type: 'rec:crop'; crop: Rect }
+  | { target: 'offscreen'; type: 'rec:crop'; crop: Rect; cover?: Rect[] }
   | { target: 'offscreen'; type: 'rec:hold' }
   | { target: 'offscreen'; type: 'rec:stop' }
   | { target: 'offscreen'; type: 'rec:cancel' };
@@ -36,8 +36,8 @@ interface Session {
   started: number;
   stopped: Promise<void>;
   backstop: ReturnType<typeof setTimeout>;
-  /** The page scrolled: the crop follows, and the video holds its last right picture until it is still. */
-  move(crop: Rect): void;
+  /** The page scrolled, or our UI moved: the crop and what our UI covers of the area follow, and the video holds its last right picture until it is still. */
+  move(crop: Rect, cover: Rect[]): void;
   /** The page is about to scroll: the video holds its last right picture until it is still. */
   hold(): void;
   /** Puts the frames still waiting into the video. */
@@ -80,7 +80,7 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
         spare.drawImage(canvas, 0, 0);
       },
       trust: () => (trusted = 1 - trusted),
-      restore: (keep) => {
+      restore: (keep, holes) => {
         ctx.save();
         ctx.beginPath();
         ctx.rect(0, 0, width, height);
@@ -89,15 +89,15 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
         ctx.clearRect(0, 0, width, height);
         ctx.drawImage(copies[trusted]!, 0, 0);
         ctx.restore();
+        for (const h of holes) {
+          ctx.clearRect(h.x, h.y, h.width, h.height);
+          ctx.drawImage(copies[trusted]!, h.x, h.y, h.width, h.height, h.x, h.y, h.width, h.height);
+        }
       },
     },
     message.view,
     message.size,
   );
-  // The first frames may still show the page before it turned to recording
-  // (the blue frame's handles reach just inside the area): held until the
-  // page says its recording look is on screen (rec:hold).
-  painter.scrolling(performance.now());
   const processor = new MediaStreamTrackProcessor<VideoFrame>({ track });
   const generator = new MediaStreamTrackGenerator({ kind: 'video' });
   const writer = generator.writable.getWriter();
@@ -119,7 +119,10 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
     repeat: (timestamp) => new VideoFrame(last, { timestamp }),
     close: (frame) => frame.close(),
   });
-  const crop = { now: message.crop };
+  const crop = { now: message.crop, cover: [] as Rect[] };
+  // What our UI covers keeps its picture while the frame is drawn around it.
+  const kept = new OffscreenCanvas(width, height);
+  const keptCtx = kept.getContext('2d')!;
   // Every frame of the tab, cut to the area and drawn at the video's size.
   // Only the part of the area in the window is drawn, where it belongs in
   // the video; what has scrolled out of the window keeps its last picture
@@ -130,8 +133,31 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
       const { value: frame, done } = await reader.read();
       if (done || !frame) return;
       const now = performance.now();
-      painter.frame(now, crop.now, { width: frame.displayWidth, height: frame.displayHeight }, (source, dest) =>
-        ctx.drawImage(frame, source.x, source.y, source.width, source.height, dest.x, dest.y, dest.width, dest.height),
+      const size = { width: frame.displayWidth, height: frame.displayHeight };
+      painter.frame(
+        now,
+        crop.now,
+        size,
+        (source, dest, holes) => {
+          for (const h of holes) {
+            keptCtx.clearRect(h.x, h.y, h.width, h.height);
+            keptCtx.drawImage(canvas, h.x, h.y, h.width, h.height, h.x, h.y, h.width, h.height);
+          }
+          ctx.drawImage(frame, source.x, source.y, source.width, source.height, dest.x, dest.y, dest.width, dest.height);
+          // An edge on an odd row or column of the tab's frame has half its colour from outside the area: it takes the colour inside it.
+          const edges = colourEdges(source, dest, size);
+          if (edges.length) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'color';
+            for (const { to, from } of edges) ctx.drawImage(canvas, from.x, from.y, from.width, from.height, to.x, to.y, to.width, to.height);
+            ctx.restore();
+          }
+          for (const h of holes) {
+            ctx.clearRect(h.x, h.y, h.width, h.height);
+            ctx.drawImage(kept, h.x, h.y, h.width, h.height, h.x, h.y, h.width, h.height);
+          }
+        },
+        crop.cover,
       );
       const timestamp = frame.timestamp;
       frame.close();
@@ -146,6 +172,20 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   const stopped = new Promise<void>((resolve) => recorder.addEventListener('stop', () => resolve(), { once: true }));
   recorder.start(1000);
+  // Stopping: no new frames, and those still waiting go in at their own
+  // pace, as they would have, and only then does the recorder stop.
+  // MediaRecorder leaves out frames that come all at once just before it stops.
+  let finishing: Promise<void> | null = null;
+  const finish = () =>
+    (finishing ??= (async () => {
+      await reader.cancel().catch(() => undefined);
+      const until = performance.now() + OUTPUT_DELAY_MS + 500;
+      while (output.waiting && performance.now() < until) await new Promise((r) => setTimeout(r, 1000 / 60));
+      clearInterval(releaser);
+      output.flush();
+      await written;
+      await new Promise((r) => setTimeout(r, 100));
+    })());
   session = {
     stream,
     recorder,
@@ -154,19 +194,15 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
     started: performance.now(),
     stopped,
     // Nothing stopped it in time: it stops itself, and the next stop picks the video up.
-    backstop: setTimeout(() => recorder.state !== 'inactive' && (output.flush(), recorder.stop()), RECORD_SECONDS * 1000 + 1500),
-    move: (rect) => {
-      if (sameRect(rect, crop.now)) return;
+    backstop: setTimeout(() => void finish().then(() => recorder.state !== 'inactive' && recorder.stop()), RECORD_SECONDS * 1000 + 1500),
+    move: (rect, cover) => {
+      if (sameRect(rect, crop.now) && sameRects(cover, crop.cover)) return;
       crop.now = rect;
+      crop.cover = cover;
       painter.scrolling(performance.now());
     },
     hold: () => painter.scrolling(performance.now()),
-    finish: async () => {
-      clearInterval(releaser);
-      await reader.cancel().catch(() => undefined);
-      output.flush();
-      await written;
-    },
+    finish,
     drop: () => {
       clearInterval(releaser);
       void reader.cancel().catch(() => undefined);
@@ -189,7 +225,8 @@ async function stop(): Promise<RecordingReply> {
   // The frames still waiting go in first.
   if (s.recorder.state !== 'inactive') {
     await s.finish();
-    s.recorder.stop();
+    // The 30 second backstop may have stopped it meanwhile.
+    if ((s.recorder.state as RecordingState) !== 'inactive') s.recorder.stop();
   } else s.drop();
   await s.stopped;
   release(s);
@@ -221,7 +258,7 @@ chrome.runtime.onMessage.addListener((message: RecorderMessage, _sender, reply) 
       start(message).then(reply, (e: unknown) => reply({ ok: false, error: e instanceof Error ? e.message : String(e) }));
       return true;
     case 'rec:crop':
-      session?.move(message.crop);
+      session?.move(message.crop, message.cover ?? []);
       reply({ ok: true });
       return false;
     case 'rec:hold':

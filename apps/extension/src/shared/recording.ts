@@ -123,8 +123,59 @@ export interface VideoCanvases {
   hold(): void;
   /** The spare copy becomes the copy known to be right. */
   trust(): void;
-  /** Puts the copy known to be right back on the video, everywhere outside `keep` (all of it when null). */
-  restore(keep: Rect | null): void;
+  /** Puts the copy known to be right back on the video, everywhere outside `keep` (all of it when null), and inside each of `holes`. */
+  restore(keep: Rect | null, holes: readonly Rect[]): void;
+}
+
+/**
+ * What our UI covers of the area, in the video's pixels: `cover` is in the
+ * window's CSS pixels, as is `crop`; only the part over the area counts, and
+ * it is rounded out to whole pixels.
+ */
+export function coverInVideo(crop: Rect, cover: readonly Rect[], video: Size): Rect[] {
+  const kx = video.width / Math.max(1e-6, crop.width);
+  const ky = video.height / Math.max(1e-6, crop.height);
+  return cover.flatMap((r) => {
+    const x1 = Math.max(crop.x, r.x);
+    const y1 = Math.max(crop.y, r.y);
+    const x2 = Math.min(crop.x + crop.width, r.x + r.width);
+    const y2 = Math.min(crop.y + crop.height, r.y + r.height);
+    if (x2 <= x1 || y2 <= y1) return [];
+    const vx1 = Math.max(0, Math.floor((x1 - crop.x) * kx));
+    const vy1 = Math.max(0, Math.floor((y1 - crop.y) * ky));
+    const vx2 = Math.min(video.width, Math.ceil((x2 - crop.x) * kx));
+    const vy2 = Math.min(video.height, Math.ceil((y2 - crop.y) * ky));
+    return vx2 > vx1 && vy2 > vy1 ? [{ x: vx1, y: vy1, width: vx2 - vx1, height: vy2 - vy1 }] : [];
+  });
+}
+
+/**
+ * The tab's frames keep colour for each two rows and two columns of pixels
+ * together (4:2:0), so an edge of the area on an odd row or column of the
+ * frame takes half its colour from the page just outside the area. Each such
+ * edge of the video (`to`, a pixel deep) takes its colour from the row or
+ * column just inside it (`from`); its brightness, which is its own, stays.
+ * `source` is the part of the frame drawn at `dest` on the video. An edge
+ * where the frame ends has nothing outside it.
+ */
+export function colourEdges(source: Rect, dest: Rect, frame: Size): Array<{ to: Rect; from: Rect }> {
+  const w = Math.max(1, Math.round(dest.width / Math.max(1, source.width)));
+  const h = Math.max(1, Math.round(dest.height / Math.max(1, source.height)));
+  const odd = (n: number) => Math.abs(n % 2) === 1;
+  const out: Array<{ to: Rect; from: Rect }> = [];
+  const row = (y: number, height: number) => ({ x: dest.x, y, width: dest.width, height });
+  const column = (x: number, width: number) => ({ x, y: dest.y, width, height: dest.height });
+  if (dest.height > 2 * h) {
+    if (source.y > 0 && odd(source.y)) out.push({ to: row(dest.y, h), from: row(dest.y + h, h) });
+    const bottom = source.y + source.height;
+    if (bottom < frame.height && odd(bottom)) out.push({ to: row(dest.y + dest.height - h, h), from: row(dest.y + dest.height - 2 * h, h) });
+  }
+  if (dest.width > 2 * w) {
+    if (source.x > 0 && odd(source.x)) out.push({ to: column(dest.x, w), from: column(dest.x + w, w) });
+    const right = source.x + source.width;
+    if (right < frame.width && odd(right)) out.push({ to: column(dest.x + dest.width - w, w), from: column(dest.x + dest.width - 2 * w, w) });
+  }
+  return out;
 }
 
 /**
@@ -151,6 +202,7 @@ export const HOLD_BEFORE_MS = 150;
 export const OUTPUT_DELAY_MS = 250;
 
 export const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+export const sameRects = (a: readonly Rect[], b: readonly Rect[]) => a.length === b.length && a.every((r, i) => sameRect(r, b[i]!));
 
 /**
  * Draws the tab's frames on the video. Only the part of the area in the
@@ -169,9 +221,15 @@ export const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.wi
  * from HOLD_BEFORE_MS before the page said it scrolls, or the crop moved,
  * until both have been still for CROP_LAG_MS. The video shows the last
  * picture known to be right in their place (VideoOutput).
+ *
+ * Our bar, and in a squeeze our label, may have to sit over part of the
+ * area (a part taller than the window, scrolled). The page says what they
+ * cover (`cover`): that part of the video is never drawn and keeps its last
+ * right picture, while the rest of the area goes on.
  */
 export class AreaPainter {
   private crop: Rect | null = null;
+  private holes: Rect[] = [];
   private movedAt = -Infinity;
   private heldAt: number | null = null;
   /** Times (ms) whose frames are held, oldest first. The last one may still grow. */
@@ -207,15 +265,21 @@ export class AreaPainter {
     return this.spans.some((s) => at >= s.from && at < s.to);
   }
 
-  /** One frame of the tab at `now` (ms), cut with the crop as the recorder has it; `draw` puts its `source` at `dest` on the video. */
-  frame(now: number, crop: Rect, frame: Size, draw: (source: Rect, dest: Rect) => void) {
+  /**
+   * One frame of the tab at `now` (ms), cut with the crop as the recorder has
+   * it, with what our UI covers (window CSS pixels); `draw` puts its `source`
+   * at `dest` on the video, all but `holes`, which keep what they have.
+   */
+  frame(now: number, crop: Rect, frame: Size, draw: (source: Rect, dest: Rect, holes: readonly Rect[]) => void, cover: readonly Rect[] = []) {
     const c = cropInFrame(crop, frame, this.view, this.video);
-    if (this.crop && !sameRect(this.crop, crop)) {
-      this.canvases.restore(c?.dest ?? null);
+    const holes = coverInVideo(crop, cover, this.video);
+    if (this.crop && (!sameRect(this.crop, crop) || !sameRects(this.holes, holes))) {
+      this.canvases.restore(c?.dest ?? null, holes);
       this.scrolling(now);
     }
     this.crop = crop;
-    if (c) draw(c.source, c.dest);
+    this.holes = holes;
+    if (c) draw(c.source, c.dest, holes);
     if (this.heldAt !== null && now - this.heldAt >= this.lag) {
       this.canvases.trust();
       this.heldAt = null;
@@ -258,6 +322,11 @@ export class VideoOutput<F> {
   /** A frame of the video drawn from the tab's frame that reached the recorder at `at` (ms). */
   push(at: number, frame: F, timestamp: number) {
     this.queue.push({ at, frame, timestamp });
+  }
+
+  /** How many frames are still on their way. */
+  get waiting(): number {
+    return this.queue.length;
   }
 
   /** Sends every frame that has waited long enough by `now`. */

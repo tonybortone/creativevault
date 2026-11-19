@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Record an area that scrolls inside</title>
+    <style>
+      body { margin: 0; background: #fff; }
+      /* The area: a list that scrolls, a field and a list inside shadow roots, and a strip that slides sideways by itself. */
+      #area { position: absolute; left: 100px; top: 120px; width: 600px; height: 420px; background: #f0f0f0; }
+      #list { position: absolute; left: 10px; top: 10px; width: 260px; height: 180px; overflow-y: auto; background: #e0e0ff; }
+      #list p, .rows p { margin: 0; height: 40px; border-bottom: 1px solid #99c; }
+      #field-host { position: absolute; left: 300px; top: 10px; width: 280px; height: 40px; }
+      #list-host { position: absolute; left: 300px; top: 70px; width: 280px; height: 180px; }
+      #strip { position: absolute; left: 10px; top: 270px; width: 580px; height: 120px; overflow-x: auto; white-space: nowrap; background: #ffe0e0; }
+      #strip span { display: inline-block; width: 200px; height: 100px; margin-right: 10px; background: #f99; }
+      .spacer { height: 3000px; }
+    </style>
+  </head>
+  <body>
+    <div id="area">
+      <div id="list"></div>
+      <div id="field-host"></div>
+      <div id="list-host"></div>
+      <div id="strip"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    </div>
+    <div class="spacer"></div>
+    <script>
+      const rows = (n) => Array.from({ length: n }, (_, i) => `<p>Row ${i + 1}</p>`).join('');
+      document.getElementById('list').innerHTML = rows(30);
+      // An open shadow root with a text field, as design system components have.
+      const field = document.getElementById('field-host').attachShadow({ mode: 'open' });
+      field.innerHTML = '<input id="field" style="width: 260px; height: 30px" aria-label="Name">';
+      // And one with a list that scrolls.
+      const list = document.getElementById('list-host').attachShadow({ mode: 'open' });
+      list.innerHTML = `<div class="rows" id="inner" style="height: 180px; overflow-y: auto; background: #e0ffe0">${rows(30)}</div><style>p { margin: 0; height: 40px; }</style>`;
+    </script>
+  </body>
+</html>

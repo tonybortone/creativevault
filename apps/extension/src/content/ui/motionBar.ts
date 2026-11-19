@@ -14,8 +14,12 @@ export interface MotionBarActions {
   cancel: () => void;
 }
 
-/** The bar's band at the window's bottom edge, in CSS pixels: an area reaching into it sends the bar to the top. */
+/** The bar's band at the window's bottom edge, in CSS pixels, its shadow too: an area reaching into it sends the bar to the top. */
 export const BAND = 88;
+/** And at the top: 24 px down, 40 tall, and its shadow 44 px below it. */
+export const TOP_BAND = 108;
+/** How far the bar's shadow reaches past it: each side, above, below (box-shadow 0 12px 32px). */
+export const SHADOW = { side: 32, above: 20, below: 44 };
 
 export class MotionBar {
   readonly el: HTMLDivElement;
@@ -65,9 +69,15 @@ export class MotionBar {
     this.time.textContent = text;
   }
 
-  /** At the bottom, or at the top when the area reaches into the bottom band. True when it moved. */
+  /**
+   * At the bottom, or at the top when the area reaches into the bottom band.
+   * An area that reaches into both (a part taller than the window, scrolled)
+   * gets the bar where it covers less of it; the recorder keeps the last
+   * picture of what it covers. True when it moved.
+   */
   placeAway(area: Rect, viewportHeight = window.innerHeight): boolean {
-    const top = area.y + area.height > viewportHeight - BAND;
+    const bottom = area.y + area.height - (viewportHeight - BAND);
+    const top = bottom > 0 && TOP_BAND - area.y < bottom;
     if (top === this.el.hasAttribute('data-place')) return false;
     if (top) this.el.setAttribute('data-place', 'top');
     else this.el.removeAttribute('data-place');

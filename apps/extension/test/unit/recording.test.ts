@@ -11,6 +11,8 @@ import {
   RECORD_SECONDS,
   VideoOutput,
   clock,
+  colourEdges,
+  coverInVideo,
   cropInFrame,
   fileType,
   recordedRect,
@@ -233,6 +235,98 @@ describe('what stays in the video when the crop trails the page', () => {
     r.frame(250, area(0));
     r.frame(250, area(250), 15);
     expect(r.wrong()).toEqual([]);
+  });
+});
+
+describe('what our UI covers of the area', () => {
+  // At 1x, as above: each row of the video remembers the page row drawn into
+  // it. Our bar sits over the window's rows 300 to 339 and stays there.
+  const view = { width: 1280, height: 800 };
+  const video = { width: 400, height: 300 };
+  const area = (scrollY: number): Rect => ({ x: 100, y: 100 - scrollY, width: 400, height: 300 });
+  const BAR = -1;
+  const bar: Rect = { x: 0, y: 300, width: 1280, height: 40 };
+
+  function recorder() {
+    let picture: number[] = new Array(300).fill(0);
+    let spare = [...picture];
+    let trusted = [...picture];
+    const rows = (r: Rect) => (row: number) => row >= r.y && row < r.y + r.height;
+    const painter = new AreaPainter(
+      {
+        hold: () => (spare = [...picture]),
+        trust: () => ([trusted, spare] = [spare, trusted]),
+        restore: (keep, holes) => (picture = picture.map((page, row) => ((!keep || rows(keep)(row)) && !holes.some((h) => rows(h)(row)) ? page : trusted[row]!))),
+      },
+      view,
+      video,
+    );
+    let now = 0;
+    /** A frame of the page scrolled to `scrollY`, with our bar over it when `shown`, cut with `crop`; `cover` is what the page says the bar covers. */
+    const frame = (scrollY: number, crop: Rect, shown: boolean, cover: Rect[], count = 1) => {
+      for (let i = 0; i < count; i++) {
+        now += 33;
+        painter.frame(
+          now,
+          crop,
+          view,
+          (source, dest, holes) => {
+            for (let row = dest.y; row < dest.y + dest.height; row++) {
+              if (holes.some((h) => row >= h.y && row < h.y + h.height)) continue;
+              const windowRow = source.y + Math.floor(((row - dest.y) * source.height) / dest.height);
+              picture[row] = shown && windowRow >= bar.y && windowRow < bar.y + bar.height ? BAR : scrollY + windowRow;
+            }
+          },
+          cover,
+        );
+      }
+    };
+    return { frame, picture: () => picture, painter, at: () => now };
+  }
+
+  it('is never drawn: those rows keep their last right picture, and the rest of the area goes on', () => {
+    const r = recorder();
+    r.frame(0, area(0), false, [], 15);
+    // The page scrolls 50 px down and the bar is over the area's rows 250 to
+    // 289 from then on; the page says so a frame late.
+    r.frame(50, area(50), true, [], 1);
+    r.frame(50, area(50), true, [bar], 30);
+    // Never the bar: every row shows its own page row, under the bar as it last was.
+    expect(r.picture()).toEqual(Array.from({ length: 300 }, (_, row) => 100 + row));
+    // The frames around the change are held.
+    expect(r.painter.held(r.at() - 30 * 33)).toBe(true);
+    expect(r.painter.held(r.at())).toBe(false);
+  });
+
+  it('is in video pixels, the part over the area only, rounded out', () => {
+    expect(coverInVideo({ x: 100, y: 100, width: 400, height: 300 }, [{ x: 0, y: 300, width: 1280, height: 40 }], { width: 800, height: 600 })).toEqual([{ x: 0, y: 400, width: 800, height: 80 }]);
+    expect(coverInVideo({ x: 100, y: 100, width: 400, height: 300 }, [{ x: 450.5, y: 90, width: 100, height: 20.2 }], { width: 400, height: 300 })).toEqual([{ x: 350, y: 0, width: 50, height: 11 }]);
+    expect(coverInVideo({ x: 100, y: 100, width: 400, height: 300 }, [{ x: 0, y: 0, width: 100, height: 800 }], { width: 400, height: 300 })).toEqual([]);
+  });
+});
+
+describe('the edges of the area', () => {
+  // Tab frames keep colour for two rows and two columns of pixels together, so
+  // an edge of the area on an odd row or column of the frame takes half its
+  // colour from the page just outside it. That row or column takes the colour
+  // of the one inside it; its brightness, which is its own, stays.
+  it('take their colour from inside when they sit on an odd row or column of the frame', () => {
+    const frame = { width: 2880, height: 1626 };
+    // The area 400 × 300 at window (300, 250.5) at 2x: frame rows 501 to 1100.
+    expect(colourEdges({ x: 600, y: 501, width: 800, height: 600 }, { x: 0, y: 0, width: 800, height: 600 }, frame)).toEqual([
+      { to: { x: 0, y: 0, width: 800, height: 1 }, from: { x: 0, y: 1, width: 800, height: 1 } },
+      { to: { x: 0, y: 599, width: 800, height: 1 }, from: { x: 0, y: 598, width: 800, height: 1 } },
+    ]);
+    // On even rows and columns: nothing to do.
+    expect(colourEdges({ x: 600, y: 500, width: 800, height: 600 }, { x: 0, y: 0, width: 800, height: 600 }, frame)).toEqual([]);
+    // At 1x, odd left and right edges; the bottom is cut by the frame, which has nothing past it.
+    const sides = [
+      { to: { x: 0, y: 0, width: 1, height: 300 }, from: { x: 1, y: 0, width: 1, height: 300 } },
+      { to: { x: 399, y: 0, width: 1, height: 300 }, from: { x: 398, y: 0, width: 1, height: 300 } },
+    ];
+    expect(colourEdges({ x: 101, y: 1326, width: 400, height: 300 }, { x: 0, y: 0, width: 400, height: 300 }, frame)).toEqual(sides);
+    // A video at half the frame's scale: the edge is one video pixel still.
+    expect(colourEdges({ x: 601, y: 1500, width: 800, height: 600 }, { x: 0, y: 0, width: 400, height: 300 }, frame)).toEqual(sides);
   });
 });
 

@@ -12,7 +12,7 @@ import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { test, expect, readLibrary } from './fixtures';
 
 type Rect = { x: number; y: number; width: number; height: number };
-type Got = { type: string; crop?: Rect; size?: { width: number; height: number } };
+type Got = { type: string; crop?: Rect; cover?: Rect[]; size?: { width: number; height: number }; at: number };
 
 const hasFfmpeg = (() => {
   try {
@@ -28,8 +28,8 @@ const hasFfmpeg = (() => {
  * a 1280 × 800 window at 2x (2560 × 1600 frames, 30 a second). Green all
  * over, and a 400 × 300 area at (100, 120) in the page with three bands, red,
  * blue and yellow from the top; `pageY` of the stand in moves the page. The
- * messages the recorder gets are kept in `got`, and `startDelay` holds the
- * start back, as a slow tab does.
+ * messages the recorder gets are kept in `got`, with the time each came
+ * (Date.now), and `startDelay` holds the start back, as a slow tab does.
  */
 async function standInRecorder(context: BrowserContext, worker: Worker): Promise<Page> {
   await worker.evaluate(async () => {
@@ -49,7 +49,7 @@ async function standInRecorder(context: BrowserContext, worker: Worker): Promise
     w.label = null;
     w.got = [];
     chrome.runtime.onMessage.addListener((m: { target?: string }) => {
-      if (m?.target === 'offscreen') w.got.push(m);
+      if (m?.target === 'offscreen') w.got.push({ ...m, at: Date.now() });
       return false;
     });
     const Generator = (globalThis as unknown as { MediaStreamTrackGenerator: new (i: { kind: 'video' }) => MediaStreamTrack & { writable: WritableStream<VideoFrame> } }).MediaStreamTrackGenerator;
@@ -96,6 +96,15 @@ function frameAt(file: string, seconds: number, size: { width: number; height: n
     const i = (Math.min(size.height - 1, Math.round(fy * size.height)) * size.width + Math.min(size.width - 1, Math.round(fx * size.width))) * 3;
     return [raw[i]!, raw[i + 1]!, raw[i + 2]!];
   });
+}
+
+/** Draws an area in Motion with the mouse, in window coordinates. */
+async function drawArea(page: Page, r: Rect) {
+  await page.mouse.move(r.x, r.y);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width, r.y + r.height, { steps: 10 });
+  await page.mouse.up();
+  await expect(page.getByTestId('cv-area-label')).toContainText(`Motion · ${r.width} × ${r.height}`);
 }
 
 const near = (want: number[]) => (px: number[]) => px.every((v, i) => Math.abs(v - want[i]!) < 70);
@@ -221,7 +230,7 @@ test.describe('recording', () => {
     expect(wrong.slice(0, 10), `${wrong.length} wrong points`).toEqual([]);
   });
 
-  test('a wheel turn or a scroll key hides the red frame and holds the recorder before the page moves, and the frame comes back once it is still', async ({ context, worker, page, server, startPicker }) => {
+  test('a wheel turn hides the red frame and holds the recorder before the page moves, a scroll key as it moves, and the frame comes back once it is still', async ({ context, worker, page, server, startPicker }) => {
     const recorder = await standInRecorder(context, worker);
     await page.goto(`${server.origin}/record-big.html`);
     await page.bringToFront();
@@ -236,28 +245,249 @@ test.describe('recording', () => {
     const frame = page.getByTestId('cv-area');
     const hidden = async () => [await label.evaluate((el) => (el as HTMLElement).style.visibility), await frame.evaluate((el) => (el as HTMLElement).style.visibility)];
     const holds = async () => (await got(recorder)).filter((m) => m.type === 'rec:hold').length;
+    const crops = async () => (await got(recorder)).filter((m) => m.type === 'rec:crop').length;
     await expect(label).toContainText('Recording this area');
-    await expect.poll(holds).toBe(1);
+    // Nothing is held while nothing scrolls.
+    await page.waitForTimeout(400);
+    expect(await holds()).toBe(0);
     expect(await hidden()).toEqual(['', '']);
     // The page tells, while the wheel turn is still on its way to scrolling it.
     await page.evaluate(() => {
       const w = window as unknown as { seen: string[] };
       w.seen = [];
-      addEventListener('wheel', () => w.seen.push(`${scrollY} ${document.querySelector('[data-creativevault]')!.shadowRoot!.querySelector<HTMLElement>('[data-testid="cv-area-label"]')!.style.visibility}`));
+      const visibility = () => document.querySelector('[data-creativevault]')!.shadowRoot!.querySelector<HTMLElement>('[data-testid="cv-area-label"]')!.style.visibility;
+      addEventListener('wheel', () => w.seen.push(`wheel ${scrollY} ${visibility()}`));
+      addEventListener('scroll', () => w.seen.push(`scroll ${visibility()}`), { once: true });
     });
     await page.mouse.move(640, 400);
     await page.mouse.wheel(0, 100);
-    await expect.poll(holds).toBe(2);
+    await expect.poll(holds).toBe(1);
     // Hidden at the wheel turn, before the page moved.
-    expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(['0 hidden']);
+    expect((await page.evaluate(() => (window as unknown as { seen: string[] }).seen))[0]).toBe('wheel 0 hidden');
     await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
     // Shown again once the page is still.
     await expect.poll(hidden).toEqual(['', '']);
-    // A scroll key does the same; a key that does not scroll does nothing.
+    // A scroll key: Chrome may scroll the window or a list the person clicked
+    // into, which the page cannot tell before it happens, so the frame hides
+    // as the window moves, and the crop it sends holds the recorder.
+    const y = await page.evaluate(() => scrollY);
+    const before = await crops();
+    await page.evaluate(() => {
+      const w = window as unknown as { seen: string[] };
+      w.seen = [];
+      const visibility = () => document.querySelector('[data-creativevault]')!.shadowRoot!.querySelector<HTMLElement>('[data-testid="cv-area-label"]')!.style.visibility;
+      addEventListener('scroll', () => w.seen.push(`scroll ${visibility()}`), { once: true });
+    });
     await page.keyboard.press('a');
     await page.keyboard.press('ArrowDown');
-    await expect.poll(holds).toBe(3);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(y);
+    await expect.poll(crops).toBeGreaterThan(before);
+    expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(['scroll hidden']);
     await expect.poll(hidden).toEqual(['', '']);
+    expect(await holds()).toBe(1);
+    await motionBar.locator('[data-item="cancel"]').click();
+  });
+
+  test('scrolling a list inside the area, typing in it, or a part of it moving by itself, holds nothing and keeps the frame in sight', async ({ context, worker, page, server, startPicker }) => {
+    const recorder = await standInRecorder(context, worker);
+    await page.goto(`${server.origin}/record-inner.html`);
+    await page.bringToFront();
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await page.locator('#area').hover({ position: { x: 595, y: 410 }, force: true });
+    await page.keyboard.press('Enter');
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await expect(page.getByTestId('cv-area-label')).toContainText('Motion · 600 × 420');
+    await motionBar.locator('[data-item="record"]').click();
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    await page.waitForTimeout(400);
+    const told = async () => (await got(recorder)).filter((m) => m.type === 'rec:hold' || m.type === 'rec:crop').map((m) => m.type);
+    const before = await told();
+    // Whenever the frame or its label is hidden, the page notes it.
+    await page.evaluate(() => {
+      const root = document.querySelector('[data-creativevault]')!.shadowRoot!;
+      const w = window as unknown as { hid: string[] };
+      w.hid = [];
+      const ids = ['cv-area', 'cv-area-label'];
+      const watch = new MutationObserver(() => {
+        for (const id of ids) if (root.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.style.visibility === 'hidden') w.hid.push(id);
+      });
+      for (const id of ids) watch.observe(root.querySelector(`[data-testid="${id}"]`)!, { attributes: true, attributeFilter: ['style'] });
+    });
+    const scrollTop = (host: string | null, id: string) => page.evaluate(([host, id]) => (host ? document.getElementById(host)!.shadowRoot!.getElementById(id!)! : document.getElementById(id!)!).scrollTop, [host, id] as const);
+    // A click on a row of the list, then the keys: Chrome scrolls the list, not the window.
+    await page.mouse.click(200, 200);
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'PageDown']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(80);
+    }
+    await expect.poll(() => scrollTop(null, 'list')).toBeGreaterThan(100);
+    // Typing, spaces too, in a field inside a shadow root.
+    await page.mouse.click(500, 150);
+    await page.keyboard.type('a b c');
+    expect(await page.evaluate(() => document.getElementById('field-host')!.shadowRoot!.querySelector('input')!.value)).toBe('a b c');
+    // The wheel over a list inside a shadow root.
+    await page.mouse.move(500, 280);
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.wheel(0, 100);
+      await page.waitForTimeout(80);
+    }
+    await expect.poll(() => scrollTop('list-host', 'inner')).toBeGreaterThan(100);
+    // A strip in the area slides sideways by itself, as a carousel does.
+    for (let i = 0; i < 5; i++) {
+      await page.evaluate(() => (document.getElementById('strip')!.scrollLeft += 60));
+      await page.waitForTimeout(60);
+    }
+    await page.waitForTimeout(400);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    expect(await page.evaluate(() => (window as unknown as { hid: string[] }).hid)).toEqual([]);
+    expect(await told()).toEqual(before);
+    await motionBar.locator('[data-item="cancel"]').click();
+  });
+
+  test('a part taller than the window, scrolled back a little, never has the bar over what is recorded', async ({ context, worker, page, server, startPicker }) => {
+    const recorder = await standInRecorder(context, worker);
+    await page.goto(`${server.origin}/record-big.html`);
+    await page.bringToFront();
+    // The part starts 300 px down the page, so the window can scroll back above where it records.
+    await page.evaluate(() => (document.getElementById('tall')!.style.marginTop = '300px'));
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await page.locator('#tall').hover({ position: { x: 400, y: 300 }, force: true });
+    await page.keyboard.press('Enter');
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await expect(page.getByTestId('cv-area-label')).toContainText('Motion · 800 × 2000');
+    await motionBar.locator('[data-item="record"]').click();
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    expect(await page.evaluate(() => scrollY)).toBe(300);
+    const intersect = (a: Rect, b: Rect): Rect | null => {
+      const x = Math.max(a.x, b.x);
+      const y = Math.max(a.y, b.y);
+      const width = Math.min(a.x + a.width, b.x + b.width) - x;
+      const height = Math.min(a.y + a.height, b.y + b.height) - y;
+      return width > 0 && height > 0 ? { x, y, width, height } : null;
+    };
+    const inside = (a: Rect, b: Rect) => a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height;
+    for (const back of [10, 40, 70]) {
+      await page.evaluate((y) => window.scrollTo(0, y), 300 - back);
+      await page.waitForTimeout(600);
+      const last = (await got(recorder)).filter((m) => m.type === 'rec:crop').at(-1)!;
+      expect(last.crop!.y).toBe(39 + back);
+      // The bar, with its shadow (32 px each side, 20 above, 44 below).
+      const bar = (await motionBar.boundingBox())!;
+      const shadow = { x: bar.x - 32, y: bar.y - 20, width: bar.width + 64, height: bar.height + 64 };
+      for (const [name, box] of [['bar', shadow], ['label', (await page.getByTestId('cv-area-label').boundingBox())!]] as const) {
+        const over = intersect(box, last.crop!);
+        // Over the area only where the recorder is told to keep the last picture.
+        if (over) expect((last.cover ?? []).some((c) => inside(over, c)), `${name} at ${JSON.stringify(box)} over ${JSON.stringify(last.crop)}, cover ${JSON.stringify(last.cover)}`).toBe(true);
+      }
+    }
+    await motionBar.locator('[data-item="cancel"]').click();
+  });
+
+  test('what our bar or label covers of the area keeps its last right picture in the video', async ({ context, worker, runDir }) => {
+    const recorder = await standInRecorder(context, worker);
+    const send = (message: object) => worker.evaluate((m) => chrome.runtime.sendMessage(m), message);
+    const at = (y: number): Rect => ({ x: 100, y, width: 400, height: 300 });
+    const started = (await send({ target: 'offscreen', type: 'rec:start', streamId: 'stand-in', crop: at(120), view: { width: 1280, height: 800 }, dpr: 2, size: { width: 800, height: 600 }, bitrate: 5_000_000 })) as { ok: boolean; error?: string };
+    expect(started, started.error).toMatchObject({ ok: true });
+    await recorder.waitForTimeout(1000);
+    // A dark bar comes over the top band of the area and stays; the page says where, a moment later.
+    await recorder.evaluate(() => ((window as unknown as { label: number }).label = 180));
+    await recorder.waitForTimeout(60);
+    await send({ target: 'offscreen', type: 'rec:crop', crop: at(120), cover: [{ x: 78, y: 178, width: 304, height: 32 }] });
+    await recorder.waitForTimeout(1500);
+    const stopped = (await send({ target: 'offscreen', type: 'rec:stop' })) as { ok: boolean; data: string; type: string; error?: string };
+    expect(stopped, stopped.error).toMatchObject({ ok: true });
+    const file = join(runDir, `video.${stopped.type === 'video/mp4' ? 'mp4' : 'webm'}`);
+    writeFileSync(file, Buffer.from(stopped.data.split(',')[1]!, 'base64'));
+    const W = 80;
+    const H = 60;
+    const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `scale=${W}:${H}:flags=area`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 256 * 1024 * 1024 });
+    const frames = raw.length / (W * H * 3);
+    expect(frames).toBeGreaterThan(60);
+    const wrong: string[] = [];
+    for (let k = 0; k < frames; k++) {
+      // The area's columns 0 to 280 and rows 58 to 90 of 300 are under the bar: red, as they were.
+      for (const fx of [0.02, 0.3, 0.6]) for (const fy of [0.2, 0.25, 0.3]) {
+        const i = k * W * H * 3 + (Math.round(fy * (H - 1)) * W + Math.round(fx * (W - 1))) * 3;
+        const px = [raw[i]!, raw[i + 1]!, raw[i + 2]!];
+        if (!isRed(px)) wrong.push(`frame ${k} at ${fx},${fy}: ${px}`);
+      }
+    }
+    expect(wrong.slice(0, 10), `${wrong.length} wrong points`).toEqual([]);
+  });
+
+  test('the recording look is on screen before the recorder starts', async ({ context, worker, page, server, startPicker }) => {
+    const recorder = await standInRecorder(context, worker);
+    await page.goto(`${server.origin}/record-area.html`);
+    await page.bringToFront();
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await drawArea(page, { x: 100, y: 120, width: 400, height: 300 });
+    const motionBar = page.getByTestId('cv-motion-bar');
+    // When the frame turns red, and when that is on screen.
+    await page.evaluate(() => {
+      const box = document.querySelector('[data-creativevault]')!.shadowRoot!.querySelector('[data-testid="cv-area"]')!;
+      const w = window as unknown as { red: number | null };
+      w.red = null;
+      new MutationObserver(() => {
+        if (w.red === null && box.hasAttribute('data-recording')) requestAnimationFrame(() => requestAnimationFrame(() => (w.red = Date.now())));
+      }).observe(box, { attributes: true });
+    });
+    await motionBar.locator('[data-item="record"]').click();
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    const start = (await got(recorder)).find((m) => m.type === 'rec:start')!;
+    const red = await page.evaluate(() => (window as unknown as { red: number | null }).red);
+    expect(red).not.toBeNull();
+    expect(red!).toBeLessThanOrEqual(start.at);
+    await motionBar.locator('[data-item="cancel"]').click();
+  });
+
+  test('a recording keeps its very first frames', async ({ context, worker, runDir }) => {
+    const recorder = await standInRecorder(context, worker);
+    const send = (message: object) => worker.evaluate((m) => chrome.runtime.sendMessage(m), message);
+    const started = (await send({ target: 'offscreen', type: 'rec:start', streamId: 'stand-in', crop: { x: 100, y: 120, width: 400, height: 300 }, view: { width: 1280, height: 800 }, dpr: 2, size: { width: 800, height: 600 }, bitrate: 5_000_000 })) as { ok: boolean; error?: string };
+    expect(started, started.error).toMatchObject({ ok: true });
+    const t0 = await recorder.evaluate(() => (window as unknown as { t0: number }).t0);
+    await recorder.waitForTimeout(1500);
+    const t1 = await recorder.evaluate(() => performance.now());
+    const stopped = (await send({ target: 'offscreen', type: 'rec:stop' })) as { ok: boolean; data: string; type: string; error?: string };
+    expect(stopped, stopped.error).toMatchObject({ ok: true });
+    const file = join(runDir, `first.${stopped.type === 'video/mp4' ? 'mp4' : 'webm'}`);
+    writeFileSync(file, Buffer.from(stopped.data.split(',')[1]!, 'base64'));
+    const count = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'scale=8:6', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 64 * 1024 * 1024 }).length / (8 * 6 * 3);
+    // The stand in sends a frame every 33 ms from t0.
+    expect(count).toBeGreaterThanOrEqual(Math.floor((t1 - t0) / 33) - 3);
+  });
+
+  test('while the window is not as it was when the recording started (zoomed, pinched, resized), the recorder holds and the frame hides', async ({ context, worker, page, server, startPicker }) => {
+    const recorder = await standInRecorder(context, worker);
+    await page.goto(`${server.origin}/record-area.html`);
+    await page.bringToFront();
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await drawArea(page, { x: 100, y: 120, width: 400, height: 300 });
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await motionBar.locator('[data-item="record"]').click();
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    const label = page.getByTestId('cv-area-label');
+    const hidden = () => label.evaluate((el) => (el as HTMLElement).style.visibility);
+    const holds = async () => (await got(recorder)).filter((m) => m.type === 'rec:hold').length;
+    await page.waitForTimeout(300);
+    const before = await holds();
+    // The window as a zoom or a resize leaves it.
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 800, deviceScaleFactor: 2, mobile: false });
+    await page.waitForTimeout(800);
+    // Held all along, not once.
+    expect(await holds()).toBeGreaterThanOrEqual(before + 3);
+    expect(await hidden()).toBe('hidden');
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+    await expect.poll(hidden).toBe('');
+    const after = await holds();
+    await page.waitForTimeout(600);
+    expect(await holds()).toBe(after);
     await motionBar.locator('[data-item="cancel"]').click();
   });
 

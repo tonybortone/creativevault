@@ -112,10 +112,11 @@ export class AreaFrame {
   }
 
   /**
-   * While Motion records and the page scrolls, the frame and its label are
-   * hidden where they are (not removed), at once, before Chrome moves the
-   * page: they follow the page a little later than it moves, so for a moment
-   * they would be over the area. Shown again once the page is still.
+   * While Motion records and the window scrolls, the frame and its label are
+   * hidden where they are (not removed), at once (for a wheel turn, before
+   * Chrome moves the page): they follow the page a little later than it
+   * moves, so for a moment they would be over the area. Shown again once the
+   * page is still.
    */
   conceal(hidden: boolean) {
     for (const el of [this.box, this.label]) el.style.visibility = hidden ? 'hidden' : '';
