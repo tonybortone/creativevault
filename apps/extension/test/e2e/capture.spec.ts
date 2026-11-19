@@ -608,7 +608,11 @@ test.describe('capture', () => {
     await expect.poll(() => page.evaluate(() => scrollY), { timeout: 10000 }).toBeGreaterThan(height);
     await page.mouse.move(700, height - 200, { steps: 3 });
     await page.mouse.up();
-    await page.keyboard.press('Enter');
+    // The area's top is far above the window now, yet its label with Save is fully in sight.
+    const save = page.getByTestId('cv-area-save');
+    await expect(page.getByTestId('cv-area-label')).toBeInViewport({ ratio: 1 });
+    await expect(save).toBeVisible();
+    await save.click();
     await saveTo(page, 'Inspiration');
     await waitSaved(page);
     const [item] = readLibrary(library);
