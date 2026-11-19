@@ -39,15 +39,18 @@ swift build $FLAGS --product CreativeVault
 swift build $FLAGS --product creativevault-host
 BIN="$(swift build $FLAGS --show-bin-path)"
 
-APP="build/owner/CreativeVault.app"
-mkdir -p build/owner
+# Packaged and signed in the system temporary folder: in a checkout on an iCloud synced
+# Desktop or Documents, macOS tags the bundle with Finder info again right after it is
+# stripped, and codesign refuses it.
+OUT="${TMPDIR:-/tmp}/creativevault-owner"
+APP="$OUT/CreativeVault.app"
+mkdir -p "$OUT"
 scripts/package-app.sh "$BIN" "$APP"
 case "$("$APP/Contents/MacOS/creativevault-host" --version)" in
     *"owner build, this Mac"*) ;;
     *) echo "error: $APP is not an owner build bound to this Mac" >&2; exit 1 ;;
 esac
-# A checkout in an iCloud synced folder (Desktop, Documents) tags files with Finder info,
-# which codesign refuses. Strip extended attributes first.
+# Any extended attribute left from the copied files would fail codesign too.
 xattr -cr "$APP"
 codesign --force --deep --sign - "$APP"
 
