@@ -1,7 +1,27 @@
 // Recording an area (extension-popup-area-recording 4): its size, its bitrate,
 // the crop inside the tab's frames, and the 30 second stop.
 
-import { AreaPainter, COUNTDOWN_FROM, MAX_VIDEO_BYTES, RECORD_SECONDS, clock, cropInFrame, fileType, recordedRect, recordingBitrate, recordingLabel, recordingSize, recordingType, timeIsUp } from '../../src/shared/recording';
+import {
+  AreaPainter,
+  COUNTDOWN_FROM,
+  CROP_LAG_MS,
+  HOLD_BEFORE_MS,
+  MAX_VIDEO_BYTES,
+  OUTPUT_DELAY_MS,
+  RECORD_SECONDS,
+  VideoOutput,
+  clock,
+  colourEdges,
+  coverInVideo,
+  cropInFrame,
+  fileType,
+  recordedRect,
+  recordingBitrate,
+  recordingLabel,
+  recordingSize,
+  recordingType,
+  timeIsUp,
+} from '../../src/shared/recording';
 import type { Rect } from '../../src/shared/messages';
 
 describe('the video size', () => {
@@ -215,6 +235,231 @@ describe('what stays in the video when the crop trails the page', () => {
     r.frame(250, area(0));
     r.frame(250, area(250), 15);
     expect(r.wrong()).toEqual([]);
+  });
+});
+
+describe('what our UI covers of the area', () => {
+  // At 1x, as above: each row of the video remembers the page row drawn into
+  // it. Our bar sits over the window's rows 300 to 339 and stays there.
+  const view = { width: 1280, height: 800 };
+  const video = { width: 400, height: 300 };
+  const area = (scrollY: number): Rect => ({ x: 100, y: 100 - scrollY, width: 400, height: 300 });
+  const BAR = -1;
+  const bar: Rect = { x: 0, y: 300, width: 1280, height: 40 };
+
+  function recorder() {
+    let picture: number[] = new Array(300).fill(0);
+    let spare = [...picture];
+    let trusted = [...picture];
+    const rows = (r: Rect) => (row: number) => row >= r.y && row < r.y + r.height;
+    const painter = new AreaPainter(
+      {
+        hold: () => (spare = [...picture]),
+        trust: () => ([trusted, spare] = [spare, trusted]),
+        restore: (keep, holes) => (picture = picture.map((page, row) => ((!keep || rows(keep)(row)) && !holes.some((h) => rows(h)(row)) ? page : trusted[row]!))),
+      },
+      view,
+      video,
+    );
+    let now = 0;
+    /** A frame of the page scrolled to `scrollY`, with our bar over it when `shown`, cut with `crop`; `cover` is what the page says the bar covers. */
+    const frame = (scrollY: number, crop: Rect, shown: boolean, cover: Rect[], count = 1) => {
+      for (let i = 0; i < count; i++) {
+        now += 33;
+        painter.frame(
+          now,
+          crop,
+          view,
+          (source, dest, holes) => {
+            for (let row = dest.y; row < dest.y + dest.height; row++) {
+              if (holes.some((h) => row >= h.y && row < h.y + h.height)) continue;
+              const windowRow = source.y + Math.floor(((row - dest.y) * source.height) / dest.height);
+              picture[row] = shown && windowRow >= bar.y && windowRow < bar.y + bar.height ? BAR : scrollY + windowRow;
+            }
+          },
+          cover,
+        );
+      }
+    };
+    return { frame, picture: () => picture, painter, at: () => now };
+  }
+
+  it('is never drawn: those rows keep their last right picture, and the rest of the area goes on', () => {
+    const r = recorder();
+    r.frame(0, area(0), false, [], 15);
+    // The page scrolls 50 px down and the bar is over the area's rows 250 to
+    // 289 from then on; the page says so a frame late.
+    r.frame(50, area(50), true, [], 1);
+    r.frame(50, area(50), true, [bar], 30);
+    // Never the bar: every row shows its own page row, under the bar as it last was.
+    expect(r.picture()).toEqual(Array.from({ length: 300 }, (_, row) => 100 + row));
+    // The frames around the change are held.
+    expect(r.painter.held(r.at() - 30 * 33)).toBe(true);
+    expect(r.painter.held(r.at())).toBe(false);
+  });
+
+  it('is in video pixels, the part over the area only, rounded out', () => {
+    expect(coverInVideo({ x: 100, y: 100, width: 400, height: 300 }, [{ x: 0, y: 300, width: 1280, height: 40 }], { width: 800, height: 600 })).toEqual([{ x: 0, y: 400, width: 800, height: 80 }]);
+    expect(coverInVideo({ x: 100, y: 100, width: 400, height: 300 }, [{ x: 450.5, y: 90, width: 100, height: 20.2 }], { width: 400, height: 300 })).toEqual([{ x: 350, y: 0, width: 50, height: 11 }]);
+    expect(coverInVideo({ x: 100, y: 100, width: 400, height: 300 }, [{ x: 0, y: 0, width: 100, height: 800 }], { width: 400, height: 300 })).toEqual([]);
+  });
+});
+
+describe('the edges of the area', () => {
+  // Tab frames keep colour for two rows and two columns of pixels together, so
+  // an edge of the area on an odd row or column of the frame takes half its
+  // colour from the page just outside it. That row or column takes the colour
+  // of the one inside it; its brightness, which is its own, stays.
+  it('take their colour from inside when they sit on an odd row or column of the frame', () => {
+    const frame = { width: 2880, height: 1626 };
+    // The area 400 × 300 at window (300, 250.5) at 2x: frame rows 501 to 1100.
+    expect(colourEdges({ x: 600, y: 501, width: 800, height: 600 }, { x: 0, y: 0, width: 800, height: 600 }, frame)).toEqual([
+      { to: { x: 0, y: 0, width: 800, height: 1 }, from: { x: 0, y: 1, width: 800, height: 1 } },
+      { to: { x: 0, y: 599, width: 800, height: 1 }, from: { x: 0, y: 598, width: 800, height: 1 } },
+    ]);
+    // On even rows and columns: nothing to do.
+    expect(colourEdges({ x: 600, y: 500, width: 800, height: 600 }, { x: 0, y: 0, width: 800, height: 600 }, frame)).toEqual([]);
+    // At 1x, odd left and right edges; the bottom is cut by the frame, which has nothing past it.
+    const sides = [
+      { to: { x: 0, y: 0, width: 1, height: 300 }, from: { x: 1, y: 0, width: 1, height: 300 } },
+      { to: { x: 399, y: 0, width: 1, height: 300 }, from: { x: 398, y: 0, width: 1, height: 300 } },
+    ];
+    expect(colourEdges({ x: 101, y: 1326, width: 400, height: 300 }, { x: 0, y: 0, width: 400, height: 300 }, frame)).toEqual(sides);
+    // A video at half the frame's scale: the edge is one video pixel still.
+    expect(colourEdges({ x: 601, y: 1500, width: 800, height: 600 }, { x: 0, y: 0, width: 400, height: 300 }, frame)).toEqual(sides);
+  });
+});
+
+describe('what goes into the video while the page scrolls', () => {
+  // The page moves at once; our label, frame and bar, and the crop, follow a
+  // little later. A frame of the tab is `wrong` from the moment the page
+  // moves until all of that has caught up. Frames come every 33 ms.
+  const view = { width: 1280, height: 800 };
+  const video = { width: 400, height: 300 };
+  const area = (scrollY: number): Rect => ({ x: 100, y: 100 - scrollY, width: 400, height: 300 });
+  type Frame = { n: number; wrong: boolean; timestamp: number };
+
+  function recorder() {
+    const snapshots: number[] = [];
+    const trusted: number[] = [];
+    let spareAt: number | null = null;
+    let now = 0;
+    const painter = new AreaPainter({ hold: () => ((spareAt = now), snapshots.push(now)), trust: () => spareAt !== null && trusted.push(spareAt), restore: () => undefined }, view, video);
+    const sent: Frame[] = [];
+    let kept: Frame | null = null;
+    const output = new VideoOutput<Frame>((at) => painter.held(at), {
+      send: (f) => sent.push(f),
+      keep: (f) => (kept = f),
+      repeat: (timestamp) => ({ ...kept!, timestamp }),
+      close: () => undefined,
+    });
+    let n = 0;
+    const arrived: Frame[] = [];
+    /** `count` frames of the tab, cut with `crop`; `wrong` when they show the page mid scroll. */
+    const frames = (count: number, crop: Rect, wrong = false) => {
+      for (let i = 0; i < count; i++) {
+        now += 33;
+        painter.frame(now, crop, view, () => undefined);
+        const f = { n: n++, wrong, timestamp: now * 1000 };
+        arrived.push(f);
+        output.push(now, f, f.timestamp);
+        output.release(now);
+      }
+    };
+    /** The page says it scrolls (rec:hold), or the crop moved (rec:crop), at this moment. */
+    const scrolling = () => painter.scrolling(now);
+    const at = () => now;
+    return { frames, scrolling, at, sent, arrived, snapshots, trusted, painter, output };
+  }
+
+  it('lets every frame in as it is, a moment later and in order, while nothing scrolls', () => {
+    const r = recorder();
+    r.frames(30, area(0));
+    // Only the frames older than the delay have gone in.
+    expect(r.sent.length).toBe(30 - Math.ceil(OUTPUT_DELAY_MS / 33));
+    r.output.flush();
+    expect(r.sent).toEqual(r.arrived);
+  });
+
+  it('holds the last right picture from just before the page said it scrolls until it is still', () => {
+    const r = recorder();
+    r.frames(30, area(0));
+    // A wheel turn: the page says so just before it moves.
+    r.scrolling();
+    r.frames(3, area(0), true);
+    // The crop follows, a few frames late; our label still over the area.
+    r.scrolling();
+    r.frames(3, area(40), true);
+    r.frames(30, area(40));
+    r.output.flush();
+    expect(r.sent.filter((f) => f.wrong)).toEqual([]);
+    // No frame is left out: the held ones repeat the last right picture, with their own time.
+    expect(r.sent.map((f) => f.timestamp)).toEqual(r.arrived.map((f) => f.timestamp));
+    // It resumes once things have been still for CROP_LAG_MS.
+    expect(r.sent.at(-1)!.n).toBe(r.arrived.at(-1)!.n);
+  });
+
+  it('holds the frames that came before the word, when the page hears of the scroll afterwards', () => {
+    // A scrollbar dragged: the page moves, and only its scroll event says so, a few frames later.
+    const r = recorder();
+    r.frames(30, area(0));
+    r.frames(3, area(0), true);
+    expect(3 * 33).toBeLessThan(HOLD_BEFORE_MS);
+    r.scrolling();
+    r.frames(2, area(25), true);
+    r.frames(30, area(25));
+    r.output.flush();
+    expect(r.sent.filter((f) => f.wrong)).toEqual([]);
+    expect(r.sent).toHaveLength(r.arrived.length);
+  });
+
+  it('stays held through a long scroll of many small turns, and leaves no frame of it in', () => {
+    const r = recorder();
+    r.frames(30, area(0));
+    for (let y = 40; y <= 800; y += 40) {
+      r.scrolling();
+      r.frames(1, area(y - 40), true);
+      r.frames(1, area(y), true);
+    }
+    r.frames(2, area(800), true);
+    r.frames(30, area(800));
+    r.output.flush();
+    expect(r.sent.filter((f) => f.wrong)).toEqual([]);
+    expect(r.sent).toHaveLength(r.arrived.length);
+  });
+
+  it('never trusts a copy of the video taken while frames were held', () => {
+    const r = recorder();
+    r.frames(30, area(0));
+    r.frames(2, area(0), true);
+    r.scrolling();
+    r.frames(2, area(0), true);
+    r.scrolling();
+    r.frames(30, area(60));
+    r.output.flush();
+    expect(r.trusted.length).toBeGreaterThan(0);
+    expect(r.trusted.filter((at) => r.painter.held(at))).toEqual([]);
+  });
+
+  it('leaves out held frames before any picture went in, and keeps nothing when cancelled', () => {
+    const r = recorder();
+    // The recorder starts held, until the page's recording look is on screen.
+    r.scrolling();
+    r.frames(3, area(0), true);
+    r.frames(30, area(0));
+    r.output.flush();
+    expect(r.sent.filter((f) => f.wrong)).toEqual([]);
+    expect(r.sent[0]!.n).toBeGreaterThan(2);
+    const closed: Frame[] = [];
+    const out = new VideoOutput<Frame>(() => false, { send: () => undefined, keep: () => undefined, repeat: () => ({ n: -1, wrong: false, timestamp: 0 }), close: (f) => closed.push(f) });
+    out.push(0, { n: 0, wrong: false, timestamp: 0 }, 0);
+    out.close();
+    expect(closed).toHaveLength(1);
+  });
+
+  it('waits longer than it looks back, so no frame leaves before word of a scroll could hold it', () => {
+    expect(OUTPUT_DELAY_MS).toBeGreaterThan(HOLD_BEFORE_MS + 33);
+    expect(CROP_LAG_MS).toBeGreaterThan(HOLD_BEFORE_MS);
   });
 });
 

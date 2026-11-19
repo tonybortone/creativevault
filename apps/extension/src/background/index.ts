@@ -1,7 +1,7 @@
 // Service worker: routes messages, injects the content script on demand,
 // takes screenshots and talks to the Mac app.
 
-import { cancelRecording, moveRecording, startRecording, stopRecording, watchRecordingTab } from './recording';
+import { cancelRecording, holdRecording, moveRecording, startRecording, stopRecording, watchRecordingTab } from './recording';
 import { appLink, domainOf, versionMismatch, type AppTarget } from '@creativevault/core';
 import type { AppOpenReply, PopupAction, PopupState, ToBackground, ToContent } from '../shared/messages';
 import { restrictedReason } from '../shared/restricted';
@@ -177,7 +177,10 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       if (!tab?.id) return Promise.resolve({ ok: false, error: 'No tab' });
       return startRecording(tab.id, message.crop, message.view, message.dpr);
     case 'rec:crop':
-      if (tab?.id) void moveRecording(tab.id, message.crop);
+      if (tab?.id) void moveRecording(tab.id, message.crop, message.cover);
+      return Promise.resolve({ ok: true });
+    case 'rec:hold':
+      if (tab?.id) void holdRecording(tab.id);
       return Promise.resolve({ ok: true });
     case 'rec:stop':
       if (!tab?.id) return Promise.resolve({ ok: false, error: 'No tab' });

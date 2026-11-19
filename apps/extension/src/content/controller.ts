@@ -44,8 +44,9 @@ import { blockAround, motionHint, sectionTarget } from './picking';
 import { elementsThroughFrames, isSvg, styleOf } from './frames';
 import { MAX_AREA_HEIGHT, MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, edgeScroll, fromPoints, handleAt, intersect, rounded, toClient, toPage, type Handle, type Point } from './area';
 import { AreaFrame, LABEL_ROOM } from './ui/areaFrame';
-import { BAND, MotionBar } from './ui/motionBar';
+import { BAND, MotionBar, SHADOW } from './ui/motionBar';
 import { clock, recordedRect, recordingLabel, timeIsUp } from '../shared/recording';
+import { SCROLL_STILL_MS, scrollsWindow, wheelDelta, wheelPath } from './scrolling';
 import type { RecordingReply } from '../offscreen/recorder';
 
 type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog' | 'motion' | 'recording';
@@ -206,7 +207,20 @@ export class Controller {
   /** A press in Motion, until it turns into a drag or a click. */
   private motionPress: Point | null = null;
   private motionDragged = false;
-  private recording: { started: number; timer: ReturnType<typeof setInterval>; stopping: boolean } | null = null;
+  /** A recording, and the window as it was when it started (its CSS size and pixel density). */
+  private recording: { started: number; timer: ReturnType<typeof setInterval>; stopping: boolean; view: { width: number; height: number }; dpr: number } | null = null;
+  /** Record was pressed: the frame turns red before the recorder starts, so no frame of the video shows it as it was. */
+  private recordLook = false;
+  /** While Motion records and the page scrolls: the timer that shows the frame again once it is still. */
+  private recordScroll: ReturnType<typeof setTimeout> | null = null;
+  /** Where the window was scrolled at the last scroll event of a recording: an element scrolling inside the page leaves it. */
+  private recordScrolledTo: Point | null = null;
+  /** The last wheel turn of a recording that scrolled something else than the window, which the next turns of it do too. */
+  private recordWheel: { at: number; dx: number; dy: number } | null = null;
+  /** The crop and cover last sent to the recorder. */
+  private recordCropSent: string | null = null;
+  /** Stops listening to the visual viewport (a pinch zoom). */
+  private recordViewportOff: (() => void) | null = null;
   private picker: SpacePicker | null = null;
   /** The key hint rides along for the first few picking sessions, and for keyboard users. */
   private showKeys = true;
@@ -222,7 +236,7 @@ export class Controller {
   private lastPointer: { x: number; y: number } | null = null;
   /** The code block under the outline, read when the outline lands on one. */
   private currentCode: CodeBlockCapture | null = null;
-  private readonly listeners: [string, EventListener][] = [];
+  private readonly listeners: [string, EventListener, boolean][] = [];
   /** Where focus was on the page before a dialog took it, given back on close. */
   private returnFocus: HTMLElement | null = null;
 
@@ -285,13 +299,14 @@ export class Controller {
     this.overlay.mount();
   }
 
-  private listen(type: string, fn: EventListener) {
-    window.addEventListener(type, fn, true);
-    this.listeners.push([type, fn]);
+  /** On the window, in the capture phase unless `options` say otherwise. */
+  private listen(type: string, fn: EventListener, options: AddEventListenerOptions = { capture: true }) {
+    window.addEventListener(type, fn, options);
+    this.listeners.push([type, fn, Boolean(options.capture)]);
   }
 
   private removeListeners() {
-    for (const [type, fn] of this.listeners) window.removeEventListener(type, fn, true);
+    for (const [type, fn, capture] of this.listeners) window.removeEventListener(type, fn, capture);
     this.listeners.length = 0;
   }
 
@@ -927,20 +942,26 @@ export class Controller {
     this.overlay.announce(`${target.el ? 'This part' : 'This area'} is chosen. Return records it, Escape goes back.`);
   }
 
-  private renderMotion() {
+  /** Places the frame, its label and the bar. True when the bar moved. */
+  private renderMotion(): boolean {
     const t = this.motionTarget;
-    if (!t) return;
+    if (!t) return false;
     this.areaFrame ??= this.newAreaFrame();
     const r = t.recorded ?? t.area;
     const client = toClient(r, this.scroll);
     const elapsed = this.recording ? performance.now() - this.recording.started : 0;
-    // The bar first: the label keeps clear of it where it now is.
-    this.motionBar?.placeAway(client);
-    this.areaFrame.show(client, this.recording ? recordingLabel(elapsed) : `Motion · ${Math.round(r.width)} × ${Math.round(r.height)}`, { save: false, recording: Boolean(this.recording) });
+    const recording = Boolean(this.recording) || this.recordLook;
+    // The bar first: the label keeps clear of it where it now is. While the
+    // page scrolls under a recording the bar stays put, and moves once the
+    // page is still (scrollEnded), rather than jumping with every turn.
+    const moved = this.recordScroll ? false : (this.motionBar?.placeAway(client) ?? false);
+    this.areaFrame.show(client, recording ? recordingLabel(elapsed) : `Motion · ${Math.round(r.width)} × ${Math.round(r.height)}`, { save: false, recording });
+    return moved;
   }
 
   /** Back to picking in Motion, nothing kept. */
   private cancelMotion() {
+    this.recordLook = false;
     this.motionTarget = null;
     this.motionBar?.el.remove();
     this.areaFrame?.hide();
@@ -969,7 +990,7 @@ export class Controller {
    */
   private async record() {
     const t = this.motionTarget;
-    if (!t || this.recording || this.state !== 'motion') return;
+    if (!t || this.recording || this.recordLook || this.state !== 'motion') return;
     // All of it in view first: only what is in the window can be recorded.
     let client = toClient(t.area, this.scroll);
     if (client.y < 0 || client.y + client.height > window.innerHeight || client.x < 0 || client.x + client.width > window.innerWidth) {
@@ -985,11 +1006,17 @@ export class Controller {
     const scroll = this.scroll;
     if (inView) {
       t.recorded = { ...inView, x: inView.x + scroll.x, y: inView.y + scroll.y };
+      // The frame turns red (its handles go) and is on screen before the
+      // recorder starts, so the video's very first frame is already right.
+      this.recordLook = true;
       this.renderMotion();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (this.state !== 'motion' || this.motionTarget !== t) return;
     }
     const reply = inView
       ? await send<{ ok: true } | { ok: false; error: string }>({ type: 'rec:start', crop: inView, view, dpr: window.devicePixelRatio }).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
       : { ok: false as const, error: 'The area is not in the window' };
+    this.recordLook = false;
     if (this.state !== 'motion') return;
     if (!reply.ok) {
       console.warn('CreativeVault:', reply.error);
@@ -1007,17 +1034,65 @@ export class Controller {
       k.stopImmediatePropagation();
       void this.cancelRecording();
     });
+    // The window scrolls: the frame hides while it moves, and the crop
+    // follows, which holds the recorder from a moment before (AreaPainter).
+    // An element scrolling inside the page (a list, a carousel) does not move
+    // the area, and changes nothing here.
+    this.recordScrolledTo = this.scroll;
     this.listen('scroll', () => {
+      const at = this.scroll;
+      const was = this.recordScrolledTo;
+      if (was && at.x === was.x && at.y === was.y) return;
+      this.recordScrolledTo = at;
+      this.scrolled(false);
       this.renderMotion();
-      const t = this.motionTarget;
-      if (t) void send({ type: 'rec:crop', crop: toClient(t.recorded ?? t.area, this.scroll) }).catch(() => undefined);
+      this.sendCrop();
     });
-    // The page may have scrolled while the recorder started: the crop follows it now, not at the next scroll.
-    void send({ type: 'rec:crop', crop: toClient(t.recorded ?? t.area, this.scroll) }).catch(() => undefined);
+    // Just before a wheel turn scrolls the window. Never prevented here. Not
+    // passive, so Chrome runs it before it moves the page; it listens after
+    // the page's own listeners, which may keep the turn for themselves (a map
+    // zooming, a slider), and then nothing scrolls. It works out where the
+    // turn goes once per turn of the wheel, not at every event of it.
+    this.listen(
+      'wheel',
+      (e) => {
+        const w = e as WheelEvent;
+        if (!w.isTrusted || w.defaultPrevented || this.recordScroll) return;
+        const d = wheelDelta(w);
+        if (!d) return;
+        const last = this.recordWheel;
+        if (last && w.timeStamp - last.at < SCROLL_STILL_MS && last.dx === d.dx && last.dy === d.dy) {
+          last.at = w.timeStamp;
+          return;
+        }
+        const openRoot = (el: Element) => (el instanceof HTMLElement ? (chrome.dom?.openOrClosedShadowRoot?.(el) ?? el.shadowRoot) : null);
+        if (scrollsWindow(wheelPath(w, openRoot), d)) {
+          this.recordWheel = null;
+          this.scrolled(true);
+        } else this.recordWheel = { at: w.timeStamp, ...d };
+      },
+      { passive: false },
+    );
+    // A zoom, a pinch or a resize: the tab's frames no longer match the crop.
+    this.listen('resize', () => this.scrolled(true));
+    const viewport = window.visualViewport;
+    if (viewport) {
+      const changed = () => this.scrolled(true);
+      viewport.addEventListener('resize', changed);
+      viewport.addEventListener('scroll', changed);
+      this.recordViewportOff = () => {
+        viewport.removeEventListener('resize', changed);
+        viewport.removeEventListener('scroll', changed);
+      };
+    }
     document.addEventListener('visibilitychange', this.onRecordingHidden);
-    this.recording = { started: performance.now(), stopping: false, timer: setInterval(() => this.tickRecording(), 250) };
+    this.recording = { started: performance.now(), stopping: false, timer: setInterval(() => this.tickRecording(), 250), view, dpr: window.devicePixelRatio };
     this.motionBar?.recording();
     this.renderMotion();
+    // The page may have scrolled while the recorder started: the crop follows it now, not at the next scroll.
+    this.recordCropSent = null;
+    this.sendCrop();
+    if (this.viewChanged()) this.scrolled(true);
     this.overlay.announce('Recording. Stop and save, or Escape to cancel. It stops by itself after 30 seconds.');
   }
 
@@ -1027,7 +1102,92 @@ export class Controller {
     const elapsed = performance.now() - r.started;
     this.motionBar?.setTime(clock(elapsed));
     this.renderMotion();
+    if (!this.recordScroll) this.sendCrop();
     if (timeIsUp(elapsed)) void this.stopRecording();
+  }
+
+  /**
+   * The window scrolls under a recording (a scroll event), or is about to
+   * (`early`: a wheel turn that will scroll it), or is no longer as it was
+   * when the recording started (a zoom, a pinch, a resize). The page moves
+   * at once, while our frame, label and bar, and the crop, follow a little
+   * later, so the tab's picture is not to be trusted until it is still
+   * again: the frame and label hide where they are, the recorder holds the
+   * last right picture (a scroll event moves the crop, which holds it too),
+   * and once the page has been still a moment, all show again.
+   */
+  private scrolled(early: boolean) {
+    if (!this.recording || this.recording.stopping) return;
+    this.areaFrame?.conceal(true);
+    if (early) void send({ type: 'rec:hold' }).catch(() => undefined);
+    if (this.recordScroll) clearTimeout(this.recordScroll);
+    this.recordScroll = setTimeout(() => this.scrollEnded(), SCROLL_STILL_MS);
+  }
+
+  private scrollEnded() {
+    this.recordScroll = null;
+    if (!this.recording || this.recording.stopping) return;
+    // Zoomed, pinched or resized: the frames do not match the crop, so the
+    // recorder holds its last right picture until the window is back.
+    if (this.viewChanged()) {
+      this.scrolled(true);
+      return;
+    }
+    // The bar moves now if the area came into its band (or left it), and the
+    // frame and label show again; the recorder learns what of the area they
+    // cover, if anything, and holds while that reaches the screen.
+    this.renderMotion();
+    this.areaFrame?.conceal(false);
+    this.sendCrop();
+  }
+
+  /** Is the window not as it was when the recording started: zoomed, pinched or resized? */
+  private viewChanged(): boolean {
+    const r = this.recording;
+    if (!r) return false;
+    const scale = window.visualViewport?.scale ?? 1;
+    return window.innerWidth !== r.view.width || window.innerHeight !== r.view.height || window.devicePixelRatio !== r.dpr || Math.abs(scale - 1) > 0.001;
+  }
+
+  /**
+   * Tells the recorder where the area is in the window, and what of it our
+   * bar (with its shadow) and label cover when they have to sit over it, if
+   * either changed since it was told last.
+   */
+  private sendCrop() {
+    const t = this.motionTarget;
+    if (!t || !this.recording) return;
+    const crop = toClient(t.recorded ?? t.area, this.scroll);
+    const cover: Rect[] = [];
+    const add = (r: Rect) => {
+      // 2 px more each way: the tab's frames blur colour into the next pixels.
+      const over = intersect({ x: Math.floor(r.x) - 2, y: Math.floor(r.y) - 2, width: Math.ceil(r.width) + 5, height: Math.ceil(r.height) + 5 }, crop);
+      if (over) cover.push(over);
+    };
+    const bar = this.motionBar?.el;
+    if (bar?.isConnected) {
+      const b = bar.getBoundingClientRect();
+      if (b.width > 0) add({ x: b.x - SHADOW.side, y: b.y - SHADOW.above, width: b.width + SHADOW.side * 2, height: b.height + SHADOW.above + SHADOW.below });
+    }
+    const label = this.areaFrame?.label;
+    if (label?.isConnected && !this.areaFrame?.concealed) {
+      const l = label.getBoundingClientRect();
+      if (l.width > 0) add({ x: l.x, y: l.y, width: l.width, height: l.height });
+    }
+    const said = JSON.stringify({ crop, cover });
+    if (said === this.recordCropSent) return;
+    this.recordCropSent = said;
+    void send({ type: 'rec:crop', crop, cover }).catch(() => undefined);
+  }
+
+  private endScrollWatch() {
+    if (this.recordScroll) clearTimeout(this.recordScroll);
+    this.recordScroll = null;
+    this.recordWheel = null;
+    this.recordScrolledTo = null;
+    this.recordViewportOff?.();
+    this.recordViewportOff = null;
+    this.areaFrame?.conceal(false);
   }
 
   /** Switching to another tab mid recording: it stops, nothing is kept, and the page says so. */
@@ -1041,6 +1201,7 @@ export class Controller {
     if (!r) return;
     clearInterval(r.timer);
     this.recording = null;
+    this.endScrollWatch();
     document.removeEventListener('visibilitychange', this.onRecordingHidden);
     void send({ type: 'rec:cancel' }).catch(() => undefined);
   }
@@ -1071,6 +1232,7 @@ export class Controller {
     if (!r || r.stopping || !t) return;
     r.stopping = true;
     clearInterval(r.timer);
+    this.endScrollWatch();
     const video = await send<RecordingReply>({ type: 'rec:stop' }).catch((e: unknown) => ({ ok: false as const, error: String(e) }));
     this.recording = null;
     document.removeEventListener('visibilitychange', this.onRecordingHidden);
