@@ -11,10 +11,11 @@ import SwiftUI
 // resolution. The app draws the canvas around it: a soft neutral card with the preview as an
 // "artboard", aspect kept, never cropped or stretched.
 
-/// The picture of a save's card, filling its whole area: the saved preview (aspect fill, from
-/// its top), or a preview drawn from the save's own data (colours as swatches, a font as "Aa",
-/// motion, a site's favicon). No inner frame, shadow or padding; only a see through cut out
-/// keeps its shape in the middle.
+/// The picture area of a save's card. A save with a picture shows it sharp on a blurred copy
+/// of itself (`CardPicture`); an animation does the same with its recording. A save with no
+/// picture keeps a preview drawn from its own data (colours as swatches, a font as "Aa", a
+/// prompt's or a code save's first lines, a site's favicon) on a quiet plain backdrop, with
+/// no blur.
 struct SaveArtboard: View {
     let item: SavedItem
     /// True while the card is hovered or focused: motion previews play.
@@ -30,10 +31,12 @@ struct SaveArtboard: View {
             case .promptSheet?: PromptSheetPreview(item: item)
             case .codeExcerpt?: CodeExcerptPreview(item: item)
             case .collage?: BoardCollagePreview(item: item)
-            case nil: EdgeToEdgeImage(url: item.previewURL, kind: item.kind, placeholder: item.savedColour, fills: true)
+            case nil: CardPicture(url: item.previewURL, kind: item.kind, placeholder: item.savedColour)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The quiet plain backdrop of a drawn preview; a picture covers it with its own.
+        .background(Theme.surfacePage)
         .accessibilityHidden(true)
     }
 
@@ -64,7 +67,156 @@ extension SavedItem {
     }
 }
 
-/// A saved picture that fills its card. A big one runs edge to edge on its own background
+/// The blurred backdrops of card pictures (`Backdrop`), one per file, kept in memory. Each is
+/// made once, off the main thread, from the small copy the card already holds.
+final class BackdropCache: @unchecked Sendable {
+    static let shared = BackdropCache()
+    private let cache = NSCache<NSString, NSImage>()
+
+    init() { cache.countLimit = 600 }
+
+    func cached(_ url: URL) -> NSImage? { cache.object(forKey: url.path as NSString) }
+
+    func make(for url: URL, from image: NSImage) async -> NSImage? {
+        if let hit = cached(url) { return hit }
+        guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let tiny = await Task.detached(priority: .userInitiated) { Backdrop.make(from: source) }.value
+        guard let tiny else { return nil }
+        let made = NSImage(cgImage: tiny, size: NSSize(width: tiny.width, height: tiny.height))
+        cache.setObject(made, forKey: url.path as NSString)
+        return made
+    }
+}
+
+/// A picture on the blurred copy of itself, the way a card shows it (`CardArt`): the copy
+/// fills the area from its top, and the sharp picture sits on it with round corners and a
+/// soft shadow, cut by the bottom edge when it is tall. `content` is given the picture's
+/// frame and fills it.
+struct ArtOnBackdrop<Content: View>: View {
+    let backdrop: NSImage?
+    /// Shown until the backdrop is made: the picture's own edge colour.
+    let fallback: Color
+    /// The picture's size, half its pixels.
+    let natural: CGSize
+    @ViewBuilder var content: Content
+
+    /// The sharp picture's corners.
+    private static var radius: CGFloat { 8 }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let place = CardArt.placement(natural: natural, in: size)
+            let bottom = place.cutByBottom ? 0 : Self.radius
+            ZStack(alignment: .topLeading) {
+                fallback
+                if let backdrop {
+                    Image(nsImage: backdrop)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: size.width, height: size.height, alignment: .top)
+                        .clipped()
+                }
+                content
+                    .frame(width: place.frame.width, height: place.frame.height)
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: Self.radius, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: Self.radius, style: .continuous))
+                    .shadow(color: Shadows.artColor, radius: 14, y: 10)
+                    .offset(x: place.frame.minX, y: place.frame.minY)
+            }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .clipped()
+        }
+    }
+}
+
+/// A save's picture in its card: sharp on a blurred copy of itself (`ArtOnBackdrop`). A see
+/// through cut out (a lone icon or logo) has nothing to blur, so it keeps its shape in the
+/// middle of the plain backdrop. While the file loads, the area shows its edge colour (or the
+/// save's main colour), then a downsampled copy, never a full size decode; the picture and
+/// its backdrop arrive together.
+struct CardPicture: View {
+    let url: URL?
+    let kind: SaveKind
+    var placeholder: RGBColour? = nil
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.cvReduceMotion) private var reduceMotion
+    @ViewState private var thumb: ThumbnailCache.Thumb?
+    @ViewState private var backdrop: NSImage?
+    @ViewState private var missing = false
+    @ViewState private var downloading = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            // The sharp picture is `CardArt.widthShare` of the area. Decode width in steps of
+            // 160 px, so resizing the window does not decode again for every point.
+            let target = max(160, Int((size.width * CardArt.widthShare * displayScale / 160).rounded(.up)) * 160)
+            ZStack {
+                if let thumb {
+                    if thumb.traits.isCutOut {
+                        CenteredImage(image: thumb.image, readableShare: 0.45, naturalSize: thumb.natural)
+                            .padding(max(size.width * 0.1, 16))
+                            .transition(.opacity)
+                    } else {
+                        ArtOnBackdrop(backdrop: backdrop, fallback: thumb.traits.edge.map(Color.init) ?? Theme.surfacePage, natural: thumb.natural) {
+                            Image(nsImage: thumb.image).resizable().interpolation(.high)
+                        }
+                        .transition(.opacity)
+                    }
+                } else if downloading {
+                    PreviewDownloading(edge: url.flatMap(ThumbnailCache.shared.edge))
+                } else if missing {
+                    PreviewMissing(kind: kind)
+                } else {
+                    waiting
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            // The card loads again when its file arrives from iCloud or Dropbox.
+            .task(id: "\(url?.path ?? "")#\(target)#\(CloudDownloads.shared.token(for: url))") { await load(width: target) }
+        }
+    }
+
+    /// While the picture loads: the colour it will sit on, as far as it is known.
+    private var waiting: Color {
+        if let url, let edge = ThumbnailCache.shared.edge(url) { return Color(edge) }
+        return placeholder.map(Color.init) ?? .clear
+    }
+
+    private func load(width: Int) async {
+        guard let url else { missing = true; return }
+        let hit = ThumbnailCache.shared.cached(url, width: width)
+        let loaded: ThumbnailCache.Thumb?
+        var stillDownloading = false
+        if let hit {
+            loaded = hit
+        } else {
+            let result = await ThumbnailCache.shared.load(url, width: width)
+            loaded = result.value
+            stillDownloading = result.isDownloading
+        }
+        var soft: NSImage?
+        if let loaded, !loaded.traits.isCutOut {
+            soft = BackdropCache.shared.cached(url)
+            if soft == nil { soft = await BackdropCache.shared.make(for: url, from: loaded.image) }
+        }
+        // A card that comes back while scrolling has both in memory: no fade then.
+        if hit != nil || reduceMotion {
+            thumb = loaded
+            backdrop = soft
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) {
+                thumb = loaded
+                backdrop = soft
+            }
+        }
+        downloading = stillDownloading
+        missing = !stillDownloading && loaded == nil
+    }
+}
+
+/// A saved picture that fills its space. A big one runs edge to edge on its own background
 /// colour: a wide one across the full width, a tall page from its top, fading into that
 /// colour at the bottom. A small or see through one sits in the middle with even room, so a
 /// button keeps its shape. While it loads, the card shows the file's edge colour (or the
@@ -295,41 +447,51 @@ struct MotionPreview: View {
     let item: SavedItem
     let playing: Bool
     @ViewState private var poster: NSImage?
+    @ViewState private var backdrop: NSImage?
     @ViewState private var posterLoaded = false
     @ViewState private var downloading = false
 
     var body: some View {
         if let video = item.videoURL {
             let cloud = CloudDownloads.shared
-            // Edge to edge, like a picture: the poster and the video fill the card's top.
-            GeometryReader { proxy in
-                ZStack {
-                    if let poster {
-                        Image(nsImage: poster).resizable().aspectRatio(contentMode: .fill)
-                    } else if downloading {
-                        PreviewDownloading(edge: item.previewURL.flatMap(ThumbnailCache.shared.edge))
+            // Like a picture: the poster sits sharp on its blurred copy, and the video plays in
+            // the poster's own frame, once it is on this Mac.
+            ZStack {
+                if let poster {
+                    ArtOnBackdrop(backdrop: backdrop, fallback: Theme.surfacePage, natural: poster.naturalPointSize) {
+                        ZStack {
+                            Image(nsImage: poster).resizable().aspectRatio(contentMode: .fill)
+                            if playing, cloud.isLocal(video) {
+                                LoopingVideo(url: video)
+                            }
+                        }
                     }
-                    if playing, cloud.isLocal(video) {
-                        LoopingVideo(url: video)
-                    }
+                } else if downloading {
+                    PreviewDownloading(edge: item.previewURL.flatMap(ThumbnailCache.shared.edge))
                 }
-                .frame(width: proxy.size.width, height: proxy.size.height)
-                .clipped()
             }
             .task(id: "\(video.path)#\(cloud.token(for: video))#\(cloud.token(for: item.previewURL))") {
                 let videoHere = cloud.isLocalOrRequest(video)
                 var preview: PreviewLoad<NSImage>?
                 if let url = item.previewURL { preview = await ImageCache.shared.load(url) }
+                var first: NSImage?
                 if let image = preview?.value {
-                    poster = image
+                    first = image
                 } else if videoHere {
-                    poster = await VideoPoster.firstFrame(of: video)
+                    first = await VideoPoster.firstFrame(of: video)
                 }
-                downloading = poster == nil && (!videoHere || preview?.isDownloading == true)
+                var soft: NSImage?
+                if let first {
+                    soft = BackdropCache.shared.cached(video)
+                    if soft == nil { soft = await BackdropCache.shared.make(for: video, from: first) }
+                }
+                poster = first
+                backdrop = soft
+                downloading = first == nil && (!videoHere || preview?.isDownloading == true)
                 posterLoaded = true
             }
         } else {
-            EdgeToEdgeImage(url: item.previewURL, kind: item.kind, placeholder: item.savedColour, fills: true)
+            CardPicture(url: item.previewURL, kind: item.kind, placeholder: item.savedColour)
         }
     }
 }
