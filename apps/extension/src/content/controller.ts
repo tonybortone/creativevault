@@ -30,7 +30,7 @@ import { pageFavicon } from './favicon';
 import { collectFontFiles } from './fontFiles';
 import { originalImageFile, originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
 import { linkKind } from '../shared/pagePicture';
-import { screenshotArea, screenshotElement, screenshotView, screenshotViewport } from './screenshot';
+import { pageSize, screenshotArea, screenshotElement, screenshotView, screenshotViewport } from './screenshot';
 import { CaptureBar, type BarItem } from './ui/captureBar';
 import { FoundPanel } from './ui/foundPanel';
 import { Highlight } from './ui/highlight';
@@ -43,9 +43,9 @@ import { plural } from '../ui/dom';
 import { blockAround, motionHint, sectionTarget } from './picking';
 import { elementsThroughFrames, isSvg, styleOf } from './frames';
 import { MAX_AREA_HEIGHT, MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, edgeScroll, fromPoints, handleAt, intersect, rounded, toClient, toPage, type Handle, type Point } from './area';
-import { AreaFrame } from './ui/areaFrame';
-import { MotionBar } from './ui/motionBar';
-import { clock, recordingLabel, timeIsUp } from '../shared/recording';
+import { AreaFrame, LABEL_ROOM } from './ui/areaFrame';
+import { BAND, MotionBar } from './ui/motionBar';
+import { clock, recordedRect, recordingLabel, timeIsUp } from '../shared/recording';
 import type { RecordingReply } from '../offscreen/recorder';
 
 type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog' | 'motion' | 'recording';
@@ -196,8 +196,12 @@ export class Controller {
   private areaFrame: AreaFrame | null = null;
   private areaPointer: Point | null = null;
   private areaScrollFrame = 0;
-  /** Motion: the part or area chosen to record (its rectangle in page coordinates), and the recording under way. */
-  private motionTarget: { el: Element | null; area: Rect } | null = null;
+  /**
+   * Motion: the part or area chosen to record (its rectangle in page
+   * coordinates), and once Record starts, the rectangle recorded: the part of
+   * it the window showed, since tab capture sees only the window.
+   */
+  private motionTarget: { el: Element | null; area: Rect; recorded?: Rect } | null = null;
   private motionBar: MotionBar | null = null;
   /** A press in Motion, until it turns into a drag or a click. */
   private motionPress: Point | null = null;
@@ -895,9 +899,10 @@ export class Controller {
     const t = this.motionTarget;
     if (!t) return;
     this.areaFrame ??= new AreaFrame(this.overlay.passive, this.overlay.layer, () => undefined);
-    const client = toClient(t.area, this.scroll);
+    const r = t.recorded ?? t.area;
+    const client = toClient(r, this.scroll);
     const elapsed = this.recording ? performance.now() - this.recording.started : 0;
-    this.areaFrame.show(client, this.recording ? recordingLabel(elapsed) : `Motion · ${t.area.width} × ${t.area.height}`, { save: false, recording: Boolean(this.recording) });
+    this.areaFrame.show(client, this.recording ? recordingLabel(elapsed) : `Motion · ${Math.round(r.width)} × ${Math.round(r.height)}`, { save: false, recording: Boolean(this.recording) });
     this.motionBar?.placeAway(client);
   }
 
@@ -939,7 +944,19 @@ export class Controller {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       client = toClient(t.area, this.scroll);
     }
-    const reply = await send<{ ok: true } | { ok: false; error: string }>({ type: 'rec:start', crop: client, view: { width: window.innerWidth, height: window.innerHeight }, dpr: window.devicePixelRatio }).catch((e: unknown) => ({ ok: false as const, error: String(e) }));
+    // What is bigger than the window is cut to it: the frame, the video and the save are that rectangle.
+    // The cut stops at a classic scrollbar, and leaves room outside it for the label and the bar.
+    // The tab's frames are the whole window, scrollbar too, so their scale comes from `view`.
+    const view = { width: window.innerWidth, height: window.innerHeight };
+    const inView = recordedRect(client, pageSize(), { label: LABEL_ROOM, bar: BAND });
+    const scroll = this.scroll;
+    if (inView) {
+      t.recorded = { ...inView, x: inView.x + scroll.x, y: inView.y + scroll.y };
+      this.renderMotion();
+    }
+    const reply = inView
+      ? await send<{ ok: true } | { ok: false; error: string }>({ type: 'rec:start', crop: inView, view, dpr: window.devicePixelRatio }).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
+      : { ok: false as const, error: 'The area is not in the window' };
     if (this.state !== 'motion') return;
     if (!reply.ok) {
       console.warn('CreativeVault:', reply.error);
@@ -959,8 +976,11 @@ export class Controller {
     });
     this.listen('scroll', () => {
       this.renderMotion();
-      if (this.motionTarget) void send({ type: 'rec:crop', crop: toClient(this.motionTarget.area, this.scroll) }).catch(() => undefined);
+      const t = this.motionTarget;
+      if (t) void send({ type: 'rec:crop', crop: toClient(t.recorded ?? t.area, this.scroll) }).catch(() => undefined);
     });
+    // The page may have scrolled while the recorder started: the crop follows it now, not at the next scroll.
+    void send({ type: 'rec:crop', crop: toClient(t.recorded ?? t.area, this.scroll) }).catch(() => undefined);
     document.addEventListener('visibilitychange', this.onRecordingHidden);
     this.recording = { started: performance.now(), stopping: false, timer: setInterval(() => this.tickRecording(), 250) };
     this.motionBar?.recording();
@@ -1044,10 +1064,13 @@ export class Controller {
   }
 
   /** A Motion save with its video: files.video and motion.video, next to the timing read from the page. */
-  private async saveRecording(t: { el: Element | null; area: Rect }, video: Extract<RecordingReply, { ok: true }>, space: Space) {
+  private async saveRecording(t: { el: Element | null; area: Rect; recorded?: Rect }, video: Extract<RecordingReply, { ok: true }>, space: Space) {
     this.state = 'saving';
-    const container = t.el ?? this.areaContainer(t.area);
-    const title = t.el ? titleFor(t.el, 'motion') : this.areaTitle(container, t.area);
+    // The save describes the rectangle recorded. A part the window cut is saved like an area of it.
+    const r = t.recorded ?? t.area;
+    const el = t.el && contains(r, t.area) ? t.el : null;
+    const container = t.el ?? this.areaContainer(r);
+    const title = t.el ? titleFor(t.el, 'motion') : this.areaTitle(container, r);
     const card = this.startCard([
       { id: 'part', kind: 'section', label: title },
       { id: 'motion', kind: 'motion', label: `Video · ${clock(video.ms)}` },
@@ -1055,15 +1078,15 @@ export class Controller {
     card.setSubtitle(`to ${space.name}`);
     card.setProgress(5);
     try {
-      const capture = await captureSection(container, { kind: 'motion', ...(t.el ? {} : { within: toClient(t.area, this.scroll) }) });
+      const capture = await captureSection(container, { kind: 'motion', ...(el ? {} : { within: toClient(r, this.scroll) }) });
       card.setProgress(30);
-      const shot = t.el ? await screenshotElement(t.el, this.shotOptions(card)) : await screenshotArea(t.area, this.shotOptions(card));
+      const shot = el ? await screenshotElement(el, this.shotOptions(card)) : await screenshotArea(r, this.shotOptions(card));
       card.partDone('part');
       card.partDone('motion');
       const built = buildPartSave({
         kind: 'motion',
         space: space.folder,
-        capture: { ...capture, title, ...(t.el ? {} : { box: { width: t.area.width, height: t.area.height } }) },
+        capture: { ...capture, title, ...(el ? {} : { box: { width: r.width, height: r.height } }) },
         shot: okShot(shot),
         motion: { ...(capture.motion.main ?? {}) },
       });

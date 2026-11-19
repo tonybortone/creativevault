@@ -6,7 +6,7 @@
 // and stops or cancels it. It stops by itself a moment after 30 seconds, in
 // case nothing else does.
 
-import { RECORD_SECONDS, cropInFrame, fileType, recordingType } from '../shared/recording';
+import { AreaPainter, RECORD_SECONDS, fileType, recordingType } from '../shared/recording';
 import type { Rect } from '../shared/messages';
 
 /** Chrome's insertable streams; not in the DOM typings yet. */
@@ -57,19 +57,49 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
     } as MediaTrackConstraints,
   });
   const track = stream.getVideoTracks()[0]!;
-  const canvas = new OffscreenCanvas(message.size.width, message.size.height);
+  const { width, height } = message.size;
+  const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingQuality = 'high';
+  // Two copies of the video: one known to be right, and one waiting to be.
+  const copies = [new OffscreenCanvas(width, height), new OffscreenCanvas(width, height)];
+  let trusted = 0;
+  const painter = new AreaPainter(
+    {
+      hold: () => {
+        const spare = copies[1 - trusted]!.getContext('2d')!;
+        spare.clearRect(0, 0, width, height);
+        spare.drawImage(canvas, 0, 0);
+      },
+      trust: () => (trusted = 1 - trusted),
+      restore: (keep) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, width, height);
+        if (keep) ctx.rect(keep.x, keep.y, keep.width, keep.height);
+        ctx.clip('evenodd');
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(copies[trusted]!, 0, 0);
+        ctx.restore();
+      },
+    },
+    message.view,
+    message.size,
+  );
   const state = { crop: message.crop };
   const processor = new MediaStreamTrackProcessor<VideoFrame>({ track });
   const generator = new MediaStreamTrackGenerator({ kind: 'video' });
   // Every frame of the tab, cut to the area and drawn at the video's size.
+  // Only the part of the area in the window is drawn, where it belongs in
+  // the video; what has scrolled out of the window keeps its last picture
+  // known to be right, instead of being stretched or replaced (AreaPainter).
   void processor.readable
     .pipeThrough(
       new TransformStream<VideoFrame, VideoFrame>({
         transform(frame, controller) {
-          const c = cropInFrame(session?.crop ?? state.crop, { width: frame.displayWidth, height: frame.displayHeight }, message.view);
-          ctx.drawImage(frame, c.x, c.y, c.width, c.height, 0, 0, canvas.width, canvas.height);
+          painter.frame(performance.now(), session?.crop ?? state.crop, { width: frame.displayWidth, height: frame.displayHeight }, (source, dest) =>
+            ctx.drawImage(frame, source.x, source.y, source.width, source.height, dest.x, dest.y, dest.width, dest.height),
+          );
           const timestamp = frame.timestamp;
           frame.close();
           controller.enqueue(new VideoFrame(canvas, { timestamp }));

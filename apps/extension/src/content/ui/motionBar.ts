@@ -15,7 +15,7 @@ export interface MotionBarActions {
 }
 
 /** The bar's band at the window's bottom edge, in CSS pixels: an area reaching into it sends the bar to the top. */
-const BAND = 88;
+export const BAND = 88;
 
 export class MotionBar {
   readonly el: HTMLDivElement;

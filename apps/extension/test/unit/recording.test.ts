@@ -1,7 +1,8 @@
 // Recording an area (extension-popup-area-recording 4): its size, its bitrate,
 // the crop inside the tab's frames, and the 30 second stop.
 
-import { COUNTDOWN_FROM, MAX_VIDEO_BYTES, RECORD_SECONDS, clock, cropInFrame, fileType, recordingBitrate, recordingLabel, recordingSize, recordingType, timeIsUp } from '../../src/shared/recording';
+import { AreaPainter, COUNTDOWN_FROM, MAX_VIDEO_BYTES, RECORD_SECONDS, clock, cropInFrame, fileType, recordedRect, recordingBitrate, recordingLabel, recordingSize, recordingType, timeIsUp } from '../../src/shared/recording';
+import type { Rect } from '../../src/shared/messages';
 
 describe('the video size', () => {
   it('is the area at the page density, up to 2x, longest side at most 1600, even each way', () => {
@@ -44,13 +45,176 @@ describe('the 30 second stop', () => {
 });
 
 describe('the crop', () => {
-  it('finds the area in a frame of the tab, at the frame’s own scale, and keeps it inside', () => {
-    // A 1280 × 800 window at 2x: frames are 2560 × 1600.
-    expect(cropInFrame({ x: 100, y: 50, width: 274, height: 194 }, { width: 2560, height: 1600 }, { width: 1280, height: 800 })).toEqual({ x: 200, y: 100, width: 548, height: 388 });
-    // Chrome may send smaller frames: the crop scales with them.
-    expect(cropInFrame({ x: 100, y: 50, width: 274, height: 194 }, { width: 1280, height: 800 }, { width: 1280, height: 800 })).toEqual({ x: 100, y: 50, width: 274, height: 194 });
-    // Past the window's edge: cut at the frame.
-    expect(cropInFrame({ x: 1200, y: 760, width: 200, height: 100 }, { width: 1280, height: 800 }, { width: 1280, height: 800 })).toEqual({ x: 1200, y: 760, width: 80, height: 40 });
+  // A 1280 × 800 window and a 400 × 300 area, as the person chose it.
+  const view = { width: 1280, height: 800 };
+  const at = (y: number) => ({ x: 100, y, width: 400, height: 300 });
+
+  it('draws the whole area on the whole video while it is all in the window', () => {
+    // At 2x: frames are 2560 × 1600 and the video 800 × 600.
+    expect(cropInFrame(at(50), { width: 2560, height: 1600 }, view, { width: 800, height: 600 })).toEqual({ source: { x: 200, y: 100, width: 800, height: 600 }, dest: { x: 0, y: 0, width: 800, height: 600 } });
+    // At 1x.
+    expect(cropInFrame(at(50), { width: 1280, height: 800 }, view, { width: 400, height: 300 })).toEqual({ source: { x: 100, y: 50, width: 400, height: 300 }, dest: { x: 0, y: 0, width: 400, height: 300 } });
+    // Chrome may send smaller frames than the window at 2x: the source scales with them, the video does not.
+    expect(cropInFrame(at(50), { width: 1280, height: 800 }, view, { width: 800, height: 600 })).toEqual({ source: { x: 100, y: 50, width: 400, height: 300 }, dest: { x: 0, y: 0, width: 800, height: 600 } });
+  });
+
+  it('draws only the part still in the window, at its own place and scale, when the area is partly above', () => {
+    // Scrolled 100 px past the top: the bottom 200 rows show, in the bottom of the video, not stretched.
+    expect(cropInFrame(at(-100), { width: 2560, height: 1600 }, view, { width: 800, height: 600 })).toEqual({ source: { x: 200, y: 0, width: 800, height: 400 }, dest: { x: 0, y: 200, width: 800, height: 400 } });
+    expect(cropInFrame(at(-100), { width: 1280, height: 800 }, view, { width: 400, height: 300 })).toEqual({ source: { x: 100, y: 0, width: 400, height: 200 }, dest: { x: 0, y: 100, width: 400, height: 200 } });
+  });
+
+  it('draws only the part still in the window when the area is partly below', () => {
+    // 200 px below the bottom: the top 100 rows show, in the top of the video.
+    expect(cropInFrame(at(700), { width: 2560, height: 1600 }, view, { width: 800, height: 600 })).toEqual({ source: { x: 200, y: 1400, width: 800, height: 200 }, dest: { x: 0, y: 0, width: 800, height: 200 } });
+    expect(cropInFrame(at(700), { width: 1280, height: 800 }, view, { width: 400, height: 300 })).toEqual({ source: { x: 100, y: 700, width: 400, height: 100 }, dest: { x: 0, y: 0, width: 400, height: 100 } });
+    // And past the right edge: only the columns in the window, on the left of the video.
+    expect(cropInFrame({ x: 1080, y: 50, width: 400, height: 300 }, { width: 1280, height: 800 }, view, { width: 400, height: 300 })).toEqual({ source: { x: 1080, y: 50, width: 200, height: 300 }, dest: { x: 0, y: 0, width: 200, height: 300 } });
+  });
+
+  it('draws nothing when none of the area is in the window, above or below', () => {
+    for (const frame of [{ width: 2560, height: 1600 }, { width: 1280, height: 800 }]) {
+      expect(cropInFrame(at(-300), frame, view, { width: 800, height: 600 })).toBeNull();
+      expect(cropInFrame(at(-900), frame, view, { width: 800, height: 600 })).toBeNull();
+      expect(cropInFrame(at(800), frame, view, { width: 800, height: 600 })).toBeNull();
+      expect(cropInFrame(at(1500), frame, view, { width: 800, height: 600 })).toBeNull();
+    }
+  });
+});
+
+describe('what is recorded', () => {
+  const view = { width: 1280, height: 800 };
+
+  it('is the area when it is all in the window', () => {
+    expect(recordedRect({ x: 100, y: 120, width: 400, height: 300 }, view)).toEqual({ x: 100, y: 120, width: 400, height: 300 });
+  });
+
+  it('is the part of the area the window shows when the area is bigger than the window', () => {
+    // An 800 × 2000 part, scrolled to its top: the window shows 800 × 800 of it.
+    const recorded = recordedRect({ x: 240, y: 0, width: 800, height: 2000 }, view)!;
+    expect(recorded).toEqual({ x: 240, y: 0, width: 800, height: 800 });
+    // So the video is that rectangle at 2x, not the whole part squeezed.
+    expect(recordingSize(recorded, 2)).toEqual({ width: 1600, height: 1600 });
+    expect(recordingSize(recorded, 1)).toEqual({ width: 800, height: 800 });
+    // Wider and taller than the window, scrolled into the middle of it.
+    expect(recordedRect({ x: -200, y: -500, width: 1800, height: 2000 }, view)).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
+    // Whole CSS pixels, as the label and the save show them.
+    expect(recordedRect({ x: 10.4, y: -0.5, width: 300.2, height: 900 }, view)).toEqual({ x: 10, y: 0, width: 301, height: 800 });
+  });
+
+  it('is nothing when the area is not in the window', () => {
+    expect(recordedRect({ x: 100, y: 900, width: 400, height: 300 }, view)).toBeNull();
+  });
+
+  // The red label needs 39 px above or below the rectangle, and the Motion
+  // bar the 88 px band at the bottom or the top of the window, so that neither
+  // is in the video.
+  const room = { label: 39, bar: 88 };
+
+  it('stays the area when the label and the bar fit outside it', () => {
+    for (const area of [
+      { x: 100, y: 120, width: 400, height: 300 }, // label above, bar below
+      { x: 100, y: 10, width: 400, height: 300 }, // label below
+      { x: 100, y: 380, width: 400, height: 400 }, // bar at the top
+    ]) expect(recordedRect(area, view, room)).toEqual(area);
+  });
+
+  it('leaves room for the label above it and the bar below it when the window cuts it', () => {
+    // The 800 × 2000 part scrolled to its top: rows 39 to 712 of the window.
+    const recorded = recordedRect({ x: 240, y: 0, width: 800, height: 2000 }, view, room)!;
+    expect(recorded).toEqual({ x: 240, y: 39, width: 800, height: 673 });
+    expect(recordingSize(recorded, 2)).toEqual({ width: 1600, height: 1346 });
+    // Wider and taller than the window: every column the window shows stays.
+    expect(recordedRect({ x: -200, y: -500, width: 1800, height: 2000 }, view, room)).toEqual({ x: 0, y: 39, width: 1280, height: 673 });
+    // In the window, but with no room left outside it.
+    expect(recordedRect({ x: 100, y: 20, width: 400, height: 770 }, view, room)).toEqual({ x: 100, y: 39, width: 400, height: 673 });
+  });
+
+  it('is nothing when the window has no room for it', () => {
+    expect(recordedRect({ x: 0, y: 0, width: 400, height: 2000 }, { width: 1280, height: 120 }, room)).toBeNull();
+  });
+});
+
+describe('what stays in the video when the crop trails the page', () => {
+  // At 1x: a 1280 × 800 window and a 400 × 300 area at page rows 100 to 399.
+  // Each row of the video remembers the page row drawn into it, so a row is
+  // right when it shows row 100 plus its own number, and blank (null) when
+  // nothing right was ever drawn there. Frames come every 33 ms.
+  const view = { width: 1280, height: 800 };
+  const video = { width: 400, height: 300 };
+  const area = (scrollY: number): Rect => ({ x: 100, y: 100 - scrollY, width: 400, height: 300 });
+
+  function recorder() {
+    let picture: (number | null)[] = new Array(300).fill(null);
+    let spare = [...picture];
+    let trusted = [...picture];
+    const painter = new AreaPainter(
+      {
+        hold: () => (spare = [...picture]),
+        trust: () => ([trusted, spare] = [spare, trusted]),
+        restore: (keep) => (picture = picture.map((page, row) => (keep && row >= keep.y && row < keep.y + keep.height ? page : trusted[row]!))),
+      },
+      view,
+      video,
+    );
+    let now = 0;
+    /** A frame of the page scrolled to `scrollY`, cut with `crop`, which may still be the one before. */
+    const frame = (scrollY: number, crop: Rect, count = 1) => {
+      for (let i = 0; i < count; i++) {
+        now += 33;
+        painter.frame(now, crop, view, (source, dest) => {
+          for (let row = dest.y; row < dest.y + dest.height; row++) picture[row] = scrollY + source.y + Math.floor(((row - dest.y) * source.height) / dest.height);
+        });
+      }
+    };
+    const wrong = () => picture.flatMap((page, row) => (page === null || page === 100 + row ? [] : [`row ${row} shows page row ${page}`]));
+    return { frame, wrong, picture: () => picture };
+  }
+
+  it('does not keep a frame of the page at its new place cut at the old one', () => {
+    const r = recorder();
+    r.frame(0, area(0), 15);
+    // The page scrolls 250 px; one frame comes before the crop follows.
+    r.frame(250, area(0));
+    r.frame(250, area(250), 15);
+    expect(r.wrong()).toEqual([]);
+    // The rows that left the window keep their last right picture.
+    expect(r.picture().slice(0, 150).every((page) => page !== null)).toBe(true);
+  });
+
+  it('keeps the last right picture when all of the area leaves the window', () => {
+    const r = recorder();
+    r.frame(0, area(0), 15);
+    r.frame(1000, area(0), 2);
+    r.frame(1000, area(1000), 15);
+    expect(r.wrong()).toEqual([]);
+    expect(r.picture().every((page) => page !== null)).toBe(true);
+    // And when it comes back from below, past the bottom of the window.
+    r.frame(-600, area(1000), 2);
+    r.frame(-600, area(-600), 15);
+    expect(r.wrong()).toEqual([]);
+  });
+
+  it('stays right through a long scroll where every crop comes a frame late', () => {
+    const r = recorder();
+    r.frame(0, area(0), 15);
+    for (let y = 20; y <= 400; y += 20) {
+      r.frame(y, area(y - 20));
+      r.frame(y, area(y));
+    }
+    r.frame(400, area(400), 15);
+    expect(r.wrong()).toEqual([]);
+    for (let y = 380; y >= -500; y -= 40) r.frame(y, area(y + 40));
+    r.frame(-500, area(-500), 15);
+    expect(r.wrong()).toEqual([]);
+  });
+
+  it('leaves blank, never the page around the area, what left the window before any frame was known right', () => {
+    const r = recorder();
+    r.frame(0, area(0));
+    r.frame(250, area(0));
+    r.frame(250, area(250), 15);
+    expect(r.wrong()).toEqual([]);
   });
 });
 

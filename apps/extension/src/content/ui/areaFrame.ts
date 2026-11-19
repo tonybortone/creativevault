@@ -10,6 +10,8 @@ import type { Rect } from '../../shared/messages';
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
 /** The frame's line sits this far outside the area. */
 const OUTSIDE = 3;
+/** The room above an area (or below it, while recording) that the label needs to sit outside it, as show() places it. */
+export const LABEL_ROOM = OUTSIDE + 32 + 4;
 
 export class AreaFrame {
   readonly box: HTMLDivElement;
