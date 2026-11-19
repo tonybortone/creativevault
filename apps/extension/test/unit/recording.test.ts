@@ -4,13 +4,23 @@
 import {
   AreaPainter,
   COUNTDOWN_FROM,
+  FIRST_FRAME_MS,
   CROP_LAG_MS,
   HOLD_BEFORE_MS,
   MAX_VIDEO_BYTES,
   OUTPUT_DELAY_MS,
   RECORD_SECONDS,
+  VIDEO_FPS,
   VideoOutput,
   clock,
+  firstWithin,
+  BLACK_PICTURE,
+  DARK_LEVEL,
+  LIT_LEVEL,
+  allDark,
+  endReason,
+  nextFormat,
+  inVisualViewport,
   colourEdges,
   coverInVideo,
   cropInFrame,
@@ -20,6 +30,7 @@ import {
   recordingLabel,
   recordingSize,
   recordingType,
+  recordingTypes,
   timeIsUp,
 } from '../../src/shared/recording';
 import type { Rect } from '../../src/shared/messages';
@@ -90,6 +101,13 @@ describe('the crop', () => {
     expect(cropInFrame(at(700), { width: 1280, height: 800 }, view, { width: 400, height: 300 })).toEqual({ source: { x: 100, y: 700, width: 400, height: 100 }, dest: { x: 0, y: 0, width: 400, height: 100 } });
     // And past the right edge: only the columns in the window, on the left of the video.
     expect(cropInFrame({ x: 1080, y: 50, width: 400, height: 300 }, { width: 1280, height: 800 }, view, { width: 400, height: 300 })).toEqual({ source: { x: 1080, y: 50, width: 200, height: 300 }, dest: { x: 0, y: 0, width: 200, height: 300 } });
+  });
+
+  it('fits the window in a frame of another shape, centred, with one scale for both ways', () => {
+    // A frame with 50 rows of padding above and below the window's 2560 × 1600.
+    expect(cropInFrame(at(50), { width: 2560, height: 1700 }, view, { width: 800, height: 600 })).toEqual({ source: { x: 200, y: 150, width: 800, height: 600 }, dest: { x: 0, y: 0, width: 800, height: 600 } });
+    // And 40 columns each side.
+    expect(cropInFrame(at(50), { width: 1360, height: 800 }, view, { width: 400, height: 300 })).toEqual({ source: { x: 140, y: 50, width: 400, height: 300 }, dest: { x: 0, y: 0, width: 400, height: 300 } });
   });
 
   it('draws nothing when none of the area is in the window, above or below', () => {
@@ -238,6 +256,31 @@ describe('what stays in the video when the crop trails the page', () => {
   });
 });
 
+describe('a window that changes under the recording', () => {
+  const video = { width: 400, height: 300 };
+  const area: Rect = { x: 100, y: 100, width: 400, height: 300 };
+
+  it('crops with the window as it is now, after a resize or a zoom, and holds only while it changes', () => {
+    const drawn: Rect[] = [];
+    const painter = new AreaPainter({ hold: () => undefined, trust: () => undefined, restore: () => undefined }, { width: 1280, height: 800 }, video);
+    painter.frame(0, area, { width: 1280, height: 800 }, (source) => drawn.push(source));
+    // The window is 100 px shorter now (a bar the browser shows over the tab), and the frames with it.
+    painter.setView({ width: 1280, height: 700 }, 33);
+    painter.frame(66, area, { width: 1280, height: 700 }, (source) => drawn.push(source));
+    expect(drawn.at(-1)).toEqual({ x: 100, y: 100, width: 400, height: 300 });
+    // Held a moment around the change, never for good.
+    expect(painter.held(66)).toBe(true);
+    for (let t = 99; t < 1000; t += 33) painter.frame(t, area, { width: 1280, height: 700 }, () => undefined);
+    expect(painter.held(990)).toBe(false);
+  });
+
+  it('maps the area into a pinch zoomed window: what the screen shows, moved and scaled', () => {
+    // Zoomed to 1.5 and panned 200 × 100 CSS pixels into the page.
+    expect(inVisualViewport(area, { offsetLeft: 0, offsetTop: 0, scale: 1 })).toEqual(area);
+    expect(inVisualViewport(area, { offsetLeft: 20, offsetTop: 10, scale: 1.5 })).toEqual({ x: 120, y: 135, width: 600, height: 450 });
+  });
+});
+
 describe('what our UI covers of the area', () => {
   // At 1x, as above: each row of the video remembers the page row drawn into
   // it. Our bar sits over the window's rows 300 to 339 and stays there.
@@ -333,7 +376,8 @@ describe('the edges of the area', () => {
 describe('what goes into the video while the page scrolls', () => {
   // The page moves at once; our label, frame and bar, and the crop, follow a
   // little later. A frame of the tab is `wrong` from the moment the page
-  // moves until all of that has caught up. Frames come every 33 ms.
+  // moves until all of that has caught up. Frames come every 33 ms; the video
+  // gets one every 1/30 s, the last right picture at that moment.
   const view = { width: 1280, height: 800 };
   const video = { width: 400, height: 300 };
   const area = (scrollY: number): Rect => ({ x: 100, y: 100 - scrollY, width: 400, height: 300 });
@@ -348,9 +392,8 @@ describe('what goes into the video while the page scrolls', () => {
     const sent: Frame[] = [];
     let kept: Frame | null = null;
     const output = new VideoOutput<Frame>((at) => painter.held(at), {
-      send: (f) => sent.push(f),
       keep: (f) => (kept = f),
-      repeat: (timestamp) => ({ ...kept!, timestamp }),
+      emit: (timestamp) => sent.push({ ...kept!, timestamp }),
       close: () => undefined,
     });
     let n = 0;
@@ -360,25 +403,37 @@ describe('what goes into the video while the page scrolls', () => {
       for (let i = 0; i < count; i++) {
         now += 33;
         painter.frame(now, crop, view, () => undefined);
-        const f = { n: n++, wrong, timestamp: now * 1000 };
+        const f = { n: n++, wrong, timestamp: now };
         arrived.push(f);
-        output.push(now, f, f.timestamp);
-        output.release(now);
+        output.push(now, f);
+        output.tick(now);
       }
     };
     /** The page says it scrolls (rec:hold), or the crop moved (rec:crop), at this moment. */
     const scrolling = () => painter.scrolling(now);
     const at = () => now;
-    return { frames, scrolling, at, sent, arrived, snapshots, trusted, painter, output };
+    /** Stop: the video runs to this moment. */
+    const stop = () => output.flush(now);
+    return { frames, scrolling, at, stop, sent, arrived, snapshots, trusted, painter, output };
   }
+
+  /** The video's frames come every 1/30 s from the first frame, for the whole recording. */
+  const steady = (sent: Frame[], ms: number) => {
+    expect(sent.length).toBe(Math.floor(ms / (1000 / VIDEO_FPS)) + 1);
+    sent.forEach((f, i) => expect(f.timestamp).toBe(Math.round((i * 1_000_000) / VIDEO_FPS)));
+  };
 
   it('lets every frame in as it is, a moment later and in order, while nothing scrolls', () => {
     const r = recorder();
     r.frames(30, area(0));
     // Only the frames older than the delay have gone in.
-    expect(r.sent.length).toBe(30 - Math.ceil(OUTPUT_DELAY_MS / 33));
-    r.output.flush();
-    expect(r.sent).toEqual(r.arrived);
+    expect(r.sent.length).toBe(Math.floor((r.at() - 33 - OUTPUT_DELAY_MS) / (1000 / VIDEO_FPS)) + 1);
+    r.stop();
+    steady(r.sent, r.at() - 33);
+    // In order, and ending on the last frame of the tab.
+    expect(r.sent.map((f) => f.n)).toEqual([...r.sent.map((f) => f.n)].sort((a, b) => a - b));
+    expect(r.sent.at(-1)!.n).toBeGreaterThanOrEqual(r.arrived.at(-1)!.n - 1);
+    expect(new Set(r.sent.map((f) => f.n)).size).toBeGreaterThanOrEqual(28);
   });
 
   it('holds the last right picture from just before the page said it scrolls until it is still', () => {
@@ -391,12 +446,12 @@ describe('what goes into the video while the page scrolls', () => {
     r.scrolling();
     r.frames(3, area(40), true);
     r.frames(30, area(40));
-    r.output.flush();
+    r.stop();
     expect(r.sent.filter((f) => f.wrong)).toEqual([]);
-    // No frame is left out: the held ones repeat the last right picture, with their own time.
-    expect(r.sent.map((f) => f.timestamp)).toEqual(r.arrived.map((f) => f.timestamp));
+    // No moment is left out: the held ones repeat the last right picture.
+    steady(r.sent, r.at() - 33);
     // It resumes once things have been still for CROP_LAG_MS.
-    expect(r.sent.at(-1)!.n).toBe(r.arrived.at(-1)!.n);
+    expect(r.sent.at(-1)!.n).toBeGreaterThanOrEqual(r.arrived.at(-1)!.n - 1);
   });
 
   it('holds the frames that came before the word, when the page hears of the scroll afterwards', () => {
@@ -408,9 +463,9 @@ describe('what goes into the video while the page scrolls', () => {
     r.scrolling();
     r.frames(2, area(25), true);
     r.frames(30, area(25));
-    r.output.flush();
+    r.stop();
     expect(r.sent.filter((f) => f.wrong)).toEqual([]);
-    expect(r.sent).toHaveLength(r.arrived.length);
+    steady(r.sent, r.at() - 33);
   });
 
   it('stays held through a long scroll of many small turns, and leaves no frame of it in', () => {
@@ -423,9 +478,9 @@ describe('what goes into the video while the page scrolls', () => {
     }
     r.frames(2, area(800), true);
     r.frames(30, area(800));
-    r.output.flush();
+    r.stop();
     expect(r.sent.filter((f) => f.wrong)).toEqual([]);
-    expect(r.sent).toHaveLength(r.arrived.length);
+    steady(r.sent, r.at() - 33);
   });
 
   it('never trusts a copy of the video taken while frames were held', () => {
@@ -436,25 +491,44 @@ describe('what goes into the video while the page scrolls', () => {
     r.frames(2, area(0), true);
     r.scrolling();
     r.frames(30, area(60));
-    r.output.flush();
+    r.stop();
     expect(r.trusted.length).toBeGreaterThan(0);
     expect(r.trusted.filter((at) => r.painter.held(at))).toEqual([]);
   });
 
-  it('leaves out held frames before any picture went in, and keeps nothing when cancelled', () => {
+  it('is never empty: frames held before any right picture go in as they are, until one comes', () => {
     const r = recorder();
-    // The recorder starts held, until the page's recording look is on screen.
+    // Held from the very first frame (the window was resized as the tab was lent).
     r.scrolling();
     r.frames(3, area(0), true);
     r.frames(30, area(0));
-    r.output.flush();
-    expect(r.sent.filter((f) => f.wrong)).toEqual([]);
-    expect(r.sent[0]!.n).toBeGreaterThan(2);
-    const closed: Frame[] = [];
-    const out = new VideoOutput<Frame>(() => false, { send: () => undefined, keep: () => undefined, repeat: () => ({ n: -1, wrong: false, timestamp: 0 }), close: (f) => closed.push(f) });
-    out.push(0, { n: 0, wrong: false, timestamp: 0 }, 0);
+    r.stop();
+    steady(r.sent, r.at() - 33);
+    expect(r.sent[0]!.n).toBe(0);
+    expect(r.sent.at(-1)!.n).toBeGreaterThanOrEqual(r.arrived.at(-1)!.n - 1);
+    // Once a right picture went in, held frames repeat it again.
+    expect(r.sent.slice(10).filter((f) => f.wrong)).toEqual([]);
+  });
+
+  it('an output held all along still makes a whole video', () => {
+    let kept = -1;
+    const sent: number[] = [];
+    const out = new VideoOutput<number>(() => true, { keep: (f) => (kept = f), emit: () => sent.push(kept), close: () => undefined });
+    for (let t = 0; t <= 2000; t += 33) {
+      out.push(t, t);
+      out.tick(t);
+    }
+    out.flush(2000);
+    expect(sent.length).toBe(61);
+    expect(out.counts()).toMatchObject({ in: 61, written: 61 });
+  });
+
+  it('keeps nothing when cancelled', () => {
+    const closed: number[] = [];
+    const out = new VideoOutput<number>(() => false, { keep: () => undefined, emit: () => undefined, close: (f) => closed.push(f) });
+    out.push(0, 7);
     out.close();
-    expect(closed).toHaveLength(1);
+    expect(closed).toEqual([7]);
   });
 
   it('waits longer than it looks back, so no frame leaves before word of a scroll could hold it', () => {
@@ -463,11 +537,106 @@ describe('what goes into the video while the page scrolls', () => {
   });
 });
 
+describe('a steady video', () => {
+  // The tab sends a frame only when the page repaints: a still area may send
+  // one at the start and none after. The video still has 30 a second.
+  function output() {
+    let kept: string | null = null;
+    const sent: { picture: string; timestamp: number }[] = [];
+    const out = new VideoOutput<string>(() => false, { keep: (f) => (kept = f), emit: (timestamp) => sent.push({ picture: kept!, timestamp }), close: () => undefined });
+    return { out, sent };
+  }
+
+  it('a still area: one frame from the tab, 10 seconds of video at 30 a second', () => {
+    const { out, sent } = output();
+    out.push(0, 'still');
+    for (let t = 0; t <= 10_000; t += 16) out.tick(t);
+    out.flush(10_000);
+    expect(sent).toHaveLength(301);
+    expect(sent.every((f) => f.picture === 'still')).toBe(true);
+    expect(sent.at(-1)!.timestamp).toBe(10_000_000);
+  });
+
+  it('a recording under a second has its frames too', () => {
+    const { out, sent } = output();
+    out.push(0, 'a');
+    out.push(200, 'b');
+    out.flush(500);
+    expect(sent).toHaveLength(16);
+    expect(sent.at(-1)!.picture).toBe('b');
+  });
+
+  it('catches up at the right times when the timer that drives it ran late', () => {
+    const { out, sent } = output();
+    out.push(0, 'a');
+    out.tick(0);
+    out.push(500, 'b');
+    // A window in the background: the next tick comes 2 seconds later.
+    out.tick(2000);
+    expect(sent).toHaveLength(Math.floor((2000 - OUTPUT_DELAY_MS) / (1000 / 30)) + 1);
+    expect(sent[14]!.picture).toBe('a');
+    expect(sent[15]!.picture).toBe('b');
+  });
+
+  it('counts the frames in and written, for the line that says why a video is empty', () => {
+    const { out } = output();
+    expect(out.counts()).toEqual({ in: 0, written: 0 });
+    out.push(0, 'a');
+    out.flush(100);
+    expect(out.counts()).toEqual({ in: 1, written: 4 });
+  });
+});
+
+describe('the first frame', () => {
+  it('waits for it 2 seconds at most: a first frame late on a busy Mac is still a picture', async () => {
+    expect(FIRST_FRAME_MS).toBe(2000);
+    expect(await firstWithin(Promise.resolve('frame'), 50)).toBe('frame');
+    // A tab that never sends a picture.
+    vi.useFakeTimers();
+    const never = firstWithin(new Promise<string>(() => undefined), FIRST_FRAME_MS);
+    vi.advanceTimersByTime(FIRST_FRAME_MS);
+    expect(await never).toBeNull();
+    vi.useRealTimers();
+  });
+});
+
 describe('the format', () => {
   it('records MP4 first, which the Mac plays, then WebM', () => {
     expect(recordingType(() => true)).toBe('video/mp4;codecs=avc1.42E01F');
+    // A video past what H.264 level 3.1 allows (about 1280 × 720) asks for a level that fits it.
+    expect(recordingType(() => true, { width: 1600, height: 1000 })).toBe('video/mp4;codecs=avc1.42E032');
+    expect(recordingType((t) => t !== 'video/mp4;codecs=avc1.42E032', { width: 1600, height: 1000 })).toBe('video/mp4');
+    expect(recordingType(() => true, { width: 800, height: 600 })).toBe('video/mp4;codecs=avc1.42E01F');
     expect(recordingType((t) => t.startsWith('video/webm'))).toBe('video/webm;codecs=vp9');
     expect(recordingType(() => false)).toBeNull();
     expect(fileType('video/mp4;codecs=avc1.42E01F')).toBe('video/mp4');
+  });
+
+  it('knows what to try next when an encoder fails to start: every format this browser records, best first', () => {
+    expect(recordingTypes((t) => t !== 'video/mp4', { width: 800, height: 600 })).toEqual(['video/mp4;codecs=avc1.42E01F', 'video/webm;codecs=vp9', 'video/webm']);
+    expect(recordingTypes(() => false)).toEqual([]);
+  });
+});
+
+describe('a black picture of the tab', () => {
+  const pixels = (rgb: number[][]) => new Uint8ClampedArray(rgb.flatMap(([r, g, b]) => [r!, g!, b!, 255]));
+
+  it('is black only when every pixel is, and says so in words the page reads as blank', () => {
+    expect(allDark(pixels([[0, 0, 0], [3, 2, 1], [DARK_LEVEL, 0, 0]]), DARK_LEVEL)).toBe(true);
+    expect(allDark(pixels([[0, 0, 0], [0, DARK_LEVEL + 1, 0]]), DARK_LEVEL)).toBe(false);
+    // The page's own picture shows something only when clearly lit: a near black page is a black page.
+    expect(LIT_LEVEL).toBeGreaterThan(DARK_LEVEL);
+    expect(allDark(pixels([[0, 0, 0], [12, 12, 12]]), LIT_LEVEL)).toBe(true);
+    expect(endReason(BLACK_PICTURE)).toBe('blank');
+  });
+});
+
+describe('an encoder that fails', () => {
+  it('starts again in the next format only when it failed as it started, before any video came', () => {
+    expect(nextFormat(0, 4, 200, false)).toBe(1);
+    expect(nextFormat(3, 4, 200, false)).toBeNull();
+    expect(nextFormat(0, 4, 200, true)).toBeNull();
+    // Seconds in, the video so far would be lost without a word: it fails instead.
+    expect(nextFormat(0, 4, 2000, false)).toBeNull();
   });
 });

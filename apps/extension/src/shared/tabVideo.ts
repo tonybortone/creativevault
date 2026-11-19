@@ -1,0 +1,324 @@
+// Records a stream of the tab's picture as Motion's video: every frame cut to
+// the area on a canvas at the video's size, and the video written at a
+// steady 30 frames a second, whether or not the tab sent a new frame
+// (VideoOutput). The offscreen recorder runs it on the tab Chrome lends
+// through chrome.tabCapture; the page runs it itself on a tab the person
+// shared, when the browser sends no picture through tabCapture.
+//
+// It waits for the tab's first frame before it says it records: a browser
+// that sends none in FIRST_FRAME_MS sends no picture of the tab at all, and
+// the start says so at once instead of an empty video at the stop. Asked to
+// (checkDark), it also says whether every frame at the start was black, so
+// that the background can tell a black page from a browser that sends a
+// black picture of the tab.
+
+import { AreaPainter, DARK_LEVEL, DARK_WAIT_MS, FIRST_FRAME_MS, OUTPUT_DELAY_MS, RECORD_SECONDS, VIDEO_FPS, VideoOutput, allDark, colourEdges, fileType, firstWithin, nextFormat, recordingTypes, sameRect, sameRects } from './recording';
+import type { Rect } from './messages';
+
+/** Chrome's insertable streams; not in the DOM typings yet. */
+declare class MediaStreamTrackProcessor<T> {
+  constructor(init: { track: MediaStreamTrack });
+  readonly readable: ReadableStream<T>;
+}
+declare class MediaStreamTrackGenerator extends MediaStreamTrack {
+  constructor(init: { kind: 'video' });
+  readonly writable: WritableStream<VideoFrame>;
+}
+
+type Size = { width: number; height: number };
+
+export interface TabVideoOptions {
+  /** The area in the window, CSS pixels. */
+  crop: Rect;
+  /** The window's CSS size: the tab's frames show all of it. */
+  view: Size;
+  /** The video's size in pixels. */
+  size: Size;
+  bitrate: number;
+  firstFrameMs?: number;
+  /** Look at the frames at the start: were they all black? */
+  checkDark?: boolean;
+}
+
+export type TabVideoResult = { ok: true; blob: Blob; type: string; ms: number } | { ok: false; error: string };
+
+export interface TabVideo {
+  /** The format it records in. */
+  readonly type: string;
+  /** The page scrolled, our UI moved, or the window changed size: the crop, what our UI covers and the window follow, and the video holds its last right picture until it is still. */
+  move(crop: Rect, cover: Rect[], view?: Size): void;
+  /** The page is about to scroll: the video holds its last right picture until it is still. */
+  hold(): void;
+  /** The video so far. Its frames still waiting go in first, at their own pace. */
+  stop(): Promise<TabVideoResult>;
+  /** Throws the recording away. */
+  cancel(): void;
+}
+
+/** Said when the tab's first frame does not come. */
+export const NO_PICTURE = 'The browser sent no picture of the tab';
+
+const stopTracks = (stream: MediaStream) => {
+  for (const t of stream.getTracks()) t.stop();
+};
+
+/**
+ * Starts recording `stream` (a video of the whole window) cut to the area.
+ * `lost` hears when the stream ends by itself, or the recorder fails while
+ * it records (with the reason). The stream is the recording's from here on:
+ * it stops its tracks when it ends, or when it cannot start.
+ */
+export async function recordTab(stream: MediaStream, options: TabVideoOptions, lost: (error?: string) => void): Promise<{ ok: true; video: TabVideo; dark: boolean } | { ok: false; error: string }> {
+  const track = stream.getVideoTracks()[0];
+  if (!track || typeof MediaStreamTrackProcessor === 'undefined' || typeof MediaStreamTrackGenerator === 'undefined' || typeof VideoFrame === 'undefined') {
+    stopTracks(stream);
+    return { ok: false, error: 'This browser cannot record video' };
+  }
+  const { width, height } = options.size;
+  const types = recordingTypes((t) => MediaRecorder.isTypeSupported(t), options.size);
+  if (!types.length) {
+    stopTracks(stream);
+    return { ok: false, error: 'This browser cannot record video' };
+  }
+  let ended = false;
+  let pump: ReturnType<typeof setInterval> | undefined;
+  let backstop: ReturnType<typeof setTimeout> | undefined;
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  // Two copies of the video: one known to be right, and one waiting to be.
+  const copies = [new OffscreenCanvas(width, height), new OffscreenCanvas(width, height)];
+  let trusted = 0;
+  const painter = new AreaPainter(
+    {
+      hold: () => {
+        const spare = copies[1 - trusted]!.getContext('2d')!;
+        spare.clearRect(0, 0, width, height);
+        spare.drawImage(canvas, 0, 0);
+      },
+      trust: () => (trusted = 1 - trusted),
+      restore: (keep, holes) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, width, height);
+        if (keep) ctx.rect(keep.x, keep.y, keep.width, keep.height);
+        ctx.clip('evenodd');
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(copies[trusted]!, 0, 0);
+        ctx.restore();
+        for (const h of holes) {
+          ctx.clearRect(h.x, h.y, h.width, h.height);
+          ctx.drawImage(copies[trusted]!, h.x, h.y, h.width, h.height, h.x, h.y, h.width, h.height);
+        }
+      },
+    },
+    options.view,
+    options.size,
+  );
+  const processor = new MediaStreamTrackProcessor<VideoFrame>({ track });
+  const generator = new MediaStreamTrackGenerator({ kind: 'video' });
+  const writer = generator.writable.getWriter();
+  let written: Promise<unknown> = Promise.resolve();
+  // The picture the video shows now. Every frame of the video is drawn
+  // afresh from it, with its own time: the video runs on at 30 a second.
+  const last = new OffscreenCanvas(width, height);
+  const lastCtx = last.getContext('2d')!;
+  const output = new VideoOutput<VideoFrame>((at) => painter.held(at), {
+    keep: (frame) => {
+      lastCtx.clearRect(0, 0, width, height);
+      lastCtx.drawImage(frame, 0, 0, width, height);
+    },
+    emit: (timestamp) => {
+      const frame = new VideoFrame(last, { timestamp });
+      written = writer.write(frame).catch(() => frame.close());
+    },
+    close: (frame) => frame.close(),
+  });
+  const crop = { now: options.crop, cover: [] as Rect[] };
+  // What our UI covers keeps its picture while the frame is drawn around it.
+  const kept = new OffscreenCanvas(width, height);
+  const keptCtx = kept.getContext('2d')!;
+  let firstFrame: () => void = () => undefined;
+  const first = new Promise<true>((resolve) => (firstFrame = () => resolve(true)));
+  // While the start is checked, each frame of the whole tab is looked at,
+  // small, until one is not black.
+  let checking = Boolean(options.checkDark);
+  let litFrame: () => void = () => undefined;
+  const lit = new Promise<true>((resolve) => (litFrame = () => resolve(true)));
+  const probe = checking ? new OffscreenCanvas(32, 18) : null;
+  const probeCtx = probe?.getContext('2d', { willReadFrequently: true }) ?? null;
+  const look = (frame: VideoFrame) => {
+    if (!checking || !probe || !probeCtx) return;
+    probeCtx.drawImage(frame, 0, 0, probe.width, probe.height);
+    if (allDark(probeCtx.getImageData(0, 0, probe.width, probe.height).data, DARK_LEVEL)) return;
+    checking = false;
+    litFrame();
+  };
+  // Every frame of the tab, cut to the area and drawn at the video's size.
+  // Only the part of the area in the window is drawn, where it belongs in
+  // the video; what has scrolled out of the window keeps its last picture
+  // known to be right, instead of being stretched or replaced (AreaPainter).
+  const reader = processor.readable.getReader();
+  const draw = (frame: VideoFrame) => {
+    const now = performance.now();
+    const size = { width: frame.displayWidth, height: frame.displayHeight };
+    if (!size.width || !size.height) return;
+    look(frame);
+    painter.frame(
+      now,
+      crop.now,
+      size,
+      (source, dest, holes) => {
+        for (const h of holes) {
+          keptCtx.clearRect(h.x, h.y, h.width, h.height);
+          keptCtx.drawImage(canvas, h.x, h.y, h.width, h.height, h.x, h.y, h.width, h.height);
+        }
+        ctx.drawImage(frame, source.x, source.y, source.width, source.height, dest.x, dest.y, dest.width, dest.height);
+        // An edge on an odd row or column of the tab's frame has half its colour from outside the area: it takes the colour inside it.
+        const edges = colourEdges(source, dest, size);
+        if (edges.length) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'color';
+          for (const { to, from } of edges) ctx.drawImage(canvas, from.x, from.y, from.width, from.height, to.x, to.y, to.width, to.height);
+          ctx.restore();
+        }
+        for (const h of holes) {
+          ctx.clearRect(h.x, h.y, h.width, h.height);
+          ctx.drawImage(kept, h.x, h.y, h.width, h.height, h.x, h.y, h.width, h.height);
+        }
+      },
+      crop.cover,
+    );
+    output.push(now, new VideoFrame(canvas, { timestamp: Math.round(now * 1000) }));
+    firstFrame();
+  };
+  const loop = (async () => {
+    for (;;) {
+      const { value: frame, done } = await reader.read();
+      if (done || !frame) return;
+      try {
+        draw(frame);
+      } finally {
+        frame.close();
+      }
+    }
+  })();
+  // Drawing a frame failed (the canvas was lost, say): the recording cannot go on, and says why.
+  loop.catch((e: unknown) => {
+    if (ended) return;
+    console.warn('CreativeVault: the recorder stopped drawing', e);
+    lost(`The recorder failed: ${e instanceof Error ? e.message : String(e)}`);
+  });
+  // The tab's picture ended by itself: the browser stopped lending it, or the person stopped sharing it.
+  track.addEventListener('ended', () => {
+    if (!ended) lost();
+  });
+
+  const free = () => {
+    ended = true;
+    clearInterval(pump);
+    clearTimeout(backstop);
+    void reader.cancel().catch(() => undefined);
+    output.close();
+    stopTracks(stream);
+    generator.stop();
+    checking = false;
+    for (const c of [canvas, last, kept, ...copies, ...(probe ? [probe] : [])]) c.width = c.height = 0;
+  };
+
+  if (!(await firstWithin(first, options.firstFrameMs ?? FIRST_FRAME_MS))) {
+    free();
+    return { ok: false, error: NO_PICTURE };
+  }
+
+  // The video's frames, 30 a second, the last right picture at each moment.
+  // The timer may run late in a window in the background: the output then
+  // writes every frame it owes, each with its own time.
+  pump = setInterval(() => output.tick(performance.now()), 1000 / VIDEO_FPS / 2);
+  // MediaRecorder, in the best format this browser records. One whose
+  // encoder fails as it starts, before it gave any video, goes again in the
+  // next format, and the video starts from then. One that fails later ends
+  // the recording, with why: starting again would lose the video so far.
+  const recorded = new MediaStream([generator]);
+  let chunks: Blob[] = [];
+  let recorder!: MediaRecorder;
+  let stopped!: Promise<void>;
+  let started = performance.now();
+  const record = (i: number) => {
+    const type = types[i]!;
+    const r = new MediaRecorder(recorded, { mimeType: type, videoBitsPerSecond: options.bitrate });
+    chunks = [];
+    r.ondataavailable = (e) => {
+      if (r === recorder && e.data.size) chunks.push(e.data);
+    };
+    stopped = new Promise<void>((resolve) => r.addEventListener('stop', () => resolve(), { once: true }));
+    r.addEventListener('error', (e) => {
+      if (r !== recorder || ended) return;
+      const message = (e as Event & { error?: DOMException }).error?.message ?? 'MediaRecorder failed';
+      console.warn(`CreativeVault: recording as ${type} failed: ${message}`);
+      const next = nextFormat(i, types.length, performance.now() - started, chunks.length > 0);
+      if (next !== null) return record(next);
+      lost(`The recorder failed: ${message}`);
+    });
+    recorder = r;
+    started = performance.now();
+    r.start(1000);
+  };
+  record(0);
+  // Stopping: no new frames, and the video's frames still owed go in at
+  // their own pace, as they would have, and only then does the recorder
+  // stop. MediaRecorder leaves out frames that come all at once just before it stops.
+  let finishing: Promise<number> | null = null;
+  const finish = () =>
+    (finishing ??= (async () => {
+      const end = performance.now();
+      await reader.cancel().catch(() => undefined);
+      while (performance.now() - OUTPUT_DELAY_MS < end && performance.now() < end + OUTPUT_DELAY_MS + 500) await new Promise((r) => setTimeout(r, 1000 / VIDEO_FPS));
+      clearInterval(pump);
+      output.flush(end);
+      await written;
+      await new Promise((r) => setTimeout(r, 100));
+      return end;
+    })());
+  // Nothing stopped it in time: it stops itself, and the next stop picks the video up.
+  backstop = setTimeout(() => void finish().then(() => recorder.state !== 'inactive' && recorder.stop()), RECORD_SECONDS * 1000 + 1500);
+
+  const video: TabVideo = {
+    get type() {
+      return recorder.mimeType || types[0]!;
+    },
+    move: (rect, cover, view) => {
+      const now = performance.now();
+      if (view) painter.setView(view, now);
+      if (sameRect(rect, crop.now) && sameRects(cover, crop.cover)) return;
+      crop.now = rect;
+      crop.cover = cover;
+      painter.scrolling(now);
+    },
+    hold: () => painter.scrolling(performance.now()),
+    stop: async () => {
+      if (ended) return { ok: false, error: 'Nothing is recording' };
+      const end = await finish();
+      // The 30 second backstop may have stopped it meanwhile.
+      if ((recorder.state as RecordingState) !== 'inactive') recorder.stop();
+      await stopped;
+      const counts = output.counts();
+      const type = fileType(recorder.mimeType || types[0]!);
+      const blob = new Blob(chunks, { type });
+      chunks = [];
+      free();
+      if (!blob.size) return { ok: false, error: `The recording is empty (frames ${counts.in} in, ${counts.written} written)` };
+      return { ok: true, blob, type, ms: Math.round(end - started) };
+    },
+    cancel: () => {
+      if (ended) return;
+      free();
+      if (recorder.state !== 'inactive') recorder.stop();
+      chunks = [];
+    },
+  };
+  // Every frame so far black: a moment more for one that is not, as a page may paint late.
+  const dark = Boolean(options.checkDark) && !(await firstWithin(lit, DARK_WAIT_MS));
+  checking = false;
+  return { ok: true, video, dark };
+}

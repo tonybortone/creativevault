@@ -215,7 +215,7 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       if (!tab?.id) return Promise.resolve({ ok: false, error: 'No tab' });
       return recordings.start(tab.id, sender.documentId, message.crop, message.view, message.dpr);
     case 'rec:crop':
-      if (tab?.id) void recordings.move(tab.id, message.crop, message.cover);
+      if (tab?.id) void recordings.move(tab.id, message.crop, message.cover, message.view);
       return Promise.resolve({ ok: true });
     case 'rec:hold':
       if (tab?.id) void recordings.hold(tab.id);
@@ -227,7 +227,7 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       if (tab?.id) void recordings.cancel(tab.id, { documentId: sender.documentId, left: message.reason === 'left' });
       return Promise.resolve({ ok: true });
     case 'rec:lost':
-      void recordings.lost();
+      void recordings.lost(message.error);
       return Promise.resolve({ ok: true });
     case 'shot:begin':
       if (!tab?.id) return Promise.resolve({ ok: false });

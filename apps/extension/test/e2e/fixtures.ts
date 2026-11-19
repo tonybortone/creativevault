@@ -278,6 +278,8 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
         `--load-extension=${extensionPath}`,
         '--window-size=1280,800',
         '--force-device-scale-factor=2',
+        // A page that asks to share its own tab (Motion, in a browser that sends no picture through tabCapture) gets it without the prompt.
+        '--auto-accept-this-tab-capture',
         ...(scrollbars ? ['--enable-features=OverlayScrollbar'] : []),
       ],
     });

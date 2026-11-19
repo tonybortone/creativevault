@@ -45,10 +45,20 @@ import { elementsThroughFrames, isSvg, styleOf } from './frames';
 import { MAX_AREA_HEIGHT, MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, edgeScroll, fromPoints, handleAt, intersect, rounded, toClient, toPage, type Handle, type Point } from './area';
 import { AreaFrame, LABEL_ROOM } from './ui/areaFrame';
 import { BAND, MotionBar, SHADOW } from './ui/motionBar';
-import { clock, endReason, endWords, recordedRect, recordingLabel, timeIsUp, type RecordingEnd } from '../shared/recording';
+import { clock, endReason, endWords, inVisualViewport, recordedRect, recordingLabel, timeIsUp, type RecordingEnd } from '../shared/recording';
+import { backgroundRecorder, recordSharedTab, type RecorderLink, type SharedStart } from './recorderLink';
 import { runtimeAlive, send } from './instance';
 import { SCROLL_STILL_MS, scrollsWindow, wheelDelta, wheelPath } from './scrolling';
 import type { StopReply } from '../background/recording';
+
+/** How the page is pinch zoomed now: where the visual viewport is in the window, and its scale. */
+function visualZoom(): { offsetLeft: number; offsetTop: number; scale: number } {
+  const vv = window.visualViewport;
+  return { offsetLeft: vv?.offsetLeft ?? 0, offsetTop: vv?.offsetTop ?? 0, scale: vv?.scale ?? 1 };
+}
+
+/** The tab hidden this long mid recording ends it: a browser may hide it for a moment while it is still on screen. */
+const HIDDEN_GRACE_MS = 700;
 
 type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog' | 'motion' | 'recording';
 /** In Motion, a press that moves this far draws an area instead of clicking a part. */
@@ -180,6 +190,9 @@ export function targetFor(el: Element | null, mode: PickMode, opts: { codeBlocks
   }
 }
 
+/** What Motion records: a part of the page, or an area drawn; `recorded` is what of it is in the window, once Record cut it. */
+type MotionTarget = { el: Element | null; area: Rect; recorded?: Rect };
+
 export class Controller {
   private overlay = new Overlay();
   private state: State = 'idle';
@@ -199,15 +212,26 @@ export class Controller {
    * coordinates), and once Record starts, the rectangle recorded: the part of
    * it the window showed, since tab capture sees only the window.
    */
-  private motionTarget: { el: Element | null; area: Rect; recorded?: Rect } | null = null;
+  private motionTarget: MotionTarget | null = null;
   private motionBar: MotionBar | null = null;
   /** A press in Motion, until it turns into a drag or a click. */
   private motionPress: Point | null = null;
   private motionDragged = false;
-  /** A recording, and the window as it was when it started (its CSS size and pixel density). */
-  private recording: { started: number; timer: ReturnType<typeof setInterval>; stopping: boolean; view: { width: number; height: number }; dpr: number } | null = null;
+  /** A recording, and where it runs: the background's recorder, or this page on a tab the person shared. */
+  private recording: { started: number; timer: ReturnType<typeof setInterval>; stopping: boolean; link: RecorderLink } | null = null;
+  /**
+   * Starts in a row of which the browser sent no picture of the tab through
+   * the extension. After one, the next Record asks the extension first again
+   * (that first frame may only have been late); after two, Record asks the
+   * person to share the tab at once.
+   */
+  private blankStarts = 0;
   /** Record was pressed: the frame turns red before the recorder starts, so no frame of the video shows it as it was. */
   private recordLook = false;
+  /** What the red frame's label says until the recorder records: it is starting, or the browser asks to share the tab. */
+  private recordWaiting = 'Starting to record';
+  /** A start still on its way, until it answered and, when cancelled meanwhile, was let go: the next Record waits for it. */
+  private recordStarting: Promise<void> | null = null;
   /** While Motion records and the page scrolls: the timer that shows the frame again once it is still. */
   private recordScroll: ReturnType<typeof setTimeout> | null = null;
   /** Where the window was scrolled at the last scroll event of a recording: an element scrolling inside the page leaves it. */
@@ -981,7 +1005,8 @@ export class Controller {
     // page scrolls under a recording the bar stays put, and moves once the
     // page is still (scrollEnded), rather than jumping with every turn.
     const moved = this.recordScroll ? false : (this.motionBar?.placeAway(client) ?? false);
-    this.areaFrame.show(client, recording ? recordingLabel(elapsed) : `Motion · ${Math.round(r.width)} × ${Math.round(r.height)}`, { save: false, recording });
+    const label = this.recording ? recordingLabel(elapsed) : this.recordLook ? this.recordWaiting : `Motion · ${Math.round(r.width)} × ${Math.round(r.height)}`;
+    this.areaFrame.show(client, label, { save: false, recording });
     return moved;
   }
 
@@ -1017,6 +1042,23 @@ export class Controller {
   private async record() {
     const t = this.motionTarget;
     if (!t || this.recording || this.recordLook || this.state !== 'motion') return;
+    // A start cancelled a moment ago may still be on its way: its cancel goes to the background before this start does.
+    const before = this.recordStarting;
+    if (before) {
+      await before;
+      if (this.motionTarget !== t || this.recording || this.recordLook || this.state !== 'motion') return;
+    }
+    let started!: () => void;
+    const starting = (this.recordStarting = new Promise<void>((r) => (started = r)));
+    try {
+      await this.startRecording(t);
+    } finally {
+      if (this.recordStarting === starting) this.recordStarting = null;
+      started();
+    }
+  }
+
+  private async startRecording(t: MotionTarget) {
     // All of it in view first: only what is in the window can be recorded.
     let client = toClient(t.area, this.scroll);
     if (client.y < 0 || client.y + client.height > window.innerHeight || client.x < 0 || client.x + client.width > window.innerWidth) {
@@ -1034,25 +1076,48 @@ export class Controller {
       t.recorded = { ...inView, x: inView.x + scroll.x, y: inView.y + scroll.y };
       // The frame turns red (its handles go) and is on screen before the
       // recorder starts, so the video's very first frame is already right.
+      // Its label says it is starting, until the recorder records.
+      this.recordWaiting = 'Starting to record';
       this.recordLook = true;
       this.renderMotion();
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       if (this.state !== 'motion' || this.motionTarget !== t) return;
     }
-    const reply = inView
-      ? await send<{ ok: true } | { ok: false; error: string; reason?: RecordingEnd }>({ type: 'rec:start', crop: inView, view, dpr: window.devicePixelRatio }).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
-      : { ok: false as const, error: 'The area is not in the window' };
+    const dpr = window.devicePixelRatio;
+    // Where the screen shows the area, also pinch zoomed: the recorder's very first frame is cut right.
+    const shownCrop = inView ? inVisualViewport(inView, visualZoom()) : null;
+    let reply: SharedStart | { ok: false; error: string; reason?: RecordingEnd };
+    if (!shownCrop) reply = { ok: false, error: 'The area is not in the window' };
+    else if (this.blankStarts >= 2) reply = await this.recordShared(shownCrop, dpr);
+    else {
+      const started = await send<{ ok: true } | { ok: false; error: string; reason?: RecordingEnd }>({ type: 'rec:start', crop: shownCrop, view, dpr }).catch((e: unknown) => ({ ok: false as const, error: String(e) }));
+      reply = started.ok ? { ok: true, link: backgroundRecorder } : started;
+      const blank = !started.ok && (('reason' in started && started.reason) || endReason(started.error)) === 'blank';
+      this.blankStarts = blank ? this.blankStarts + 1 : started.ok ? 0 : this.blankStarts;
+      // The browser lent the tab but sent no picture of it: this page asks
+      // the person to share the tab with it instead, and records it here.
+      if (!started.ok && blank && this.state === 'motion' && this.motionTarget === t) {
+        console.warn('CreativeVault:', started.error);
+        reply = await this.recordShared(shownCrop, dpr);
+      }
+    }
     this.recordLook = false;
-    if (this.state !== 'motion') return;
+    if (this.state !== 'motion' || this.motionTarget !== t) {
+      // Cancelled while the recorder started: it must not go on recording.
+      if (reply.ok) reply.link.cancel();
+      return;
+    }
     if (!reply.ok) {
       console.warn('CreativeVault:', reply.error);
       this.cancelMotion();
-      // Chrome refusing the tab, or a Chrome that cannot record, say so; anything else, to start again.
       const reason = ('reason' in reply && reply.reason) || endReason(reply.error);
-      if (reason === 'refused' || reason === 'unsupported') this.showWords(endWords(reason));
+      if (reason === 'again') this.showWords('Record again to share this tab', 'This browser sends no picture to extensions. Record again, then share this tab.');
+      // The browser refusing the tab, or one that cannot record, say so; anything else, to start again.
+      else if (reason === 'refused' || reason === 'unsupported' || reason === 'busy' || reason === 'blank' || reason === 'declined') this.showWords(endWords(reason));
       else this.showWords('Couldn’t record this area', 'Start capturing again from the CreativeVault button, then record.');
       return;
     }
+    const link = reply.link;
     this.state = 'recording';
     this.removeListeners();
     this.overlay.hideShield();
@@ -1115,13 +1180,12 @@ export class Controller {
       };
     }
     document.addEventListener('visibilitychange', this.onRecordingHidden);
-    this.recording = { started: performance.now(), stopping: false, timer: setInterval(() => this.tickRecording(), 250), view, dpr: window.devicePixelRatio };
+    this.recording = { started: performance.now(), stopping: false, timer: setInterval(() => this.tickRecording(), 250), link };
     this.motionBar?.recording();
     this.renderMotion();
     // The page may have scrolled while the recorder started: the crop follows it now, not at the next scroll.
     this.recordCropSent = null;
     this.sendCrop();
-    if (this.viewChanged()) this.scrolled(true);
     this.overlay.announce('Recording. Stop and save, or Escape to cancel. It stops by itself after 30 seconds.');
   }
 
@@ -1150,7 +1214,7 @@ export class Controller {
   private scrolled(early: boolean) {
     if (!this.recording || this.recording.stopping) return;
     this.areaFrame?.conceal(true);
-    if (early) void send({ type: 'rec:hold' }).catch(() => undefined);
+    if (early) this.recording.link.hold();
     if (this.recordScroll) clearTimeout(this.recordScroll);
     this.recordScroll = setTimeout(() => this.scrollEnded(), SCROLL_STILL_MS);
   }
@@ -1158,12 +1222,6 @@ export class Controller {
   private scrollEnded() {
     this.recordScroll = null;
     if (!this.recording || this.recording.stopping) return;
-    // Zoomed, pinched or resized: the frames do not match the crop, so the
-    // recorder holds its last right picture until the window is back.
-    if (this.viewChanged()) {
-      this.scrolled(true);
-      return;
-    }
     // The bar moves now if the area came into its band (or left it), and the
     // frame and label show again; the recorder learns what of the area they
     // cover, if anything, and holds while that reaches the screen.
@@ -1172,18 +1230,12 @@ export class Controller {
     this.sendCrop();
   }
 
-  /** Is the window not as it was when the recording started: zoomed, pinched or resized? */
-  private viewChanged(): boolean {
-    const r = this.recording;
-    if (!r) return false;
-    const scale = window.visualViewport?.scale ?? 1;
-    return window.innerWidth !== r.view.width || window.innerHeight !== r.view.height || window.devicePixelRatio !== r.dpr || Math.abs(scale - 1) > 0.001;
-  }
-
   /**
    * Tells the recorder where the area is in the window, and what of it our
    * bar (with its shadow) and label cover when they have to sit over it, if
-   * either changed since it was told last.
+   * either changed since it was told last. Both as the screen shows them,
+   * also pinch zoomed, with the window's size now: a window resized or
+   * zoomed is followed, never held until it is back as it was.
    */
   private sendCrop() {
     const t = this.motionTarget;
@@ -1205,10 +1257,13 @@ export class Controller {
       const l = label.getBoundingClientRect();
       if (l.width > 0) add({ x: l.x, y: l.y, width: l.width, height: l.height });
     }
-    const said = JSON.stringify({ crop, cover });
+    const zoom = visualZoom();
+    const view = { width: window.innerWidth, height: window.innerHeight };
+    const shown = { crop: inVisualViewport(crop, zoom), cover: cover.map((r) => inVisualViewport(r, zoom)), view };
+    const said = JSON.stringify(shown);
     if (said === this.recordCropSent) return;
     this.recordCropSent = said;
-    void send({ type: 'rec:crop', crop, cover }).catch(() => undefined);
+    this.recording.link.crop(shown.crop, shown.cover, shown.view);
   }
 
   private endScrollWatch() {
@@ -1223,19 +1278,22 @@ export class Controller {
 
   /**
    * Switching to another tab mid recording: it stops, nothing is kept, and
-   * the page says so. The page going away hides it too, just before it says
-   * pagehide in the same moment: so the recording ends a moment later, and
-   * pageHidden tells the background the page went instead.
+   * the page says so. Only once the tab has stayed hidden a moment: a browser
+   * may hide it for an instant while it is still on screen (a split view, a
+   * window covered), and the page going away hides it too, just before it
+   * says pagehide, which pageHidden then tells the background instead. After
+   * Stop it changes nothing: the recorder lets go of the tab as it stops,
+   * and a covered window turns hidden then.
    */
   private readonly onRecordingHidden = () => {
-    if (document.visibilityState === 'visible' || !this.recording || this.recordHidden) return;
+    if (document.visibilityState === 'visible' || !this.recording || this.recording.stopping || this.recordHidden) return;
     this.recordHidden = setTimeout(() => {
       this.recordHidden = null;
-      if (document.visibilityState === 'visible' || !this.recording) return;
+      if (document.visibilityState === 'visible' || !this.recording || this.recording.stopping) return;
       this.recordHiddenEnded = true;
       setTimeout(() => (this.recordHiddenEnded = false), 1000);
       void this.cancelRecording({ title: 'Recording stopped', detail: 'You switched tabs, so nothing was kept.' });
-    }, 0);
+    }, HIDDEN_GRACE_MS);
   };
 
   /**
@@ -1264,7 +1322,8 @@ export class Controller {
     if (this.retired) return;
     if (this.recording) {
       // Stop and save is already on its way: its own reply says what happened.
-      if (this.recording.stopping) return;
+      // A recording in this page is not the background's to end.
+      if (this.recording.stopping || this.recording.link.here) return;
       this.recordingStopped(endWords(reason), false);
       return;
     }
@@ -1284,7 +1343,25 @@ export class Controller {
     this.recordHidden = null;
     this.endScrollWatch();
     document.removeEventListener('visibilitychange', this.onRecordingHidden);
-    if (tell && !this.retired) void send({ type: 'rec:cancel' }).catch(() => undefined);
+    // A recording in this page always lets go of the tab; the background's hears it unless it ended it.
+    if (r.link.here) r.link.cancel();
+    else if (tell && !this.retired) r.link.cancel();
+  }
+
+  /** Records here, on this tab shared by the person, when the browser sent no picture of it to the extension. */
+  private recordShared(crop: Rect, dpr: number): Promise<SharedStart> {
+    // The browser's prompt names the website, not CreativeVault: the label says who asks, and why.
+    this.recordWaiting = 'Share this tab so CreativeVault can record it';
+    this.renderMotion();
+    this.overlay.announce('This browser sends no picture to extensions. Share this tab so CreativeVault can record it.');
+    return recordSharedTab(crop, dpr, (error) => {
+      const r = this.recording;
+      if (!r?.link.here || r.stopping) return;
+      // The person stopped sharing the tab: what was recorded until then is kept.
+      if (!error) return void this.stopRecording();
+      console.warn('CreativeVault:', error);
+      this.recordingStopped(endWords(endReason(error)), false);
+    });
   }
 
   /** A recording that kept nothing: the bar and frame go, and the page says why. */
@@ -1317,8 +1394,10 @@ export class Controller {
     if (!r || r.stopping || !t) return;
     r.stopping = true;
     clearInterval(r.timer);
+    if (this.recordHidden) clearTimeout(this.recordHidden);
+    this.recordHidden = null;
     this.endScrollWatch();
-    const video = await send<StopReply>({ type: 'rec:stop' }).catch((e: unknown) => ({ ok: false as const, error: String(e) }));
+    const video: StopReply = await r.link.stop();
     this.recording = null;
     document.removeEventListener('visibilitychange', this.onRecordingHidden);
     this.removeListeners();
