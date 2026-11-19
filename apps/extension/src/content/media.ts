@@ -7,6 +7,7 @@ import { isImg, styleOf } from './frames';
 import { bestSrcsetCandidate, iconRenderSize, PREVIEW_MAX_SIDE, PREVIEW_QUALITY, previewSize } from '../shared/crop';
 import { pictureCandidates, type MetaTag } from '../shared/pagePicture';
 import type { OriginalReply, ShotReply, ToBackground } from '../shared/messages';
+import { send as toBackground } from './instance';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /**
@@ -34,7 +35,7 @@ const SVG_STYLE: Record<string, string> = {
 const TEXT_STYLE = ['font-family', 'font-size', 'font-weight', 'letter-spacing'];
 
 function send<T>(message: ToBackground): Promise<T> {
-  return chrome.runtime.sendMessage(message) as Promise<T>;
+  return toBackground<T>(message);
 }
 
 const absolute = (url: string, base = document.baseURI) => {

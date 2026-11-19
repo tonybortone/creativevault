@@ -4,7 +4,8 @@
 // on a canvas at the video's size, and records that: only the area, no
 // sound. The background starts it, moves the crop when the page scrolls,
 // and stops or cancels it. It stops by itself a moment after 30 seconds, in
-// case nothing else does.
+// case nothing else does, and tells the background when the tab's picture
+// ends by itself.
 
 import { AreaPainter, OUTPUT_DELAY_MS, RECORD_SECONDS, VideoOutput, colourEdges, fileType, recordingType, sameRect, sameRects } from '../shared/recording';
 import type { Rect } from '../shared/messages';
@@ -65,6 +66,13 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
     } as MediaTrackConstraints,
   });
   const track = stream.getVideoTracks()[0]!;
+  // Chrome stopped lending the tab (it crashed, or another capture took it):
+  // nothing is kept, and the background tells the page at once.
+  track.addEventListener('ended', () => {
+    if (session?.stream !== stream) return;
+    cancel();
+    void chrome.runtime.sendMessage({ type: 'rec:lost' }).catch(() => undefined);
+  });
   const { width, height } = message.size;
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext('2d')!;

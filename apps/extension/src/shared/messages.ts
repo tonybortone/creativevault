@@ -1,5 +1,6 @@
 // Messages between the popup, the content script and the background worker.
 
+import type { RecordingEnd } from './recording';
 import type { AppTarget, CreateSpaceReply, ErrorReply, ListSpacesReply, PingReply, Save, SaveFilesPayload, SaveReply } from '@creativevault/core';
 
 export type PickMode = 'section' | 'area' | 'motion' | 'image' | 'icon';
@@ -59,7 +60,10 @@ export type ToBackground =
   /** Motion: the window is about to scroll (or our bar moved): the recorder holds its last right picture until things are still. */
   | { type: 'rec:hold' }
   | { type: 'rec:stop' }
-  | { type: 'rec:cancel' }
+  /** left: the page is going away (pagehide) while it records, or had just ended its recording as it went. */
+  | { type: 'rec:cancel'; reason?: 'left' }
+  /** From the offscreen recorder: the tab's picture ended, Chrome no longer lends it. */
+  | { type: 'rec:lost' }
   | { type: 'shot:end' }
   | { type: 'shot:cancel' }
   | { type: 'shortcut:get' }
@@ -69,6 +73,8 @@ export type ToBackground =
 export type ToContent =
   | { type: 'cv:ping' }
   | ({ type: 'cv:run' } & PopupAction)
+  /** The background ended or lost the recording; left also reaches the tab's next page. */
+  | { type: 'rec:ended'; reason: RecordingEnd }
   | { type: 'cv:extract'; selector: string; kind?: string; withImages?: boolean };
 
 export interface ShotResult {

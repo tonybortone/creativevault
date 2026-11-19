@@ -13,9 +13,13 @@ export interface SenderInfo {
 }
 
 const POPUP_ONLY = new Set(['popup:state', 'popup:run', 'popup:open']);
+/** The offscreen recorder only says it lost the tab's picture. */
+const RECORDER_ONLY = new Set(['rec:lost']);
 
 export function senderAllowed(type: string, sender: SenderInfo, extensionId: string, popupUrl: string, testHooks = false): boolean {
   if (sender.id !== extensionId) return false;
+  // Our own offscreen page; the end to end tests open it in a tab of its own.
+  if (RECORDER_ONLY.has(type)) return Boolean(sender.url?.startsWith(`chrome-extension://${extensionId}/offscreen/`));
   if (POPUP_ONLY.has(type)) {
     // The real popup has no tab. The test build opens it as a tab page.
     return Boolean(sender.url?.startsWith(popupUrl)) && (testHooks || !sender.tab);

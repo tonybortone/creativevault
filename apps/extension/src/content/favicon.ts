@@ -2,11 +2,12 @@
 
 import { FAVICON_SIZE, faviconCandidates, fitSquare, type IconLink } from '../shared/favicon';
 import type { FaviconReply, ToBackground } from '../shared/messages';
+import { send as toBackground } from './instance';
 
 let cached: { url: string; png: Promise<string | null> } | null = null;
 
 function send<T>(message: ToBackground): Promise<T> {
-  return chrome.runtime.sendMessage(message) as Promise<T>;
+  return toBackground<T>(message);
 }
 
 /** The icon links the page declares, in document order. */

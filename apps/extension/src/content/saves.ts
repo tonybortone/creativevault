@@ -18,6 +18,7 @@ import {
   type SaveMotion,
 } from '@creativevault/core';
 import type { HostSaveReply, ShotReply, ToBackground } from '../shared/messages';
+import { send } from './instance';
 import type { SectionCapture } from './extract/section';
 import type { SelectionCapture } from './selection';
 
@@ -204,5 +205,5 @@ export function buildCodeSave(input: {
 }
 
 export function sendSave(built: Built): Promise<HostSaveReply> {
-  return chrome.runtime.sendMessage({ type: 'host:save', save: built.save, files: built.files } satisfies ToBackground) as Promise<HostSaveReply>;
+  return send<HostSaveReply>({ type: 'host:save', save: built.save, files: built.files } satisfies ToBackground);
 }

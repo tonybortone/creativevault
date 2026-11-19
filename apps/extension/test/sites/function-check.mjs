@@ -664,6 +664,62 @@ function writeReport() {
     }, () => page);
     await quiet(page);
 
+    await check('record-same-page', 'Motion', 'Record while the page changes its address (pushState, then a #hash): Stop and save keeps the video', async () => {
+      if (!RELEASE) throw new NotHere('Recording needs the toolbar button to have been used on the page, which the release run does');
+      await goto(page, FIX('record-area.html'));
+      const before = folders(lib);
+      await startPicking(c, page);
+      await barItem(c, page, 'motion');
+      const box = await page.locator('#box').boundingBox();
+      await page.mouse.move(box.x, box.y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width, box.y + box.height, { steps: 8 });
+      await page.mouse.up();
+      await c.ui(page).click('[data-testid="cv-motion-bar"] [data-item="record"]');
+      await c.ui(page).wait('[data-testid="cv-motion-bar"] [data-item="stop"]');
+      // A site opening a shot or the next video without loading a new page.
+      await sleep(1000);
+      await page.evaluate(() => history.pushState({}, '', '/record-area.html?shot=1'));
+      await sleep(1000);
+      await page.evaluate(() => (location.hash = 'more'));
+      await sleep(1000);
+      if (!(await c.ui(page).visible('[data-testid="cv-motion-bar"] [data-item="stop"]'))) throw new Error(`The recording ended: ${await c.ui(page).text('[data-testid="cv-notice"]').catch(() => '')}`);
+      await c.ui(page).click('[data-testid="cv-motion-bar"] [data-item="stop"]');
+      await chooseSpace(page, 'Inspiration');
+      await saved(c, page);
+      const [s] = await newSaves(lib, before);
+      const videoFile = s?.files.find((f) => /^motion\.(mp4|webm)$/.test(f));
+      if (s?.save.kind !== 'motion' || !videoFile) throw new Error(`Saved ${s?.save.kind ?? 'nothing'}: ${s?.files.join(', ')}`);
+      return `Recorded through pushState and a #hash change; saved ${videoFile} (${Math.round(readFileSync(join(s.dir, videoFile)).length / 1024)} KB)`;
+    }, () => page);
+    await quiet(page);
+
+    await check('record-reload', 'Motion', 'Reload the page while it records: nothing is kept, and the page says so at once', async () => {
+      if (!RELEASE) throw new NotHere('Recording needs the toolbar button to have been used on the page, which the release run does');
+      await goto(page, FIX('record-area.html'));
+      const before = folders(lib);
+      await startPicking(c, page);
+      await barItem(c, page, 'motion');
+      const box = await page.locator('#box').boundingBox();
+      await page.mouse.move(box.x, box.y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width, box.y + box.height, { steps: 8 });
+      await page.mouse.up();
+      await c.ui(page).click('[data-testid="cv-motion-bar"] [data-item="record"]');
+      await c.ui(page).wait('[data-testid="cv-motion-bar"] [data-item="stop"]');
+      await sleep(1500);
+      const reloaded = Date.now();
+      await page.reload({ waitUntil: 'load' });
+      await c.ui(page).wait('[data-testid="cv-notice"]', { ms: 8000 });
+      const said = await c.ui(page).text('[data-testid="cv-notice"]');
+      const ms = Date.now() - reloaded;
+      if (!/reloaded, so nothing was kept/.test(said)) throw new Error(`The page said: ${said}`);
+      const added = await newSaves(lib, before, 1, 2000);
+      if (added.length) throw new Error(`Saved ${added.length}`);
+      return `Nothing kept; ${Math.round(ms / 100) / 10} s after the reload the page said "${said}"`;
+    }, () => page);
+    await quiet(page);
+
     await check('motion', 'Save', 'Animation, in Motion mode', async () => {
       await goto(page, FIX('landing.html'));
       const before = folders(lib);

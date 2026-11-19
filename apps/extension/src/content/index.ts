@@ -1,26 +1,40 @@
 // Content script entry. Injected on demand (popup or the shortcut) with activeTab,
-// so it only ever runs on a page the user asked to capture.
+// so it only ever runs on a page the user asked to capture. Once per page:
+// a copy left by an extension that was since reloaded or updated is taken
+// over (instance.ts).
 
 import type { ToContent } from '../shared/messages';
 import { Controller } from './controller';
 import { watchScriptedMotion } from './extract/motion';
 import { captureSection } from './extract/section';
+import { TAKEOVER_EVENT, runtimeAlive, takeOver, whenLinkCut } from './instance';
 import { screenshotElement } from './screenshot';
 
 declare global {
   interface Window {
-    __creativevault?: boolean;
+    __creativevault?: unknown;
   }
 }
 
-if (!window.__creativevault) {
-  window.__creativevault = true;
+if (takeOver(window, { alive: runtimeAlive })) {
   const controller = new Controller();
+  // This copy lost its extension: its UI goes, and a recording says why.
+  whenLinkCut(() => controller.orphaned());
+  // A new copy took the page over: this one stops, if it really lost its extension.
+  document.addEventListener(TAKEOVER_EVENT, () => {
+    if (!runtimeAlive()) controller.retire();
+  });
+  // The page goes away (a reload, another page, or the back and forward cache).
+  window.addEventListener('pagehide', (e) => controller.pageHidden(e.persisted));
 
   chrome.runtime.onMessage.addListener((message: ToContent, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id) return false;
     switch (message.type) {
       case 'cv:ping':
+        sendResponse({ ok: true });
+        return false;
+      case 'rec:ended':
+        controller.recordingEnded(message.reason);
         sendResponse({ ok: true });
         return false;
       case 'cv:run': {

@@ -367,3 +367,49 @@ export function recordingType(supported: (type: string) => boolean): string | nu
 
 /** The file type without codecs, for the data URL: video/mp4 or video/webm. */
 export const fileType = (type: string) => type.split(';')[0]!;
+
+/**
+ * Why a recording ended without a video. left: the page that recorded went
+ * away (reloaded or another page, the next page can tell which: reloaded or
+ * navigated). stopped: Chrome stopped it, or the recorder lost it. refused:
+ * Chrome would not lend the tab, as after the extension was updated.
+ * updated: this copy of the content script lost its extension.
+ */
+export type RecordingEnd = 'left' | 'reloaded' | 'navigated' | 'stopped' | 'refused' | 'empty' | 'too-large' | 'unsupported' | 'updated' | 'failed';
+
+/** The reason in what Chrome, the recorder or the background said. */
+export function endReason(error: string): RecordingEnd {
+  if (/context invalidated/i.test(error)) return 'updated';
+  if (/cannot record video/i.test(error)) return 'unsupported';
+  if (/not been invoked|activeTab|cannot be captured|cannot capture|permission|not allowed/i.test(error)) return 'refused';
+  if (/empty/i.test(error)) return 'empty';
+  if (/exceeded|too large|too big/i.test(error)) return 'too-large';
+  if (/nothing is recording|did not answer|lost|could not establish|receiving end|port closed/i.test(error)) return 'stopped';
+  return 'failed';
+}
+
+/** What the page says when a recording kept nothing: what happened, and what to do. */
+export function endWords(reason: RecordingEnd): { title: string; detail: string } {
+  switch (reason) {
+    case 'left':
+      return { title: 'Recording stopped', detail: 'The page reloaded or went to another page, so nothing was kept.' };
+    case 'reloaded':
+      return { title: 'Recording stopped', detail: 'The page reloaded, so nothing was kept.' };
+    case 'navigated':
+      return { title: 'Recording stopped', detail: 'The page went to another page, so nothing was kept.' };
+    case 'stopped':
+      return { title: 'Recording stopped', detail: 'Chrome stopped the recording, so nothing was kept. Record it again.' };
+    case 'refused':
+      return { title: 'Couldn’t record this tab', detail: 'Chrome would not lend the tab. Refresh the page, then start capturing again.' };
+    case 'empty':
+      return { title: 'Nothing was recorded', detail: 'The recording was empty. Record it again.' };
+    case 'too-large':
+      return { title: 'Couldn’t keep the recording', detail: 'The video was too large. Record it again, a little shorter.' };
+    case 'unsupported':
+      return { title: 'Couldn’t record this tab', detail: 'This Chrome can’t record video. Update Chrome, then try again.' };
+    case 'updated':
+      return { title: 'Recording stopped', detail: 'CreativeVault was updated, so nothing was kept. Start capturing again.' };
+    case 'failed':
+      return { title: 'Couldn’t keep the recording', detail: 'Something went wrong, so nothing was kept. Record it again.' };
+  }
+}

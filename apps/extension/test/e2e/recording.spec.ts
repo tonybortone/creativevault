@@ -556,6 +556,77 @@ test.describe('recording', () => {
   });
 });
 
+test.describe('a recording while the page changes', () => {
+  test.skip(!hasFfmpeg, 'Reading the video needs ffmpeg and ffprobe.');
+
+  /** Motion on record-area.html: the area drawn over the box, recording. */
+  async function recordBox(page: Page, server: { origin: string }, startPicker: (p: Page) => Promise<void>) {
+    await page.goto(`${server.origin}/record-area.html`);
+    await page.bringToFront();
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await drawArea(page, { x: 100, y: 120, width: 400, height: 300 });
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await motionBar.locator('[data-item="record"]').click();
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    return motionBar;
+  }
+
+  test('pushState, replaceState and a #hash change keep the recording, and Stop and save keeps its video', async ({ context, worker, page, server, startPicker, library }) => {
+    const recorder = await standInRecorder(context, worker);
+    const motionBar = await recordBox(page, server, startPicker);
+    // A site opening a shot, a video or a section without loading a new page.
+    await page.evaluate(() => history.pushState({}, '', '/record-area.html?shot=1'));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => history.replaceState({}, '', '/record-area.html?shot=2'));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => (location.hash = 'more'));
+    await page.waitForTimeout(800);
+    // Still recording, and the recorder heard nothing that ends it.
+    await expect(page.getByTestId('cv-area-label')).toContainText('Recording this area');
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    expect((await got(recorder)).map((m) => m.type)).not.toContain('rec:cancel');
+    await motionBar.locator('[data-item="stop"]').click();
+    const picker = page.getByTestId('cv-space-picker');
+    await expect(picker.getByRole('option').first()).toBeVisible();
+    await page.keyboard.type('Insp');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('cv-progress')).toHaveAttribute('data-state', 'saved');
+    const [item] = readLibrary(library);
+    expect(item!.save.kind).toBe('motion');
+    const video = item!.files.find((f) => /^motion\.(mp4|webm)$/.test(f));
+    expect(video, item!.files.join(', ')).toBeTruthy();
+    expect(item!.save.motion?.video).toBe(video);
+    expect(readFileSync(join(item!.dir, video!)).length).toBeGreaterThan(0);
+  });
+
+  test('a reload mid recording keeps nothing, and the page says so at once', async ({ context, worker, page, server, startPicker, library }) => {
+    const recorder = await standInRecorder(context, worker);
+    await recordBox(page, server, startPicker);
+    await page.waitForTimeout(500);
+    await page.reload();
+    const notice = page.getByTestId('cv-notice');
+    await expect(notice).toContainText('Recording stopped', { timeout: 5000 });
+    await expect(notice).toContainText('The page reloaded, so nothing was kept.');
+    const types = (await got(recorder)).map((m) => m.type);
+    expect(types).toContain('rec:cancel');
+    expect(types).not.toContain('rec:stop');
+    expect(readLibrary(library)).toEqual([]);
+  });
+
+  test('when Chrome stops lending the tab, the bar ends at once and says so', async ({ context, worker, page, server, startPicker, library }) => {
+    const recorder = await standInRecorder(context, worker);
+    const motionBar = await recordBox(page, server, startPicker);
+    // The recorder tells the background the tab's picture ended.
+    await recorder.evaluate(() => chrome.runtime.sendMessage({ target: 'background', type: 'rec:lost' }));
+    const notice = page.getByTestId('cv-notice');
+    await expect(notice).toContainText('Chrome stopped the recording, so nothing was kept.');
+    await expect(motionBar).toHaveCount(0);
+    await expect(page.getByTestId('cv-area-label')).not.toBeVisible();
+    expect(readLibrary(library)).toEqual([]);
+  });
+});
+
 test.describe('recording with classic scrollbars', () => {
   test.use({ scrollbars: true });
 
