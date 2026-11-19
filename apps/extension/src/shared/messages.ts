@@ -55,6 +55,8 @@ export type ToBackground =
   /** Motion: record the area (window coordinates) of this tab, then stop, cancel, or move it when the page scrolls. */
   | { type: 'rec:start'; crop: Rect; view: { width: number; height: number }; dpr: number }
   | { type: 'rec:crop'; crop: Rect }
+  /** Motion: the window is about to scroll (or our bar moved): the recorder holds its last right picture until things are still. */
+  | { type: 'rec:hold' }
   | { type: 'rec:stop' }
   | { type: 'rec:cancel' }
   | { type: 'shot:end' }

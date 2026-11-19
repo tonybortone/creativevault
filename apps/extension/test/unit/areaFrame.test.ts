@@ -174,3 +174,29 @@ describe('the label and a bar that is still rising', () => {
     expect(placed(frame).y).toBe(70);
   });
 });
+
+describe('the red frame while the page scrolls under a recording', () => {
+  it('hides where it is, still in place, and shows again', () => {
+    const { frame } = setup();
+    const area = { x: 100, y: 200, width: 400, height: 300 };
+    frame.show(area, 'Recording this area · 0:03', { save: false, recording: true });
+    const at = frame.label.style.transform;
+    frame.conceal(true);
+    expect(frame.concealed).toBe(true);
+    for (const el of [frame.box, frame.label]) {
+      expect(el.isConnected).toBe(true);
+      expect(el.style.visibility).toBe('hidden');
+    }
+    // The clock goes on while it is hidden; it stays hidden.
+    frame.show(area, 'Recording this area · 0:04', { save: false, recording: true });
+    expect(frame.label.style.visibility).toBe('hidden');
+    expect(frame.label.style.transform).toBe(at);
+    frame.conceal(false);
+    for (const el of [frame.box, frame.label]) expect(el.style.visibility).toBe('');
+    // Hidden, then taken away: the next frame shows.
+    frame.conceal(true);
+    frame.hide();
+    frame.show(area, 'Area', { save: true });
+    expect(frame.label.style.visibility).toBe('');
+  });
+});

@@ -39,6 +39,12 @@ export async function moveRecording(tabId: number, crop: Rect) {
   await toRecorder({ target: 'offscreen', type: 'rec:crop', crop }).catch(() => undefined);
 }
 
+/** The window is about to scroll, or our bar moved: the recorder holds its last right picture until things are still. */
+export async function holdRecording(tabId: number) {
+  if (recordingTab !== tabId) return;
+  await toRecorder({ target: 'offscreen', type: 'rec:hold' }).catch(() => undefined);
+}
+
 export async function stopRecording(tabId: number): Promise<RecordingReply> {
   if (recordingTab !== tabId) return { ok: false, error: 'Nothing is recording on this tab' };
   recordingTab = null;

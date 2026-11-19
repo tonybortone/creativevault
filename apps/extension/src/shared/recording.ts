@@ -135,7 +135,22 @@ export interface VideoCanvases {
  */
 export const CROP_LAG_MS = 200;
 
-const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+/**
+ * The word that the page scrolls reaches the recorder a moment after the
+ * tab's picture may already show it: a scroll the page only hears about
+ * afterwards (a scrollbar dragged), or a message slower than the picture.
+ * Frames that reached the recorder this long before the word are held too.
+ */
+export const HOLD_BEFORE_MS = 150;
+
+/**
+ * How long each frame waits before it goes into the video, so that a word
+ * that the page scrolls can still hold the frames that came just before it.
+ * More than HOLD_BEFORE_MS, so no frame leaves before the word could come.
+ */
+export const OUTPUT_DELAY_MS = 250;
+
+export const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /**
  * Draws the tab's frames on the video. Only the part of the area in the
@@ -147,26 +162,57 @@ const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width ===
  * again. When the crop moves, the video outside the part still in the window
  * goes back to that copy (blank before there is one), never to the page
  * around the area.
+ *
+ * While the page scrolls, the tab's picture is not to be trusted at all:
+ * the page moves at once, and our label, frame and bar, and the crop,
+ * follow it a little later. So the painter also knows which frames are held:
+ * from HOLD_BEFORE_MS before the page said it scrolls, or the crop moved,
+ * until both have been still for CROP_LAG_MS. The video shows the last
+ * picture known to be right in their place (VideoOutput).
  */
 export class AreaPainter {
   private crop: Rect | null = null;
   private movedAt = -Infinity;
   private heldAt: number | null = null;
+  /** Times (ms) whose frames are held, oldest first. The last one may still grow. */
+  private spans: Array<{ from: number; to: number }> = [];
 
   constructor(
     private readonly canvases: VideoCanvases,
     private readonly view: Size,
     private readonly video: Size,
     private readonly lag = CROP_LAG_MS,
+    private readonly before = HOLD_BEFORE_MS,
   ) {}
+
+  /**
+   * The page scrolls, is about to, or moved something of ours near the area,
+   * at `now`: frames from a moment before until things are still again are
+   * held, and the spare copy, which may hold one of them, is not trusted.
+   */
+  scrolling(now: number) {
+    this.heldAt = null;
+    this.movedAt = Math.max(this.movedAt, now);
+    const from = now - this.before;
+    const to = now + this.lag;
+    const last = this.spans.at(-1);
+    if (last && from <= last.to) last.to = Math.max(last.to, to);
+    else this.spans.push({ from, to });
+    // Old spans no frame can still ask about.
+    while (this.spans.length > 1 && this.spans[0]!.to < now - 10_000) this.spans.shift();
+  }
+
+  /** Is the frame that reached the recorder at `at` held? Final once `at` is OUTPUT_DELAY_MS old. */
+  held(at: number): boolean {
+    return this.spans.some((s) => at >= s.from && at < s.to);
+  }
 
   /** One frame of the tab at `now` (ms), cut with the crop as the recorder has it; `draw` puts its `source` at `dest` on the video. */
   frame(now: number, crop: Rect, frame: Size, draw: (source: Rect, dest: Rect) => void) {
     const c = cropInFrame(crop, frame, this.view, this.video);
     if (this.crop && !sameRect(this.crop, crop)) {
       this.canvases.restore(c?.dest ?? null);
-      this.heldAt = null;
-      this.movedAt = now;
+      this.scrolling(now);
     }
     this.crop = crop;
     if (c) draw(c.source, c.dest);
@@ -178,6 +224,67 @@ export class AreaPainter {
       this.canvases.hold();
       this.heldAt = now;
     }
+  }
+}
+
+/** What VideoOutput does with frames (the recorder's VideoFrames; tests pass their own). */
+export interface FrameSink<F> {
+  /** Into the video. The sink owns the frame from then on. */
+  send(frame: F): void;
+  /** Remembers the frame's picture, the last one that went in. */
+  keep(frame: F): void;
+  /** A new frame of the picture kept last, with this timestamp. */
+  repeat(timestamp: number): F;
+  close(frame: F): void;
+}
+
+/**
+ * The frames on their way into the video. Each waits OUTPUT_DELAY_MS, then
+ * goes in as it is, or, when the painter says it is held, as the last
+ * picture that went in (with its own timestamp, so the video's time runs
+ * on). Held frames before any picture went in are left out.
+ */
+export class VideoOutput<F> {
+  private queue: Array<{ at: number; frame: F; timestamp: number }> = [];
+  /** A picture has gone in, and the sink keeps it. */
+  private kept = false;
+
+  constructor(
+    private readonly held: (at: number) => boolean,
+    private readonly sink: FrameSink<F>,
+    private readonly delay = OUTPUT_DELAY_MS,
+  ) {}
+
+  /** A frame of the video drawn from the tab's frame that reached the recorder at `at` (ms). */
+  push(at: number, frame: F, timestamp: number) {
+    this.queue.push({ at, frame, timestamp });
+  }
+
+  /** Sends every frame that has waited long enough by `now`. */
+  release(now: number) {
+    while (this.queue.length && this.queue[0]!.at <= now - this.delay) this.out(this.queue.shift()!);
+  }
+
+  /** Sends every frame now: the recording stops. */
+  flush() {
+    while (this.queue.length) this.out(this.queue.shift()!);
+  }
+
+  /** Throws every frame away: the recording is cancelled. */
+  close() {
+    for (const { frame } of this.queue) this.sink.close(frame);
+    this.queue = [];
+  }
+
+  private out({ at, frame, timestamp }: { at: number; frame: F; timestamp: number }) {
+    if (!this.held(at)) {
+      this.sink.keep(frame);
+      this.kept = true;
+      this.sink.send(frame);
+      return;
+    }
+    this.sink.close(frame);
+    if (this.kept) this.sink.send(this.sink.repeat(timestamp));
   }
 }
 

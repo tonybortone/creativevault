@@ -65,10 +65,13 @@ export class MotionBar {
     this.time.textContent = text;
   }
 
-  /** At the bottom, or at the top when the area reaches into the bottom band. */
-  placeAway(area: Rect, viewportHeight = window.innerHeight) {
-    if (area.y + area.height > viewportHeight - BAND) this.el.setAttribute('data-place', 'top');
+  /** At the bottom, or at the top when the area reaches into the bottom band. True when it moved. */
+  placeAway(area: Rect, viewportHeight = window.innerHeight): boolean {
+    const top = area.y + area.height > viewportHeight - BAND;
+    if (top === this.el.hasAttribute('data-place')) return false;
+    if (top) this.el.setAttribute('data-place', 'top');
     else this.el.removeAttribute('data-place');
+    return true;
   }
 
   focus() {

@@ -6,7 +6,7 @@
 // and stops or cancels it. It stops by itself a moment after 30 seconds, in
 // case nothing else does.
 
-import { AreaPainter, RECORD_SECONDS, fileType, recordingType } from '../shared/recording';
+import { AreaPainter, RECORD_SECONDS, VideoOutput, fileType, recordingType, sameRect } from '../shared/recording';
 import type { Rect } from '../shared/messages';
 
 /** Chrome's insertable streams; not in the DOM typings yet. */
@@ -22,6 +22,7 @@ declare class MediaStreamTrackGenerator extends MediaStreamTrack {
 export type RecorderMessage =
   | { target: 'offscreen'; type: 'rec:start'; streamId: string; crop: Rect; view: { width: number; height: number }; dpr: number; size: { width: number; height: number }; bitrate: number }
   | { target: 'offscreen'; type: 'rec:crop'; crop: Rect }
+  | { target: 'offscreen'; type: 'rec:hold' }
   | { target: 'offscreen'; type: 'rec:stop' }
   | { target: 'offscreen'; type: 'rec:cancel' };
 
@@ -31,11 +32,18 @@ interface Session {
   stream: MediaStream;
   recorder: MediaRecorder;
   chunks: Blob[];
-  crop: Rect;
   type: string;
   started: number;
   stopped: Promise<void>;
   backstop: ReturnType<typeof setTimeout>;
+  /** The page scrolled: the crop follows, and the video holds its last right picture until it is still. */
+  move(crop: Rect): void;
+  /** The page is about to scroll: the video holds its last right picture until it is still. */
+  hold(): void;
+  /** Puts the frames still waiting into the video. */
+  finish(): Promise<void>;
+  /** Throws the frames still waiting away. */
+  drop(): void;
 }
 
 let session: Session | null = null;
@@ -86,28 +94,53 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
     message.view,
     message.size,
   );
-  const state = { crop: message.crop };
+  // The first frames may still show the page before it turned to recording
+  // (the blue frame's handles reach just inside the area): held until the
+  // page says its recording look is on screen (rec:hold).
+  painter.scrolling(performance.now());
   const processor = new MediaStreamTrackProcessor<VideoFrame>({ track });
   const generator = new MediaStreamTrackGenerator({ kind: 'video' });
+  const writer = generator.writable.getWriter();
+  let written: Promise<unknown> = Promise.resolve();
+  // The video's frames wait a moment before they go in, so that word of a
+  // scroll can still hold the ones that came just before it (VideoOutput).
+  // A held frame goes in as the last picture that did, drawn afresh: Chrome
+  // leaves out frames that share their picture with the one before.
+  const last = new OffscreenCanvas(width, height);
+  const lastCtx = last.getContext('2d')!;
+  const output = new VideoOutput<VideoFrame>((at) => painter.held(at), {
+    send: (frame) => {
+      written = writer.write(frame).catch(() => frame.close());
+    },
+    keep: (frame) => {
+      lastCtx.clearRect(0, 0, width, height);
+      lastCtx.drawImage(frame, 0, 0, width, height);
+    },
+    repeat: (timestamp) => new VideoFrame(last, { timestamp }),
+    close: (frame) => frame.close(),
+  });
+  const crop = { now: message.crop };
   // Every frame of the tab, cut to the area and drawn at the video's size.
   // Only the part of the area in the window is drawn, where it belongs in
   // the video; what has scrolled out of the window keeps its last picture
   // known to be right, instead of being stretched or replaced (AreaPainter).
-  void processor.readable
-    .pipeThrough(
-      new TransformStream<VideoFrame, VideoFrame>({
-        transform(frame, controller) {
-          painter.frame(performance.now(), session?.crop ?? state.crop, { width: frame.displayWidth, height: frame.displayHeight }, (source, dest) =>
-            ctx.drawImage(frame, source.x, source.y, source.width, source.height, dest.x, dest.y, dest.width, dest.height),
-          );
-          const timestamp = frame.timestamp;
-          frame.close();
-          controller.enqueue(new VideoFrame(canvas, { timestamp }));
-        },
-      }),
-    )
-    .pipeTo(generator.writable)
-    .catch(() => undefined);
+  const reader = processor.readable.getReader();
+  void (async () => {
+    for (;;) {
+      const { value: frame, done } = await reader.read();
+      if (done || !frame) return;
+      const now = performance.now();
+      painter.frame(now, crop.now, { width: frame.displayWidth, height: frame.displayHeight }, (source, dest) =>
+        ctx.drawImage(frame, source.x, source.y, source.width, source.height, dest.x, dest.y, dest.width, dest.height),
+      );
+      const timestamp = frame.timestamp;
+      frame.close();
+      output.push(now, new VideoFrame(canvas, { timestamp }), timestamp);
+      output.release(now);
+    }
+  })().catch(() => undefined);
+  // Frames still go in when the tab sends none for a while.
+  const releaser = setInterval(() => output.release(performance.now()), 1000 / 60);
   const recorder = new MediaRecorder(new MediaStream([generator]), { mimeType: type, videoBitsPerSecond: message.bitrate });
   const chunks: Blob[] = [];
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
@@ -117,12 +150,28 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
     stream,
     recorder,
     chunks,
-    crop: message.crop,
     type,
     started: performance.now(),
     stopped,
     // Nothing stopped it in time: it stops itself, and the next stop picks the video up.
-    backstop: setTimeout(() => recorder.state !== 'inactive' && recorder.stop(), RECORD_SECONDS * 1000 + 1500),
+    backstop: setTimeout(() => recorder.state !== 'inactive' && (output.flush(), recorder.stop()), RECORD_SECONDS * 1000 + 1500),
+    move: (rect) => {
+      if (sameRect(rect, crop.now)) return;
+      crop.now = rect;
+      painter.scrolling(performance.now());
+    },
+    hold: () => painter.scrolling(performance.now()),
+    finish: async () => {
+      clearInterval(releaser);
+      await reader.cancel().catch(() => undefined);
+      output.flush();
+      await written;
+    },
+    drop: () => {
+      clearInterval(releaser);
+      void reader.cancel().catch(() => undefined);
+      output.close();
+    },
   };
   return { ok: true, type };
 }
@@ -137,7 +186,11 @@ async function stop(): Promise<RecordingReply> {
   if (!s) return { ok: false, error: 'Nothing is recording' };
   session = null;
   const ms = Math.round(performance.now() - s.started);
-  if (s.recorder.state !== 'inactive') s.recorder.stop();
+  // The frames still waiting go in first.
+  if (s.recorder.state !== 'inactive') {
+    await s.finish();
+    s.recorder.stop();
+  } else s.drop();
   await s.stopped;
   release(s);
   const blob = new Blob(s.chunks, { type: fileType(s.type) });
@@ -155,6 +208,7 @@ function cancel() {
   const s = session;
   if (!s) return;
   session = null;
+  s.drop();
   if (s.recorder.state !== 'inactive') s.recorder.stop();
   release(s);
 }
@@ -167,7 +221,11 @@ chrome.runtime.onMessage.addListener((message: RecorderMessage, _sender, reply) 
       start(message).then(reply, (e: unknown) => reply({ ok: false, error: e instanceof Error ? e.message : String(e) }));
       return true;
     case 'rec:crop':
-      if (session) session.crop = message.crop;
+      session?.move(message.crop);
+      reply({ ok: true });
+      return false;
+    case 'rec:hold':
+      session?.hold();
       reply({ ok: true });
       return false;
     case 'rec:stop':

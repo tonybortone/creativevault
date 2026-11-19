@@ -1,7 +1,25 @@
 // Recording an area (extension-popup-area-recording 4): its size, its bitrate,
 // the crop inside the tab's frames, and the 30 second stop.
 
-import { AreaPainter, COUNTDOWN_FROM, MAX_VIDEO_BYTES, RECORD_SECONDS, clock, cropInFrame, fileType, recordedRect, recordingBitrate, recordingLabel, recordingSize, recordingType, timeIsUp } from '../../src/shared/recording';
+import {
+  AreaPainter,
+  COUNTDOWN_FROM,
+  CROP_LAG_MS,
+  HOLD_BEFORE_MS,
+  MAX_VIDEO_BYTES,
+  OUTPUT_DELAY_MS,
+  RECORD_SECONDS,
+  VideoOutput,
+  clock,
+  cropInFrame,
+  fileType,
+  recordedRect,
+  recordingBitrate,
+  recordingLabel,
+  recordingSize,
+  recordingType,
+  timeIsUp,
+} from '../../src/shared/recording';
 import type { Rect } from '../../src/shared/messages';
 
 describe('the video size', () => {
@@ -215,6 +233,139 @@ describe('what stays in the video when the crop trails the page', () => {
     r.frame(250, area(0));
     r.frame(250, area(250), 15);
     expect(r.wrong()).toEqual([]);
+  });
+});
+
+describe('what goes into the video while the page scrolls', () => {
+  // The page moves at once; our label, frame and bar, and the crop, follow a
+  // little later. A frame of the tab is `wrong` from the moment the page
+  // moves until all of that has caught up. Frames come every 33 ms.
+  const view = { width: 1280, height: 800 };
+  const video = { width: 400, height: 300 };
+  const area = (scrollY: number): Rect => ({ x: 100, y: 100 - scrollY, width: 400, height: 300 });
+  type Frame = { n: number; wrong: boolean; timestamp: number };
+
+  function recorder() {
+    const snapshots: number[] = [];
+    const trusted: number[] = [];
+    let spareAt: number | null = null;
+    let now = 0;
+    const painter = new AreaPainter({ hold: () => ((spareAt = now), snapshots.push(now)), trust: () => spareAt !== null && trusted.push(spareAt), restore: () => undefined }, view, video);
+    const sent: Frame[] = [];
+    let kept: Frame | null = null;
+    const output = new VideoOutput<Frame>((at) => painter.held(at), {
+      send: (f) => sent.push(f),
+      keep: (f) => (kept = f),
+      repeat: (timestamp) => ({ ...kept!, timestamp }),
+      close: () => undefined,
+    });
+    let n = 0;
+    const arrived: Frame[] = [];
+    /** `count` frames of the tab, cut with `crop`; `wrong` when they show the page mid scroll. */
+    const frames = (count: number, crop: Rect, wrong = false) => {
+      for (let i = 0; i < count; i++) {
+        now += 33;
+        painter.frame(now, crop, view, () => undefined);
+        const f = { n: n++, wrong, timestamp: now * 1000 };
+        arrived.push(f);
+        output.push(now, f, f.timestamp);
+        output.release(now);
+      }
+    };
+    /** The page says it scrolls (rec:hold), or the crop moved (rec:crop), at this moment. */
+    const scrolling = () => painter.scrolling(now);
+    const at = () => now;
+    return { frames, scrolling, at, sent, arrived, snapshots, trusted, painter, output };
+  }
+
+  it('lets every frame in as it is, a moment later and in order, while nothing scrolls', () => {
+    const r = recorder();
+    r.frames(30, area(0));
+    // Only the frames older than the delay have gone in.
+    expect(r.sent.length).toBe(30 - Math.ceil(OUTPUT_DELAY_MS / 33));
+    r.output.flush();
+    expect(r.sent).toEqual(r.arrived);
+  });
+
+  it('holds the last right picture from just before the page said it scrolls until it is still', () => {
+    const r = recorder();
+    r.frames(30, area(0));
+    // A wheel turn: the page says so just before it moves.
+    r.scrolling();
+    r.frames(3, area(0), true);
+    // The crop follows, a few frames late; our label still over the area.
+    r.scrolling();
+    r.frames(3, area(40), true);
+    r.frames(30, area(40));
+    r.output.flush();
+    expect(r.sent.filter((f) => f.wrong)).toEqual([]);
+    // No frame is left out: the held ones repeat the last right picture, with their own time.
+    expect(r.sent.map((f) => f.timestamp)).toEqual(r.arrived.map((f) => f.timestamp));
+    // It resumes once things have been still for CROP_LAG_MS.
+    expect(r.sent.at(-1)!.n).toBe(r.arrived.at(-1)!.n);
+  });
+
+  it('holds the frames that came before the word, when the page hears of the scroll afterwards', () => {
+    // A scrollbar dragged: the page moves, and only its scroll event says so, a few frames later.
+    const r = recorder();
+    r.frames(30, area(0));
+    r.frames(3, area(0), true);
+    expect(3 * 33).toBeLessThan(HOLD_BEFORE_MS);
+    r.scrolling();
+    r.frames(2, area(25), true);
+    r.frames(30, area(25));
+    r.output.flush();
+    expect(r.sent.filter((f) => f.wrong)).toEqual([]);
+    expect(r.sent).toHaveLength(r.arrived.length);
+  });
+
+  it('stays held through a long scroll of many small turns, and leaves no frame of it in', () => {
+    const r = recorder();
+    r.frames(30, area(0));
+    for (let y = 40; y <= 800; y += 40) {
+      r.scrolling();
+      r.frames(1, area(y - 40), true);
+      r.frames(1, area(y), true);
+    }
+    r.frames(2, area(800), true);
+    r.frames(30, area(800));
+    r.output.flush();
+    expect(r.sent.filter((f) => f.wrong)).toEqual([]);
+    expect(r.sent).toHaveLength(r.arrived.length);
+  });
+
+  it('never trusts a copy of the video taken while frames were held', () => {
+    const r = recorder();
+    r.frames(30, area(0));
+    r.frames(2, area(0), true);
+    r.scrolling();
+    r.frames(2, area(0), true);
+    r.scrolling();
+    r.frames(30, area(60));
+    r.output.flush();
+    expect(r.trusted.length).toBeGreaterThan(0);
+    expect(r.trusted.filter((at) => r.painter.held(at))).toEqual([]);
+  });
+
+  it('leaves out held frames before any picture went in, and keeps nothing when cancelled', () => {
+    const r = recorder();
+    // The recorder starts held, until the page's recording look is on screen.
+    r.scrolling();
+    r.frames(3, area(0), true);
+    r.frames(30, area(0));
+    r.output.flush();
+    expect(r.sent.filter((f) => f.wrong)).toEqual([]);
+    expect(r.sent[0]!.n).toBeGreaterThan(2);
+    const closed: Frame[] = [];
+    const out = new VideoOutput<Frame>(() => false, { send: () => undefined, keep: () => undefined, repeat: () => ({ n: -1, wrong: false, timestamp: 0 }), close: (f) => closed.push(f) });
+    out.push(0, { n: 0, wrong: false, timestamp: 0 }, 0);
+    out.close();
+    expect(closed).toHaveLength(1);
+  });
+
+  it('waits longer than it looks back, so no frame leaves before word of a scroll could hold it', () => {
+    expect(OUTPUT_DELAY_MS).toBeGreaterThan(HOLD_BEFORE_MS + 33);
+    expect(CROP_LAG_MS).toBeGreaterThan(HOLD_BEFORE_MS);
   });
 });
 

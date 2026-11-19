@@ -42,9 +42,11 @@ async function standInRecorder(context: BrowserContext, worker: Worker): Promise
   const recorder = await opened;
   await recorder.waitForLoadState();
   await recorder.evaluate(() => {
-    const w = window as unknown as { pageY: number; t0: number; got: unknown[]; startDelay: number };
+    const w = window as unknown as { pageY: number; t0: number; got: unknown[]; startDelay: number; label: number | null };
     w.pageY = 0;
     w.startDelay = 0;
+    // A dark label at this row of the window, as ours is for a moment over the area while the page scrolls.
+    w.label = null;
     w.got = [];
     chrome.runtime.onMessage.addListener((m: { target?: string }) => {
       if (m?.target === 'offscreen') w.got.push(m);
@@ -66,6 +68,10 @@ async function standInRecorder(context: BrowserContext, worker: Worker): Promise
           ctx.fillStyle = colour;
           ctx.fillRect(200, top + i * 200, 800, 200);
         });
+        if (w.label !== null) {
+          ctx.fillStyle = '#101010';
+          ctx.fillRect(160, w.label * 2, 600, 56);
+        }
         // Video time follows these timestamps.
         writer.write(new VideoFrame(canvas, { timestamp: Math.round((performance.now() - t0) * 1000) })).catch(() => clearInterval(timer));
       }, 33);
@@ -146,6 +152,113 @@ test.describe('recording', () => {
       const wrong = points.map(([x, y], j) => (want(y)(px[j]!) ? null : `${x},${y} is ${px[j]}`)).filter(Boolean);
       expect(wrong, `scrolled to ${pageY}`).toEqual([]);
     }
+  });
+
+  test('while the page scrolls the video holds its last right picture: never our label, the page around, or the area cut late', async ({ context, worker, runDir }) => {
+    const recorder = await standInRecorder(context, worker);
+    const send = (message: object) => worker.evaluate((m) => chrome.runtime.sendMessage(m), message);
+    const at = (y: number): Rect => ({ x: 100, y, width: 400, height: 300 });
+    const started = (await send({ target: 'offscreen', type: 'rec:start', streamId: 'stand-in', crop: at(120), view: { width: 1280, height: 800 }, dpr: 2, size: { width: 800, height: 600 }, bitrate: 5_000_000 })) as { ok: boolean; error?: string };
+    expect(started, started.error).toMatchObject({ ok: true });
+    let pageY = 0;
+    const set = (values: { pageY?: number; label?: number | null }) => recorder.evaluate((v) => Object.assign(window, v), values);
+    const wait = (ms: number) => recorder.waitForTimeout(ms);
+    // The page moves at once; our label, still where it was, is over the
+    // area for a moment, and the crop comes a few frames late.
+    const move = async (by: number) => {
+      pageY += by;
+      await set({ pageY, label: 200 - pageY });
+    };
+    const crop = () => send({ target: 'offscreen', type: 'rec:crop', crop: at(120 - pageY) });
+    await send({ target: 'offscreen', type: 'rec:hold' });
+    await wait(1200);
+    // A wheel turn: the page says so just before it moves.
+    await send({ target: 'offscreen', type: 'rec:hold' });
+    await move(60);
+    await wait(100);
+    await crop();
+    await wait(60);
+    await set({ label: null });
+    await wait(1200);
+    // A scrollbar dragged: only the scroll, and so the crop, says so, after the page moved.
+    await move(60);
+    await wait(70);
+    await crop();
+    await wait(60);
+    await set({ label: null });
+    await wait(1200);
+    // Many small turns.
+    for (let i = 0; i < 8; i++) {
+      await send({ target: 'offscreen', type: 'rec:hold' });
+      await move(-20);
+      await wait(40);
+      await crop();
+    }
+    await wait(60);
+    await set({ label: null });
+    await wait(1200);
+    const stopped = (await send({ target: 'offscreen', type: 'rec:stop' })) as { ok: boolean; data: string; type: string; error?: string };
+    expect(stopped, stopped.error).toMatchObject({ ok: true });
+    const file = join(runDir, `video.${stopped.type === 'video/mp4' ? 'mp4' : 'webm'}`);
+    writeFileSync(file, Buffer.from(stopped.data.split(',')[1]!, 'base64'));
+
+    // Every frame, small: the bands where they belong, no label, no green.
+    const W = 80;
+    const H = 60;
+    const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `scale=${W}:${H}:flags=area`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 256 * 1024 * 1024 });
+    const frames = raw.length / (W * H * 3);
+    // About 30 a second for about 4.5 seconds: none left out while held.
+    expect(frames).toBeGreaterThan(100);
+    const wrong: string[] = [];
+    const want = (y: number) => (y < 0.33 ? isRed : y < 0.67 ? isBlue : isYellow);
+    for (let k = 0; k < frames; k++) {
+      const px = (fx: number, fy: number) => {
+        const i = k * W * H * 3 + (Math.round(fy * (H - 1)) * W + Math.round(fx * (W - 1))) * 3;
+        return [raw[i]!, raw[i + 1]!, raw[i + 2]!];
+      };
+      for (const fx of [0.05, 0.5, 0.95]) for (const fy of [0.05, 0.3, 0.37, 0.63, 0.7, 0.95]) if (!want(fy)(px(fx, fy))) wrong.push(`frame ${k} at ${fx},${fy}: ${px(fx, fy)}`);
+    }
+    expect(wrong.slice(0, 10), `${wrong.length} wrong points`).toEqual([]);
+  });
+
+  test('a wheel turn or a scroll key hides the red frame and holds the recorder before the page moves, and the frame comes back once it is still', async ({ context, worker, page, server, startPicker }) => {
+    const recorder = await standInRecorder(context, worker);
+    await page.goto(`${server.origin}/record-big.html`);
+    await page.bringToFront();
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await page.locator('#tall').hover({ position: { x: 400, y: 300 }, force: true });
+    await page.keyboard.press('Enter');
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await motionBar.locator('[data-item="record"]').click();
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    const label = page.getByTestId('cv-area-label');
+    const frame = page.getByTestId('cv-area');
+    const hidden = async () => [await label.evaluate((el) => (el as HTMLElement).style.visibility), await frame.evaluate((el) => (el as HTMLElement).style.visibility)];
+    const holds = async () => (await got(recorder)).filter((m) => m.type === 'rec:hold').length;
+    await expect(label).toContainText('Recording this area');
+    await expect.poll(holds).toBe(1);
+    expect(await hidden()).toEqual(['', '']);
+    // The page tells, while the wheel turn is still on its way to scrolling it.
+    await page.evaluate(() => {
+      const w = window as unknown as { seen: string[] };
+      w.seen = [];
+      addEventListener('wheel', () => w.seen.push(`${scrollY} ${document.querySelector('[data-creativevault]')!.shadowRoot!.querySelector<HTMLElement>('[data-testid="cv-area-label"]')!.style.visibility}`));
+    });
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, 100);
+    await expect.poll(holds).toBe(2);
+    // Hidden at the wheel turn, before the page moved.
+    expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(['0 hidden']);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+    // Shown again once the page is still.
+    await expect.poll(hidden).toEqual(['', '']);
+    // A scroll key does the same; a key that does not scroll does nothing.
+    await page.keyboard.press('a');
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(holds).toBe(3);
+    await expect.poll(hidden).toEqual(['', '']);
+    await motionBar.locator('[data-item="cancel"]').click();
   });
 
   test('a part bigger than the window records what the window shows, and saves that', async ({ context, worker, page, server, startPicker, library }) => {
