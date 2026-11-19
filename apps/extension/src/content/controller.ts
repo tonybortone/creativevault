@@ -45,9 +45,10 @@ import { elementsThroughFrames, isSvg, styleOf } from './frames';
 import { MAX_AREA_HEIGHT, MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, edgeScroll, fromPoints, handleAt, intersect, rounded, toClient, toPage, type Handle, type Point } from './area';
 import { AreaFrame, LABEL_ROOM } from './ui/areaFrame';
 import { BAND, MotionBar, SHADOW } from './ui/motionBar';
-import { clock, recordedRect, recordingLabel, timeIsUp } from '../shared/recording';
+import { clock, endReason, endWords, recordedRect, recordingLabel, timeIsUp, type RecordingEnd } from '../shared/recording';
+import { runtimeAlive, send } from './instance';
 import { SCROLL_STILL_MS, scrollsWindow, wheelDelta, wheelPath } from './scrolling';
-import type { RecordingReply } from '../offscreen/recorder';
+import type { StopReply } from '../background/recording';
 
 type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog' | 'motion' | 'recording';
 /** In Motion, a press that moves this far draws an area instead of clicking a part. */
@@ -79,10 +80,6 @@ const MODE_LABEL: Record<PickMode, string> = { section: 'Section', area: 'Area',
 /** The pointer over an Area's handle: the cursor that says what a drag does. */
 const AREA_CURSORS: Record<Handle, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', move: 'move' };
 const BLOCKING_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick'] as const;
-
-function send<T>(message: ToBackground): Promise<T> {
-  return chrome.runtime.sendMessage(message) as Promise<T>;
-}
 
 async function lastSpace(): Promise<string | null> {
   try {
@@ -219,6 +216,12 @@ export class Controller {
   private recordWheel: { at: number; dx: number; dy: number } | null = null;
   /** The crop and cover last sent to the recorder. */
   private recordCropSent: string | null = null;
+  /** The tab was hidden mid recording: it ends a moment later, unless the page is going away (pagehide) first. */
+  private recordHidden: ReturnType<typeof setTimeout> | null = null;
+  /** A recording ended just now as the tab was hidden: the page going away still says it was recording. */
+  private recordHiddenEnded = false;
+  /** This copy stopped for good: its extension was reloaded or updated, or a new copy took the page over. */
+  private retired = false;
   /** Stops listening to the visual viewport (a pinch zoom). */
   private recordViewportOff: (() => void) | null = null;
   private picker: SpacePicker | null = null;
@@ -297,6 +300,29 @@ export class Controller {
   private reset() {
     if (this.state !== 'idle') this.stop();
     this.overlay.mount();
+  }
+
+  /**
+   * A new copy of the content script took the page over (the extension was
+   * reloaded or updated): this one's listeners and UI go at once.
+   */
+  retire() {
+    this.retired = true;
+    this.stop();
+    this.removeListeners();
+    this.overlay.unmount();
+  }
+
+  /**
+   * This copy lost its extension (a call said "Extension context
+   * invalidated"): nothing it shows works any more, so its UI goes. A
+   * recording, whose bar would count on, says why it stopped.
+   */
+  orphaned() {
+    if (this.retired) return;
+    const recording = Boolean(this.recording);
+    this.retire();
+    if (recording) this.showWords(endWords('updated'));
   }
 
   /** On the window, in the capture phase unless `options` say otherwise. */
@@ -1014,14 +1040,17 @@ export class Controller {
       if (this.state !== 'motion' || this.motionTarget !== t) return;
     }
     const reply = inView
-      ? await send<{ ok: true } | { ok: false; error: string }>({ type: 'rec:start', crop: inView, view, dpr: window.devicePixelRatio }).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
+      ? await send<{ ok: true } | { ok: false; error: string; reason?: RecordingEnd }>({ type: 'rec:start', crop: inView, view, dpr: window.devicePixelRatio }).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
       : { ok: false as const, error: 'The area is not in the window' };
     this.recordLook = false;
     if (this.state !== 'motion') return;
     if (!reply.ok) {
       console.warn('CreativeVault:', reply.error);
       this.cancelMotion();
-      this.showWords('Couldn’t record this area', 'Start capturing again from the CreativeVault button, then record.');
+      // Chrome refusing the tab, or a Chrome that cannot record, say so; anything else, to start again.
+      const reason = ('reason' in reply && reply.reason) || endReason(reply.error);
+      if (reason === 'refused' || reason === 'unsupported') this.showWords(endWords(reason));
+      else this.showWords('Couldn’t record this area', 'Start capturing again from the CreativeVault button, then record.');
       return;
     }
     this.state = 'recording';
@@ -1099,6 +1128,8 @@ export class Controller {
   private tickRecording() {
     const r = this.recording;
     if (!r) return;
+    // The extension was reloaded or updated under this recording: it is gone.
+    if (!runtimeAlive()) return this.orphaned();
     const elapsed = performance.now() - r.started;
     this.motionBar?.setTime(clock(elapsed));
     this.renderMotion();
@@ -1190,39 +1221,93 @@ export class Controller {
     this.areaFrame?.conceal(false);
   }
 
-  /** Switching to another tab mid recording: it stops, nothing is kept, and the page says so. */
+  /**
+   * Switching to another tab mid recording: it stops, nothing is kept, and
+   * the page says so. The page going away hides it too, just before it says
+   * pagehide in the same moment: so the recording ends a moment later, and
+   * pageHidden tells the background the page went instead.
+   */
   private readonly onRecordingHidden = () => {
-    if (document.visibilityState !== 'visible' && this.recording) void this.cancelRecording({ title: 'Recording stopped', detail: 'You switched tabs, so nothing was kept.' });
+    if (document.visibilityState === 'visible' || !this.recording || this.recordHidden) return;
+    this.recordHidden = setTimeout(() => {
+      this.recordHidden = null;
+      if (document.visibilityState === 'visible' || !this.recording) return;
+      this.recordHiddenEnded = true;
+      setTimeout(() => (this.recordHiddenEnded = false), 1000);
+      void this.cancelRecording({ title: 'Recording stopped', detail: 'You switched tabs, so nothing was kept.' });
+    }, 0);
   };
 
-  /** Stops the timers and listeners of a recording; nothing is sent. */
-  private endRecording() {
+  /**
+   * The page is going away (a reload, another page) or into Chrome's back
+   * and forward cache: a recording keeps nothing, the background hears the
+   * page went (so the next page says why), and a page that comes back says
+   * so too.
+   */
+  pageHidden(persisted: boolean) {
+    if (this.retired) return;
+    const was = Boolean(this.recording) || this.recordHiddenEnded;
+    if (this.recordHidden) clearTimeout(this.recordHidden);
+    this.recordHidden = null;
+    if (!was) return;
+    this.recordHiddenEnded = false;
+    void send({ type: 'rec:cancel', reason: 'left' }).catch(() => undefined);
+    if (this.recording) this.recordingStopped(endWords(persisted ? 'navigated' : 'left'), false);
+  }
+
+  /**
+   * The background ended or lost the recording (Chrome stopped lending the
+   * tab, another tab records now), or this is the next page of a tab whose
+   * page went away while it recorded: the bar ends at once, with the reason.
+   */
+  recordingEnded(reason: RecordingEnd) {
+    if (this.retired) return;
+    if (this.recording) {
+      // Stop and save is already on its way: its own reply says what happened.
+      if (this.recording.stopping) return;
+      this.recordingStopped(endWords(reason), false);
+      return;
+    }
+    if (reason !== 'left' || this.state !== 'idle') return;
+    // Here on the next page: a reload, or another page of the same site.
+    const nav = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
+    this.showWords(endWords(nav === 'reload' ? 'reloaded' : nav ? 'navigated' : 'left'));
+  }
+
+  /** Stops the timers and listeners of a recording; `tell` sends the background the cancel. */
+  private endRecording(tell = true) {
     const r = this.recording;
     if (!r) return;
     clearInterval(r.timer);
     this.recording = null;
+    if (this.recordHidden) clearTimeout(this.recordHidden);
+    this.recordHidden = null;
     this.endScrollWatch();
     document.removeEventListener('visibilitychange', this.onRecordingHidden);
-    void send({ type: 'rec:cancel' }).catch(() => undefined);
+    if (tell && !this.retired) void send({ type: 'rec:cancel' }).catch(() => undefined);
+  }
+
+  /** A recording that kept nothing: the bar and frame go, and the page says why. */
+  private recordingStopped(words: { title: string; detail: string }, tell = true) {
+    this.endRecording(tell);
+    this.removeListeners();
+    this.motionTarget = null;
+    this.motionBar?.el.remove();
+    this.areaFrame?.hide();
+    this.showWords(words);
   }
 
   private async cancelRecording(words?: { title: string; detail: string }) {
     if (!this.recording) return;
+    if (words) return this.recordingStopped(words);
     this.endRecording();
     this.removeListeners();
-    if (words) {
-      this.motionTarget = null;
-      this.motionBar?.el.remove();
-      this.areaFrame?.hide();
-      this.showWords(words.title, words.detail);
-      return;
-    }
     // Back to Motion, the same part or area still chosen.
     this.overlay.showShield();
     this.attachPickListeners();
     const t = this.motionTarget;
     this.state = 'picking';
-    if (t) this.chooseMotion(t.el ? { el: t.el } : { el: null, area: t.area });
+    if (t) this.chooseMotion(t.el?.isConnected ? { el: t.el } : { el: null, area: t.area });
   }
 
   /** Stop and save, or the 30 seconds are up: the video, then Save to as for a pick. */
@@ -1233,7 +1318,7 @@ export class Controller {
     r.stopping = true;
     clearInterval(r.timer);
     this.endScrollWatch();
-    const video = await send<RecordingReply>({ type: 'rec:stop' }).catch((e: unknown) => ({ ok: false as const, error: String(e) }));
+    const video = await send<StopReply>({ type: 'rec:stop' }).catch((e: unknown) => ({ ok: false as const, error: String(e) }));
     this.recording = null;
     document.removeEventListener('visibilitychange', this.onRecordingHidden);
     this.removeListeners();
@@ -1242,7 +1327,8 @@ export class Controller {
     if (!video.ok) {
       console.warn('CreativeVault:', video.error);
       this.motionTarget = null;
-      this.showWords('Couldn’t keep the recording', 'Record it again, a little shorter.');
+      if (this.retired) return;
+      this.showWords(endWords(('reason' in video && video.reason) || endReason(video.error)));
       return;
     }
     this.overlay.showShield();
@@ -1259,13 +1345,15 @@ export class Controller {
   }
 
   /** A Motion save with its video: files.video and motion.video, next to the timing read from the page. */
-  private async saveRecording(t: { el: Element | null; area: Rect; recorded?: Rect }, video: Extract<RecordingReply, { ok: true }>, space: Space) {
+  private async saveRecording(t: { el: Element | null; area: Rect; recorded?: Rect }, video: Extract<StopReply, { ok: true }>, space: Space) {
     this.state = 'saving';
-    // The save describes the rectangle recorded. A part the window cut is saved like an area of it.
+    // The save describes the rectangle recorded. A part the window cut is saved like an area of it,
+    // and so is a part the page took away while it recorded (it opened a shot or the next video).
     const r = t.recorded ?? t.area;
-    const el = t.el && contains(r, t.area) ? t.el : null;
-    const container = t.el ?? this.areaContainer(r);
-    const title = t.el ? titleFor(t.el, 'motion') : this.areaTitle(container, r);
+    const part = t.el?.isConnected ? t.el : null;
+    const el = part && contains(r, t.area) ? part : null;
+    const container = part ?? this.areaContainer(r);
+    const title = part ? titleFor(part, 'motion') : this.areaTitle(container, r);
     const card = this.startCard([
       { id: 'part', kind: 'section', label: title },
       { id: 'motion', kind: 'motion', label: `Video · ${clock(video.ms)}` },
@@ -1532,7 +1620,8 @@ export class Controller {
   // Prompt and Code ---------------------------------------------------------
 
   /** A notice with words of its own, for problems no host error names. */
-  private showWords(title: string, detail: string) {
+  private showWords(title: string | { title: string; detail: string }, detail = '') {
+    if (typeof title !== 'string') ({ title, detail } = title);
     this.reset();
     this.escapeStops();
     const card = noticeCard(title, detail, () => this.stop());

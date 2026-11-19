@@ -30,6 +30,16 @@ describe('message senders', () => {
     }
   });
 
+  it('hears that the recording lost its tab only from our offscreen recorder', () => {
+    const recorder = { id: ID, url: `chrome-extension://${ID}/offscreen/index.html` };
+    expect(senderAllowed('rec:lost', recorder, ID, POPUP)).toBe(true);
+    expect(senderAllowed('rec:lost', content, ID, POPUP)).toBe(false);
+    expect(senderAllowed('rec:lost', popup, ID, POPUP)).toBe(false);
+    expect(senderAllowed('rec:lost', { ...recorder, id: 'other' }, ID, POPUP)).toBe(false);
+    // The recorder asks for nothing else.
+    expect(senderAllowed('host:save', recorder, ID, POPUP)).toBe(false);
+  });
+
   it('refuses anything from another extension', () => {
     expect(senderAllowed('host:save', { ...content, id: 'other' }, ID, POPUP)).toBe(false);
     expect(senderAllowed('popup:run', { ...popup, id: 'other' }, ID, POPUP)).toBe(false);

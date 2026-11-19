@@ -1,7 +1,7 @@
 // Service worker: routes messages, injects the content script on demand,
 // takes screenshots and talks to the Mac app.
 
-import { cancelRecording, holdRecording, moveRecording, startRecording, stopRecording, watchRecordingTab } from './recording';
+import { Recordings, chromeRecordingDeps } from './recording';
 import { appLink, domainOf, versionMismatch, type AppTarget } from '@creativevault/core';
 import type { AppOpenReply, PopupAction, PopupState, ToBackground, ToContent } from '../shared/messages';
 import { restrictedReason } from '../shared/restricted';
@@ -120,11 +120,49 @@ const actionDeps: ActionDeps = {
   openPopup: () => chrome.action.openPopup(),
 };
 
+/** Tabs waiting for their next page, to say there why the recording went. */
+const waitingForPage = new Set<number>();
+
+/**
+ * The page that recorded went away (it reloaded or loaded another page): once
+ * the tab's next page has loaded, it says why nothing was kept. Only when
+ * Chrome still lets the extension in, as it does for the same site; another
+ * site stays untouched.
+ */
+function tellNextPage(tabId: number) {
+  if (waitingForPage.has(tabId)) return;
+  waitingForPage.add(tabId);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const done = () => {
+    chrome.tabs.onUpdated.removeListener(onUpdated);
+    chrome.tabs.onRemoved.removeListener(onRemoved);
+    clearTimeout(timer);
+    waitingForPage.delete(tabId);
+  };
+  const say = async () => {
+    done();
+    if (!(await ensureContent(tabId)).ok) return;
+    await chrome.tabs.sendMessage(tabId, { type: 'rec:ended', reason: 'left' } satisfies ToContent, { frameId: 0 }).catch(() => undefined);
+  };
+  const onUpdated = (id: number, change: { status?: string }) => void (id === tabId && change.status === 'complete' && say());
+  const onRemoved = (id: number) => void (id === tabId && done());
+  chrome.tabs.onUpdated.addListener(onUpdated);
+  chrome.tabs.onRemoved.addListener(onRemoved);
+  timer = setTimeout(done, 20_000);
+  void chrome.tabs.get(tabId).then(
+    (tab) => void (tab.status === 'complete' && waitingForPage.has(tabId) && say()),
+    () => done(),
+  );
+}
+
+const recordings = new Recordings(chromeRecordingDeps(tellNextPage));
+
 chrome.commands.onCommand.addListener((command, tab) => void handleCommand(command, tab, actionDeps));
 // The bar's Cancel, a closed tab or DevTools taking over: the capture's debugger is gone.
 chrome.debugger.onDetach.addListener((source) => forgetDebugger(source.tabId));
-// A recording on a tab that closes, navigates or reloads keeps nothing.
-watchRecordingTab();
+// A recording on a tab that closes, reloads or loads another page keeps nothing; one whose page only changed its address goes on.
+chrome.tabs.onRemoved.addListener((tabId) => void recordings.tabRemoved(tabId));
+chrome.tabs.onUpdated.addListener((tabId, change) => void recordings.tabUpdated(tabId, change));
 chrome.contextMenus.onClicked.addListener((info, tab) => void handleMenuClick(info, tab, actionDeps));
 
 // Playwright can neither press a chrome.commands shortcut nor click Chrome's own menu, so the
@@ -175,18 +213,21 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return fullShot(tab.id, tab.windowId, message.clip, message.dpr, message.radii, message.whole);
     case 'rec:start':
       if (!tab?.id) return Promise.resolve({ ok: false, error: 'No tab' });
-      return startRecording(tab.id, message.crop, message.view, message.dpr);
+      return recordings.start(tab.id, sender.documentId, message.crop, message.view, message.dpr);
     case 'rec:crop':
-      if (tab?.id) void moveRecording(tab.id, message.crop, message.cover);
+      if (tab?.id) void recordings.move(tab.id, message.crop, message.cover);
       return Promise.resolve({ ok: true });
     case 'rec:hold':
-      if (tab?.id) void holdRecording(tab.id);
+      if (tab?.id) void recordings.hold(tab.id);
       return Promise.resolve({ ok: true });
     case 'rec:stop':
       if (!tab?.id) return Promise.resolve({ ok: false, error: 'No tab' });
-      return stopRecording(tab.id);
+      return recordings.stop(tab.id);
     case 'rec:cancel':
-      if (tab?.id) void cancelRecording(tab.id);
+      if (tab?.id) void recordings.cancel(tab.id, { documentId: sender.documentId, left: message.reason === 'left' });
+      return Promise.resolve({ ok: true });
+    case 'rec:lost':
+      void recordings.lost();
       return Promise.resolve({ ok: true });
     case 'shot:begin':
       if (!tab?.id) return Promise.resolve({ ok: false });

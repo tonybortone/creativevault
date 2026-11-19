@@ -12,6 +12,7 @@ import { rectInTop, styleOf } from './frames';
 import { centredClip, cornerRadii, expandRect, noInsets, overlaps, pageClip, shadowExtents, symmetric, type Insets } from '../shared/crop';
 import { TAB_LEFT, type Corners, type PlacedBox, type Rect, type ShotReply, type ToBackground, type ViewReply } from '../shared/messages';
 import { nextFrame, wait } from '../ui/dom';
+import { send as toBackground } from './instance';
 
 const MAX_HEIGHT = 12000; // CSS pixels; taller parts are cut at this height.
 const SETTLE_MS = 120;
@@ -21,7 +22,7 @@ const LOAD_MS = 1500;
 const STEP_MS = 60;
 
 function send<T>(message: ToBackground): Promise<T> {
-  return chrome.runtime.sendMessage(message) as Promise<T>;
+  return toBackground<T>(message);
 }
 
 async function settle() {
