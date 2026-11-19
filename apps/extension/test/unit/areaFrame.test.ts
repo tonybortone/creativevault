@@ -119,3 +119,58 @@ describe('the area label', () => {
     expect(placed(frame).y).toBe(740 - 3 - 32);
   });
 });
+
+describe('the recording label', () => {
+  /** The label overlaps the recorded area or its frame line (3 px outside it). */
+  function overlapsArea(p: ReturnType<typeof placed>, area: Rect) {
+    return p.x < area.x + area.width + 3 && p.right > area.x - 3 && p.y < area.y + area.height + 3 && p.bottom > area.y - 3;
+  }
+
+  function motionBar(layer: HTMLElement, at: DOMRect) {
+    const bar = document.createElement('div');
+    bar.className = 'cv-bar cv-motion-bar';
+    bar.getBoundingClientRect = () => at;
+    layer.append(bar);
+    return bar;
+  }
+
+  it('stays out of a tall centred area when the Motion bar is at the top', () => {
+    const { frame, layer } = setup();
+    motionBar(layer, rect(440, 24, 400, 40));
+    const area: Rect = { x: 520, y: 50, width: 500, height: 700 };
+    frame.show(area, 'Recording this area · 0:03', { save: false, recording: true });
+    const p = expectInside(frame);
+    expect(overlapsArea(p, area)).toBe(false);
+    expect(p.bottom <= 24 || p.y >= 64 || p.right <= 440 || p.x >= 840).toBe(true);
+  });
+
+  for (const barHeight of [40, 56]) {
+    it(`stays out of the area and off the Motion bar at the bottom (bar ${barHeight} px)`, () => {
+      const { frame, layer } = setup();
+      const top = 800 - 24 - barHeight;
+      motionBar(layer, rect(440, top, 400, barHeight));
+      const area: Rect = { x: 500, y: 20, width: 300, height: 690 };
+      frame.show(area, 'Recording this area · 0:03', { save: false, recording: true });
+      const p = expectInside(frame);
+      expect(overlapsArea(p, area)).toBe(false);
+      expect(p.bottom <= top || p.right <= 440 || p.x >= 840).toBe(true);
+    });
+  }
+});
+
+describe('the label and a bar that is still rising', () => {
+  it('keeps clear of where the bar comes to rest, not where its animation starts', () => {
+    const { frame, layer } = setup();
+    const bar = document.createElement('div');
+    bar.className = 'cv-bar cv-motion-bar';
+    bar.setAttribute('data-place', 'top');
+    // At rest 24..64; the rise animation starts it 12 px lower.
+    Object.defineProperty(bar, 'offsetTop', { value: 24 });
+    Object.defineProperty(bar, 'offsetHeight', { value: 40 });
+    bar.getBoundingClientRect = () => rect(440, 36, 400, 40);
+    layer.append(bar);
+    frame.show({ x: 500, y: 105, width: 300, height: 200 }, 'Motion · 300 × 200', { save: false });
+    // Above the area (70..102) is clear of the bar at rest.
+    expect(placed(frame).y).toBe(70);
+  });
+});

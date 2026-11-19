@@ -60,26 +60,53 @@ export class AreaFrame {
    * else below it while recording, so the label stays out of the video; else
    * inside the visible top of the area (just inside the window's top when the
    * area starts above it). It keeps clear of the bars and never runs off the
-   * right edge.
+   * right edge. While recording it moves beside a bar rather than onto the
+   * area, and covers a bar only when nothing else is left.
    */
   private place(area: Rect, recording: boolean): { x: number; y: number } {
     const { width, height } = this.label.getBoundingClientRect();
     const windowWidth = this.layer.clientWidth || window.innerWidth;
     const windowHeight = this.layer.clientHeight || window.innerHeight;
     const lowest = windowHeight - PAD - height;
+    const rightmost = windowWidth - RIGHT - width;
     const above = area.y - OUTSIDE - Math.max(ABOVE, height);
     const below = area.y + area.height + OUTSIDE + 8;
-    let y = above >= PAD ? above : recording && below <= lowest ? below : Math.max(area.y, 0) + PAD;
+    const x = Math.max(PAD, Math.min(area.x - OUTSIDE, rightmost));
+    const bars = this.bars();
+    const covers = (r: (typeof bars)[number], x: number, y: number) => x < r.right && x + width > r.left && y < r.bottom && y + height > r.top;
+    const onBar = (x: number, y: number) => bars.some((r) => covers(r, x, y));
+    if (recording) {
+      // Above or below the frame, never on the area, so the label is not in
+      // the video. Beside a bar rather than on it.
+      const ys = [above, below].filter((y) => y >= PAD && y <= lowest);
+      const xs = [x, ...bars.flatMap((r) => [r.left - GAP - width, r.right + GAP])]
+        .filter((at) => at >= PAD && at <= rightmost)
+        .sort((a, b) => Math.abs(a - x) - Math.abs(b - x));
+      for (const at of xs) for (const y of ys) if (!onBar(at, y)) return { x: at, y };
+      const [outside] = ys;
+      if (outside !== undefined) return { x, y: outside };
+    }
+    let y = above >= PAD ? above : Math.max(area.y, 0) + PAD;
     y = Math.max(PAD, Math.min(y, lowest));
-    const x = Math.max(PAD, Math.min(area.x - OUTSIDE, windowWidth - RIGHT - width));
-    for (const bar of this.layer.querySelectorAll<HTMLElement>('.cv-bar:not([data-away])')) {
-      const r = bar.getBoundingClientRect();
-      const covers = r.width > 0 && x < r.right && x + width > r.left && y < r.bottom && y + height > r.top;
-      if (!covers) continue;
+    for (const r of bars) {
+      if (!covers(r, x, y)) continue;
       // Above the bar when there is room, else below it.
       y = r.top - GAP - height >= PAD ? r.top - GAP - height : Math.min(r.bottom + GAP, lowest);
     }
     return { x, y };
+  }
+
+  /**
+   * The visible bars, where they come to rest: a bar that has just appeared
+   * rises 12 px into place, and its layout box (offsetTop) is already there.
+   */
+  private bars(): Array<{ left: number; right: number; top: number; bottom: number }> {
+    return [...this.layer.querySelectorAll<HTMLElement>('.cv-bar:not([data-away])')].flatMap((bar) => {
+      const r = bar.getBoundingClientRect();
+      if (r.width <= 0) return [];
+      const top = bar.offsetHeight ? bar.offsetTop : r.top;
+      return [{ left: r.left, right: r.right, top, bottom: top + (bar.offsetHeight || r.height) }];
+    });
   }
 
   hide() {
