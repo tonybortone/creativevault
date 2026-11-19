@@ -3,7 +3,7 @@
 // area taller than the window, a sticky table head or sidebar inside it is
 // drawn once where it sits, instead of leaving a blank gap.
 
-import { screenshotArea } from '../../src/content/screenshot';
+import { screenshotArea, stuckOffset } from '../../src/content/screenshot';
 
 type Box = { x: number; y: number; width: number; height: number };
 const sent: Record<string, unknown>[] = [];
@@ -92,5 +92,39 @@ describe('an Area taller than the window', () => {
       expect(el.style.position).toBe(id === 'chat' ? 'fixed' : 'sticky');
       expect(el.style.top).toBe(id === 'chat' ? '' : '0px');
     }
+  });
+
+  it('keeps a bottom sticky bar inside it at its own place, not stuck at the bottom of the first window', async () => {
+    Object.defineProperty(document.documentElement, 'scrollHeight', { value: 6000, configurable: true });
+    document.body.innerHTML = `<form><div id="bar" style="position: sticky; bottom: 0">Send</div></form>`;
+    const place = { x: 0, y: 2900, width: 800, height: 60 };
+    const el = document.getElementById('bar')!;
+    el.getBoundingClientRect = () => {
+      // Sticky, it sits at the window's bottom while its place is below it.
+      const stuck = el.style.position !== 'relative';
+      const offset = stuck ? 0 : parseFloat(el.style.top || '0') || 0;
+      const y = stuck ? Math.min(place.y, window.scrollY + innerHeight - place.height) : place.y + offset;
+      return rectOf({ ...place, y: y - window.scrollY });
+    };
+    let seen: { position: string; top: string; y: number } | null = null;
+    atCapture = () => {
+      seen = { position: el.style.position, top: el.style.top, y: el.getBoundingClientRect().y + window.scrollY };
+    };
+    const shot = await screenshotArea({ x: 0, y: 1000, width: 800, height: 3000 }, options);
+    expect(shot.ok).toBe(true);
+    // A window as tall as the area holds its place: drawn there once, no gap and nothing over the form.
+    expect(seen).toEqual({ position: 'relative', top: '0px', y: 2900 });
+    expect(el.style.position).toBe('sticky');
+    expect(el.style.bottom).toBe('0px');
+  });
+});
+
+describe('where a sticky element sits in a window as tall as the area', () => {
+  const area = { x: 0, y: 1000, width: 800, height: 3000 };
+  it('stuck by its top, where the page at the area puts it', () => {
+    expect(stuckOffset(120, { x: 0, y: 900, width: 800, height: 40 }, area, NaN)).toBe(120);
+  });
+  it('stuck by its bottom with its place past the area, pulled up only to the area’s bottom', () => {
+    expect(stuckOffset(-2200, { x: 0, y: 3950, width: 800, height: 60 }, area, 0)).toBe(-10);
   });
 });

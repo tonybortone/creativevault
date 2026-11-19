@@ -346,6 +346,11 @@ export function focusQuietly(button: HTMLElement | null | undefined, card: HTMLE
   button.focus({ preventScroll: true });
 }
 
+/** One line that asks nothing of the person: no button and no focus. The caller takes it away. */
+export function lineCard(title: string): HTMLDivElement {
+  return h('div', { class: 'cv-card', role: 'status', 'data-testid': 'cv-notice' }, banner('info', title, ''));
+}
+
 /** A small card for problems that happen before a save starts. */
 export function noticeCard(title: string, detail: string, onClose: () => void, action?: { label: string; run: () => void }): HTMLDivElement {
   const card = h(

@@ -36,7 +36,7 @@ import { FoundPanel } from './ui/foundPanel';
 import { Highlight } from './ui/highlight';
 import { howItWorks } from './ui/howItWorks';
 import { Overlay } from './ui/overlay';
-import { ProgressCard, focusQuietly, noticeCard, type Part, type SavedThumb } from './ui/progress';
+import { ProgressCard, focusQuietly, lineCard, noticeCard, type Part, type SavedThumb } from './ui/progress';
 import { freeSavesNote, liftAndLand, receiptCopyText, receiptNote, receiptParts, receiptSwatches } from './ui/receipt';
 import { SpacePicker, type PickerHeader } from './ui/spacePicker';
 import { plural } from '../ui/dom';
@@ -49,6 +49,9 @@ import { clock, endReason, endWords, recordedRect, recordingLabel, timeIsUp, typ
 import { runtimeAlive, send } from './instance';
 import { SCROLL_STILL_MS, scrollsWindow, wheelDelta, wheelPath } from './scrolling';
 import type { StopReply } from '../background/recording';
+
+/** How long the refresh line stays on a page an old copy may still hold. */
+const REFRESH_LINE_MS = 6000;
 
 type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog' | 'motion' | 'recording';
 /** In Motion, a press that moves this far draws an area instead of clicking a part. */
@@ -256,7 +259,7 @@ export class Controller {
   }
 
   run(action: PopupAction) {
-    if (this.oldCopy) return this.showWords('Refresh this page to use CreativeVault here');
+    if (this.oldCopy) return this.showRefresh();
     switch (action.action) {
       case 'pick': {
         // The shortcut again while picking ends it.
@@ -379,10 +382,10 @@ export class Controller {
     this.bar = new CaptureBar(
       (item) => this.chooseBarItem(item),
       leaveBar,
-      // Esc in the bar does what Esc does on the page: an area goes first, then picking ends.
+      // Esc in the bar does what Esc does on the page in the same state.
       () => {
         if (!this.removesArea()) leaveBar();
-        this.escape();
+        this.escapeFromBar();
       },
     );
     this.bar.setMode(mode);
@@ -715,6 +718,17 @@ export class Controller {
   /** Will Esc now only remove the area drawn, and keep picking? */
   private removesArea(): boolean {
     return this.state === 'picking' && this.mode === 'area' && Boolean(this.area);
+  }
+
+  /**
+   * Esc with the focus in the capture bar, as onKey handles it on the page:
+   * with a Motion target chosen it goes back to picking; while picking an
+   * area goes first, then picking ends; Save to or a panel closes.
+   */
+  private escapeFromBar() {
+    if (this.state === 'motion') this.cancelMotion();
+    else if (this.state === 'picking') this.escape();
+    else if (this.state === 'choosing' || this.state === 'panel') this.stop();
   }
 
   /** Esc while picking, on the page or in the bar: in Area it removes the area first; else picking ends. */
@@ -1660,6 +1674,24 @@ export class Controller {
   // Prompt and Code ---------------------------------------------------------
 
   /** A notice with words of its own, for problems no host error names. */
+  /**
+   * The one line for a page an old copy may still hold (oldCopyOnPage).
+   * While that copy picks, its window listeners come before ours: they eat
+   * every click and take Return and the first Esc. So the line has no button
+   * and takes no focus, and it goes by itself; Esc still closes it once it
+   * reaches us.
+   */
+  private showRefresh() {
+    this.reset();
+    this.escapeStops();
+    const card = lineCard('Refresh this page to use CreativeVault here');
+    this.card = card;
+    this.overlay.layer.append(card);
+    setTimeout(() => {
+      if (this.card === card) this.stop();
+    }, REFRESH_LINE_MS);
+  }
+
   private showWords(title: string | { title: string; detail: string }, detail = '') {
     if (typeof title !== 'string') ({ title, detail } = title);
     this.reset();

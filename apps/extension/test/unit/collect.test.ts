@@ -111,3 +111,38 @@ describe('fonts and colours of an Area', () => {
     expect(families()).toContain('Popover');
   });
 });
+
+// Section, Whole page and the Found on this page panel pass no rectangle:
+// they keep counting the whole part, as before Area's rules existed.
+describe('fonts and colours of a whole part (no rectangle)', () => {
+  const allFamilies = () => fontSamples(document.body).map((s) => s.family);
+  const allColours = () => colourSamples(document.body).map((s) => s.value);
+
+  it('count what lies below the first screen of an inner scroll container', () => {
+    document.body.innerHTML =
+      '<div id="root"><main id="main" style="overflow-y: auto"><h2 id="top" style="font-family: Top">First screen</h2><p id="low" style="font-family: Lower; color: rgb(4, 5, 6); background-color: rgb(7, 8, 9)">Further down</p></main></div>';
+    at(document.getElementById('root')!, { x: 0, y: 0, width: 1000, height: 800 });
+    at(document.getElementById('main')!, { x: 0, y: 0, width: 1000, height: 800 });
+    at(document.getElementById('top')!, { x: 0, y: 100, width: 600, height: 40 });
+    // Scrolled out of main's window, but part of the page all the same.
+    at(document.getElementById('low')!, { x: 0, y: 2400, width: 600, height: 40 });
+    expect(allFamilies()).toContain('Lower');
+    expect(allColours()).toContain('rgb(4, 5, 6)');
+    expect(allColours()).toContain('rgb(7, 8, 9)');
+  });
+
+  it('count the children of a scroll reveal wrapper not revealed yet', () => {
+    document.body.innerHTML =
+      '<section id="wrap" style="opacity: 0"><h3 id="card" style="font-family: Reveal; color: rgb(11, 12, 13)">Coming up</h3></section>';
+    at(document.getElementById('wrap')!, { x: 0, y: 1600, width: 800, height: 300 });
+    at(document.getElementById('card')!, { x: 0, y: 1600, width: 800, height: 60 });
+    expect(allFamilies()).toContain('Reveal');
+    expect(allColours()).toContain('rgb(11, 12, 13)');
+  });
+
+  it('still leave out an element that is itself hidden', () => {
+    document.body.innerHTML = '<p id="gone" style="visibility: hidden; font-family: Gone">Hidden</p>';
+    at(document.getElementById('gone')!, { x: 0, y: 0, width: 200, height: 20 });
+    expect(allFamilies()).not.toContain('Gone');
+  });
+});

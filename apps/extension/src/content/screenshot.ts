@@ -220,15 +220,18 @@ function holdStyles(el: HTMLElement, values: Partial<Record<string, string>>): (
  */
 export function holdFloatingFor(area: Rect): () => void {
   const undo: (() => void)[] = [];
-  const floating = floatingElements(document.documentElement, true).map((el) => ({ el, sticky: getComputedStyle(el).position === 'sticky', now: el.getBoundingClientRect() }));
-  for (const { el, sticky, now } of floating) {
+  const floating = floatingElements(document.documentElement, true).map((el) => {
+    const cs = getComputedStyle(el);
+    return { el, sticky: cs.position === 'sticky', bottom: parseFloat(cs.bottom), now: el.getBoundingClientRect() };
+  });
+  for (const { el, sticky, bottom, now } of floating) {
     if (sticky) {
       const release = holdStyles(el, { position: 'relative', top: 'auto', right: 'auto', bottom: 'auto', left: 'auto' });
       const own = el.getBoundingClientRect();
       const place = { x: own.x + window.scrollX, y: own.y + window.scrollY, width: own.width, height: own.height };
       const inside = overlaps(place, area) && own.width > 0 && own.height > 0;
       if (inside) {
-        el.style.setProperty('top', `${now.y - own.y}px`, 'important');
+        el.style.setProperty('top', `${stuckOffset(now.y - own.y, place, area, bottom)}px`, 'important');
         el.style.setProperty('left', `${now.x - own.x}px`, 'important');
         undo.push(release);
         continue;
@@ -238,6 +241,20 @@ export function holdFloatingFor(area: Rect): () => void {
     undo.push(holdStyles(el, { visibility: 'hidden' }));
   }
   return () => undo.splice(0).reverse().forEach((fn) => fn());
+}
+
+/**
+ * How far a sticky element sits from its place in a window as tall as the
+ * area, from how far it sits now (moved, with the page at the area's top).
+ * Stuck by its top, it is where a window starting at the area puts it. Stuck
+ * by its bottom, it was pulled up to the bottom of this shorter window: a
+ * window as tall as the area pulls it up only as far as the area's bottom,
+ * and not at all while its place is inside. Exported for tests.
+ */
+export function stuckOffset(moved: number, place: Rect, area: Rect, bottom: number): number {
+  if (moved >= 0) return moved;
+  if (!Number.isFinite(bottom)) return 0;
+  return Math.max(moved, Math.min(0, area.y + area.height - bottom - (place.y + place.height)));
 }
 
 /** Fixed or sticky elements that are painted over this area of the window. */

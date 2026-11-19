@@ -105,21 +105,29 @@ class Visibility {
     return box;
   }
 
-  /** The part of the element that shows inside the rectangle (the whole page when there is none), or null. */
+  /**
+   * The part of the element that shows inside the rectangle, or null.
+   * Without a rectangle (a Section, the whole page, the Found panel) the
+   * whole part counts: content scrolled out of an inner scroll container or
+   * waiting in a scroll reveal wrapper is still the page's, so only an
+   * element that is itself hidden is left out.
+   */
   shown(el: Element): Rect | null {
     const cs = this.style(el);
-    if (cs.visibility === 'hidden' || cs.visibility === 'collapse' || this.fadedOut(el)) return null;
+    if (cs.visibility === 'hidden' || cs.visibility === 'collapse') return null;
     const r = el.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) return null;
-    let box = boxOf(r);
-    if (this.within) box = cut(box, boxOf(this.within));
+    if (!this.within) return cs.display === 'none' || parseFloat(cs.opacity) === 0 ? null : toRect(boxOf(r));
+    if (this.fadedOut(el)) return null;
+    let box = cut(boxOf(r), boxOf(this.within));
     if (!shows(box)) return null;
     box = this.clipped(el, box);
     return shows(box) ? toRect(box) : null;
   }
 
-  /** Does any line of this text show inside what shows of its element? */
+  /** Does any line of this text show inside what shows of its element? Always, without a rectangle. */
   textShows(node: Text, inEl: Rect): boolean {
+    if (!this.within) return true;
     const range = node.ownerDocument.createRange();
     range.selectNodeContents(node);
     const lines = [...range.getClientRects()];

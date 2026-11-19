@@ -77,6 +77,9 @@ export class Overlay {
     if (event.composedPath()[0] === this.shield) return true;
     if (!('clientX' in event)) return false;
     const e = event as MouseEvent;
+    // Return or Space on one of our buttons clicks it at 0, 0 with no clicks
+    // counted: it is on that button, never on the shield, which takes no focus.
+    if (e.type === 'click' && e.detail === 0) return false;
     return this.root.elementFromPoint(e.clientX, e.clientY) === this.shield;
   }
 

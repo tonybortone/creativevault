@@ -205,6 +205,28 @@ function focusBar(): HTMLElement {
   return focused!;
 }
 
+describe('Return or Space on a capture bar button', () => {
+  it('chooses that mode, and never saves the part under the shield', async () => {
+    const part = document.createElement('section');
+    part.textContent = 'A part';
+    document.body.append(part);
+    document.elementsFromPoint = () => [part, document.body];
+    controller = new Controller();
+    controller.startPicking('section');
+    // The shield covers the window's corner, where a click from the keys says it is.
+    (root() as ShadowRoot & { elementFromPoint(): Element | null }).elementFromPoint = () => shield();
+    await Promise.resolve();
+    const motion = bar().querySelector<HTMLElement>('[data-item="motion"]')!;
+    motion.focus();
+    // Chrome's click for Return or Space: trusted, no clicks counted, at 0, 0.
+    trusted(motion, new MouseEvent('click', { detail: 0, clientX: 0, clientY: 0, button: 0, bubbles: true, cancelable: true, composed: true }));
+    expect(motion.getAttribute('aria-pressed')).toBe('true');
+    // Nothing was picked: Save to never opens.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(root().querySelector('[data-testid="cv-space-picker"]')).toBeNull();
+  });
+});
+
 describe('Esc with the focus in the capture bar', () => {
   it('ends picking at once, as Esc on the page does', async () => {
     controller = new Controller();
@@ -225,6 +247,22 @@ describe('Esc with the focus in the capture bar', () => {
     expect(bar()).not.toBeNull();
     key(root().activeElement ?? button, 'Escape');
     expect(root().querySelector('[data-testid="cv-bar"]')).toBeNull();
+  });
+
+  it('in Motion with a part or area chosen, goes back to picking, as Esc on the page does', async () => {
+    await start('motion');
+    // A mouse click on a bar button leaves the focus there, and choosing on the page keeps it.
+    const button = bar().querySelector<HTMLElement>('[data-item="motion"]')!;
+    button.focus();
+    pointer(shield(), 'pointerdown', 120, 160, 1);
+    pointer(shield(), 'pointermove', 420, 360, 1);
+    pointer(shield(), 'pointerup', 420, 360, 0);
+    expect(root().querySelector('[data-testid="cv-motion-bar"]')).not.toBeNull();
+    key(root().activeElement ?? button, 'Escape');
+    // Back to picking in Motion: the motion bar goes, the capture bar stays.
+    expect(root().querySelector('[data-testid="cv-motion-bar"]')).toBeNull();
+    expect(bar()).not.toBeNull();
+    expect(bar().hasAttribute('data-away')).toBe(false);
   });
 
   it('Shift Tab still only gives the keys back to the page', async () => {
