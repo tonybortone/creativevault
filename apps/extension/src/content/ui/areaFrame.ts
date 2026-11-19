@@ -10,8 +10,16 @@ import type { Rect } from '../../shared/messages';
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
 /** The frame's line sits this far outside the area. */
 const OUTSIDE = 3;
+/** The label keeps this far inside the window's left, top and bottom edges. */
+const PAD = 4;
+/** And this far inside its right edge. */
+const RIGHT = 8;
+/** The room the label leaves between itself and a bar. */
+const GAP = 8;
+/** The room the label takes above the frame, as tall as the label with Save. */
+const ABOVE = 32;
 /** The room above an area (or below it, while recording) that the label needs to sit outside it, as show() places it. */
-export const LABEL_ROOM = OUTSIDE + 32 + 4;
+export const LABEL_ROOM = OUTSIDE + ABOVE + PAD;
 
 export class AreaFrame {
   readonly box: HTMLDivElement;
@@ -31,9 +39,9 @@ export class AreaFrame {
   }
 
   /**
-   * Places the frame around `area` (window coordinates). The label goes above
-   * it, or inside its top when there is no room above. `save` false hides the
-   * Save button (while drawing).
+   * Places the frame around `area` (window coordinates), and its label where
+   * it is always in sight (see place). `save` false hides the Save button
+   * (while drawing).
    */
   show(area: Rect, words: string, options: { save?: boolean; recording?: boolean } = {}) {
     if (!this.box.isConnected) this.passive.append(this.box);
@@ -45,11 +53,62 @@ export class AreaFrame {
     this.text.textContent = words;
     this.save.hidden = options.save === false;
     for (const el of [this.box, this.label]) el.toggleAttribute('data-recording', Boolean(options.recording));
-    // Above the frame; else below it while recording, so the label stays out of the video; else inside its top edge.
-    const above = area.y - OUTSIDE - 32;
+    const { x, y } = this.place(area, Boolean(options.recording));
+    this.label.style.transform = `translate(${x}px, ${y}px)`;
+  }
+
+  /**
+   * Where the label goes, always fully inside the window: above the frame;
+   * else below it while recording, so the label stays out of the video; else
+   * inside the visible top of the area (just inside the window's top when the
+   * area starts above it). It keeps clear of the bars and never runs off the
+   * right edge. While recording it moves beside a bar rather than onto the
+   * area, and covers a bar only when nothing else is left.
+   */
+  private place(area: Rect, recording: boolean): { x: number; y: number } {
+    const { width, height } = this.label.getBoundingClientRect();
+    const windowWidth = this.layer.clientWidth || window.innerWidth;
+    const windowHeight = this.layer.clientHeight || window.innerHeight;
+    const lowest = windowHeight - PAD - height;
+    const rightmost = windowWidth - RIGHT - width;
+    const above = area.y - OUTSIDE - Math.max(ABOVE, height);
     const below = area.y + area.height + OUTSIDE + 8;
-    const y = above >= 4 ? above : options.recording && below + 28 <= window.innerHeight ? below : area.y + 4;
-    this.label.style.transform = `translate(${Math.max(4, area.x - OUTSIDE)}px, ${y}px)`;
+    const x = Math.max(PAD, Math.min(area.x - OUTSIDE, rightmost));
+    const bars = this.bars();
+    const covers = (r: (typeof bars)[number], x: number, y: number) => x < r.right && x + width > r.left && y < r.bottom && y + height > r.top;
+    const onBar = (x: number, y: number) => bars.some((r) => covers(r, x, y));
+    if (recording) {
+      // Above or below the frame, never on the area, so the label is not in
+      // the video. Beside a bar rather than on it.
+      const ys = [above, below].filter((y) => y >= PAD && y <= lowest);
+      const xs = [x, ...bars.flatMap((r) => [r.left - GAP - width, r.right + GAP])]
+        .filter((at) => at >= PAD && at <= rightmost)
+        .sort((a, b) => Math.abs(a - x) - Math.abs(b - x));
+      for (const at of xs) for (const y of ys) if (!onBar(at, y)) return { x: at, y };
+      const [outside] = ys;
+      if (outside !== undefined) return { x, y: outside };
+    }
+    let y = above >= PAD ? above : Math.max(area.y, 0) + PAD;
+    y = Math.max(PAD, Math.min(y, lowest));
+    for (const r of bars) {
+      if (!covers(r, x, y)) continue;
+      // Above the bar when there is room, else below it.
+      y = r.top - GAP - height >= PAD ? r.top - GAP - height : Math.min(r.bottom + GAP, lowest);
+    }
+    return { x, y };
+  }
+
+  /**
+   * The visible bars, where they come to rest: a bar that has just appeared
+   * rises 12 px into place, and its layout box (offsetTop) is already there.
+   */
+  private bars(): Array<{ left: number; right: number; top: number; bottom: number }> {
+    return [...this.layer.querySelectorAll<HTMLElement>('.cv-bar:not([data-away])')].flatMap((bar) => {
+      const r = bar.getBoundingClientRect();
+      if (r.width <= 0) return [];
+      const top = bar.offsetHeight ? bar.offsetTop : r.top;
+      return [{ left: r.left, right: r.right, top, bottom: top + (bar.offsetHeight || r.height) }];
+    });
   }
 
   hide() {

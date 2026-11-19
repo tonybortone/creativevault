@@ -934,8 +934,9 @@ export class Controller {
     const r = t.recorded ?? t.area;
     const client = toClient(r, this.scroll);
     const elapsed = this.recording ? performance.now() - this.recording.started : 0;
-    this.areaFrame.show(client, this.recording ? recordingLabel(elapsed) : `Motion · ${Math.round(r.width)} × ${Math.round(r.height)}`, { save: false, recording: Boolean(this.recording) });
+    // The bar first: the label keeps clear of it where it now is.
     this.motionBar?.placeAway(client);
+    this.areaFrame.show(client, this.recording ? recordingLabel(elapsed) : `Motion · ${Math.round(r.width)} × ${Math.round(r.height)}`, { save: false, recording: Boolean(this.recording) });
   }
 
   /** Back to picking in Motion, nothing kept. */
