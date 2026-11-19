@@ -30,7 +30,7 @@ import { pageFavicon } from './favicon';
 import { collectFontFiles } from './fontFiles';
 import { originalImageFile, originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
 import { linkKind } from '../shared/pagePicture';
-import { screenshotArea, screenshotElement, screenshotView, screenshotViewport } from './screenshot';
+import { pageSize, screenshotArea, screenshotElement, screenshotView, screenshotViewport } from './screenshot';
 import { CaptureBar, type BarItem } from './ui/captureBar';
 import { FoundPanel } from './ui/foundPanel';
 import { Highlight } from './ui/highlight';
@@ -43,8 +43,8 @@ import { plural } from '../ui/dom';
 import { blockAround, motionHint, sectionTarget } from './picking';
 import { elementsThroughFrames, isSvg, styleOf } from './frames';
 import { MAX_AREA_HEIGHT, MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, edgeScroll, fromPoints, handleAt, intersect, rounded, toClient, toPage, type Handle, type Point } from './area';
-import { AreaFrame } from './ui/areaFrame';
-import { MotionBar } from './ui/motionBar';
+import { AreaFrame, LABEL_ROOM } from './ui/areaFrame';
+import { BAND, MotionBar } from './ui/motionBar';
 import { clock, recordedRect, recordingLabel, timeIsUp } from '../shared/recording';
 import type { RecordingReply } from '../offscreen/recorder';
 
@@ -945,8 +945,10 @@ export class Controller {
       client = toClient(t.area, this.scroll);
     }
     // What is bigger than the window is cut to it: the frame, the video and the save are that rectangle.
+    // The cut stops at a classic scrollbar, and leaves room outside it for the label and the bar.
+    // The tab's frames are the whole window, scrollbar too, so their scale comes from `view`.
     const view = { width: window.innerWidth, height: window.innerHeight };
-    const inView = recordedRect(client, view);
+    const inView = recordedRect(client, pageSize(), { label: LABEL_ROOM, bar: BAND });
     const scroll = this.scroll;
     if (inView) {
       t.recorded = { ...inView, x: inView.x + scroll.x, y: inView.y + scroll.y };
@@ -977,6 +979,8 @@ export class Controller {
       const t = this.motionTarget;
       if (t) void send({ type: 'rec:crop', crop: toClient(t.recorded ?? t.area, this.scroll) }).catch(() => undefined);
     });
+    // The page may have scrolled while the recorder started: the crop follows it now, not at the next scroll.
+    void send({ type: 'rec:crop', crop: toClient(t.recorded ?? t.area, this.scroll) }).catch(() => undefined);
     document.addEventListener('visibilitychange', this.onRecordingHidden);
     this.recording = { started: performance.now(), stopping: false, timer: setInterval(() => this.tickRecording(), 250) };
     this.motionBar?.recording();

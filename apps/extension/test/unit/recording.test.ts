@@ -1,7 +1,8 @@
 // Recording an area (extension-popup-area-recording 4): its size, its bitrate,
 // the crop inside the tab's frames, and the 30 second stop.
 
-import { COUNTDOWN_FROM, MAX_VIDEO_BYTES, RECORD_SECONDS, clock, cropInFrame, fileType, recordedRect, recordingBitrate, recordingLabel, recordingSize, recordingType, timeIsUp } from '../../src/shared/recording';
+import { AreaPainter, COUNTDOWN_FROM, MAX_VIDEO_BYTES, RECORD_SECONDS, clock, cropInFrame, fileType, recordedRect, recordingBitrate, recordingLabel, recordingSize, recordingType, timeIsUp } from '../../src/shared/recording';
+import type { Rect } from '../../src/shared/messages';
 
 describe('the video size', () => {
   it('is the area at the page density, up to 2x, longest side at most 1600, even each way', () => {
@@ -103,6 +104,117 @@ describe('what is recorded', () => {
 
   it('is nothing when the area is not in the window', () => {
     expect(recordedRect({ x: 100, y: 900, width: 400, height: 300 }, view)).toBeNull();
+  });
+
+  // The red label needs 39 px above or below the rectangle, and the Motion
+  // bar the 88 px band at the bottom or the top of the window, so that neither
+  // is in the video.
+  const room = { label: 39, bar: 88 };
+
+  it('stays the area when the label and the bar fit outside it', () => {
+    for (const area of [
+      { x: 100, y: 120, width: 400, height: 300 }, // label above, bar below
+      { x: 100, y: 10, width: 400, height: 300 }, // label below
+      { x: 100, y: 380, width: 400, height: 400 }, // bar at the top
+    ]) expect(recordedRect(area, view, room)).toEqual(area);
+  });
+
+  it('leaves room for the label above it and the bar below it when the window cuts it', () => {
+    // The 800 × 2000 part scrolled to its top: rows 39 to 712 of the window.
+    const recorded = recordedRect({ x: 240, y: 0, width: 800, height: 2000 }, view, room)!;
+    expect(recorded).toEqual({ x: 240, y: 39, width: 800, height: 673 });
+    expect(recordingSize(recorded, 2)).toEqual({ width: 1600, height: 1346 });
+    // Wider and taller than the window: every column the window shows stays.
+    expect(recordedRect({ x: -200, y: -500, width: 1800, height: 2000 }, view, room)).toEqual({ x: 0, y: 39, width: 1280, height: 673 });
+    // In the window, but with no room left outside it.
+    expect(recordedRect({ x: 100, y: 20, width: 400, height: 770 }, view, room)).toEqual({ x: 100, y: 39, width: 400, height: 673 });
+  });
+
+  it('is nothing when the window has no room for it', () => {
+    expect(recordedRect({ x: 0, y: 0, width: 400, height: 2000 }, { width: 1280, height: 120 }, room)).toBeNull();
+  });
+});
+
+describe('what stays in the video when the crop trails the page', () => {
+  // At 1x: a 1280 × 800 window and a 400 × 300 area at page rows 100 to 399.
+  // Each row of the video remembers the page row drawn into it, so a row is
+  // right when it shows row 100 plus its own number, and blank (null) when
+  // nothing right was ever drawn there. Frames come every 33 ms.
+  const view = { width: 1280, height: 800 };
+  const video = { width: 400, height: 300 };
+  const area = (scrollY: number): Rect => ({ x: 100, y: 100 - scrollY, width: 400, height: 300 });
+
+  function recorder() {
+    let picture: (number | null)[] = new Array(300).fill(null);
+    let spare = [...picture];
+    let trusted = [...picture];
+    const painter = new AreaPainter(
+      {
+        hold: () => (spare = [...picture]),
+        trust: () => ([trusted, spare] = [spare, trusted]),
+        restore: (keep) => (picture = picture.map((page, row) => (keep && row >= keep.y && row < keep.y + keep.height ? page : trusted[row]!))),
+      },
+      view,
+      video,
+    );
+    let now = 0;
+    /** A frame of the page scrolled to `scrollY`, cut with `crop`, which may still be the one before. */
+    const frame = (scrollY: number, crop: Rect, count = 1) => {
+      for (let i = 0; i < count; i++) {
+        now += 33;
+        painter.frame(now, crop, view, (source, dest) => {
+          for (let row = dest.y; row < dest.y + dest.height; row++) picture[row] = scrollY + source.y + Math.floor(((row - dest.y) * source.height) / dest.height);
+        });
+      }
+    };
+    const wrong = () => picture.flatMap((page, row) => (page === null || page === 100 + row ? [] : [`row ${row} shows page row ${page}`]));
+    return { frame, wrong, picture: () => picture };
+  }
+
+  it('does not keep a frame of the page at its new place cut at the old one', () => {
+    const r = recorder();
+    r.frame(0, area(0), 15);
+    // The page scrolls 250 px; one frame comes before the crop follows.
+    r.frame(250, area(0));
+    r.frame(250, area(250), 15);
+    expect(r.wrong()).toEqual([]);
+    // The rows that left the window keep their last right picture.
+    expect(r.picture().slice(0, 150).every((page) => page !== null)).toBe(true);
+  });
+
+  it('keeps the last right picture when all of the area leaves the window', () => {
+    const r = recorder();
+    r.frame(0, area(0), 15);
+    r.frame(1000, area(0), 2);
+    r.frame(1000, area(1000), 15);
+    expect(r.wrong()).toEqual([]);
+    expect(r.picture().every((page) => page !== null)).toBe(true);
+    // And when it comes back from below, past the bottom of the window.
+    r.frame(-600, area(1000), 2);
+    r.frame(-600, area(-600), 15);
+    expect(r.wrong()).toEqual([]);
+  });
+
+  it('stays right through a long scroll where every crop comes a frame late', () => {
+    const r = recorder();
+    r.frame(0, area(0), 15);
+    for (let y = 20; y <= 400; y += 20) {
+      r.frame(y, area(y - 20));
+      r.frame(y, area(y));
+    }
+    r.frame(400, area(400), 15);
+    expect(r.wrong()).toEqual([]);
+    for (let y = 380; y >= -500; y -= 40) r.frame(y, area(y + 40));
+    r.frame(-500, area(-500), 15);
+    expect(r.wrong()).toEqual([]);
+  });
+
+  it('leaves blank, never the page around the area, what left the window before any frame was known right', () => {
+    const r = recorder();
+    r.frame(0, area(0));
+    r.frame(250, area(0));
+    r.frame(250, area(250), 15);
+    expect(r.wrong()).toEqual([]);
   });
 });
 

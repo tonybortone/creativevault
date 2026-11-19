@@ -27,8 +27,9 @@ const hasFfmpeg = (() => {
  * The offscreen page in a window of its own, whose tab picture is a stand in:
  * a 1280 × 800 window at 2x (2560 × 1600 frames, 30 a second). Green all
  * over, and a 400 × 300 area at (100, 120) in the page with three bands, red,
- * blue and yellow from the top; `window.scrollTo` of the stand in moves the
- * page. The messages the recorder gets are kept in `got`.
+ * blue and yellow from the top; `pageY` of the stand in moves the page. The
+ * messages the recorder gets are kept in `got`, and `startDelay` holds the
+ * start back, as a slow tab does.
  */
 async function standInRecorder(context: BrowserContext, worker: Worker): Promise<Page> {
   await worker.evaluate(async () => {
@@ -41,9 +42,9 @@ async function standInRecorder(context: BrowserContext, worker: Worker): Promise
   const recorder = await opened;
   await recorder.waitForLoadState();
   await recorder.evaluate(() => {
-    const w = window as unknown as { pageY: number; paused: boolean; t0: number; got: unknown[] };
+    const w = window as unknown as { pageY: number; t0: number; got: unknown[]; startDelay: number };
     w.pageY = 0;
-    w.paused = false;
+    w.startDelay = 0;
     w.got = [];
     chrome.runtime.onMessage.addListener((m: { target?: string }) => {
       if (m?.target === 'offscreen') w.got.push(m);
@@ -51,13 +52,13 @@ async function standInRecorder(context: BrowserContext, worker: Worker): Promise
     });
     const Generator = (globalThis as unknown as { MediaStreamTrackGenerator: new (i: { kind: 'video' }) => MediaStreamTrack & { writable: WritableStream<VideoFrame> } }).MediaStreamTrackGenerator;
     navigator.mediaDevices.getUserMedia = async () => {
+      await new Promise((r) => setTimeout(r, w.startDelay));
       const track = new Generator({ kind: 'video' });
       const writer = track.writable.getWriter();
       const canvas = new OffscreenCanvas(2560, 1600);
       const ctx = canvas.getContext('2d')!;
       const t0 = (w.t0 = performance.now());
       const timer = setInterval(() => {
-        if (w.paused) return;
         ctx.fillStyle = '#00c000';
         ctx.fillRect(0, 0, 2560, 1600);
         const top = (120 - w.pageY) * 2;
@@ -105,20 +106,16 @@ test.describe('recording', () => {
     const at = (y: number): Rect => ({ x: 100, y, width: 400, height: 300 });
     const started = (await send({ target: 'offscreen', type: 'rec:start', streamId: 'stand-in', crop: at(120), view: { width: 1280, height: 800 }, dpr: 2, size: { width: 800, height: 600 }, bitrate: 5_000_000 })) as { ok: boolean; error?: string };
     expect(started, started.error).toMatchObject({ ok: true });
-    // The page scrolls, and the crop follows, as the background sends it. The
-    // stand in holds its frames meanwhile, so no frame of the page at one
-    // place is cut at the other (in Chrome the crop trails the page by the
-    // time a message takes).
+    // The page scrolls, and the crop follows a moment later, as the
+    // background sends it: in Chrome the crop trails the page by the time a
+    // message takes, so a few frames of the page at its new place are cut
+    // with the crop from before. None of that may stay in the video.
     const scrollTo = async (pageY: number) => {
-      await recorder.evaluate(() => ((window as unknown as { paused: boolean }).paused = true));
-      await recorder.waitForTimeout(150);
+      await recorder.evaluate((y) => ((window as unknown as { pageY: number }).pageY = y), pageY);
+      await recorder.waitForTimeout(80);
       await send({ target: 'offscreen', type: 'rec:crop', crop: at(120 - pageY) });
       // When this phase starts, in the video's time.
-      return recorder.evaluate((y) => {
-        const w = window as unknown as { pageY: number; paused: boolean; t0: number };
-        Object.assign(w, { pageY: y, paused: false });
-        return (performance.now() - w.t0) / 1000;
-      }, pageY);
+      return recorder.evaluate(() => (performance.now() - (window as unknown as { t0: number }).t0) / 1000);
     };
     const phases = [
       0, // all in the window
@@ -153,6 +150,8 @@ test.describe('recording', () => {
 
   test('a part bigger than the window records what the window shows, and saves that', async ({ context, worker, page, server, startPicker, library }) => {
     const recorder = await standInRecorder(context, worker);
+    // The tab is slow to start, and the page scrolls meanwhile.
+    await recorder.evaluate(() => ((window as unknown as { startDelay: number }).startDelay = 1000));
     await page.goto(`${server.origin}/record-big.html`);
     await page.bringToFront();
     await startPicker(page);
@@ -162,20 +161,39 @@ test.describe('recording', () => {
     const motionBar = page.getByTestId('cv-motion-bar');
     await expect(page.getByTestId('cv-area-label')).toContainText('Motion · 800 × 2000');
     await motionBar.locator('[data-item="record"]').click();
-    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
-    // Only the window can be recorded: the part of the part it shows (all
-    // 800 columns, as many rows as the window has), at 2x, not all 2000 rows squeezed.
+    // Only the window can be recorded: the part of the part it shows, all 800
+    // columns, and its rows but for room at the top for the red label (39 px)
+    // and at the bottom for the bar (88 px), so neither is in the video.
     const rows = await page.evaluate(() => window.innerHeight);
     expect(rows).toBeLessThan(2000);
-    const start = (await got(recorder)).find((m) => m.type === 'rec:start')!;
-    expect(start.crop).toEqual({ x: 240, y: 0, width: 800, height: rows });
-    expect(start.size).toEqual({ width: 1600, height: rows * 2 });
+    const cut = rows - 39 - 88;
+    const frame = () => page.getByTestId('cv-area').evaluate((el) => ({ width: parseFloat((el as HTMLElement).style.width), height: parseFloat((el as HTMLElement).style.height) }));
     // The red frame is that rectangle, just outside it.
-    const frame = await page.getByTestId('cv-area').evaluate((el) => ({ width: parseFloat((el as HTMLElement).style.width), height: parseFloat((el as HTMLElement).style.height) }));
-    expect(frame).toEqual({ width: 806, height: rows + 6 });
+    await expect.poll(frame).toEqual({ width: 806, height: cut + 6 });
+    const outside = async (y: number) => {
+      const rect = { x: 240, y, width: 800, height: cut };
+      for (const id of ['cv-area-label', 'cv-motion-bar']) {
+        const box = (await page.getByTestId(id).boundingBox())!;
+        const overlaps = box.x < rect.x + rect.width && box.x + box.width > rect.x && box.y < rect.y + rect.height && box.y + box.height > rect.y;
+        expect(overlaps, `${id} at ${JSON.stringify(box)} is outside ${JSON.stringify(rect)}`).toBe(false);
+      }
+    };
+    await outside(39);
+    // The page scrolls before the recorder has started.
+    await expect(motionBar.locator('[data-item="stop"]')).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo(0, 100));
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    const start = (await got(recorder)).find((m) => m.type === 'rec:start')!;
+    expect(start.crop).toEqual({ x: 240, y: 39, width: 800, height: cut });
+    expect(start.size).toEqual({ width: 1600, height: cut * 2 });
+    // The crop follows that scroll as soon as it records, with no other scroll.
+    await expect.poll(async () => (await got(recorder)).filter((m) => m.type === 'rec:crop').at(-1)?.crop).toEqual({ x: 240, y: -61, width: 800, height: cut });
+    expect(await frame()).toEqual({ width: 806, height: cut + 6 });
+    await outside(-61);
     // Scrolling moves that rectangle, not the whole part.
     await page.evaluate(() => window.scrollTo(0, 300));
-    await expect.poll(async () => (await got(recorder)).filter((m) => m.type === 'rec:crop').at(-1)?.crop).toEqual({ x: 240, y: -300, width: 800, height: rows });
+    await expect.poll(async () => (await got(recorder)).filter((m) => m.type === 'rec:crop').at(-1)?.crop).toEqual({ x: 240, y: -261, width: 800, height: cut });
+    await outside(-261);
     await page.waitForTimeout(1000);
     await motionBar.locator('[data-item="stop"]').click();
     const picker = page.getByTestId('cv-space-picker');
@@ -187,10 +205,39 @@ test.describe('recording', () => {
     const [item] = readLibrary(library);
     expect(item!.save.kind).toBe('motion');
     // The save describes the rectangle recorded.
-    expect(item!.save.box).toMatchObject({ width: 800, height: rows });
+    expect(item!.save.box).toMatchObject({ width: 800, height: cut });
     const video = item!.files.find((f) => /^motion\.(mp4|webm)$/.test(f))!;
     expect(item!.save.motion?.video).toBe(video);
-    expect(videoSize(join(item!.dir, video))).toEqual({ width: 1600, height: rows * 2 });
+    expect(videoSize(join(item!.dir, video))).toEqual({ width: 1600, height: cut * 2 });
     expect(readFileSync(join(item!.dir, video)).length).toBeGreaterThan(0);
+  });
+});
+
+test.describe('recording with classic scrollbars', () => {
+  test.use({ scrollbars: true });
+
+  test('a part wider and taller than the window is cut where the scrollbars start', async ({ context, worker, page, server, startPicker }) => {
+    const recorder = await standInRecorder(context, worker);
+    await page.goto(`${server.origin}/record-wide.html`);
+    await page.bringToFront();
+    const sizes = await page.evaluate(() => ({ inner: { width: innerWidth, height: innerHeight }, page: { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight } }));
+    // The page's scrollbars take room beside it.
+    expect(sizes.page.width).toBeLessThan(sizes.inner.width);
+    expect(sizes.page.height).toBeLessThan(sizes.inner.height);
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await page.locator('#wide').hover({ position: { x: 400, y: 300 }, force: true });
+    await page.keyboard.press('Enter');
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await expect(page.getByTestId('cv-area-label')).toContainText('Motion · 1400 × 2000');
+    await motionBar.locator('[data-item="record"]').click();
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    const start = (await got(recorder)).find((m) => m.type === 'rec:start')! as Got & { view: { width: number; height: number } };
+    // No scrollbar strip in the video; the frames are still the whole window.
+    expect(start.crop).toEqual({ x: 0, y: 39, width: sizes.page.width, height: sizes.page.height - 39 - 88 });
+    expect(start.view).toEqual(sizes.inner);
+    // Cancel goes back to the whole part, still chosen.
+    await motionBar.locator('[data-item="cancel"]').click();
+    await expect(page.getByTestId('cv-area-label')).toContainText('Motion · 1400 × 2000');
   });
 });

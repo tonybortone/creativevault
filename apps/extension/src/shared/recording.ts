@@ -62,13 +62,27 @@ type Size = { width: number; height: number };
  * that the window shows, in whole pixels. Tab capture sees only the window,
  * so an area or a part bigger than it is cut to it. Null when none of the
  * area is in the window.
+ *
+ * The red label needs `room.label` pixels above or below the rectangle, and
+ * the Motion bar the band of `room.bar` pixels at the bottom or the top of
+ * the window, so that neither is in the video. When the cut leaves no such
+ * room, the rectangle is cut a little more: below the label's room at the
+ * top and above the bar's band at the bottom.
  */
-export function recordedRect(area: Rect, view: Size): Rect | null {
-  const x = Math.round(Math.max(0, area.x));
-  const y = Math.round(Math.max(0, area.y));
-  const width = Math.round(Math.min(view.width, area.x + area.width)) - x;
-  const height = Math.round(Math.min(view.height, area.y + area.height)) - y;
-  return width > 0 && height > 0 ? { x, y, width, height } : null;
+export function recordedRect(area: Rect, view: Size, room = { label: 0, bar: 0 }): Rect | null {
+  const cut = (top: number, bottom: number): Rect | null => {
+    const x = Math.round(Math.max(0, area.x));
+    const y = Math.round(Math.max(top, area.y));
+    const width = Math.round(Math.min(view.width, area.x + area.width)) - x;
+    const height = Math.round(Math.min(bottom, area.y + area.height)) - y;
+    return width > 0 && height > 0 ? { x, y, width, height } : null;
+  };
+  const whole = cut(0, view.height);
+  if (!whole) return null;
+  const end = whole.y + whole.height;
+  const label = whole.y >= room.label || end <= view.height - room.label;
+  const bar = end <= view.height - room.bar || whole.y >= room.bar;
+  return label && bar ? whole : cut(room.label, view.height - room.bar);
 }
 
 /**
@@ -101,6 +115,70 @@ export function cropInFrame(area: Rect, frame: Size, view: Size, video: Size): {
   const dy2 = Math.round((y2 - top) * ky);
   if (x2 <= x1 || y2 <= y1 || dx2 <= dx1 || dy2 <= dy1) return null;
   return { source: { x: x1, y: y1, width: x2 - x1, height: y2 - y1 }, dest: { x: dx1, y: dy1, width: dx2 - dx1, height: dy2 - dy1 } };
+}
+
+/** What the painter does to the video (the recorder's canvases; tests pass their own). */
+export interface VideoCanvases {
+  /** Copies the video into the spare copy. */
+  hold(): void;
+  /** The spare copy becomes the copy known to be right. */
+  trust(): void;
+  /** Puts the copy known to be right back on the video, everywhere outside `keep` (all of it when null). */
+  restore(keep: Rect | null): void;
+}
+
+/**
+ * How long the crop may trail the page: the page scrolls, and its new place
+ * reaches the recorder this much later at most (a page busy with animation
+ * answers late). Frames drawn in that time may be the page at its new place
+ * cut at the old one.
+ */
+export const CROP_LAG_MS = 200;
+
+const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+/**
+ * Draws the tab's frames on the video. Only the part of the area in the
+ * window is drawn; the rest keeps its last picture. But a frame of the page
+ * that has just scrolled may still be cut with the crop from before, and
+ * what it drew where the area has now left the window would stay there. So
+ * a copy of the video is kept that is known to be right: taken once the crop
+ * has been still for CROP_LAG_MS, and trusted once it stays still that long
+ * again. When the crop moves, the video outside the part still in the window
+ * goes back to that copy (blank before there is one), never to the page
+ * around the area.
+ */
+export class AreaPainter {
+  private crop: Rect | null = null;
+  private movedAt = -Infinity;
+  private heldAt: number | null = null;
+
+  constructor(
+    private readonly canvases: VideoCanvases,
+    private readonly view: Size,
+    private readonly video: Size,
+    private readonly lag = CROP_LAG_MS,
+  ) {}
+
+  /** One frame of the tab at `now` (ms), cut with the crop as the recorder has it; `draw` puts its `source` at `dest` on the video. */
+  frame(now: number, crop: Rect, frame: Size, draw: (source: Rect, dest: Rect) => void) {
+    const c = cropInFrame(crop, frame, this.view, this.video);
+    if (this.crop && !sameRect(this.crop, crop)) {
+      this.canvases.restore(c?.dest ?? null);
+      this.heldAt = null;
+      this.movedAt = now;
+    }
+    this.crop = crop;
+    if (c) draw(c.source, c.dest);
+    if (this.heldAt !== null && now - this.heldAt >= this.lag) {
+      this.canvases.trust();
+      this.heldAt = null;
+    }
+    if (this.heldAt === null && now - this.movedAt >= this.lag) {
+      this.canvases.hold();
+      this.heldAt = now;
+    }
+  }
 }
 
 /** The formats to record in, best first: MP4 (H.264), which the Mac plays, then WebM. */

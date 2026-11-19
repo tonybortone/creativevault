@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Record a part wider and taller than the window</title>
+    <style>
+      body { margin: 0; background: #fff; }
+      /* Classic scrollbars, which take room beside the page, as on Windows or a Mac set to always show them. */
+      ::-webkit-scrollbar { width: 15px; height: 15px; background: #ddd; }
+      ::-webkit-scrollbar-thumb { background: #888; }
+      /* A 1400 × 2000 part in a 1280 × 800 window. */
+      #wide { margin: 0 0 600px 240px; width: 1400px; height: 2000px; background: linear-gradient(#e00000, #0000e0); }
+    </style>
+  </head>
+  <body>
+    <div id="wide"></div>
+  </body>
+</html>
