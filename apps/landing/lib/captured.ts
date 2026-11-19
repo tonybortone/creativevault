@@ -34,8 +34,8 @@ export type Receipt = {
   swatches: string[];
   /** `src` is the picture's path in public without its extension; .avif and .webp both exist. */
   thumb: { kind: "image"; src: string; contain?: boolean } | { kind: "colours"; colours: string[] } | { kind: "fonts"; src: string };
-  /** The payload fields receiptParts reads, recorded so a test can run the rules again. */
-  inputs?: Record<string, unknown>;
+  /** What receiptParts read ([{ save, files }]), recorded so a test can run the rules again. */
+  inputs?: unknown[];
 };
 
 /** A rectangle as fractions of a still, 0 to 1. */
