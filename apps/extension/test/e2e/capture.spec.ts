@@ -576,6 +576,68 @@ test.describe('capture', () => {
     expect(readLibrary(library)).toEqual([]);
   });
 
+  test('Area: a drag let go over the capture bar ends there, and the page stops scrolling', async ({ page, server, startPicker }) => {
+    await page.goto(`${server.origin}/tall-band.html`);
+    await startPicker(page);
+    const bar = page.getByTestId('cv-bar');
+    await bar.locator('[data-item="area"]').click();
+    const box = (await bar.boundingBox())!;
+    // The bar's lower edge is in the band where a held drag scrolls the page.
+    const release = { x: box.x + box.width / 2, y: box.y + box.height - 3 };
+    expect(release.y).toBeGreaterThan((await page.evaluate(() => innerHeight)) - 32);
+    await page.mouse.move(60, 40);
+    await page.mouse.down();
+    await page.mouse.move(release.x, release.y, { steps: 6 });
+    await page.mouse.up();
+    const label = page.getByTestId('cv-area-label');
+    await expect(label).toContainText('Return to save');
+    const words = await label.textContent();
+    const scrolled = await page.evaluate(() => scrollY);
+    // No button held: the rectangle stays put and so does the page.
+    await page.mouse.move(300, 200, { steps: 4 });
+    await page.waitForTimeout(600);
+    expect(await page.evaluate(() => scrollY)).toBe(scrolled);
+    await expect(label).toHaveText(words!);
+  });
+
+  test('Motion: a drag let go over the capture bar chooses the area drawn', async ({ page, startPicker }) => {
+    await startPicker(page);
+    const bar = page.getByTestId('cv-bar');
+    await bar.locator('[data-item="motion"]').click();
+    const box = (await bar.boundingBox())!;
+    await page.mouse.move(120, 160);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
+    await page.mouse.up();
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await expect(motionBar.locator('button')).toHaveText(['Record', 'Cancel']);
+    await expect(page.getByTestId('cv-area-label')).toContainText('Motion ·');
+  });
+
+  test('Area: Save on the frame saves the area after Motion framed a part', async ({ page, startPicker, library }) => {
+    await startPicker(page);
+    const bar = page.getByTestId('cv-bar');
+    await bar.locator('[data-item="motion"]').click();
+    await page.locator('#cta').hover({ force: true });
+    await page.keyboard.press('Enter');
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await expect(motionBar.locator('button')).toHaveText(['Record', 'Save timing', 'Cancel']);
+    await motionBar.locator('[data-item="cancel"]').click();
+    await expect(motionBar).toHaveCount(0);
+    await bar.locator('[data-item="area"]').click();
+    await page.mouse.move(100, 150);
+    await page.mouse.down();
+    await page.mouse.move(620, 300, { steps: 4 });
+    await page.mouse.up();
+    await expect(page.getByTestId('cv-area-label')).toContainText('Area · 520 × 150');
+    await page.getByTestId('cv-area-save').click();
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    expect(item!.save.kind).toBe('section');
+    expect(item!.save.box).toMatchObject({ width: 520, height: 150 });
+  });
+
   test('Area: Esc removes the rectangle, and Esc again ends picking', async ({ page, startPicker, library }) => {
     await startPicker(page);
     await page.keyboard.press('2');

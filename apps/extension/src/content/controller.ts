@@ -355,6 +355,9 @@ export class Controller {
     // Picking cancels pointerdown, so Chrome sends no mouse events while a button is held:
     // an Area drag follows the pointer events instead.
     this.listen('pointermove', (e) => (this.areaDrag || this.motionPress) && this.onMove(e as MouseEvent));
+    // A drag also ends when Chrome takes the pointer away or the window loses focus.
+    this.listen('pointercancel', (e) => e.isTrusted && this.endDrag());
+    this.listen('blur', (e) => e.isTrusted && e.target === e.currentTarget && this.endDrag());
     this.listen('keydown', (e) => this.onKey(e as KeyboardEvent));
     for (const type of BLOCKING_EVENTS) this.listen(type, (e) => this.onPointer(e as MouseEvent));
   }
@@ -477,6 +480,8 @@ export class Controller {
 
   private onMove(e: MouseEvent) {
     if (!e.isTrusted || this.state !== 'picking') return;
+    // No button held: the release never reached us, so the drag ends here.
+    if ((this.areaDrag || this.motionPress) && e.buttons === 0) return this.endDrag();
     const at = { x: e.clientX, y: e.clientY };
     if (this.areaDrag) {
       this.areaPointer = at;
@@ -509,7 +514,16 @@ export class Controller {
   }
 
   private onPointer(e: MouseEvent) {
-    if (!e.isTrusted || this.ownUi(e)) return;
+    if (!e.isTrusted) return;
+    // A drag ends wherever the button is let go, over our own UI too.
+    if (e.type === 'pointerup' && (this.areaDrag || this.motionPress)) {
+      if (!this.ownUi(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      return this.endDrag();
+    }
+    if (this.ownUi(e)) return;
     // Clicks on the shield never reach the page, in any state.
     if (this.state !== 'picking' && !this.overlay.onShield(e)) return;
     e.preventDefault();
@@ -524,12 +538,6 @@ export class Controller {
       if (e.type === 'pointerdown') {
         this.motionPress = { x: e.clientX, y: e.clientY };
         this.motionDragged = false;
-      } else if (e.type === 'pointerup') {
-        this.motionPress = null;
-        if (this.areaDrag) {
-          this.areaUp();
-          if (this.area) this.chooseMotion({ el: null, area: this.area });
-        }
       } else if (e.type === 'click') {
         // The click that ends a drag chose an area already.
         if (this.motionDragged) this.motionDragged = false;
@@ -740,9 +748,19 @@ export class Controller {
 
   private renderArea() {
     if (!this.area) return void this.areaFrame?.hide();
-    this.areaFrame ??= new AreaFrame(this.overlay.passive, this.overlay.layer, () => void this.selectArea(false));
+    this.areaFrame ??= this.newAreaFrame();
     const r = rounded(this.area);
     this.areaFrame.show(toClient(r, this.scroll), this.areaDrag ? areaLabel(r) : `${areaLabel(r)} · Return to save`, { save: !this.areaDrag });
+  }
+
+  /**
+   * Area and Motion share one frame, whichever made it first: its Save does
+   * what the mode on screen needs. Motion shows no Save, so there it does nothing.
+   */
+  private newAreaFrame(): AreaFrame {
+    return new AreaFrame(this.overlay.passive, this.overlay.layer, () => {
+      if (this.mode === 'area') void this.selectArea(false);
+    });
   }
 
   private areaDown(e: MouseEvent) {
@@ -772,6 +790,17 @@ export class Controller {
     }
     this.renderArea();
     if (this.area) this.overlay.announce(`${areaLabel(rounded(this.area))}. Return saves it, Escape removes it.`);
+  }
+
+  /**
+   * Ends a press or drag in progress as a release does: in Area the rectangle
+   * stays, in Motion the area drawn is chosen. The edge scroll stops with it.
+   */
+  private endDrag() {
+    this.motionPress = null;
+    if (!this.areaDrag) return;
+    this.areaUp();
+    if (this.mode === 'motion' && this.state === 'picking' && this.area) this.chooseMotion({ el: null, area: this.area });
   }
 
   /** While a drag holds the pointer near the window's top or bottom, the page scrolls and the area follows. */
@@ -894,7 +923,7 @@ export class Controller {
   private renderMotion() {
     const t = this.motionTarget;
     if (!t) return;
-    this.areaFrame ??= new AreaFrame(this.overlay.passive, this.overlay.layer, () => undefined);
+    this.areaFrame ??= this.newAreaFrame();
     const client = toClient(t.area, this.scroll);
     const elapsed = this.recording ? performance.now() - this.recording.started : 0;
     this.areaFrame.show(client, this.recording ? recordingLabel(elapsed) : `Motion · ${t.area.width} × ${t.area.height}`, { save: false, recording: Boolean(this.recording) });
