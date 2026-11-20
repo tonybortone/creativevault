@@ -151,20 +151,19 @@ export function clampRect(r: Rect, frame: Size): Rect | null {
 }
 
 /**
- * Is our frame where this mapping says? Along each side the window shows,
- * the line is red at its centre and not red a little either side of it
- * (so a red part of the page is no line); where the window cuts the line,
- * the line runs right to the window's edge and stops there. A side passes
- * when most of it does; the frame is there when every side passes.
+ * Is our frame where this mapping says, side by side (in the order of
+ * visibleLines)? Along each side the window shows, the line is red at its
+ * centre and the page is not red on both sides of it (a red part of the page
+ * is no line; red on one side only is the page's next to our line); where
+ * the window cuts the line, the line runs right to the window's edge and
+ * stops there. A side passes when most of it does.
  */
-export function frameIsAt(at: PixelAt, mark: FrameMark, m: Mapping): boolean {
-  const lines = visibleLines(mark);
-  if (!lines.length) return false;
+export function frameSides(at: PixelAt, mark: FrameMark, m: Mapping): boolean[] {
   const red = (x: number, y: number): boolean | null => {
     const px = at(Math.round(x), Math.round(y));
     return px ? isFrameRed(px[0], px[1], px[2]) : null;
   };
-  return lines.every((l) => {
+  return visibleLines(mark).map((l) => {
     const h = isHorizontal(l.side);
     const s = h ? m.sy : m.sx;
     const along = h ? m.sx : m.sy;
@@ -183,7 +182,7 @@ export function frameIsAt(at: PixelAt, mark: FrameMark, m: Mapping): boolean {
       const after = point(u, centre + off);
       if (before === null && after === null) continue;
       count++;
-      if (onLine(u) && before !== true && after !== true) pass++;
+      if (onLine(u) && !(before === true && after === true)) pass++;
     }
     if (!count || pass < count * 0.6) return false;
     // Where the window cuts the line, it reaches the window's edge and the picture shows no more of it past that.
@@ -198,6 +197,24 @@ export function frameIsAt(at: PixelAt, mark: FrameMark, m: Mapping): boolean {
     }
     return true;
   });
+}
+
+/**
+ * Is our frame where this mapping says? Every side the window shows passes
+ * (frameSides), but for those in `ignore`: sides known to fail the check
+ * where the frame is (something of the page's covers them, say). At least
+ * one side must count.
+ */
+export function frameIsAt(at: PixelAt, mark: FrameMark, m: Mapping, ignore: ReadonlySet<Side> = new Set()): boolean {
+  const lines = visibleLines(mark);
+  const sides = frameSides(at, mark, m);
+  let counted = 0;
+  for (const [i, l] of lines.entries()) {
+    if (ignore.has(l.side)) continue;
+    if (!sides[i]) return false;
+    counted++;
+  }
+  return counted > 0;
 }
 
 /** A straight red line found in the picture: its centre across, its ends along (picture pixels), and how thick it is. */
@@ -420,29 +437,44 @@ export const UNSURE_MARGIN = 3;
 export const MEASURED_MARGIN = 1;
 /** A measured mapping this close to the guess (picture pixels, at worst) is the guess. */
 export const SAME_PX = 1.5;
-/** How often the frame is checked, and searched for at most. */
+/** How often the frame is checked while it is where it should be. While it is missing or found elsewhere, every frame. */
 export const CHECK_MS = 100;
+/** How often it is searched for at first; each search that finds nothing waits longer for the next, up to SEARCH_MAX_MS. */
 export const SEARCH_MS = 250;
+export const SEARCH_MAX_MS = 2000;
 /** The frame found elsewhere must stay there this long before the cut follows it. */
 export const MOVE_MS = 300;
-/** The frame not found for this long: the recording goes on with the mapping it has, unheld. */
+/**
+ * The frame not found for this long: the recording goes on with the mapping
+ * it has, unheld. Found elsewhere and never still for this long: the cut
+ * follows where it was found last.
+ */
 export const LOST_MS = 1000;
-/** And looks for it again this often. */
+/** When no side of our frame can be checked where it is, it is searched for this often instead. */
 export const LOST_SEARCH_MS = 1000;
 
-/** What the recorder reads from a frame of the tab, for the calibration. */
-export type Wanted = { check: Rect[]; map: Mapping } | { search: Rect } | null;
+/** What the recorder reads from a frame of the tab, for the calibration: strips to check the frame in, for each mapping, or a part of the picture to search. */
+export type Wanted = { check: Rect[]; maps: Mapping[] } | { search: Rect } | null;
 
 /**
  * Keeps the mapping from window CSS pixels to the tab's picture right while
  * it records. Until the frame is found, it cuts with today's guess and a
  * margin of UNSURE_MARGIN inside the area, so our frame cannot show; once
  * found where the guess says, with no margin; elsewhere, with what was
- * measured and a margin of MEASURED_MARGIN. Each CHECK_MS it checks the
- * frame is still there; when not, it searches, and the frames are held
- * (the video keeps its last right picture) until the frame is found again
- * and has stayed MOVE_MS where it was found, or LOST_MS went by. A frame
- * never found holds nothing: the recording goes on with today's guess.
+ * measured and a margin of MEASURED_MARGIN.
+ *
+ * Each CHECK_MS it checks the frame is still there. When not, it searches,
+ * and the frames are held (the video keeps its last right picture) while the
+ * frame is missing, up to LOST_MS, or found elsewhere, until it has stayed
+ * MOVE_MS where it was found. Meanwhile it checks every frame, so a frame
+ * back where it was, or settled where it went, lets the video go on at
+ * once. A frame never found holds nothing: the recording goes on with
+ * today's guess, and searches less and less often.
+ *
+ * A side of our frame that fails the check where a search has just found
+ * the frame (the page's own red next to it, something over it) is left out
+ * of the checks until the frame or the picture changes, so that it never
+ * holds the video again and again.
  */
 export class Calibration {
   private map: Mapping | null = null;
@@ -451,10 +483,16 @@ export class Calibration {
   private checkedAt = -Infinity;
   private searchedAt = -Infinity;
   private force = true;
-  private pending: { map: Mapping; since: number } | null = null;
+  /** The frame found elsewhere: where, since when there, and since when it has been elsewhere. */
+  private pending: { map: Mapping; since: number; first: number } | null = null;
   private lostSince: number | null = null;
   private gaveUp = false;
   private confirmed = false;
+  /** Searches in a row that found nothing. */
+  private misses = 0;
+  /** Sides of the frame the check leaves out, and the sides that failed the last check (for the search it asked for). */
+  private ignore = new Set<Side>();
+  private failed: Side[] | null = null;
   /** When the frame was last seen where the mapping says (ms): the frames until then are right. */
   goodAt = -Infinity;
 
@@ -487,6 +525,9 @@ export class Calibration {
     this.pending = null;
     this.lostSince = null;
     this.gaveUp = false;
+    this.misses = 0;
+    this.ignore = new Set();
+    this.failed = null;
   }
 
   /** What to cut this frame with. */
@@ -512,22 +553,31 @@ export class Calibration {
     this.again();
   }
 
+  /** Unsure where the frame is: it is checked every frame. */
+  private get unsure(): boolean {
+    return Boolean(this.pending) || (this.lostSince !== null && !this.gaveUp);
+  }
+
+  /** The sides the check can count on. None: the frame is searched for instead, now and then. */
+  private get checkable(): boolean {
+    return Boolean(this.mark) && visibleLines(this.mark!).some((l) => !this.ignore.has(l.side));
+  }
+
   /** What to read from the frame that came at `now`: the strips to check the frame in, a part of the picture to search, or nothing. */
-  wants(now: number, frame: Size, held: boolean): Wanted {
+  wants(now: number, frame: Size): Wanted {
     this.size(frame);
     if (!this.mark || !visibleLines(this.mark).length) return null;
-    // While the page scrolls, our frame hides and the frames are held anyway.
-    if (held && !this.force) return null;
-    const due = this.force || now - this.checkedAt >= CHECK_MS;
+    const due = this.force || this.unsure || now - this.checkedAt >= CHECK_MS;
     if (!due) return null;
     // Not confirmed yet, or a change: measure.
     if (!this.confirmed || (this.force && this.state !== 'exact')) return this.searchNow(now) ? { search: this.searchRect(frame) } : null;
-    const map = this.pending?.map ?? this.map!;
-    return { check: checkStrips(this.mark, map, frame), map };
+    if (!this.checkable) return this.force || now - this.searchedAt >= LOST_SEARCH_MS ? { search: this.searchRect(frame) } : null;
+    const maps = this.pending ? [this.map!, this.pending.map] : [this.map!];
+    return { check: maps.flatMap((m) => checkStrips(this.mark!, m, frame)), maps };
   }
 
   private searchNow(now: number): boolean {
-    const every = this.gaveUp ? LOST_SEARCH_MS : SEARCH_MS;
+    const every = Math.min(SEARCH_MAX_MS, SEARCH_MS * 2 ** Math.max(0, this.misses - 3));
     return this.force || now - this.searchedAt >= every;
   }
 
@@ -537,18 +587,35 @@ export class Calibration {
     return clampRect({ x: box.x - grow, y: box.y - grow, width: box.width + grow * 2, height: box.height + grow * 2 }, frame) ?? { x: 0, y: 0, ...frame };
   }
 
-  /** The strips read for `wants`. A frame not where it should be asks for a search (`search`), in the same frame. */
-  checked(now: number, frame: Size, at: PixelAt, map: Mapping): { search?: Rect } {
+  /**
+   * The strips read for `wants`, for the mappings it named: the one the cut
+   * uses, then where the frame was found elsewhere. A frame at neither asks
+   * for a search (`search`), in the same frame.
+   */
+  checked(now: number, frame: Size, at: PixelAt, maps: readonly Mapping[]): { search?: Rect } {
     this.checkedAt = now;
     this.force = false;
+    this.failed = null;
     if (!this.mark) return {};
-    if (frameIsAt(at, this.mark, map)) {
+    const lines = visibleLines(this.mark);
+    const [map, elsewhere] = maps;
+    const sides = map ? frameSides(at, this.mark, map) : [];
+    const here = lines.some((l) => !this.ignore.has(l.side)) && lines.every((l, i) => this.ignore.has(l.side) || sides[i]);
+    if (map === this.map && here) {
+      // Where it should be: back, or never gone.
+      this.pending = null;
       this.lostSince = null;
       this.gaveUp = false;
-      if (map === this.map) this.goodAt = now;
-      if (this.pending && map === this.pending.map && now - this.pending.since >= MOVE_MS) this.settle(map, 'measured');
+      this.goodAt = now;
       return {};
     }
+    if (this.pending && elsewhere === this.pending.map && frameIsAt(at, this.mark, elsewhere, this.ignore)) {
+      // Still where it went: once it has stayed MOVE_MS, the cut follows it.
+      this.lostSince = null;
+      if (now - this.pending.since >= MOVE_MS) this.settle(elsewhere, 'measured');
+      return {};
+    }
+    if (map === this.map) this.failed = lines.filter((l, i) => !this.ignore.has(l.side) && !sides[i]).map((l) => l.side);
     if (this.searchNow(now)) return { search: this.searchRect(frame) };
     this.missing(now);
     return {};
@@ -558,13 +625,21 @@ export class Calibration {
   searched(now: number, frame: Size, pixels: Pixels) {
     this.checkedAt = this.searchedAt = now;
     this.force = false;
+    const failed = this.failed;
+    this.failed = null;
     if (!this.mark) return;
     const guess = assumedMapping(frame, this.view);
     const found = findFrame(pixels, this.mark, this.map ?? guess);
-    if (!found) return this.missing(now);
+    if (!found) {
+      this.misses++;
+      return this.missing(now);
+    }
+    this.misses = 0;
     this.lostSince = null;
     this.gaveUp = false;
     const box = this.mark.box;
+    // The check said the frame was not here, and it is: the sides that failed are left out of the checks from now on.
+    if (failed && this.confirmed && mappingDistance(found, this.map!, box) <= SAME_PX) for (const side of failed) this.ignore.add(side);
     // Where today's guess says: the guess, exactly.
     if (mappingDistance(found, guess, box) <= SAME_PX) return this.settle(guess, 'exact');
     // Where it was: the same mapping.
@@ -572,7 +647,8 @@ export class Calibration {
     // The very first find, before any frame went in: at once.
     if (!this.confirmed) return this.settle(found, 'measured');
     // Elsewhere: it must stay there a moment before the cut follows, the frames held meanwhile.
-    if (!this.pending || mappingDistance(this.pending.map, found, box) > SAME_PX) this.pending = { map: found, since: now };
+    if (!this.pending) this.pending = { map: found, since: now, first: now };
+    else if (mappingDistance(this.pending.map, found, box) > SAME_PX) this.pending = { map: found, since: now, first: this.pending.first };
     else if (now - this.pending.since >= MOVE_MS) this.settle(this.pending.map, 'measured');
   }
 
@@ -594,20 +670,41 @@ export class Calibration {
 
   /**
    * Are the frames that come at `now` held? While the frame is found
-   * elsewhere and has not stayed there long enough, and while it is missing,
-   * up to LOST_MS: then the recording goes on with the mapping it has.
+   * elsewhere and has not stayed there long enough, up to LOST_MS: then the
+   * cut follows where it was found last. And while it is missing, up to
+   * LOST_MS: then the recording goes on with the mapping it has.
    */
   held(now: number): boolean {
-    if (this.lostSince !== null && !this.gaveUp && now - this.lostSince >= LOST_MS) {
-      this.gaveUp = true;
-      this.pending = null;
-    }
-    if (this.gaveUp) return false;
-    return Boolean(this.pending) || this.lostSince !== null;
+    if (this.pending && now - this.pending.first >= LOST_MS) this.settle(this.pending.map, 'measured');
+    if (this.lostSince !== null && !this.gaveUp && now - this.lostSince >= LOST_MS) this.gaveUp = true;
+    if (this.pending) return true;
+    return this.lostSince !== null && !this.gaveUp;
   }
 
   /** For tests and logs: how sure the mapping is. */
   get status(): 'guess' | 'exact' | 'measured' {
     return this.confirmed ? this.state : 'guess';
   }
+}
+
+/**
+ * One frame of the tab through the calibration, as the recorder runs it:
+ * reads what the calibration wants from the frame (`read`), and while our
+ * frame is elsewhere or missing, holds the video's frames (`painter`) from
+ * the last one known right, at most `before` ms back. A read that fails is
+ * thrown on, after the hold.
+ */
+export function calibrateFrame(c: Calibration, now: number, frame: Size, read: (r: Rect) => Pixels, painter: { holdFrom(from: number, now: number): void }, before: number) {
+  let failed: unknown = null;
+  try {
+    const want = c.wants(now, frame);
+    if (want && 'check' in want) {
+      const r = c.checked(now, frame, pixelsAt(want.check.map(read)), want.maps);
+      if (r.search) c.searched(now, frame, read(r.search));
+    } else if (want) c.searched(now, frame, read(want.search));
+  } catch (e) {
+    failed = e;
+  }
+  if (c.held(now)) painter.holdFrom(Math.max(c.goodAt + 0.001, now - before), now);
+  if (failed) throw failed;
 }

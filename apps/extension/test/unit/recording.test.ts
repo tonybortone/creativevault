@@ -24,6 +24,8 @@ import {
   inVisualViewport,
   colourEdges,
   coverInVideo,
+  edgeStrip,
+  fixEdgeColour,
   cropInFrame,
   fileType,
   recordedRect,
@@ -359,7 +361,7 @@ describe('the edges of the area', () => {
   // some of their colour from the page just outside it, on even rows as on
   // odd ones (live, at 2x: the outer 1 CSS px of every video was 6 to 19
   // percent off, the page's green or white in it). Those two rows or columns
-  // become the two inside them.
+  // take their colour from the two inside them (the recorder keeps their brightness).
   it('take the two rows or columns of the frame inside them, wherever the page goes on past them', () => {
     const frame = { width: 2880, height: 1626 };
     const all = [
@@ -373,6 +375,8 @@ describe('the edges of the area', () => {
     expect(colourEdges({ x: 601, y: 501, width: 800, height: 600 }, { x: 0, y: 0, width: 800, height: 600 }, frame)).toEqual(all);
     // The bottom is cut by the frame, which has nothing past it; so is the left.
     expect(colourEdges({ x: 0, y: 1026, width: 800, height: 600 }, { x: 0, y: 0, width: 800, height: 600 }, frame)).toEqual([all[0], all[3]]);
+    // Cut with a margin inside the area, the frame's pixels past the cut are the area's own: none to fix.
+    expect(colourEdges({ x: 600, y: 500, width: 800, height: 600 }, { x: 0, y: 0, width: 800, height: 600 }, frame, 2)).toEqual([]);
     // A video at half the frame's scale: two pixels of the frame are one of the video.
     expect(colourEdges({ x: 601, y: 500, width: 800, height: 600 }, { x: 0, y: 0, width: 400, height: 300 }, frame)).toEqual([
       { to: { x: 0, y: 0, width: 400, height: 1 }, from: { x: 0, y: 1, width: 400, height: 1 } },
@@ -380,6 +384,48 @@ describe('the edges of the area', () => {
       { to: { x: 0, y: 0, width: 1, height: 300 }, from: { x: 1, y: 0, width: 1, height: 300 } },
       { to: { x: 399, y: 0, width: 1, height: 300 }, from: { x: 398, y: 0, width: 1, height: 300 } },
     ]);
+  });
+});
+
+describe('the colour of an edge of the area', () => {
+  // A strip of the video, 6 wide: the top edge (rows 0 and 1) and the two rows inside it (2 and 3).
+  const edge = { to: { x: 10, y: 0, width: 6, height: 2 }, from: { x: 10, y: 2, width: 6, height: 2 } };
+  const strip = (rows: Array<[number, number, number]>, cols?: (x: number, y: number) => [number, number, number] | null) => {
+    const r = edgeStrip(edge);
+    const data = new Uint8ClampedArray(r.width * r.height * 4);
+    for (let y = 0; y < r.height; y++)
+      for (let x = 0; x < r.width; x++) {
+        const px = cols?.(x, y) ?? rows[y]!;
+        data.set([...px, 255], (y * r.width + x) * 4);
+      }
+    return { r, data };
+  };
+  const at = (data: Uint8ClampedArray, width: number, x: number, y: number) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)];
+
+  it('is the strip of the edge and the rows inside it', () => {
+    expect(edgeStrip(edge)).toEqual({ x: 10, y: 0, width: 6, height: 4 });
+    expect(edgeStrip({ to: { x: 798, y: 0, width: 2, height: 600 }, from: { x: 796, y: 0, width: 2, height: 600 } })).toEqual({ x: 796, y: 0, width: 4, height: 600 });
+  });
+
+  it('takes the colour from inside where only the colour bled in: as bright as inside, another colour', () => {
+    // Blue inside; at the edge, as bright, but with some of the green page's colour.
+    const blue: [number, number, number] = [0, 0, 224];
+    const { r, data } = strip([[0, 30, 69], [0, 30, 69], blue, blue]);
+    fixEdgeColour(data, r, edge);
+    for (const y of [0, 1]) for (const x of [0, 5]) expect(at(data, r.width, x, y)).toEqual(blue);
+  });
+
+  it('keeps an edge brighter or darker than inside it: an element’s border, something moving by', () => {
+    const grey: [number, number, number] = [128, 128, 128];
+    const { r, data } = strip([grey, grey, [0, 0, 224], [0, 0, 224]]);
+    fixEdgeColour(data, r, edge);
+    for (const y of [0, 1]) expect(at(data, r.width, 3, y)).toEqual(grey);
+    // A white square leaving over the edge, the red area inside it.
+    const red: [number, number, number] = [224, 0, 0];
+    const square = strip([red, red, red, red], (x, y) => (y < 2 && x < 3 ? [255, 255, 255] : null));
+    fixEdgeColour(square.data, square.r, edge);
+    expect(at(square.data, square.r.width, 1, 0)).toEqual([255, 255, 255]);
+    expect(at(square.data, square.r.width, 4, 0)).toEqual(red);
   });
 });
 

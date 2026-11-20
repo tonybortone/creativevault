@@ -203,6 +203,7 @@ describe('the red frame while the page scrolls under a recording', () => {
 
 describe('where the red frame is drawn, for the recorder', () => {
   it('is its border box, its line 4 px of page clear outside the area, and nothing while hidden', () => {
+    Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
     const { frame } = setup();
     expect(frame.mark()).toBeNull();
     const area = { x: 100, y: 200, width: 400, height: 300 };
@@ -215,6 +216,21 @@ describe('where the red frame is drawn, for the recorder', () => {
     frame.conceal(false);
     frame.hide();
     expect(frame.mark()).toBeNull();
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true });
+  });
+
+  it('at 1x, a line of 3 px, so the tab’s picture keeps its colour wherever it sits; 2 px from 1.5x', () => {
+    for (const [dpr, line] of [[1, 3], [1.25, 3], [1.5, 2], [2, 2], [3, 2]] as const) {
+      Object.defineProperty(window, 'devicePixelRatio', { value: dpr, configurable: true });
+      const { frame } = setup();
+      frame.show({ x: 100, y: 200, width: 400, height: 300 }, 'Recording this area · 0:03', { save: false, recording: true });
+      expect(frame.mark()?.line, `at ${dpr}x`).toBe(line);
+      expect(frame.box.style.borderWidth, `at ${dpr}x`).toBe(`${line}px`);
+      // The frame as Area draws it keeps the stylesheet's line.
+      frame.show({ x: 100, y: 200, width: 400, height: 300 }, 'Area', { save: true });
+      expect(frame.box.style.borderWidth).toBe('');
+    }
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true });
   });
 
   it('keeps the label clear of the frame: 8 px between them', () => {

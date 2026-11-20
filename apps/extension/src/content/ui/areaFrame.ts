@@ -10,11 +10,22 @@ import { h } from '../../ui/dom';
 import type { Rect } from '../../shared/messages';
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
-/** The frame's outer edge sits this far outside the area, so its line leaves 4 px of the page clear around it. */
+/** The frame's outer edge sits this far outside the area, so its line leaves 4 px of the page clear around it (3 px at 1x, where the line is 3 px). */
 export const OUTSIDE = 6;
 /** The frame's line, and its corners' radius (styles.ts draws them). */
 export const LINE = 2;
 export const RADIUS = 4;
+
+/**
+ * The red frame's line while Motion records, in CSS pixels: 2, but 3 below
+ * 1.5x. The tab's picture keeps colour for each two by two of its pixels
+ * (4:2:0), and a line of two pixels that starts on an odd one shares each
+ * of those with the page next to it, which takes its red away: at three,
+ * some of it always fills one, and the recorder can find it.
+ */
+export function recordingLine(dpr: number): number {
+  return (dpr || 1) < 1.5 ? 3 : LINE;
+}
 /** The label keeps this far inside the window's left, top and bottom edges. */
 const PAD = 4;
 /** And this far inside its right edge. */
@@ -33,6 +44,8 @@ export class AreaFrame {
   private readonly save: HTMLButtonElement;
   /** The frame's border box, window coordinates, as last placed. */
   private placed: Rect | null = null;
+  /** Its line, as last placed. */
+  private line = LINE;
 
   constructor(
     private readonly passive: HTMLElement,
@@ -58,6 +71,8 @@ export class AreaFrame {
     b.width = `${area.width + OUTSIDE * 2}px`;
     b.height = `${area.height + OUTSIDE * 2}px`;
     this.placed = { x: area.x - OUTSIDE, y: area.y - OUTSIDE, width: area.width + OUTSIDE * 2, height: area.height + OUTSIDE * 2 };
+    this.line = options.recording ? recordingLine(window.devicePixelRatio) : LINE;
+    b.borderWidth = options.recording ? `${this.line}px` : '';
     this.text.textContent = words;
     this.save.hidden = options.save === false;
     for (const el of [this.box, this.label]) el.toggleAttribute('data-recording', Boolean(options.recording));
@@ -133,7 +148,7 @@ export class AreaFrame {
   /** Where the frame's line is drawn (window coordinates), while it is on screen and in sight; null otherwise. */
   mark(): { box: Rect; line: number; radius: number } | null {
     if (!this.placed || !this.box.isConnected || this.concealed) return null;
-    return { box: { ...this.placed }, line: LINE, radius: RADIUS };
+    return { box: { ...this.placed }, line: this.line, radius: RADIUS };
   }
 
   get concealed(): boolean {

@@ -181,14 +181,16 @@ export function coverInVideo(crop: Rect, cover: readonly Rect[], video: Size): R
  * draws a frame, so the outermost two pixels of the frame at each edge of the
  * area take some of their colour from the page just outside it, whatever
  * row or column the edge is on (in a video at 2x, its outer 1 CSS px looked
- * darker or off colour; keeping their brightness and taking only the colour
- * from inside left them a few percent off still). Each such edge of the
- * video (`to`, two pixels of the frame deep) becomes the two just inside it
- * (`from`): 1 CSS px of the area's edge, at 2x, repeats the next one.
- * `source` is the part of the frame drawn at `dest` on the video. An edge
- * where the frame ends has nothing outside it.
+ * darker or off colour). Each such edge of the video (`to`, two pixels of
+ * the frame deep) takes its colour from the two just inside it (`from`) and
+ * keeps its own brightness, which the frame keeps for every pixel: so an
+ * element's border along the area's edge stays in the video. `source` is
+ * the part of the frame drawn at `dest` on the video. An edge where the
+ * frame ends has nothing outside it, and a cut `margin` frame pixels inside
+ * the area has the area's own pixels outside it: none to fix.
  */
-export function colourEdges(source: Rect, dest: Rect, frame: Size): Array<{ to: Rect; from: Rect }> {
+export function colourEdges(source: Rect, dest: Rect, frame: Size, margin = 0): Array<{ to: Rect; from: Rect }> {
+  if (margin > 0) return [];
   const w = Math.max(1, Math.round((2 * dest.width) / Math.max(1, source.width)));
   const h = Math.max(1, Math.round((2 * dest.height) / Math.max(1, source.height)));
   const out: Array<{ to: Rect; from: Rect }> = [];
@@ -203,6 +205,41 @@ export function colourEdges(source: Rect, dest: Rect, frame: Size): Array<{ to: 
     if (source.x + source.width < frame.width) out.push({ to: column(dest.x + dest.width - w, w), from: column(dest.x + dest.width - 2 * w, w) });
   }
   return out;
+}
+
+/** The strip of the video an edge of `colourEdges` reads: the edge and the pixels inside it. */
+export function edgeStrip(e: { to: Rect; from: Rect }): Rect {
+  const x = Math.min(e.to.x, e.from.x);
+  const y = Math.min(e.to.y, e.from.y);
+  return { x, y, width: Math.max(e.to.x + e.to.width, e.from.x + e.from.width) - x, height: Math.max(e.to.y + e.to.height, e.from.y + e.from.height) - y };
+}
+
+/**
+ * An edge pixel this close in brightness to the pixel inside it is the same
+ * colour, with some of the page's outside it bled in: it takes the colour
+ * from inside. Further apart, the edge is the page's own (an element's
+ * border, something moving by), and it stays as it is.
+ */
+export const EDGE_SAME_LUMA = 24;
+
+/**
+ * Fixes the colour of an edge of `colourEdges` in `data`, the RGBA pixels of
+ * its strip (`strip`, see edgeStrip): each pixel of the edge (`to`) as
+ * bright as the one at the same place inside it (`from`) takes that one's
+ * colour, and keeps its own brightness.
+ */
+export function fixEdgeColour(data: Uint8ClampedArray, strip: Rect, e: { to: Rect; from: Rect }) {
+  const dx = e.from.x - e.to.x;
+  const dy = e.from.y - e.to.y;
+  const luma = (i: number) => 0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!;
+  for (let y = e.to.y; y < e.to.y + e.to.height; y++)
+    for (let x = e.to.x; x < e.to.x + e.to.width; x++) {
+      const p = ((y - strip.y) * strip.width + (x - strip.x)) * 4;
+      const q = ((y + dy - strip.y) * strip.width + (x + dx - strip.x)) * 4;
+      const d = luma(p) - luma(q);
+      if (Math.abs(d) > EDGE_SAME_LUMA) continue;
+      for (let c = 0; c < 3; c++) data[p + c] = data[q + c]! + d;
+    }
 }
 
 /**

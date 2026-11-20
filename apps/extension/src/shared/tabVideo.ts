@@ -16,9 +16,9 @@
 // our red frame in it, at the start and whenever it may have moved, and cuts
 // where the frame says the area is (shared/calibrate).
 
-import { AreaPainter, DARK_LEVEL, HOLD_BEFORE_MS, DARK_WAIT_MS, FIRST_FRAME_MS, OUTPUT_DELAY_MS, RECORD_SECONDS, VIDEO_FPS, VideoOutput, allDark, colourEdges, fileType, firstWithin, nextFormat, recordingTypes, sameRect, sameRects } from './recording';
+import { AreaPainter, DARK_LEVEL, HOLD_BEFORE_MS, DARK_WAIT_MS, FIRST_FRAME_MS, OUTPUT_DELAY_MS, RECORD_SECONDS, VIDEO_FPS, VideoOutput, allDark, colourEdges, edgeStrip, fileType, fixEdgeColour, firstWithin, nextFormat, recordingTypes, sameRect, sameRects } from './recording';
 import type { Rect } from './messages';
-import { Calibration, pixelsAt, type FrameMark, type Pixels } from './calibrate';
+import { Calibration, calibrateFrame, type FrameMark, type Pixels } from './calibrate';
 
 /** Chrome's insertable streams; not in the DOM typings yet. */
 declare class MediaStreamTrackProcessor<T> {
@@ -139,13 +139,6 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
     readingCtx.drawImage(frame, r.x, r.y, r.width, r.height, r.x, r.y, r.width, r.height);
     return { data: readingCtx.getImageData(r.x, r.y, r.width, r.height).data, ...r };
   };
-  const calibrate = (frame: VideoFrame, size: Size, now: number) => {
-    const want = calibration.wants(now, size, painter.held(now));
-    if (want && 'check' in want) {
-      const checked = calibration.checked(now, size, pixelsAt(want.check.map((r) => read(frame, size, r))), want.map);
-      if (checked.search) calibration.searched(now, size, read(frame, size, checked.search));
-    } else if (want) calibration.searched(now, size, read(frame, size, want.search));
-  };
   const processor = new MediaStreamTrackProcessor<VideoFrame>({ track });
   const generator = new MediaStreamTrackGenerator({ kind: 'video' });
   const writer = generator.writable.getWriter();
@@ -195,15 +188,15 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
     const size = { width: frame.displayWidth, height: frame.displayHeight };
     if (!size.width || !size.height) return;
     look(frame);
+    // Our frame elsewhere, or missing: the video keeps its last right picture,
+    // from the last frame in which the frame was where it should be.
     try {
-      calibrate(frame, size, now);
+      calibrateFrame(calibration, now, size, (r) => read(frame, size, r), painter, HOLD_BEFORE_MS);
     } catch (e) {
       // Reading the frame failed: it is cut with the mapping as it is.
       console.warn('CreativeVault: could not look for the frame', e);
     }
-    // Our frame elsewhere, or missing: the video keeps its last right picture,
-    // from the last frame in which the frame was where it should be.
-    if (calibration.held(now)) painter.holdFrom(Math.max(calibration.goodAt + 0.001, now - HOLD_BEFORE_MS), now);
+    const place = calibration.placement(size);
     painter.frame(
       now,
       crop.now,
@@ -214,15 +207,21 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
           keptCtx.drawImage(canvas, h.x, h.y, h.width, h.height, h.x, h.y, h.width, h.height);
         }
         ctx.drawImage(frame, source.x, source.y, source.width, source.height, dest.x, dest.y, dest.width, dest.height);
-        // The outer two pixels of the tab's frame at each edge have some of their colour from outside the area: they take the two inside them.
-        for (const { to, from } of colourEdges(source, dest, size)) ctx.drawImage(canvas, from.x, from.y, from.width, from.height, to.x, to.y, to.width, to.height);
+        // The outer two pixels of the tab's frame at each edge have some of their colour from outside the area:
+        // where they are as bright as the two inside them, they take those ones' colour (see fixEdgeColour).
+        for (const edge of colourEdges(source, dest, size, place.margin)) {
+          const strip = edgeStrip(edge);
+          const pixels = ctx.getImageData(strip.x, strip.y, strip.width, strip.height);
+          fixEdgeColour(pixels.data, strip, edge);
+          ctx.putImageData(pixels, strip.x, strip.y);
+        }
         for (const h of holes) {
           ctx.clearRect(h.x, h.y, h.width, h.height);
           ctx.drawImage(kept, h.x, h.y, h.width, h.height, h.x, h.y, h.width, h.height);
         }
       },
       crop.cover,
-      calibration.placement(size),
+      place,
     );
     output.push(now, new VideoFrame(canvas, { timestamp: Math.round(now * 1000) }));
     firstFrame();

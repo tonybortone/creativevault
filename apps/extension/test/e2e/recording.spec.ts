@@ -735,21 +735,25 @@ test.describe('a browser that sends no picture of the tab', () => {
     expect(near([224, 0, 0])(left!), `left is ${left}`).toBe(true);
     expect(near([0, 0, 224])(right!), `right is ${right}`).toBe(true);
     // Never our frame's line or our label along its edges, where they would come in, nor the dark bar anywhere,
-    // in any frame: the area is red #E00000 and blue, with a white square sliding across it, whose edges blend.
+    // in any frame: the area is red #E00000 and blue, with a white square sliding across it, whose edges blend,
+    // and which leaves a sliver of the red between itself and the white page as it reaches the area's left edge.
+    // A line or label of ours runs along a third of an edge at least, in one of its outer 12 rows or columns.
     const ours: string[] = [];
     allFrames(file, { width: 800, height: 600 }).forEach((f, k) => {
-      let red = 0;
-      let dark = 0;
-      for (let i = 0; i < f.length; i += 3) {
+      const red = (x: number, y: number) => {
+        const i = (y * 800 + x) * 3;
         const [r, g, b] = [f[i]!, f[i + 1]!, f[i + 2]!];
-        const x = (i / 3) % 800;
-        const y = Math.floor(i / 3 / 800);
-        const rim = x < 12 || y < 12 || x >= 788 || y >= 588;
-        if (rim && r > 150 && ((g > 35 && g < 120 && b > 25 && b < 110) || (r < 205 && g < 30 && b < 30))) red++;
-        if (Math.max(r, g, b) < 50) dark++;
+        return r > 150 && ((g > 35 && g < 120 && b > 25 && b < 110) || (r < 205 && g < 30 && b < 30));
+      };
+      let line = 0;
+      for (let d = 0; d < 12; d++) {
+        const rows = [d, 599 - d].map((y) => Array.from({ length: 800 }, (_, x) => red(x, y)).filter(Boolean).length);
+        const cols = [d, 799 - d].map((x) => Array.from({ length: 600 }, (_, y) => red(x, y)).filter(Boolean).length);
+        line = Math.max(line, ...rows.map((n) => n / 800), ...cols.map((n) => n / 600));
       }
-      // A line of ours along an edge is hundreds of pixels; the white square's edge, a few.
-      if (red > 60 || dark > 60) ours.push(`frame ${k}: ${red} red and ${dark} dark pixels`);
+      let dark = 0;
+      for (let i = 0; i < f.length; i += 3) if (Math.max(f[i]!, f[i + 1]!, f[i + 2]!) < 50) dark++;
+      if (line > 1 / 3 || dark > 60) ours.push(`frame ${k}: red along ${Math.round(line * 100)} percent of an edge, ${dark} dark pixels`);
     });
     expect(ours.slice(0, 5), `${ours.length} frames show our UI`).toEqual([]);
   });
@@ -796,15 +800,18 @@ type Placement = { picture: { width: number; height: number }; x: number; y: num
  * picture than exactly over all of it, as Dia does (the page inset in a
  * rounded card, with bars of its own), or a sharing bar above the page. The
  * page is a 1280 × 800 window: green, with the area at (100, 120), 400 × 300,
- * in three bands, blue, yellow and cyan from the top; around it, where the
- * page shows them, our red frame (where the page's mark says), our red label
- * above it and our dark Motion bar at the bottom. Around the page in the
- * picture, the browser's grey, and its dark bar. `place` is the placement
- * from the start; `later`, when set, from `laterMs` into the recording.
+ * in three bands, blue, yellow and cyan from the top, and a square of a
+ * paler yellow sliding along the yellow band, 4 px each frame, so that a
+ * video that stops moving shows; around it, where the page shows them, our
+ * red frame (where the page's mark says), our red label above it and our
+ * dark Motion bar at the bottom. Around the page in the picture, the
+ * browser's grey, and its dark bar. `place` is the placement from the start;
+ * `later`, when set, from `laterMs` into the recording. `border` draws a grey
+ * line 1 px wide just inside the area's edges, as an element's border.
  */
-async function browserPicture(recorder: Page, place: Placement, later?: { place: Placement; ms: number }) {
+async function browserPicture(recorder: Page, place: Placement, later?: { place: Placement; ms: number }, border = false) {
   await recorder.evaluate(
-    ({ place, later }) => {
+    ({ place, later, border }) => {
       const w = window as unknown as { t0: number; got: Array<{ type: string; crop?: Rect; mark?: { box: Rect; line: number } | null }> };
       const Generator = (globalThis as unknown as { MediaStreamTrackGenerator: new (i: { kind: 'video' }) => MediaStreamTrack & { writable: WritableStream<VideoFrame> } }).MediaStreamTrackGenerator;
       navigator.mediaDevices.getUserMedia = async () => {
@@ -812,7 +819,9 @@ async function browserPicture(recorder: Page, place: Placement, later?: { place:
         const writer = track.writable.getWriter();
         const canvases = new Map<string, OffscreenCanvas>();
         const t0 = (w.t0 = performance.now());
+        let tick = 0;
         const timer = setInterval(() => {
+          tick++;
           const now = performance.now() - t0;
           const p = later && now >= later.ms ? later.place : place;
           const key = `${p.picture.width}x${p.picture.height}`;
@@ -839,6 +848,12 @@ async function browserPicture(recorder: Page, place: Placement, later?: { place:
             ctx.fillStyle = colour;
             ctx.fillRect(...box({ x: 100, y: 120 + i * 100, width: 400, height: 100 }));
           });
+          ctx.fillStyle = '#ffff30';
+          ctx.fillRect(...box({ x: 110 + ((tick * 4) % 360), y: 250, width: 20, height: 40 }));
+          if (border) {
+            ctx.fillStyle = '#808080';
+            for (const r of [{ x: 100, y: 120, width: 400, height: 1 }, { x: 100, y: 419, width: 400, height: 1 }, { x: 100, y: 120, width: 1, height: 300 }, { x: 499, y: 120, width: 1, height: 300 }]) ctx.fillRect(...box(r));
+          }
           // Our UI, as the page draws it: the frame where the page last said, the label above it, the bar below.
           const said = w.got.filter((m) => m.type === 'rec:start' || m.type === 'rec:crop').at(-1);
           const crop = said?.crop ?? { x: 100, y: 120, width: 400, height: 300 };
@@ -863,8 +878,37 @@ async function browserPicture(recorder: Page, place: Placement, later?: { place:
         return new MediaStream([track]);
       };
     },
-    { place, later },
+    { place, later, border },
   );
+}
+
+/**
+ * Where the stand in's sliding square is in each frame of the video (the
+ * middle of its pixels along x, or -1), and the longest run of frames in
+ * which it did not move: a video that stopped.
+ */
+function stillest(frames: Buffer[], size: { width: number; height: number }): { run: number; at: number; last: number } {
+  const xs = frames.map((f) => {
+    let sum = 0;
+    let n = 0;
+    for (let y = Math.round(size.height * 0.45); y < size.height * 0.6; y += 2)
+      for (let x = 0; x < size.width; x++) {
+        const i = (y * size.width + x) * 3;
+        if (f[i]! > 200 && f[i + 1]! > 200 && f[i + 2]! > 28 && f[i + 2]! < 110) {
+          sum += x;
+          n++;
+        }
+      }
+    return n > 20 ? sum / n : -1;
+  });
+  let run = 1;
+  let at = 0;
+  let still = 1;
+  for (let k = 1; k < xs.length; k++) {
+    still = Math.abs(xs[k]! - xs[k - 1]!) < 1 ? still + 1 : 1;
+    if (still > run) [run, at] = [still, k - still + 1];
+  }
+  return { run, at, last: still };
 }
 
 /** Every frame of a video at full size, as RGB. */
@@ -913,9 +957,9 @@ test.describe('a browser that draws the page elsewhere in the tab picture', () =
   /** The frame as the page says it draws it: 6 px outside the area, a 2 px line. */
   const mark = (crop: Rect) => ({ box: { x: crop.x - 6, y: crop.y - 6, width: crop.width + 12, height: crop.height + 12 }, line: 2, radius: 4, clip: { x: 0, y: 0, ...view } });
 
-  async function recordIn(context: BrowserContext, worker: Worker, runDir: string, name: string, place: Placement, later?: { place: Placement; ms: number }, ms = 2500) {
+  async function recordIn(context: BrowserContext, worker: Worker, runDir: string, name: string, place: Placement, later?: { place: Placement; ms: number }, ms = 2500, border = false) {
     const recorder = await standInRecorder(context, worker);
-    await browserPicture(recorder, place, later);
+    await browserPicture(recorder, place, later, border);
     const send = (message: object) => worker.evaluate((m) => chrome.runtime.sendMessage(m), message);
     const started = (await send({ target: 'offscreen', type: 'rec:start', streamId: 'stand-in', crop: area, mark: mark(area), view, dpr: 2, size: { width: 800, height: 600 }, bitrate: 5_000_000 })) as { ok: boolean; error?: string };
     expect(started, started.error).toMatchObject({ ok: true });
@@ -928,7 +972,11 @@ test.describe('a browser that draws the page elsewhere in the tab picture', () =
     expect(size).toEqual({ width: 800, height: 600 });
     const frames = allFrames(file, size);
     expect(frames.length).toBeGreaterThan((ms / 1000) * 25);
-    return notTheArea(frames, size);
+    // The square keeps sliding: never a video that stops for a second, nor at its end.
+    const still = stillest(frames, size);
+    expect(still.run, `the video stands still for ${still.run} frames from frame ${still.at} of ${frames.length}`).toBeLessThanOrEqual(30);
+    expect(still.last).toBeLessThan(10);
+    return border ? frames : notTheArea(frames, size);
   }
 
   test('the page 40 px lower inside the picture, under a bar: the video is only the area, never our label or frame', async ({ context, worker, runDir }) => {
@@ -946,6 +994,30 @@ test.describe('a browser that draws the page elsewhere in the tab picture', () =
     const after: Placement = { ...before, y: 80, bar: 80 };
     const wrong = await recordIn(context, worker, runDir, 'bar-later', before, { place: after, ms: 1000 }, 3000);
     expect(wrong.slice(0, 8), `${wrong.length} frames show something else`).toEqual([]);
+  });
+
+  test('an element’s border just inside the area’s edges, in Chrome: the video keeps it on every side', async ({ context, worker, runDir }) => {
+    const frames = (await recordIn(context, worker, runDir, 'border', { picture: { width: 2560, height: 1600 }, x: 0, y: 0, sx: 2, sy: 2 }, undefined, 2500, true)) as Buffer[];
+    const size = { width: 800, height: 600 };
+    const luma = (f: Buffer, x: number, y: number) => {
+      const i = (y * size.width + x) * 3;
+      return 0.299 * f[i]! + 0.587 * f[i + 1]! + 0.114 * f[i + 2]!;
+    };
+    // The border is the outer 2 px of the video, grey (128) on every side: blue, yellow and cyan are 29, 226 and 179.
+    const wrong: string[] = [];
+    frames.forEach((f, k) => {
+      const sides = {
+        top: Array.from({ length: 760 }, (_, i) => luma(f, 20 + i, 0)),
+        bottom: Array.from({ length: 760 }, (_, i) => luma(f, 20 + i, 599)),
+        left: Array.from({ length: 560 }, (_, i) => luma(f, 0, 20 + i)),
+        right: Array.from({ length: 560 }, (_, i) => luma(f, 799, 20 + i)),
+      };
+      for (const [side, ls] of Object.entries(sides)) {
+        const off = ls.filter((l) => Math.abs(l - 128) > 35).length;
+        if (off > ls.length * 0.1) wrong.push(`frame ${k}: ${off} of ${ls.length} on the ${side} are not the border`);
+      }
+    });
+    expect(wrong.slice(0, 8), `${wrong.length} sides lost the border`).toEqual([]);
   });
 
   test('a picture taller than the window with a bar above the page, as Chrome shows while a tab is shared: the video is only the area', async ({ context, worker, runDir }) => {

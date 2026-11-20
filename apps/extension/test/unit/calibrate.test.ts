@@ -4,8 +4,10 @@ import {
   Calibration,
   LOST_MS,
   MOVE_MS,
+  SEARCH_MAX_MS,
   SEARCH_MS,
   assumedMapping,
+  calibrateFrame,
   checkStrips,
   findFrame,
   frameIsAt,
@@ -17,7 +19,7 @@ import {
   type Mapping,
   type Pixels,
 } from '../../src/shared/calibrate';
-import { cropInFrame } from '../../src/shared/recording';
+import { AreaPainter, HOLD_BEFORE_MS, cropInFrame } from '../../src/shared/recording';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type RGB = [number, number, number];
@@ -89,7 +91,7 @@ class Picture {
 const view = { width: 640, height: 400 };
 const area = { x: 60, y: 80, width: 300, height: 200 };
 /** Our frame as the page draws it: 6 px outside the area, a 2 px line, corners of 4 px. */
-const markOf = (a: Rect, clip: Rect = { x: 0, y: 0, ...view }): FrameMark => ({ box: { x: a.x - 6, y: a.y - 6, width: a.width + 12, height: a.height + 12 }, line: 2, radius: 4, clip });
+const markOf = (a: Rect, clip: Rect = { x: 0, y: 0, ...view }, line = 2): FrameMark => ({ box: { x: a.x - 6, y: a.y - 6, width: a.width + 12, height: a.height + 12 }, line, radius: 4, clip });
 
 /** Is (px, py), in CSS pixels, on the frame's rounded line? */
 function onRing(mark: FrameMark, px: number, py: number): boolean {
@@ -284,10 +286,10 @@ describe('the calibration while it records', () => {
   const at2 = { width: 1280, height: 800 };
 
   /** Runs one frame of `picture` through the calibration at `now`, as the recorder does; true when held. */
-  function step(c: Calibration, now: number, p: Picture, held = false): boolean {
-    const want = c.wants(now, at2, held);
+  function step(c: Calibration, now: number, p: Picture): boolean {
+    const want = c.wants(now, at2);
     if (want && 'check' in want) {
-      const r = c.checked(now, at2, pixelsAt(want.check.map((s) => p.pixels(s))), want.map);
+      const r = c.checked(now, at2, pixelsAt(want.check.map((s) => p.pixels(s))), want.maps);
       if (r.search) c.searched(now, at2, p.pixels(r.search));
     } else if (want) c.searched(now, at2, p.pixels(want.search));
     return c.held(now);
@@ -343,8 +345,10 @@ describe('the calibration while it records', () => {
     for (let t = 0; t < 2000; t += CHECK_MS) expect(step(c, t, none)).toBe(false);
     expect(c.status).toBe('guess');
     expect(c.placement(at2)).toEqual({ map: assumedMapping(at2, view), margin: 6 });
-    // Found late: cut where it is from then on.
-    expect(step(c, 2000 + SEARCH_MS, draw(at2, { ax: 0, ay: 80, sx: 2, sy: 2 }))).toBe(false);
+    // Found late, by the next search, at most SEARCH_MAX_MS on: cut where it is from then on.
+    const late = draw(at2, { ax: 0, ay: 80, sx: 2, sy: 2 });
+    let t = 2000;
+    for (; c.status === 'guess' && t <= 2000 + SEARCH_MAX_MS; t += CHECK_MS) expect(step(c, t, late)).toBe(false);
     expect(c.status).toBe('measured');
   });
 
@@ -364,16 +368,26 @@ describe('the calibration while it records', () => {
     expect(c.placement(at2)).toEqual({ map: assumedMapping(at2, view), margin: 0 });
   });
 
-  it('while our frame is hidden (the page scrolls), nothing is checked', () => {
+  it('while our frame is hidden (the page scrolls), nothing is checked; shown again, at once, then each CHECK_MS', () => {
     const c = new Calibration(view, mark);
     step(c, 0, draw(at2, assumedMapping(at2, view)));
     c.setMark(null);
-    expect(c.wants(500, at2, false)).toBeNull();
+    expect(c.wants(500, at2)).toBeNull();
     c.setMark(mark);
-    expect(c.wants(500, at2, true)).not.toBeNull();
-    // Once checked, nothing more while the frames are held anyway.
+    expect(c.wants(500, at2)).not.toBeNull();
     step(c, 500, draw(at2, assumedMapping(at2, view)));
-    expect(c.wants(700, at2, true)).toBeNull();
+    expect(c.wants(500 + CHECK_MS - 1, at2)).toBeNull();
+    expect(c.wants(500 + CHECK_MS, at2)).not.toBeNull();
+  });
+
+  it('missing, it is checked every frame, so that it comes back at once', () => {
+    const c = new Calibration(view, mark);
+    const right = draw(at2, assumedMapping(at2, view));
+    step(c, 0, right);
+    expect(step(c, 1000, draw(at2, assumedMapping(at2, view), { mark: null }))).toBe(true);
+    expect(c.wants(1033, at2)).not.toBeNull();
+    expect(step(c, 1033, right)).toBe(false);
+    expect(c.goodAt).toBe(1033);
   });
 
   it('Chrome’s sharing bar: the picture shrinks with the page before the page hears of it; the page keeps its place and scale, never a letterbox', () => {
@@ -383,14 +397,14 @@ describe('the calibration while it records', () => {
     // The picture is the page, now 28 px shorter; the window's new size comes later.
     const shorter = { width: 1280, height: 744 };
     const p = draw(shorter, { ax: 0, ay: 0, sx: 2, sy: 2 });
-    const want = c.wants(40, shorter, false);
+    const want = c.wants(40, shorter);
     expect(want && 'search' in want).toBe(true);
     c.searched(40, shorter, p.pixels((want as { search: Rect }).search));
     expect(c.held(40)).toBe(false);
     expect(c.placement(shorter).map).toEqual({ ax: 0, ay: 0, sx: 2, sy: 2 });
     expect(c.goodAt).toBe(40);
     c.setView({ width: 640, height: 372 });
-    const again = c.wants(80, shorter, false);
+    const again = c.wants(80, shorter);
     c.searched(80, shorter, p.pixels((again as { search: Rect }).search));
     expect(c.status).toBe('exact');
     expect(c.placement(shorter).margin).toBe(0);
@@ -426,4 +440,156 @@ describe('the cut, with the page placed in the picture', () => {
     expect(c.source).toEqual({ x: 120, y: 80, width: 600, height: 300 });
     expect(c.dest).toEqual({ x: 0, y: 100, width: 600, height: 300 });
   });
+});
+
+/**
+ * The picture as the tab's frames carry it, 4:2:0: brightness for every
+ * pixel, colour for each two by two of them (BT.601 here).
+ */
+function chroma420(p: Picture): Picture {
+  const q = new Picture(p.width, p.height);
+  const d = q.data;
+  d.set(p.data);
+  const ycc = (i: number) => {
+    const [r, g, b] = [d[i]!, d[i + 1]!, d[i + 2]!];
+    return [0.299 * r + 0.587 * g + 0.114 * b, 128 - 0.168736 * r - 0.331264 * g + 0.5 * b, 128 + 0.5 * r - 0.418688 * g - 0.081312 * b] as const;
+  };
+  for (let y = 0; y < p.height; y += 2)
+    for (let x = 0; x < p.width; x += 2) {
+      const idx = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]].filter(([a, b]) => a! < p.width && b! < p.height).map(([a, b]) => (b! * p.width + a!) * 4);
+      const v = idx.map(ycc);
+      const cb = v.reduce((s, q) => s + q[1], 0) / v.length;
+      const cr = v.reduce((s, q) => s + q[2], 0) / v.length;
+      idx.forEach((i, k) => {
+        const Y = v[k]![0];
+        d[i] = Y + 1.402 * (cr - 128);
+        d[i + 1] = Y - 0.344136 * (cb - 128) - 0.714136 * (cr - 128);
+        d[i + 2] = Y + 1.772 * (cb - 128);
+      });
+    }
+  return q;
+}
+
+describe('the calibration with the painter, as the recorder runs them', () => {
+  const at2 = { width: 1280, height: 800 };
+  const chrome = assumedMapping(at2, view);
+  const video = { width: 600, height: 400 };
+  /** What the tab shows at a moment: its picture, the crop and our frame as the page last said (a mark left out is as it was). */
+  type Moment = { picture: Picture; crop?: Rect; mark?: FrameMark | null };
+
+  /**
+   * Records `ms` of a scene, a frame every 33 ms, through the calibration and
+   * the painter as the recorder does, and says which frames went into the
+   * video held (as the video decides, once each is old enough).
+   */
+  function record(scene: (now: number) => Moment, ms: number, frame = at2) {
+    const c = new Calibration(view, markOf(area));
+    const painter = new AreaPainter({ hold() {}, trust() {}, restore() {} }, view, video);
+    let searches = 0;
+    const searched = c.searched.bind(c);
+    c.searched = (...args) => {
+      searches++;
+      return searched(...args);
+    };
+    let crop = area;
+    let mark: FrameMark | null = markOf(area);
+    const times: number[] = [];
+    for (let now = 0; now < ms; now += 33) {
+      const s = scene(now);
+      if (s.mark !== undefined && JSON.stringify(s.mark) !== JSON.stringify(mark)) c.setMark((mark = s.mark));
+      if (s.crop && JSON.stringify(s.crop) !== JSON.stringify(crop)) {
+        crop = s.crop;
+        painter.scrolling(now);
+      }
+      calibrateFrame(c, now, frame, (r) => s.picture.pixels(r), painter, HOLD_BEFORE_MS);
+      painter.frame(now, crop, frame, () => undefined, [], c.placement(frame));
+      times.push(now);
+    }
+    const held = times.filter((t) => painter.held(t));
+    return { c, held, searches };
+  }
+
+  it('a bar that comes later: held a moment, then the frames go on, cut where the page went', () => {
+    const before = draw(at2, chrome);
+    const moved = { ax: 0, ay: 60, sx: 2, sy: 2 };
+    const after = draw(at2, moved, { bar: { x: 0, y: 0, width: 1280, height: 60 } });
+    const { c, held } = record((now) => ({ picture: now < 1000 ? before : after }), 4000);
+    expect(c.status).toBe('measured');
+    expect(mappingDistance(c.placement(at2).map, moved, markOf(area).box)).toBeLessThan(0.5);
+    expect(held[0]).toBeGreaterThanOrEqual(950);
+    // About MOVE_MS and the painter's moment after it, never the rest of the video.
+    expect(held.at(-1)!).toBeLessThan(1000 + MOVE_MS + 500);
+  });
+
+  it('a frame that moves for a while, as a panel of the browser slides in: held at most about LOST_MS', () => {
+    const pictures = Array.from({ length: 12 }, (_, i) => draw(at2, { ax: 0, ay: 10 * i, sx: 2, sy: 2 }, { bar: { x: 0, y: 0, width: 1280, height: 10 * i } }));
+    // It moves 10 px every 100 ms from 1 s, for 1.1 s, then stays.
+    const { c, held } = record((now) => ({ picture: pictures[Math.max(0, Math.min(11, Math.floor((now - 1000) / 100) + 1))]! }), 5000);
+    expect(mappingDistance(c.placement(at2).map, { ax: 0, ay: 110, sx: 2, sy: 2 }, markOf(area).box)).toBeLessThan(0.5);
+    expect(held.at(-1)!).toBeLessThan(2100 + MOVE_MS + 500);
+  });
+
+  for (const lag of [0, 2])
+    it(`scrolls a second apart, the picture ${lag} frames behind the page: each holds a moment, never the rest of the video`, () => {
+      // Each wheel turn: the crop moves at once and our frame hides; 300 ms later the frame shows at its new place,
+      // which the tab's picture shows `lag` frames after the page said so.
+      const scrolls = [1000, 2200, 3400];
+      const placeAt = (k: number) => ({ ...area, y: area.y - 40 * k });
+      const shown = [0, 1, 2, 3].map((k) => draw(at2, chrome, { a: placeAt(k), mark: markOf(placeAt(k)) }));
+      const hidden = [0, 1, 2, 3].map((k) => draw(at2, chrome, { a: placeAt(k), mark: null }));
+      const { c, held } = record((now) => {
+        const k = scrolls.filter((s) => now >= s).length;
+        const s = scrolls[k - 1] ?? -Infinity;
+        if (now < s + 300) return { picture: hidden[k]!, crop: placeAt(k), mark: null };
+        return { picture: now < s + 300 + lag * 33 ? hidden[k]! : shown[k]!, crop: placeAt(k), mark: markOf(placeAt(k)) };
+      }, 4600);
+      expect(c.status).toBe('exact');
+      // Not held from 450 ms after the frame shows again, to the next wheel turn.
+      for (const [i, s] of scrolls.entries()) {
+        const until = scrolls[i + 1] ?? 4600;
+        expect(held.filter((t) => t >= s + 300 + 450 && t < until - HOLD_BEFORE_MS), `after the scroll at ${s}`).toEqual([]);
+      }
+    });
+
+  it('red page content right next to the frame, in Chrome: nothing held', () => {
+    const box = markOf(area).box;
+    const red: RGB = [229, 57, 53];
+    const button = draw(at2, chrome, { extra: [[{ x: box.x - 30, y: box.y + 20, width: 29, height: box.height * 0.6 }, red]] });
+    const band = draw(at2, chrome, { extra: [[{ x: box.x - 40, y: box.y - 30, width: box.width + 80, height: 30 }, red]] });
+    const inside = draw(at2, chrome, { extra: [[{ x: area.x - 4, y: area.y + 40, width: 3, height: 100 }, red]] });
+    for (const picture of [button, band, inside]) {
+      const { c, held } = record(() => ({ picture }), 6000);
+      expect(c.status).toBe('exact');
+      expect(held).toEqual([]);
+    }
+  });
+
+  it('a frame never found: searched less and less often, at most every 2 s after the first seconds', () => {
+    const none = draw(at2, chrome, { mark: null });
+    const { c, held, searches } = record(() => ({ picture: none }), 30_000);
+    expect(c.status).toBe('guess');
+    expect(held).toEqual([]);
+    expect(searches).toBeLessThanOrEqual(24);
+  });
+});
+
+describe('at 1x, as the tab’s frames carry colour (4:2:0)', () => {
+  // The frame's line at 1x is 3 px (areaFrame's lineFor), so that some of it
+  // always fills a two by two block of the picture's colour, wherever it sits.
+  for (const off of [0, 1])
+    for (const [name, page] of [['a green page', GREEN], ['a white page', [255, 255, 255] as RGB], ['a dark page', [24, 24, 28] as RGB], ['a blue page', [40, 90, 220] as RGB]] as const)
+      it(`finds the frame on ${name}, the area ${off ? 'on odd' : 'on even'} pixels, the page 40 px lower`, () => {
+        const big = { width: 640, height: 440 };
+        const a = { x: 60 + off, y: 80 + off, width: 300, height: 200 };
+        const mark = markOf(a, undefined, 3);
+        const m = { ax: 0, ay: 40, sx: 1, sy: 1 };
+        const p = draw(big, m, { a, mark, extra: [[{ x: 0, y: 0, ...view }, page], [a, [0, 0, 255]]] });
+        // The frame and label again, over the page drawn last.
+        const q = draw(big, m, { a, mark });
+        for (let i = 0; i < q.data.length; i += 4) {
+          const red = isFrameRed(q.data[i]!, q.data[i + 1]!, q.data[i + 2]!) || (q.data[i]! > 150 && q.data[i + 1]! < 60);
+          if (red) p.data.set(q.data.subarray(i, i + 4), i);
+        }
+        near(findFrame(chroma420(p).pixels(), mark, assumedMapping(big, view)), m, mark.box);
+      });
 });
