@@ -51,7 +51,9 @@ export function lowContrast(page: Page, wholePage = false): Promise<Low[]> {
       // Backgrounds from the element out to the first opaque one.
       const layers: string[] = [];
       for (let n: Element | null = el; n; n = n.parentElement ?? ((n.getRootNode() as ShadowRoot).host as Element | undefined) ?? null) {
-        const bg = getComputedStyle(n).backgroundColor;
+        // The chosen mode in the bar has no background of its own: the pill under it, a sibling that slides, is what is behind its text.
+        const pill = n.matches('.cv-bar-modes > [aria-pressed="true"]') ? n.parentElement?.querySelector(':scope > .cv-bar-pill') : null;
+        const bg = getComputedStyle(pill ?? n).backgroundColor;
         if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
           layers.unshift(bg);
           if (!/rgba|\/\s*0?\.\d/.test(bg)) break;

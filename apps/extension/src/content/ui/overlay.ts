@@ -142,6 +142,28 @@ export class Overlay {
     }, prefersReducedMotion() ? 120 : 160);
   }
 
+  /**
+   * The bar out: a copy of it, which no one can click or find, drops and
+   * fades (160 ms) where it was, while the bar itself is off the page at
+   * once, ready to come back.
+   */
+  dropOut(el: HTMLElement) {
+    if (!el.isConnected) return;
+    const ghost = el.cloneNode(true) as HTMLElement;
+    el.remove();
+    if (prefersReducedMotion()) return;
+    for (const n of [ghost, ...ghost.querySelectorAll('[data-testid]')]) n.removeAttribute('data-testid');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.removeAttribute('role');
+    ghost.setAttribute('inert', '');
+    // No entrance for the copy: it starts where the bar was.
+    ghost.style.animation = 'none';
+    this.passive.append(ghost);
+    void ghost.offsetWidth;
+    ghost.setAttribute('data-closing', 'drop');
+    window.setTimeout(() => ghost.remove(), 200);
+  }
+
   /** One element out: it fades and shrinks a little (160 ms), then goes. */
   fadeOut(el: HTMLElement) {
     leaving(el, 'shrink');

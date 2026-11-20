@@ -29,6 +29,19 @@ import settings from './icons/settings.svg?raw';
 import type from './icons/type.svg?raw';
 import x from './icons/x.svg?raw';
 import xCircle from './icons/x-circle.svg?raw';
+import phCheck from './icons/phosphor/check.svg?raw';
+import phCheckCircle from './icons/phosphor/check-circle.svg?raw';
+import phDotsThree from './icons/phosphor/dots-three.svg?raw';
+import phFileText from './icons/phosphor/file-text.svg?raw';
+import phFolderSimple from './icons/phosphor/folder-simple.svg?raw';
+import phImage from './icons/phosphor/image.svg?raw';
+import phInfo from './icons/phosphor/info.svg?raw';
+import phLayout from './icons/phosphor/layout.svg?raw';
+import phLink from './icons/phosphor/link.svg?raw';
+import phPlay from './icons/phosphor/play.svg?raw';
+import phScan from './icons/phosphor/scan.svg?raw';
+import phTextAa from './icons/phosphor/text-aa.svg?raw';
+import phWarning from './icons/phosphor/warning.svg?raw';
 
 const LINE_ICONS = {
   'arrow-up-right': arrowUpRight,
@@ -95,6 +108,44 @@ export function folderIcon(colour: string, size = 16): string {
     .replace(/\swidth="16"/, ` width="${size}"`)
     .replace(/\sheight="16"/, ` height="${size}"`)
     .replace(/<svg /, `<svg aria-hidden="true" focusable="false" class="cv-folder" data-colour="${safe}" `);
+}
+
+/**
+ * Phosphor Icons, regular weight (MIT, src/ui/icons/phosphor/LICENSE), the
+ * set the Mac app draws with. Only the icons used are vendored; their fill is
+ * currentColor.
+ */
+const PHOSPHOR = {
+  check: phCheck,
+  'check-circle': phCheckCircle,
+  'dots-three': phDotsThree,
+  'file-text': phFileText,
+  'folder-simple': phFolderSimple,
+  image: phImage,
+  info: phInfo,
+  layout: phLayout,
+  link: phLink,
+  play: phPlay,
+  scan: phScan,
+  'text-aa': phTextAa,
+  warning: phWarning,
+} as const;
+
+export type PhosphorName = keyof typeof PHOSPHOR;
+
+/** A Phosphor icon as an SVG string coloured by `currentColor`. */
+export function phosphor(name: PhosphorName, size = 16): string {
+  const key = `ph:${name}@${size}`;
+  let svg = cache.get(key);
+  if (!svg) {
+    svg = PHOSPHOR[name]
+      .trim()
+      .replace(/\swidth="16"/, ` width="${size}"`)
+      .replace(/\sheight="16"/, ` height="${size}"`)
+      .replace(/<svg /, '<svg aria-hidden="true" focusable="false" ');
+    cache.set(key, svg);
+  }
+  return svg;
 }
 
 /** Illustrations from the How it works dialog, used as they are. */

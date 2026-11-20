@@ -63,6 +63,9 @@ const HIDDEN_GRACE_MS = 700;
 /** How long the refresh line stays on a page an old copy may still hold. */
 const REFRESH_LINE_MS = 6000;
 
+/** A save's card comes on screen after its first screenshot, or after this long when there is none sooner. */
+const CARD_MS = 300;
+
 type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog' | 'motion' | 'recording';
 /** In Motion, a press that moves this far draws an area instead of clicking a part. */
 const DRAG_START = 6;
@@ -487,7 +490,7 @@ export class Controller {
     this.removeListeners();
     this.overlay.hideShield();
     this.highlight?.hide();
-    this.bar?.el.remove();
+    this.dropBar();
     this.state = 'idle';
     this.escapeStops();
   }
@@ -802,7 +805,7 @@ export class Controller {
   private blockPicking(error: HostError, retry: () => void) {
     this.removeListeners();
     this.highlight?.hide();
-    this.bar?.el.remove();
+    this.dropBar();
     this.overlay.hideShield();
     this.state = 'idle';
     this.showNotice(error, retry);
@@ -1522,7 +1525,7 @@ export class Controller {
   private async saveArea(area: Rect, space: Space) {
     this.state = 'saving';
     this.removeListeners();
-    this.bar?.el.remove();
+    this.dropBar();
     this.areaFrame?.hide();
     const container = this.areaContainer(area);
     const title = this.areaTitle(container, area);
@@ -1632,28 +1635,46 @@ export class Controller {
 
   // Saving ------------------------------------------------------------------
 
-  /** The progress card shows only if the save takes longer than half a second. */
+  /**
+   * The progress card for a save. It comes on screen once the first
+   * screenshot is taken (so it never blinks out for it), or after CARD_MS,
+   * and its bar fills from there.
+   */
   private startCard(parts: Part[]): ProgressCard {
-    // A card on screen is replaced in place; one not shown yet just goes.
-    const shown = Boolean(this.card?.isConnected);
-    if (this.card && shown) this.overlay.fadeOut(this.card);
-    else this.progress?.cancel();
     const card: ProgressCard = new ProgressCard(parts, () => {
       // Closing an error ends the flow; closing a receipt only closes the toast.
       if (card.el.getAttribute('data-state') !== 'saved') this.stop();
     });
+    const before = this.progress && this.card === this.progress.el && this.progress.saving ? this.progress : null;
+    if (before) {
+      // The same save with more parts: the new card takes its place, and the bar goes on.
+      card.continueFrom(before, this.overlay.layer, CARD_MS);
+    } else {
+      // A card on screen is replaced in place; one not shown yet just goes.
+      const shown = Boolean(this.card?.isConnected);
+      if (this.card && shown) this.overlay.fadeOut(this.card);
+      else this.progress?.cancel();
+      card.mountAfter(this.overlay.layer, shown ? 0 : CARD_MS);
+    }
     this.card = card.el;
     this.progress = card;
-    card.mountAfter(this.overlay.layer, shown ? 0 : 500);
     return card;
   }
 
   private shotOptions(card?: ProgressCard, from = 30, to = 70) {
     return {
       hide: () => this.overlay.hideForShot(),
-      show: () => this.overlay.showAfterShot(),
+      show: () => {
+        this.overlay.showAfterShot();
+        card?.mountNow();
+      },
       onProgress: (f: number) => card?.setProgress(from + (to - from) * f),
     };
+  }
+
+  /** The bar leaves with a short drop instead of vanishing; it is off the page at once. */
+  private dropBar() {
+    if (this.bar?.el.isConnected) this.overlay.dropOut(this.bar.el);
   }
 
   /** Escape closes an error card, wherever focus is (E5). */
@@ -1702,7 +1723,8 @@ export class Controller {
     const p = this.prefetch ? await this.prefetch : null;
     if (p && p.freeSavesLeft !== undefined) p.freeSavesLeft = Math.max(0, p.freeSavesLeft - builds.length);
     const left = p?.freeSavesLeft;
-    const thumb = card.saved({
+    // The card's bar runs on to full and the receipt follows; the page is free at once.
+    const receipt = card.saved({
       space: spaceName,
       parts: receiptParts(builds),
       note: opts.note ?? freeSavesNote(left),
@@ -1713,11 +1735,12 @@ export class Controller {
     });
     this.overlay.announce(`Saved to ${spaceName}.`);
     opts.onSaved?.();
+    if (opts.resume && left !== 0) this.resumePicking(opts.resume);
+    else this.settle();
+    const thumb = await receipt;
     // The picture lifts off the page and lands in the toast.
     const preview = builds.find((b) => b.files.preview)?.files.preview;
     if (thumb && preview && opts.from?.isConnected) liftAndLand(this.overlay.passive, preview, opts.from.getBoundingClientRect(), thumb);
-    if (opts.resume && left !== 0) this.resumePicking(opts.resume);
-    else this.settle();
     await card.linger();
     // A new flow may have started meanwhile; leave it alone.
     if (this.card === card.el) {
@@ -1887,7 +1910,7 @@ export class Controller {
   private async savePart(el: Element, mode: PickMode, space: Space) {
     this.state = 'saving';
     this.removeListeners();
-    this.bar?.el.remove();
+    this.dropBar();
     // Until a slow save shows its card, the outline says what is going on.
     this.highlight?.setState(null, 'Saving…');
     const isMedia = mode === 'image' || mode === 'icon';
@@ -1977,7 +2000,7 @@ export class Controller {
     this.state = 'saving';
     this.removeListeners();
     this.highlight?.hide();
-    this.bar?.el.remove();
+    this.dropBar();
     const card = this.startCard([{ id: 'page', kind: 'page', label: document.title || 'Whole page' }]);
     card.setSubtitle(`to ${space.name}`);
     try {

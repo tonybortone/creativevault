@@ -7,7 +7,7 @@
 import type { AppTarget } from '@creativevault/core';
 import type { AppOpenReply, PopupAction, PopupState, ToBackground } from '../shared/messages';
 import { DERIVED_TOKENS } from '../ui/tokens';
-import { appIconSvg, icon } from '../ui/icons';
+import { appIconSvg, icon, phosphor, type PhosphorName } from '../ui/icons';
 import { h, svg } from '../ui/dom';
 import { pickerShortcut } from '../shared/shortcut';
 import { popupView, type NoteAction, type PopupView } from './view';
@@ -50,6 +50,9 @@ function showProblem(text: string) {
   app.querySelector('[data-testid="run-error"]')?.remove();
   app.querySelector('.card')?.append(h('p', { class: 'problem', role: 'alert', 'data-testid': 'run-error' }, text));
 }
+
+/** The status line's icon for its tone (Phosphor, as on the page). */
+const STATUS_ICON: Record<PopupView['status']['tone'], PhosphorName> = { ok: 'check-circle', warn: 'warning', info: 'info' };
 
 function head(state: PopupState, view: PopupView): HTMLElement {
   return h(
@@ -128,7 +131,7 @@ function render(state: PopupState, shortcut: string | null) {
           'div',
           { class: 'site-text' },
           h('p', { class: 'site-title', 'data-testid': 'site' }, view.site.title),
-          h('p', { class: 'status', 'data-tone': view.status.tone, 'data-testid': 'status' }, view.status.text),
+          h('p', { class: 'status', 'data-tone': view.status.tone, 'data-testid': 'status' }, svg(phosphor(STATUS_ICON[view.status.tone], 14)), view.status.text),
         ),
       ),
       main,
@@ -138,7 +141,13 @@ function render(state: PopupState, shortcut: string | null) {
           'footer',
           { class: 'footer' },
           view.app
-            ? h('button', { type: 'button', class: 'link', 'data-testid': 'open-library', onclick: () => void openApp(state.tabId, 'library') }, 'Open library', svg(icon('arrow-up-right', 14)))
+            ? h(
+                'button',
+                { type: 'button', class: 'link', 'data-testid': 'open-library', onclick: () => void openApp(state.tabId, 'library') },
+                svg(phosphor('folder-simple', 16)),
+                'Open library',
+                svg(icon('arrow-up-right', 14), 'cv-icon link-out'),
+              )
             : '',
           view.freeSaves ? h('span', { class: 'free', 'data-testid': 'free-saves' }, view.freeSaves) : '',
         )
