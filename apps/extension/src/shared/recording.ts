@@ -5,6 +5,7 @@
 // second, no sound, under 20 MB, and it stops by itself at 30 seconds.
 
 import type { Rect } from './messages';
+import { assumedMapping, type Placement } from './calibrate';
 
 /** It stops by itself after this long (the founder's number). */
 export const RECORD_SECONDS = 30;
@@ -86,28 +87,40 @@ export function recordedRect(area: Rect, view: Size, room = { label: 0, bar: 0 }
 }
 
 /**
- * How one frame of the tab is drawn on the video. The frame shows the window
- * (its CSS size is `view`), fitted inside it with one scale for both ways and
- * centred, as a browser that pads its frames does. Only the part of the area
- * inside the frame is drawn (`source`, in the frame's pixels), at the place
- * and scale it has in the video (`dest`, in the video's pixels); the rest of
- * the video keeps what was drawn there last. Null when none of the area is in
- * the frame: the video keeps its last picture.
+ * How one frame of the tab is drawn on the video. `place` says where the
+ * window is in the frame (window CSS pixels to frame pixels, see
+ * shared/calibrate), and how many frame pixels to keep clear inside the
+ * area's edges; without it, the frame shows the window (its CSS size is
+ * `view`) fitted with one scale for both ways and centred, as Chrome does.
+ * Only the part of the area inside the window's part of the frame is drawn
+ * (`source`, in the frame's pixels), at the place and scale it has in the
+ * video (`dest`, in the video's pixels); the rest of the video keeps what
+ * was drawn there last. Null when none of the area is in the frame: the
+ * video keeps its last picture.
  */
-export function cropInFrame(area: Rect, frame: Size, view: Size, video: Size): { source: Rect; dest: Rect } | null {
-  const k = Math.min(frame.width / Math.max(1, view.width), frame.height / Math.max(1, view.height));
-  const ox = (frame.width - view.width * k) / 2;
-  const oy = (frame.height - view.height * k) / 2;
-  // The area's edges in the frame's pixels, wherever they are.
-  const left = ox + area.x * k;
-  const top = oy + area.y * k;
-  const right = ox + (area.x + area.width) * k;
-  const bottom = oy + (area.y + area.height) * k;
-  const clamp = (n: number, max: number) => Math.min(Math.max(0, Math.round(n)), max);
-  const x1 = clamp(left, frame.width);
-  const y1 = clamp(top, frame.height);
-  const x2 = clamp(right, frame.width);
-  const y2 = clamp(bottom, frame.height);
+export function cropInFrame(area: Rect, frame: Size, view: Size, video: Size, place?: Placement): { source: Rect; dest: Rect } | null {
+  const { map: m, margin } = place ?? { map: assumedMapping(frame, view), margin: 0 };
+  // The area's edges in the frame's pixels, wherever they are, the margin inside them.
+  const left = m.ax + area.x * m.sx + margin;
+  const top = m.ay + area.y * m.sy + margin;
+  const right = m.ax + (area.x + area.width) * m.sx - margin;
+  const bottom = m.ay + (area.y + area.height) * m.sy - margin;
+  // What of the frame is the window: never the browser's own bars around it, nor past the frame's edges.
+  const minX = Math.max(0, m.ax + margin);
+  const minY = Math.max(0, m.ay + margin);
+  const maxX = Math.min(frame.width, m.ax + view.width * m.sx - margin);
+  const maxY = Math.min(frame.height, m.ay + view.height * m.sy - margin);
+  // Where the window cuts the area, the cut follows it; elsewhere it is the
+  // area's edge as it is, also between two pixels of the frame (a page the
+  // browser scaled), so that the area always fills the video to its edges.
+  const clamp = (n: number, min: number, max: number) => {
+    const at = Math.min(Math.max(min, n), max);
+    return Math.abs(at - Math.round(at)) < 1e-6 ? Math.round(at) || 0 : at;
+  };
+  const x1 = clamp(left, minX, maxX);
+  const y1 = clamp(top, minY, maxY);
+  const x2 = clamp(right, minX, maxX);
+  const y2 = clamp(bottom, minY, maxY);
   // Video pixels for each frame pixel of the area.
   const kx = video.width / Math.max(1e-6, right - left);
   const ky = video.height / Math.max(1e-6, bottom - top);
@@ -164,29 +177,30 @@ export function coverInVideo(crop: Rect, cover: readonly Rect[], video: Size): R
 
 /**
  * The tab's frames keep colour for each two rows and two columns of pixels
- * together (4:2:0), so an edge of the area on an odd row or column of the
- * frame takes half its colour from the page just outside the area. Each such
- * edge of the video (`to`, a pixel deep) takes its colour from the row or
- * column just inside it (`from`); its brightness, which is its own, stays.
+ * together (4:2:0), and Chrome blends that colour into the next pixels as it
+ * draws a frame, so the outermost two pixels of the frame at each edge of the
+ * area take some of their colour from the page just outside it, whatever
+ * row or column the edge is on (in a video at 2x, its outer 1 CSS px looked
+ * darker or off colour; keeping their brightness and taking only the colour
+ * from inside left them a few percent off still). Each such edge of the
+ * video (`to`, two pixels of the frame deep) becomes the two just inside it
+ * (`from`): 1 CSS px of the area's edge, at 2x, repeats the next one.
  * `source` is the part of the frame drawn at `dest` on the video. An edge
  * where the frame ends has nothing outside it.
  */
 export function colourEdges(source: Rect, dest: Rect, frame: Size): Array<{ to: Rect; from: Rect }> {
-  const w = Math.max(1, Math.round(dest.width / Math.max(1, source.width)));
-  const h = Math.max(1, Math.round(dest.height / Math.max(1, source.height)));
-  const odd = (n: number) => Math.abs(n % 2) === 1;
+  const w = Math.max(1, Math.round((2 * dest.width) / Math.max(1, source.width)));
+  const h = Math.max(1, Math.round((2 * dest.height) / Math.max(1, source.height)));
   const out: Array<{ to: Rect; from: Rect }> = [];
   const row = (y: number, height: number) => ({ x: dest.x, y, width: dest.width, height });
   const column = (x: number, width: number) => ({ x, y: dest.y, width, height: dest.height });
-  if (dest.height > 2 * h) {
-    if (source.y > 0 && odd(source.y)) out.push({ to: row(dest.y, h), from: row(dest.y + h, h) });
-    const bottom = source.y + source.height;
-    if (bottom < frame.height && odd(bottom)) out.push({ to: row(dest.y + dest.height - h, h), from: row(dest.y + dest.height - 2 * h, h) });
+  if (dest.height > 4 * h) {
+    if (source.y > 0) out.push({ to: row(dest.y, h), from: row(dest.y + h, h) });
+    if (source.y + source.height < frame.height) out.push({ to: row(dest.y + dest.height - h, h), from: row(dest.y + dest.height - 2 * h, h) });
   }
-  if (dest.width > 2 * w) {
-    if (source.x > 0 && odd(source.x)) out.push({ to: column(dest.x, w), from: column(dest.x + w, w) });
-    const right = source.x + source.width;
-    if (right < frame.width && odd(right)) out.push({ to: column(dest.x + dest.width - w, w), from: column(dest.x + dest.width - 2 * w, w) });
+  if (dest.width > 4 * w) {
+    if (source.x > 0) out.push({ to: column(dest.x, w), from: column(dest.x + w, w) });
+    if (source.x + source.width < frame.width) out.push({ to: column(dest.x + dest.width - w, w), from: column(dest.x + dest.width - 2 * w, w) });
   }
   return out;
 }
@@ -249,6 +263,8 @@ export class AreaPainter {
   private spans: Array<{ from: number; to: number }> = [];
   /** The window changed size since the last frame: what was drawn where the area was goes back to the right copy. */
   private viewMoved = false;
+  /** Where the window was in the last frame drawn. */
+  private place: Placement | null = null;
 
   constructor(
     private readonly canvases: VideoCanvases,
@@ -264,9 +280,17 @@ export class AreaPainter {
    * held, and the spare copy, which may hold one of them, is not trusted.
    */
   scrolling(now: number) {
+    this.holdFrom(now - this.before, now);
+  }
+
+  /**
+   * The frames from `from` until things are still again are held: the
+   * recorder found at `now` that the tab's picture moved under the crop
+   * after `from`, the last frame known to be right.
+   */
+  holdFrom(from: number, now: number) {
     this.heldAt = null;
     this.movedAt = Math.max(this.movedAt, now);
-    const from = now - this.before;
     const to = now + this.lag;
     const last = this.spans.at(-1);
     if (last && from <= last.to) last.to = Math.max(last.to, to);
@@ -296,11 +320,15 @@ export class AreaPainter {
    * One frame of the tab at `now` (ms), cut with the crop as the recorder has
    * it, with what our UI covers (window CSS pixels); `draw` puts its `source`
    * at `dest` on the video, all but `holes`, which keep what they have.
+   * `place` is where the window is in the frame (see cropInFrame); a new
+   * place counts as the window moving.
    */
-  frame(now: number, crop: Rect, frame: Size, draw: (source: Rect, dest: Rect, holes: readonly Rect[]) => void, cover: readonly Rect[] = []) {
-    const c = cropInFrame(crop, frame, this.view, this.video);
+  frame(now: number, crop: Rect, frame: Size, draw: (source: Rect, dest: Rect, holes: readonly Rect[]) => void, cover: readonly Rect[] = [], place?: Placement) {
+    const c = cropInFrame(crop, frame, this.view, this.video, place);
     const holes = coverInVideo(crop, cover, this.video);
-    if (this.crop && (this.viewMoved || !sameRect(this.crop, crop) || !sameRects(this.holes, holes))) {
+    const placeMoved = Boolean(place && this.place && (place.margin !== this.place.margin || JSON.stringify(place.map) !== JSON.stringify(this.place.map)));
+    this.place = place ?? null;
+    if (this.crop && (this.viewMoved || placeMoved || !sameRect(this.crop, crop) || !sameRects(this.holes, holes))) {
       this.canvases.restore(c?.dest ?? null, holes);
       this.scrolling(now);
     }
@@ -337,8 +365,11 @@ export interface FrameSink<F> {
  * Each frame of the tab waits OUTPUT_DELAY_MS before it counts, so that a
  * word that the page scrolls can still hold the frames that came just before
  * it. A held frame changes nothing: the video goes on showing the last right
- * picture. Until a right picture has gone in, though, held frames go in as
- * they are: a hold can make the video keep its picture, never make it empty.
+ * picture. Before any right picture has gone in, held frames wait for one,
+ * and the video starts with it (a tab whose picture is still moving as it
+ * starts, as when the browser's sharing bar comes, shows none of that). A
+ * hold can never make the video empty, though: when none comes within
+ * HELD_START_MS, or by the stop, the video starts with the last held frame.
  */
 export class VideoOutput<F> {
   private queue: Array<{ at: number; frame: F }> = [];
@@ -346,6 +377,10 @@ export class VideoOutput<F> {
   private kept = false;
   /** Some picture has gone in, held or not. */
   private shown = false;
+  /** A held frame is waiting, in case no right picture comes. */
+  private spare = false;
+  /** When the first right picture came. */
+  private keptAt: number | null = null;
   /** When the first frame of the tab came (ms), the video's time zero. */
   private start: number | null = null;
   /** The next frame of the video. */
@@ -358,6 +393,7 @@ export class VideoOutput<F> {
     private readonly sink: FrameSink<F>,
     private readonly delay = OUTPUT_DELAY_MS,
     private readonly fps = VIDEO_FPS,
+    private readonly heldStart = HELD_START_MS,
   ) {}
 
   /** A frame of the video drawn from the tab's frame that reached the recorder at `at` (ms). */
@@ -384,7 +420,8 @@ export class VideoOutput<F> {
 
   /** The recording stops at `end`: the video runs to that moment, and what is left goes. */
   flush(end: number) {
-    this.until(end);
+    // Held frames are better than no video.
+    this.until(end, true);
     this.close();
   }
 
@@ -394,14 +431,27 @@ export class VideoOutput<F> {
     this.queue = [];
   }
 
-  private until(time: number) {
-    if (this.start === null) return;
+  private until(time: number, last = false) {
     const step = 1000 / this.fps;
     for (;;) {
-      const at = this.start + this.next * step;
+      if (this.start === null) return;
+      const start: number = this.start;
+      const at = start + this.next * step;
       if (at > time + 1e-6) return;
+      if (!this.shown) {
+        // No picture yet: every frame come by now is looked at, until a right one.
+        while (this.queue.length && this.queue[0]!.at <= time + 1e-6 && this.keptAt === null) this.take(this.queue.shift()!);
+        if (this.keptAt === null && !(this.spare && (last || time - start >= this.heldStart))) return;
+        this.shown = true;
+        // The video starts there: the time before it has no picture to show,
+        // and frames written all at once would be left out by the recorder.
+        const from: number = this.keptAt ?? (last ? time : start + this.heldStart);
+        if (from > start) {
+          this.start = from;
+          continue;
+        }
+      }
       while (this.queue.length && this.queue[0]!.at <= at + 1e-6) this.take(this.queue.shift()!);
-      if (!this.shown) return;
       this.sink.emit(Math.round((this.next * 1_000_000) / this.fps));
       this.written++;
       this.next++;
@@ -411,14 +461,18 @@ export class VideoOutput<F> {
   private take({ at, frame }: { at: number; frame: F }) {
     if (!this.held(at)) {
       this.sink.keep(frame);
-      this.kept = this.shown = true;
+      this.kept = true;
+      this.keptAt ??= at;
     } else if (!this.kept) {
       this.sink.keep(frame);
-      this.shown = true;
+      this.spare = true;
     }
     this.sink.close(frame);
   }
 }
+
+/** Before any right picture, held frames wait this long for one (ms of the tab's time) before they go in themselves. */
+export const HELD_START_MS = 1000;
 
 /** The formats to record in, best first: MP4 (H.264), which the Mac plays, then WebM. */
 export const RECORDING_TYPES = ['video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'] as const;

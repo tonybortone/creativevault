@@ -31,6 +31,7 @@
 import type { Rect } from '../shared/messages';
 import { BLACK_PICTURE, LIT_LEVEL, RECORD_SECONDS, allDark, endReason, recordingBitrate, recordingSize, type RecordingEnd } from '../shared/recording';
 import type { RecorderMessage, RecordingReply } from '../offscreen/recorder';
+import type { FrameMark } from '../shared/calibrate';
 
 const OFFSCREEN = 'offscreen/index.html';
 const STORE_KEY = 'recording';
@@ -143,17 +144,17 @@ export class Recordings {
     return run;
   }
 
-  start(tabId: number, documentId: string | undefined, crop: Rect, view: { width: number; height: number }, dpr: number): Promise<StartReply> {
-    return this.inTurn(() => this.startNow(tabId, documentId, crop, view, dpr));
+  start(tabId: number, documentId: string | undefined, crop: Rect, view: { width: number; height: number }, dpr: number, mark: FrameMark | null = null): Promise<StartReply> {
+    return this.inTurn(() => this.startNow(tabId, documentId, crop, view, dpr, mark));
   }
 
-  private async startNow(tabId: number, documentId: string | undefined, crop: Rect, view: { width: number; height: number }, dpr: number): Promise<StartReply> {
+  private async startNow(tabId: number, documentId: string | undefined, crop: Rect, view: { width: number; height: number }, dpr: number, mark: FrameMark | null): Promise<StartReply> {
     await this.ready;
     const prior = this.live;
     // A recording in another tab ends: CreativeVault ended it, and its page says so.
     if (prior) await this.end(prior, prior.tabId === tabId ? null : 'replaced');
     try {
-      const reply = await this.startRecorder(tabId, crop, view, dpr);
+      const reply = await this.startRecorder(tabId, crop, view, dpr, mark);
       if (!reply?.ok) {
         const error = reply?.error ?? 'The recorder did not answer';
         await this.deps.closeRecorder().catch(() => undefined);
@@ -181,7 +182,7 @@ export class Recordings {
    * A tab still held by a capture (one of ours that did not let go) is let go
    * by closing the recorder, and asked for once more.
    */
-  private async startRecorder(tabId: number, crop: Rect, view: { width: number; height: number }, dpr: number, again = true): Promise<{ ok: true; type: string; dark?: boolean } | { ok: false; error: string }> {
+  private async startRecorder(tabId: number, crop: Rect, view: { width: number; height: number }, dpr: number, mark: FrameMark | null, again = true): Promise<{ ok: true; type: string; dark?: boolean } | { ok: false; error: string }> {
     if (!(await this.deps.hasRecorder())) await this.deps.openRecorder();
     let streamId: string;
     try {
@@ -189,16 +190,16 @@ export class Recordings {
     } catch (e) {
       if (!again || endReason(e instanceof Error ? e.message : String(e)) !== 'busy') throw e;
       await this.deps.closeRecorder().catch(() => undefined);
-      return this.startRecorder(tabId, crop, view, dpr, false);
+      return this.startRecorder(tabId, crop, view, dpr, mark, false);
     }
-    return this.deps.toRecorder<{ ok: true; type: string; dark?: boolean } | { ok: false; error: string }>({ target: 'offscreen', type: 'rec:start', streamId, crop, view, dpr, size: recordingSize(crop, dpr), bitrate: recordingBitrate() });
+    return this.deps.toRecorder<{ ok: true; type: string; dark?: boolean } | { ok: false; error: string }>({ target: 'offscreen', type: 'rec:start', streamId, crop, mark, view, dpr, size: recordingSize(crop, dpr), bitrate: recordingBitrate() });
   }
 
-  /** The area moved in the window (the page scrolled), our UI moved over it, or the window changed size: the crop, the cover and the window follow. */
-  async move(tabId: number, crop: Rect, cover: Rect[] = [], view?: { width: number; height: number }) {
+  /** The area moved in the window (the page scrolled), our UI moved over it, or the window changed size: the crop, the cover, the window and our frame follow. */
+  async move(tabId: number, crop: Rect, cover: Rect[] = [], view?: { width: number; height: number }, mark?: FrameMark | null) {
     await this.ready;
     if (this.live?.tabId !== tabId) return;
-    await this.deps.toRecorder({ target: 'offscreen', type: 'rec:crop', crop, cover, ...(view ? { view } : {}) }).catch(() => undefined);
+    await this.deps.toRecorder({ target: 'offscreen', type: 'rec:crop', crop, cover, ...(view ? { view } : {}), ...(mark !== undefined ? { mark } : {}) }).catch(() => undefined);
   }
 
   /** The window is about to scroll, or our bar moved: the recorder holds its last right picture until things are still. */

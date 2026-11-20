@@ -12,7 +12,7 @@ import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { test, expect, readLibrary } from './fixtures';
 
 type Rect = { x: number; y: number; width: number; height: number };
-type Got = { type: string; crop?: Rect; cover?: Rect[]; size?: { width: number; height: number }; at: number };
+type Got = { type: string; crop?: Rect; cover?: Rect[]; size?: { width: number; height: number }; mark?: { box: Rect; line: number; radius: number; clip: Rect } | null; at: number };
 
 const hasFfmpeg = (() => {
   try {
@@ -390,7 +390,7 @@ test.describe('recording', () => {
       await page.evaluate((y) => window.scrollTo(0, y), 300 - back);
       await page.waitForTimeout(600);
       const last = (await got(recorder)).filter((m) => m.type === 'rec:crop').at(-1)!;
-      expect(last.crop!.y).toBe(39 + back);
+      expect(last.crop!.y).toBe(42 + back);
       // The bar, with its shadow (32 px each side, 20 above, 44 below).
       const bar = (await motionBar.boundingBox())!;
       const shadow = { x: bar.x - 32, y: bar.y - 20, width: bar.width + 64, height: bar.height + 64 };
@@ -571,14 +571,14 @@ test.describe('recording', () => {
     await expect(page.getByTestId('cv-area-label')).toContainText('Motion · 800 × 2000');
     await motionBar.locator('[data-item="record"]').click();
     // Only the window can be recorded: the part of the part it shows, all 800
-    // columns, and its rows but for room at the top for the red label (39 px)
+    // columns, and its rows but for room at the top for the red label (42 px)
     // and at the bottom for the bar (88 px), so neither is in the video.
     const rows = await page.evaluate(() => window.innerHeight);
     expect(rows).toBeLessThan(2000);
-    const cut = rows - 39 - 88;
+    const cut = rows - 42 - 88;
     const frame = () => page.getByTestId('cv-area').evaluate((el) => ({ width: parseFloat((el as HTMLElement).style.width), height: parseFloat((el as HTMLElement).style.height) }));
     // The red frame is that rectangle, just outside it.
-    await expect.poll(frame).toEqual({ width: 806, height: cut + 6 });
+    await expect.poll(frame).toEqual({ width: 812, height: cut + 12 });
     const outside = async (y: number) => {
       const rect = { x: 240, y, width: 800, height: cut };
       for (const id of ['cv-area-label', 'cv-motion-bar']) {
@@ -587,22 +587,27 @@ test.describe('recording', () => {
         expect(overlaps, `${id} at ${JSON.stringify(box)} is outside ${JSON.stringify(rect)}`).toBe(false);
       }
     };
-    await outside(39);
+    await outside(42);
     // The page scrolls before the recorder has started.
     await expect(motionBar.locator('[data-item="stop"]')).toHaveCount(0);
     await page.evaluate(() => window.scrollTo(0, 100));
     await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
     const start = (await got(recorder)).find((m) => m.type === 'rec:start')!;
-    expect(start.crop).toEqual({ x: 240, y: 39, width: 800, height: cut });
+    expect(start.crop).toEqual({ x: 240, y: 42, width: 800, height: cut });
     expect(start.size).toEqual({ width: 1600, height: cut * 2 });
+    // The recorder hears where our red frame is drawn, which it finds in the tab's picture.
+    expect(start.mark).toEqual({ box: { x: 234, y: 36, width: 812, height: cut + 12 }, line: 2, radius: 4, clip: { x: 0, y: 0, width: 1280, height: rows } });
     // The crop follows that scroll as soon as it records, with no other scroll.
-    await expect.poll(async () => (await got(recorder)).filter((m) => m.type === 'rec:crop').at(-1)?.crop).toEqual({ x: 240, y: -61, width: 800, height: cut });
-    expect(await frame()).toEqual({ width: 806, height: cut + 6 });
-    await outside(-61);
+    await expect.poll(async () => (await got(recorder)).filter((m) => m.type === 'rec:crop').at(-1)?.crop).toEqual({ x: 240, y: -58, width: 800, height: cut });
+    expect(await frame()).toEqual({ width: 812, height: cut + 12 });
+    // And the frame with it, where the page draws it.
+    const drawn = await page.getByTestId('cv-area').boundingBox();
+    expect((await got(recorder)).filter((m) => m.type === 'rec:crop').at(-1)?.mark?.box).toEqual({ x: drawn!.x, y: drawn!.y, width: drawn!.width, height: drawn!.height });
+    await outside(-58);
     // Scrolling moves that rectangle, not the whole part.
     await page.evaluate(() => window.scrollTo(0, 300));
-    await expect.poll(async () => (await got(recorder)).filter((m) => m.type === 'rec:crop').at(-1)?.crop).toEqual({ x: 240, y: -261, width: 800, height: cut });
-    await outside(-261);
+    await expect.poll(async () => (await got(recorder)).filter((m) => m.type === 'rec:crop').at(-1)?.crop).toEqual({ x: 240, y: -258, width: 800, height: cut });
+    await outside(-258);
     await page.waitForTimeout(1000);
     await motionBar.locator('[data-item="stop"]').click();
     const picker = page.getByTestId('cv-space-picker');
@@ -729,6 +734,24 @@ test.describe('a browser that sends no picture of the tab', () => {
     const [left, right] = frameAt(file, seconds / 2, { width: 800, height: 600 }, [[0.2, 0.1], [0.8, 0.9]]);
     expect(near([224, 0, 0])(left!), `left is ${left}`).toBe(true);
     expect(near([0, 0, 224])(right!), `right is ${right}`).toBe(true);
+    // Never our frame's line or our label along its edges, where they would come in, nor the dark bar anywhere,
+    // in any frame: the area is red #E00000 and blue, with a white square sliding across it, whose edges blend.
+    const ours: string[] = [];
+    allFrames(file, { width: 800, height: 600 }).forEach((f, k) => {
+      let red = 0;
+      let dark = 0;
+      for (let i = 0; i < f.length; i += 3) {
+        const [r, g, b] = [f[i]!, f[i + 1]!, f[i + 2]!];
+        const x = (i / 3) % 800;
+        const y = Math.floor(i / 3 / 800);
+        const rim = x < 12 || y < 12 || x >= 788 || y >= 588;
+        if (rim && r > 150 && ((g > 35 && g < 120 && b > 25 && b < 110) || (r < 205 && g < 30 && b < 30))) red++;
+        if (Math.max(r, g, b) < 50) dark++;
+      }
+      // A line of ours along an edge is hundreds of pixels; the white square's edge, a few.
+      if (red > 60 || dark > 60) ours.push(`frame ${k}: ${red} red and ${dark} dark pixels`);
+    });
+    expect(ours.slice(0, 5), `${ours.length} frames show our UI`).toEqual([]);
   });
 });
 
@@ -753,10 +776,180 @@ test.describe('recording with classic scrollbars', () => {
     await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
     const start = (await got(recorder)).find((m) => m.type === 'rec:start')! as Got & { view: { width: number; height: number } };
     // No scrollbar strip in the video; the frames are still the whole window.
-    expect(start.crop).toEqual({ x: 0, y: 39, width: sizes.page.width, height: sizes.page.height - 39 - 88 });
+    expect(start.crop).toEqual({ x: 0, y: 42, width: sizes.page.width, height: sizes.page.height - 42 - 88 });
     expect(start.view).toEqual(sizes.inner);
     // Cancel goes back to the whole part, still chosen.
     await motionBar.locator('[data-item="cancel"]').click();
     await expect(page.getByTestId('cv-area-label')).toContainText('Motion · 1400 × 2000');
+  });
+});
+
+/**
+ * Where a browser puts the page inside the tab's picture: the picture's size
+ * in pixels, and the page's place and scale in it (picture pixels for each
+ * window CSS pixel, each way). A dark bar of the browser's may sit above it.
+ */
+type Placement = { picture: { width: number; height: number }; x: number; y: number; sx: number; sy: number; bar?: number; card?: boolean };
+
+/**
+ * A stand in for a browser that draws the page somewhere else in the tab's
+ * picture than exactly over all of it, as Dia does (the page inset in a
+ * rounded card, with bars of its own), or a sharing bar above the page. The
+ * page is a 1280 × 800 window: green, with the area at (100, 120), 400 × 300,
+ * in three bands, blue, yellow and cyan from the top; around it, where the
+ * page shows them, our red frame (where the page's mark says), our red label
+ * above it and our dark Motion bar at the bottom. Around the page in the
+ * picture, the browser's grey, and its dark bar. `place` is the placement
+ * from the start; `later`, when set, from `laterMs` into the recording.
+ */
+async function browserPicture(recorder: Page, place: Placement, later?: { place: Placement; ms: number }) {
+  await recorder.evaluate(
+    ({ place, later }) => {
+      const w = window as unknown as { t0: number; got: Array<{ type: string; crop?: Rect; mark?: { box: Rect; line: number } | null }> };
+      const Generator = (globalThis as unknown as { MediaStreamTrackGenerator: new (i: { kind: 'video' }) => MediaStreamTrack & { writable: WritableStream<VideoFrame> } }).MediaStreamTrackGenerator;
+      navigator.mediaDevices.getUserMedia = async () => {
+        const track = new Generator({ kind: 'video' });
+        const writer = track.writable.getWriter();
+        const canvases = new Map<string, OffscreenCanvas>();
+        const t0 = (w.t0 = performance.now());
+        const timer = setInterval(() => {
+          const now = performance.now() - t0;
+          const p = later && now >= later.ms ? later.place : place;
+          const key = `${p.picture.width}x${p.picture.height}`;
+          if (!canvases.has(key)) canvases.set(key, new OffscreenCanvas(p.picture.width, p.picture.height));
+          const canvas = canvases.get(key)!;
+          const ctx = canvas.getContext('2d')!;
+          // Window CSS pixels to the picture.
+          const box = (r: Rect): [number, number, number, number] => [p.x + r.x * p.sx, p.y + r.y * p.sy, r.width * p.sx, r.height * p.sy];
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.fillStyle = '#808080';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          if (p.bar) {
+            ctx.fillStyle = '#1a1a1a';
+            ctx.fillRect(0, 0, canvas.width, p.bar);
+          }
+          ctx.save();
+          ctx.beginPath();
+          if (p.card) ctx.roundRect(...box({ x: 0, y: 0, width: 1280, height: 800 }), 10 * p.sx);
+          else ctx.rect(...box({ x: 0, y: 0, width: 1280, height: 800 }));
+          ctx.clip();
+          ctx.fillStyle = '#00c000';
+          ctx.fillRect(...box({ x: 0, y: 0, width: 1280, height: 800 }));
+          ['#0000ff', '#ffff00', '#00ffff'].forEach((colour, i) => {
+            ctx.fillStyle = colour;
+            ctx.fillRect(...box({ x: 100, y: 120 + i * 100, width: 400, height: 100 }));
+          });
+          // Our UI, as the page draws it: the frame where the page last said, the label above it, the bar below.
+          const said = w.got.filter((m) => m.type === 'rec:start' || m.type === 'rec:crop').at(-1);
+          const crop = said?.crop ?? { x: 100, y: 120, width: 400, height: 300 };
+          const mark = said?.mark ?? { box: { x: crop.x - 3, y: crop.y - 3, width: crop.width + 6, height: crop.height + 6 }, line: 2 };
+          ctx.setTransform(p.sx, 0, 0, p.sy, p.x, p.y);
+          ctx.strokeStyle = '#ff3b30';
+          ctx.lineWidth = mark.line;
+          ctx.beginPath();
+          ctx.roundRect(mark.box.x + mark.line / 2, mark.box.y + mark.line / 2, mark.box.width - mark.line, mark.box.height - mark.line, 4);
+          ctx.stroke();
+          ctx.fillStyle = '#b90501';
+          ctx.beginPath();
+          ctx.roundRect(mark.box.x, mark.box.y - 32, 230, 24, 8);
+          ctx.fill();
+          ctx.fillStyle = '#1c1c1e';
+          ctx.beginPath();
+          ctx.roundRect(440, 800 - 24 - 48, 400, 48, 24);
+          ctx.fill();
+          ctx.restore();
+          writer.write(new VideoFrame(canvas, { timestamp: Math.round((performance.now() - t0) * 1000) })).catch(() => clearInterval(timer));
+        }, 33);
+        return new MediaStream([track]);
+      };
+    },
+    { place, later },
+  );
+}
+
+/** Every frame of a video at full size, as RGB. */
+function allFrames(file: string, size: { width: number; height: number }): Buffer[] {
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1024 * 1024 * 1024 });
+  const one = size.width * size.height * 3;
+  return Array.from({ length: raw.length / one }, (_, k) => raw.subarray(k * one, (k + 1) * one));
+}
+
+/**
+ * The pixels of each frame of a video of the stand in's area (blue, yellow
+ * and cyan bands from the top) that are anything else: our red frame or
+ * label, a dark bar, the green page around the area, or the browser's grey.
+ * Every pixel of the outermost 12 rows and columns, and every fourth one
+ * inside; a few rows either side of a band's edge may be between two bands.
+ */
+function notTheArea(frames: Buffer[], size: { width: number; height: number }): string[] {
+  const bands = [[0, 0, 255], [255, 255, 0], [0, 255, 255]];
+  const wrong: string[] = [];
+  frames.forEach((f, k) => {
+    let bad = 0;
+    let first = '';
+    for (let y = 0; y < size.height; y++) {
+      const band = Math.min(2, Math.floor((y / size.height) * 3));
+      const between = Math.abs((y / size.height) * 3 - Math.round((y / size.height) * 3)) * (size.height / 3) < 4 && y > 4 && y < size.height - 4;
+      const rim = y < 12 || y >= size.height - 12;
+      for (let x = 0; x < size.width; x += rim || x < 12 || x >= size.width - 12 ? 1 : 4) {
+        if (between) continue;
+        const i = (y * size.width + x) * 3;
+        const px = [f[i]!, f[i + 1]!, f[i + 2]!];
+        if (px.every((v, c) => Math.abs(v - bands[band]![c]!) < 60)) continue;
+        bad++;
+        first ||= `${x},${y} is ${px}`;
+      }
+    }
+    if (bad) wrong.push(`frame ${k}: ${bad} pixels, first ${first}`);
+  });
+  return wrong;
+}
+
+test.describe('a browser that draws the page elsewhere in the tab picture', () => {
+  test.skip(!hasFfmpeg, 'Reading the video needs ffmpeg and ffprobe.');
+
+  const area = { x: 100, y: 120, width: 400, height: 300 };
+  const view = { width: 1280, height: 800 };
+  /** The frame as the page says it draws it: 6 px outside the area, a 2 px line. */
+  const mark = (crop: Rect) => ({ box: { x: crop.x - 6, y: crop.y - 6, width: crop.width + 12, height: crop.height + 12 }, line: 2, radius: 4, clip: { x: 0, y: 0, ...view } });
+
+  async function recordIn(context: BrowserContext, worker: Worker, runDir: string, name: string, place: Placement, later?: { place: Placement; ms: number }, ms = 2500) {
+    const recorder = await standInRecorder(context, worker);
+    await browserPicture(recorder, place, later);
+    const send = (message: object) => worker.evaluate((m) => chrome.runtime.sendMessage(m), message);
+    const started = (await send({ target: 'offscreen', type: 'rec:start', streamId: 'stand-in', crop: area, mark: mark(area), view, dpr: 2, size: { width: 800, height: 600 }, bitrate: 5_000_000 })) as { ok: boolean; error?: string };
+    expect(started, started.error).toMatchObject({ ok: true });
+    await recorder.waitForTimeout(ms);
+    const stopped = (await send({ target: 'offscreen', type: 'rec:stop' })) as { ok: boolean; data: string; type: string; error?: string };
+    expect(stopped, stopped.error).toMatchObject({ ok: true });
+    const file = join(runDir, `${name}.${stopped.type === 'video/mp4' ? 'mp4' : 'webm'}`);
+    writeFileSync(file, Buffer.from(stopped.data.split(',')[1]!, 'base64'));
+    const size = videoSize(file);
+    expect(size).toEqual({ width: 800, height: 600 });
+    const frames = allFrames(file, size);
+    expect(frames.length).toBeGreaterThan((ms / 1000) * 25);
+    return notTheArea(frames, size);
+  }
+
+  test('the page 40 px lower inside the picture, under a bar: the video is only the area, never our label or frame', async ({ context, worker, runDir }) => {
+    const wrong = await recordIn(context, worker, runDir, 'bar-above', { picture: { width: 2560, height: 1600 }, x: 0, y: 80, sx: 2, sy: 2, bar: 80 });
+    expect(wrong.slice(0, 8), `${wrong.length} frames show something else`).toEqual([]);
+  });
+
+  test('the page inset in a rounded card, smaller, under the browser’s bars, as Dia draws it: the video is only the area', async ({ context, worker, runDir }) => {
+    const wrong = await recordIn(context, worker, runDir, 'card', { picture: { width: 2560, height: 1600 }, x: 36, y: 92, sx: 1.9, sy: 1.9, bar: 76, card: true });
+    expect(wrong.slice(0, 8), `${wrong.length} frames show something else`).toEqual([]);
+  });
+
+  test('a bar that comes over the top of the page 1 s into the recording and pushes it down: the video is only the area, all along', async ({ context, worker, runDir }) => {
+    const before: Placement = { picture: { width: 2560, height: 1600 }, x: 0, y: 0, sx: 2, sy: 2 };
+    const after: Placement = { ...before, y: 80, bar: 80 };
+    const wrong = await recordIn(context, worker, runDir, 'bar-later', before, { place: after, ms: 1000 }, 3000);
+    expect(wrong.slice(0, 8), `${wrong.length} frames show something else`).toEqual([]);
+  });
+
+  test('a picture taller than the window with a bar above the page, as Chrome shows while a tab is shared: the video is only the area', async ({ context, worker, runDir }) => {
+    const wrong = await recordIn(context, worker, runDir, 'taller', { picture: { width: 2560, height: 1700 }, x: 0, y: 100, sx: 2, sy: 2, bar: 100 });
+    expect(wrong.slice(0, 8), `${wrong.length} frames show something else`).toEqual([]);
   });
 });

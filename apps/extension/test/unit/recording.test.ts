@@ -6,6 +6,7 @@ import {
   COUNTDOWN_FROM,
   FIRST_FRAME_MS,
   CROP_LAG_MS,
+  HELD_START_MS,
   HOLD_BEFORE_MS,
   MAX_VIDEO_BYTES,
   OUTPUT_DELAY_MS,
@@ -34,6 +35,7 @@ import {
   timeIsUp,
 } from '../../src/shared/recording';
 import type { Rect } from '../../src/shared/messages';
+import { LABEL_ROOM } from '../../src/content/ui/areaFrame';
 
 describe('the video size', () => {
   it('is the area at the page density, up to 2x, longest side at most 1600, even each way', () => {
@@ -144,10 +146,12 @@ describe('what is recorded', () => {
     expect(recordedRect({ x: 100, y: 900, width: 400, height: 300 }, view)).toBeNull();
   });
 
-  // The red label needs 39 px above or below the rectangle, and the Motion
+  // The red label needs 42 px above or below the rectangle, and the Motion
   // bar the 88 px band at the bottom or the top of the window, so that neither
   // is in the video.
-  const room = { label: 39, bar: 88 };
+  const room = { label: LABEL_ROOM, bar: 88 };
+
+  it('the label’s room is the one the frame leaves it', () => expect(LABEL_ROOM).toBe(42));
 
   it('stays the area when the label and the bar fit outside it', () => {
     for (const area of [
@@ -158,14 +162,14 @@ describe('what is recorded', () => {
   });
 
   it('leaves room for the label above it and the bar below it when the window cuts it', () => {
-    // The 800 × 2000 part scrolled to its top: rows 39 to 712 of the window.
+    // The 800 × 2000 part scrolled to its top: rows 42 to 712 of the window.
     const recorded = recordedRect({ x: 240, y: 0, width: 800, height: 2000 }, view, room)!;
-    expect(recorded).toEqual({ x: 240, y: 39, width: 800, height: 673 });
-    expect(recordingSize(recorded, 2)).toEqual({ width: 1600, height: 1346 });
+    expect(recorded).toEqual({ x: 240, y: 42, width: 800, height: 670 });
+    expect(recordingSize(recorded, 2)).toEqual({ width: 1600, height: 1340 });
     // Wider and taller than the window: every column the window shows stays.
-    expect(recordedRect({ x: -200, y: -500, width: 1800, height: 2000 }, view, room)).toEqual({ x: 0, y: 39, width: 1280, height: 673 });
+    expect(recordedRect({ x: -200, y: -500, width: 1800, height: 2000 }, view, room)).toEqual({ x: 0, y: 42, width: 1280, height: 670 });
     // In the window, but with no room left outside it.
-    expect(recordedRect({ x: 100, y: 20, width: 400, height: 770 }, view, room)).toEqual({ x: 100, y: 39, width: 400, height: 673 });
+    expect(recordedRect({ x: 100, y: 20, width: 400, height: 770 }, view, room)).toEqual({ x: 100, y: 42, width: 400, height: 670 });
   });
 
   it('is nothing when the window has no room for it', () => {
@@ -349,27 +353,33 @@ describe('what our UI covers of the area', () => {
 });
 
 describe('the edges of the area', () => {
-  // Tab frames keep colour for two rows and two columns of pixels together, so
-  // an edge of the area on an odd row or column of the frame takes half its
-  // colour from the page just outside it. That row or column takes the colour
-  // of the one inside it; its brightness, which is its own, stays.
-  it('take their colour from inside when they sit on an odd row or column of the frame', () => {
+  // Tab frames keep colour for two rows and two columns of pixels together,
+  // and Chrome blends that colour into the next pixels as it draws the frame,
+  // so the outermost two pixels of the frame at each edge of the area take
+  // some of their colour from the page just outside it, on even rows as on
+  // odd ones (live, at 2x: the outer 1 CSS px of every video was 6 to 19
+  // percent off, the page's green or white in it). Those two rows or columns
+  // become the two inside them.
+  it('take the two rows or columns of the frame inside them, wherever the page goes on past them', () => {
     const frame = { width: 2880, height: 1626 };
-    // The area 400 × 300 at window (300, 250.5) at 2x: frame rows 501 to 1100.
-    expect(colourEdges({ x: 600, y: 501, width: 800, height: 600 }, { x: 0, y: 0, width: 800, height: 600 }, frame)).toEqual([
-      { to: { x: 0, y: 0, width: 800, height: 1 }, from: { x: 0, y: 1, width: 800, height: 1 } },
-      { to: { x: 0, y: 599, width: 800, height: 1 }, from: { x: 0, y: 598, width: 800, height: 1 } },
-    ]);
-    // On even rows and columns: nothing to do.
-    expect(colourEdges({ x: 600, y: 500, width: 800, height: 600 }, { x: 0, y: 0, width: 800, height: 600 }, frame)).toEqual([]);
-    // At 1x, odd left and right edges; the bottom is cut by the frame, which has nothing past it.
-    const sides = [
+    const all = [
+      { to: { x: 0, y: 0, width: 800, height: 2 }, from: { x: 0, y: 2, width: 800, height: 2 } },
+      { to: { x: 0, y: 598, width: 800, height: 2 }, from: { x: 0, y: 596, width: 800, height: 2 } },
+      { to: { x: 0, y: 0, width: 2, height: 600 }, from: { x: 2, y: 0, width: 2, height: 600 } },
+      { to: { x: 798, y: 0, width: 2, height: 600 }, from: { x: 796, y: 0, width: 2, height: 600 } },
+    ];
+    // Even rows and columns, and odd ones alike.
+    expect(colourEdges({ x: 600, y: 500, width: 800, height: 600 }, { x: 0, y: 0, width: 800, height: 600 }, frame)).toEqual(all);
+    expect(colourEdges({ x: 601, y: 501, width: 800, height: 600 }, { x: 0, y: 0, width: 800, height: 600 }, frame)).toEqual(all);
+    // The bottom is cut by the frame, which has nothing past it; so is the left.
+    expect(colourEdges({ x: 0, y: 1026, width: 800, height: 600 }, { x: 0, y: 0, width: 800, height: 600 }, frame)).toEqual([all[0], all[3]]);
+    // A video at half the frame's scale: two pixels of the frame are one of the video.
+    expect(colourEdges({ x: 601, y: 500, width: 800, height: 600 }, { x: 0, y: 0, width: 400, height: 300 }, frame)).toEqual([
+      { to: { x: 0, y: 0, width: 400, height: 1 }, from: { x: 0, y: 1, width: 400, height: 1 } },
+      { to: { x: 0, y: 299, width: 400, height: 1 }, from: { x: 0, y: 298, width: 400, height: 1 } },
       { to: { x: 0, y: 0, width: 1, height: 300 }, from: { x: 1, y: 0, width: 1, height: 300 } },
       { to: { x: 399, y: 0, width: 1, height: 300 }, from: { x: 398, y: 0, width: 1, height: 300 } },
-    ];
-    expect(colourEdges({ x: 101, y: 1326, width: 400, height: 300 }, { x: 0, y: 0, width: 400, height: 300 }, frame)).toEqual(sides);
-    // A video at half the frame's scale: the edge is one video pixel still.
-    expect(colourEdges({ x: 601, y: 1500, width: 800, height: 600 }, { x: 0, y: 0, width: 400, height: 300 }, frame)).toEqual(sides);
+    ]);
   });
 });
 
@@ -496,21 +506,60 @@ describe('what goes into the video while the page scrolls', () => {
     expect(r.trusted.filter((at) => r.painter.held(at))).toEqual([]);
   });
 
-  it('is never empty: frames held before any right picture go in as they are, until one comes', () => {
+  it('frames held from the very first one: the video starts with the first right picture, never a wrong one', () => {
     const r = recorder();
     // Held from the very first frame (the window was resized as the tab was lent).
     r.scrolling();
     r.frames(3, area(0), true);
     r.frames(30, area(0));
     r.stop();
-    steady(r.sent, r.at() - 33);
-    expect(r.sent[0]!.n).toBe(0);
+    // A steady video from there to the stop.
+    r.sent.forEach((f, i) => expect(f.timestamp).toBe(Math.round((i * 1_000_000) / VIDEO_FPS)));
+    expect(r.sent.length).toBeGreaterThan(25);
+    expect(r.sent.filter((f) => f.wrong)).toEqual([]);
+    // The three held frames never went in.
+    expect(r.sent[0]!.n).toBeGreaterThanOrEqual(3);
     expect(r.sent.at(-1)!.n).toBeGreaterThanOrEqual(r.arrived.at(-1)!.n - 1);
-    // Once a right picture went in, held frames repeat it again.
-    expect(r.sent.slice(10).filter((f) => f.wrong)).toEqual([]);
   });
 
-  it('an output held all along still makes a whole video', () => {
+  it('frames held before any right picture wait for one: the video starts with the first right picture, at its full length', () => {
+    let kept = -1;
+    const sent: number[] = [];
+    // The first 300 ms are held (the browser's sharing bar still coming), then all is right.
+    const out = new VideoOutput<number>((at) => at < 300, { keep: (f) => (kept = f), emit: () => sent.push(kept), close: () => undefined });
+    for (let t = 0; t <= 2000; t += 33) {
+      out.push(t, t);
+      out.tick(t);
+    }
+    out.flush(2000);
+    // From the first right picture to the stop, at 30 a second.
+    expect(sent.length).toBe(51);
+    expect(sent.filter((f) => f < 300)).toEqual([]);
+    expect(sent[0]).toBe(330);
+  });
+
+  it('held frames that no right picture follows go in after HELD_START_MS, or at the stop', () => {
+    let kept = -1;
+    const sent: number[] = [];
+    const out = new VideoOutput<number>(() => true, { keep: (f) => (kept = f), emit: () => sent.push(kept), close: () => undefined });
+    for (let t = 0; t <= 600; t += 33) {
+      out.push(t, t);
+      out.tick(t);
+    }
+    expect(sent).toEqual([]);
+    // At the stop: the last held frame, not an empty video.
+    out.flush(600);
+    expect(sent.length).toBe(1);
+    for (let t = 0; t < HELD_START_MS + OUTPUT_DELAY_MS + 100; t += 33) {
+      const o = new VideoOutput<number>(() => true, { keep: () => undefined, emit: () => sent.push(t), close: () => undefined });
+      o.push(0, 0);
+      o.tick(t);
+      if (t >= HELD_START_MS + OUTPUT_DELAY_MS) expect(o.counts().written).toBeGreaterThan(0);
+      else expect(o.counts().written).toBe(0);
+    }
+  });
+
+  it('an output held all along still makes a video, from HELD_START_MS on', () => {
     let kept = -1;
     const sent: number[] = [];
     const out = new VideoOutput<number>(() => true, { keep: (f) => (kept = f), emit: () => sent.push(kept), close: () => undefined });
@@ -519,8 +568,8 @@ describe('what goes into the video while the page scrolls', () => {
       out.tick(t);
     }
     out.flush(2000);
-    expect(sent.length).toBe(61);
-    expect(out.counts()).toMatchObject({ in: 61, written: 61 });
+    expect(sent.length).toBe(31);
+    expect(out.counts()).toMatchObject({ in: 61, written: 31 });
   });
 
   it('keeps nothing when cancelled', () => {
@@ -638,5 +687,16 @@ describe('an encoder that fails', () => {
     expect(nextFormat(0, 4, 200, true)).toBeNull();
     // Seconds in, the video so far would be lost without a word: it fails instead.
     expect(nextFormat(0, 4, 2000, false)).toBeNull();
+  });
+});
+
+describe('frames held from the last one known right', () => {
+  it('holds from that frame on, not from a fixed moment before', () => {
+    const painter = new AreaPainter({ hold: () => undefined, trust: () => undefined, restore: () => undefined }, { width: 1280, height: 800 }, { width: 400, height: 300 });
+    painter.holdFrom(1000.001, 1040);
+    expect(painter.held(1000)).toBe(false);
+    expect(painter.held(1010)).toBe(true);
+    expect(painter.held(1040 + CROP_LAG_MS - 1)).toBe(true);
+    expect(painter.held(1040 + CROP_LAG_MS)).toBe(false);
   });
 });

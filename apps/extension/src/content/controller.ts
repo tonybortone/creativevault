@@ -47,6 +47,7 @@ import { AreaFrame, LABEL_ROOM } from './ui/areaFrame';
 import { BAND, MotionBar, SHADOW } from './ui/motionBar';
 import { clock, endReason, endWords, inVisualViewport, recordedRect, recordingLabel, timeIsUp, type RecordingEnd } from '../shared/recording';
 import { backgroundRecorder, recordSharedTab, type RecorderLink, type SharedStart } from './recorderLink';
+import type { FrameMark } from '../shared/calibrate';
 import { runtimeAlive, send } from './instance';
 import { SCROLL_STILL_MS, scrollsWindow, wheelDelta, wheelPath } from './scrolling';
 import type { StopReply } from '../background/recording';
@@ -1144,7 +1145,7 @@ export class Controller {
     if (!shownCrop) reply = { ok: false, error: 'The area is not in the window' };
     else if (this.blankStarts >= 2) reply = await this.recordShared(shownCrop, dpr);
     else {
-      const started = await send<{ ok: true } | { ok: false; error: string; reason?: RecordingEnd }>({ type: 'rec:start', crop: shownCrop, view, dpr }).catch((e: unknown) => ({ ok: false as const, error: String(e) }));
+      const started = await send<{ ok: true } | { ok: false; error: string; reason?: RecordingEnd }>({ type: 'rec:start', crop: shownCrop, view, dpr, mark: this.frameMark() }).catch((e: unknown) => ({ ok: false as const, error: String(e) }));
       reply = started.ok ? { ok: true, link: backgroundRecorder } : started;
       const blank = !started.ok && (('reason' in started && started.reason) || endReason(started.error)) === 'blank';
       this.blankStarts = blank ? this.blankStarts + 1 : started.ok ? 0 : this.blankStarts;
@@ -1313,11 +1314,29 @@ export class Controller {
     }
     const zoom = visualZoom();
     const view = { width: window.innerWidth, height: window.innerHeight };
-    const shown = { crop: inVisualViewport(crop, zoom), cover: cover.map((r) => inVisualViewport(r, zoom)), view };
+    const shown = { crop: inVisualViewport(crop, zoom), cover: cover.map((r) => inVisualViewport(r, zoom)), view, mark: this.frameMark() };
     const said = JSON.stringify(shown);
     if (said === this.recordCropSent) return;
     this.recordCropSent = said;
-    this.recording.link.crop(shown.crop, shown.cover, shown.view);
+    this.recording.link.crop(shown.crop, shown.cover, shown.view, shown.mark);
+  }
+
+  /**
+   * Where our red frame is drawn, as the screen shows it (also pinch zoomed),
+   * and the part of the window where it can be seen: the recorder finds it
+   * in the tab's picture to know where the page is there. Null while it is
+   * hidden or not red.
+   */
+  private frameMark(): FrameMark | null {
+    const drawn = this.areaFrame?.mark();
+    if (!drawn || !(this.recording || this.recordLook)) return null;
+    const zoom = visualZoom();
+    const s = zoom.scale || 1;
+    const page = pageSize();
+    const window_ = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+    const clip = intersect(inVisualViewport({ x: 0, y: 0, ...page }, zoom), window_);
+    if (!clip) return null;
+    return { box: inVisualViewport(drawn.box, zoom), line: drawn.line * s, radius: drawn.radius * s, clip };
   }
 
   private endScrollWatch() {
@@ -1408,14 +1427,19 @@ export class Controller {
     this.recordWaiting = 'Share this tab so CreativeVault can record it';
     this.renderMotion();
     this.overlay.announce('This browser sends no picture to extensions. Share this tab so CreativeVault can record it.');
-    return recordSharedTab(crop, dpr, (error) => {
-      const r = this.recording;
-      if (!r?.link.here || r.stopping) return;
-      // The person stopped sharing the tab: what was recorded until then is kept.
-      if (!error) return void this.stopRecording();
-      console.warn('CreativeVault:', error);
-      this.recordingStopped(endWords(endReason(error)), false);
-    });
+    return recordSharedTab(
+      crop,
+      dpr,
+      (error) => {
+        const r = this.recording;
+        if (!r?.link.here || r.stopping) return;
+        // The person stopped sharing the tab: what was recorded until then is kept.
+        if (!error) return void this.stopRecording();
+        console.warn('CreativeVault:', error);
+        this.recordingStopped(endWords(endReason(error)), false);
+      },
+      () => this.frameMark(),
+    );
   }
 
   /** A recording that kept nothing: the bar and frame go, and the page says why. */

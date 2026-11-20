@@ -44,13 +44,13 @@ describe('the area label', () => {
   it('sits above the area when there is room', () => {
     const { frame } = setup();
     frame.show({ x: 100, y: 200, width: 520, height: 150 }, 'Area · 520 × 150 · Return to save');
-    expect(placed(frame)).toMatchObject({ x: 97, y: 165 });
+    expect(placed(frame)).toMatchObject({ x: 94, y: 162 });
   });
 
   it('sits inside the top edge when there is no room above', () => {
     const { frame } = setup();
     frame.show({ x: 100, y: 10, width: 520, height: 150 }, 'Area');
-    expect(placed(frame)).toMatchObject({ x: 97, y: 14 });
+    expect(placed(frame)).toMatchObject({ x: 94, y: 14 });
   });
 
   it('stays inside the window when the area starts far above it (drawn down past the bottom edge)', () => {
@@ -105,7 +105,7 @@ describe('the area label', () => {
     const { frame } = setup();
     frame.show({ x: 1200, y: 10, width: 60, height: 200 }, 'Recording this area · 0:03', { save: false, recording: true });
     const p = expectInside(frame);
-    expect(p.y).toBe(10 + 200 + 3 + 8);
+    expect(p.y).toBe(10 + 200 + 6 + 8);
   });
 
   it('ignores a bar that is away', () => {
@@ -116,14 +116,14 @@ describe('the area label', () => {
     bar.getBoundingClientRect = () => rect(440, 800 - 24 - 56, 400, 56);
     layer.append(bar);
     frame.show({ x: 500, y: 740, width: 200, height: 40 }, 'Area');
-    expect(placed(frame).y).toBe(740 - 3 - 32);
+    expect(placed(frame).y).toBe(740 - 6 - 32);
   });
 });
 
 describe('the recording label', () => {
-  /** The label overlaps the recorded area or its frame line (3 px outside it). */
+  /** The label overlaps the recorded area or its frame line (6 px outside it). */
   function overlapsArea(p: ReturnType<typeof placed>, area: Rect) {
-    return p.x < area.x + area.width + 3 && p.right > area.x - 3 && p.y < area.y + area.height + 3 && p.bottom > area.y - 3;
+    return p.x < area.x + area.width + 6 && p.right > area.x - 6 && p.y < area.y + area.height + 6 && p.bottom > area.y - 6;
   }
 
   function motionBar(layer: HTMLElement, at: DOMRect) {
@@ -170,8 +170,8 @@ describe('the label and a bar that is still rising', () => {
     bar.getBoundingClientRect = () => rect(440, 36, 400, 40);
     layer.append(bar);
     frame.show({ x: 500, y: 105, width: 300, height: 200 }, 'Motion · 300 × 200', { save: false });
-    // Above the area (70..102) is clear of the bar at rest.
-    expect(placed(frame).y).toBe(70);
+    // Above the area (67..99) is clear of the bar at rest.
+    expect(placed(frame).y).toBe(67);
   });
 });
 
@@ -198,5 +198,30 @@ describe('the red frame while the page scrolls under a recording', () => {
     frame.hide();
     frame.show(area, 'Area', { save: true });
     expect(frame.label.style.visibility).toBe('');
+  });
+});
+
+describe('where the red frame is drawn, for the recorder', () => {
+  it('is its border box, its line 4 px of page clear outside the area, and nothing while hidden', () => {
+    const { frame } = setup();
+    expect(frame.mark()).toBeNull();
+    const area = { x: 100, y: 200, width: 400, height: 300 };
+    frame.show(area, 'Recording this area · 0:03', { save: false, recording: true });
+    expect(frame.mark()).toEqual({ box: { x: 94, y: 194, width: 412, height: 312 }, line: 2, radius: 4 });
+    expect(frame.box.style.transform).toBe('translate(94px, 194px)');
+    expect([frame.box.style.width, frame.box.style.height]).toEqual(['412px', '312px']);
+    frame.conceal(true);
+    expect(frame.mark()).toBeNull();
+    frame.conceal(false);
+    frame.hide();
+    expect(frame.mark()).toBeNull();
+  });
+
+  it('keeps the label clear of the frame: 8 px between them', () => {
+    const { frame } = setup(1280, 800, { width: 260, height: 24 });
+    const area = { x: 100, y: 200, width: 400, height: 300 };
+    frame.show(area, 'Recording this area · 0:03', { save: false, recording: true });
+    const y = placed(frame).y;
+    expect(194 - (y + 24)).toBeGreaterThanOrEqual(8);
   });
 });

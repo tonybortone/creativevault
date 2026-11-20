@@ -2,6 +2,7 @@
 
 import type { RecordingEnd } from './recording';
 import type { AppTarget, CreateSpaceReply, ErrorReply, ListSpacesReply, PingReply, Save, SaveFilesPayload, SaveReply } from '@creativevault/core';
+import type { FrameMark } from './calibrate';
 
 export type PickMode = 'section' | 'area' | 'motion' | 'image' | 'icon';
 
@@ -54,12 +55,14 @@ export type ToBackground =
    */
   | { type: 'shot:full'; clip: Rect; dpr: number; radii?: Corners; whole?: boolean }
   /** Motion: record the area (window coordinates) of this tab, then stop, cancel, or move it when the page scrolls. */
-  | { type: 'rec:start'; crop: Rect; view: { width: number; height: number }; dpr: number }
+  /** mark: where the page draws our red frame, which the recorder finds in the tab's picture to know where the page is in it (null while hidden). */
+  | { type: 'rec:start'; crop: Rect; view: { width: number; height: number }; dpr: number; mark?: FrameMark | null }
   /**
    * cover: what our bar or label covers of the area, in window coordinates, which the video keeps as it last was.
    * view: the window's CSS size now, when it changed since the recording started (a resize, a zoom).
+   * mark: where the page draws our red frame now, null while it is hidden.
    */
-  | { type: 'rec:crop'; crop: Rect; cover?: Rect[]; view?: { width: number; height: number } }
+  | { type: 'rec:crop'; crop: Rect; cover?: Rect[]; view?: { width: number; height: number }; mark?: FrameMark | null }
   /** Motion: the window is about to scroll (or our bar moved): the recorder holds its last right picture until things are still. */
   | { type: 'rec:hold' }
   | { type: 'rec:stop' }

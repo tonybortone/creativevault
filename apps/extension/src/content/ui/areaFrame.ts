@@ -2,14 +2,19 @@
 // corner and four edge handles, and its label above it ("Area · 520 × 150")
 // with a small Save button. While Motion records the area, the same frame
 // turns red ("Recording this area · 0:03"). The frame sits outside the area,
-// so it is never in the picture or the video.
+// far enough that a pixel of rounding never puts it in the picture or the
+// video, and the recorder finds it in the tab's picture to know where the
+// page is (shared/calibrate): mark() says where it is drawn.
 
 import { h } from '../../ui/dom';
 import type { Rect } from '../../shared/messages';
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
-/** The frame's line sits this far outside the area. */
-const OUTSIDE = 3;
+/** The frame's outer edge sits this far outside the area, so its line leaves 4 px of the page clear around it. */
+export const OUTSIDE = 6;
+/** The frame's line, and its corners' radius (styles.ts draws them). */
+export const LINE = 2;
+export const RADIUS = 4;
 /** The label keeps this far inside the window's left, top and bottom edges. */
 const PAD = 4;
 /** And this far inside its right edge. */
@@ -26,6 +31,8 @@ export class AreaFrame {
   readonly label: HTMLDivElement;
   private readonly text: HTMLSpanElement;
   private readonly save: HTMLButtonElement;
+  /** The frame's border box, window coordinates, as last placed. */
+  private placed: Rect | null = null;
 
   constructor(
     private readonly passive: HTMLElement,
@@ -50,6 +57,7 @@ export class AreaFrame {
     b.transform = `translate(${area.x - OUTSIDE}px, ${area.y - OUTSIDE}px)`;
     b.width = `${area.width + OUTSIDE * 2}px`;
     b.height = `${area.height + OUTSIDE * 2}px`;
+    this.placed = { x: area.x - OUTSIDE, y: area.y - OUTSIDE, width: area.width + OUTSIDE * 2, height: area.height + OUTSIDE * 2 };
     this.text.textContent = words;
     this.save.hidden = options.save === false;
     for (const el of [this.box, this.label]) el.toggleAttribute('data-recording', Boolean(options.recording));
@@ -120,6 +128,12 @@ export class AreaFrame {
    */
   conceal(hidden: boolean) {
     for (const el of [this.box, this.label]) el.style.visibility = hidden ? 'hidden' : '';
+  }
+
+  /** Where the frame's line is drawn (window coordinates), while it is on screen and in sight; null otherwise. */
+  mark(): { box: Rect; line: number; radius: number } | null {
+    if (!this.placed || !this.box.isConnected || this.concealed) return null;
+    return { box: { ...this.placed }, line: LINE, radius: RADIUS };
   }
 
   get concealed(): boolean {

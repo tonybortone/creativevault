@@ -142,6 +142,7 @@ async function devToolsEndpoint(userData, failed, timeout = 20000) {
  *   old copy loaded from another folder.
  * @param {boolean} [options.firstRun]  Keeps the first run state. Default false: the first run counts as done.
  * @param {string} [options.url]  The first tab. Default about:blank.
+ * @param {string[]} [options.args]  More Chrome switches, such as --auto-accept-this-tab-capture for a run that shares a tab.
  */
 export async function launchChrome({
   library,
@@ -156,6 +157,7 @@ export async function launchChrome({
   otherCopy = false,
   firstRun = false,
   url = 'about:blank',
+  args: extra = [],
 }) {
   // Every check that needs no folder comes first, so a refusal leaves nothing behind.
   const dist = BUILDS[build];
@@ -226,6 +228,7 @@ export async function launchChrome({
       '--no-default-browser-check',
       `--window-size=${size[0]},${size[1]}`,
       ...(factor ? [`--force-device-scale-factor=${factor}`] : []),
+      ...extra,
       url,
     ];
     let failure;
