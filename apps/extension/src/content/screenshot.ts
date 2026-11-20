@@ -1,7 +1,9 @@
-// Content side of screenshots: scrolls the part into view, hides our UI and
-// asks the background to capture. A part taller than the window is drawn
-// whole by Chrome in one render, with nothing scrolled; when Chrome will not
-// lend its debugger, it is stitched screen by screen instead.
+// Content side of screenshots: scrolls the part into view, moves or hides
+// our UI where a capture would see it (and only for that capture) and asks
+// the background to capture. A picture of the whole window has all of our UI
+// out of it, so a save takes its pictures before its card comes on screen. A part taller than the window is drawn whole
+// by Chrome in one render, with nothing scrolled; when Chrome will not lend
+// its debugger, it is stitched screen by screen instead.
 //
 // A part gives two images and a box. preview.webp is the element alone,
 // without the fixed headers or banners that cover it. screenshot.png is the
@@ -10,9 +12,10 @@
 
 import { rectInTop, styleOf } from './frames';
 import { centredClip, cornerRadii, expandRect, noInsets, overlaps, pageClip, shadowExtents, symmetric, type Insets } from '../shared/crop';
-import { TAB_LEFT, type Corners, type PlacedBox, type Rect, type ShotReply, type ToBackground, type ViewReply } from '../shared/messages';
+import { CAPTURE_GAP_MS, TAB_LEFT, type Corners, type PlacedBox, type Rect, type ShotReply, type ToBackground, type ViewReply } from '../shared/messages';
 import { nextFrame, wait } from '../ui/dom';
 import { send as toBackground } from './instance';
+import { columnOf } from './ui/shotPlan';
 
 const MAX_HEIGHT = 12000; // CSS pixels; taller parts are cut at this height.
 const SETTLE_MS = 120;
@@ -268,10 +271,57 @@ function covering(floating: HTMLElement[], area: Rect): HTMLElement[] {
 }
 
 export interface ShotOptions {
-  hide: () => Promise<void>;
+  /**
+   * Readies our UI for one capture that saves these rectangles of the
+   * window: only what would be in them leaves the screen. With none, the
+   * capture is the whole window and all of our UI leaves it.
+   */
+  hide: (avoid?: Rect[]) => Promise<void>;
+  /** Puts our UI back after a capture. */
   show: () => void;
   onProgress?: (fraction: number) => void;
 }
+
+/** When the last capture of the visible tab answered. */
+let lastCaptureAt = 0;
+
+/**
+ * One capture with our UI readied for it: only what would be in `avoid`
+ * (window coordinates) leaves the screen, and only for the capture itself;
+ * with no `avoid`, the capture is the whole window and all of it leaves.
+ * Chrome's spacing between captures is waited out first, so nothing of ours
+ * is out of view while the background waits. `paced` is false for the full
+ * size capture, which goes through the debugger instead.
+ */
+async function captureWith<T>(options: ShotOptions, avoid: Rect[] | undefined, run: () => Promise<T>, paced = true): Promise<T> {
+  const gap = lastCaptureAt + CAPTURE_GAP_MS - Date.now();
+  if (paced && gap > 0) await wait(gap);
+  try {
+    await options.hide(avoid);
+    return await run();
+  } finally {
+    if (paced) lastCaptureAt = Date.now();
+    options.show();
+  }
+}
+
+/** The visible tab, for screenshot.png, with the box of the element on it. */
+export interface WindowPicture {
+  screenshot?: string;
+  bytes: number;
+  box: PlacedBox;
+}
+
+/** The visible tab as it is now, without our UI, with the box of the element on it. */
+async function viewWith(el: Element, options: ShotOptions): Promise<WindowPicture | typeof TAB_LEFT> {
+  const box = placeOnView(el);
+  const reply = await captureWith(options, undefined, () => send<ViewReply>({ type: 'shot:view' }));
+  if (!reply.ok) return reply.error === TAB_LEFT ? TAB_LEFT : { bytes: 0, box };
+  return { screenshot: reply.screenshot, bytes: reply.bytes, box };
+}
+
+/** A rectangle of the page in window coordinates, at the scroll now. */
+const inWindow = (r: Rect): Rect => ({ x: r.x - window.scrollX, y: r.y - window.scrollY, width: r.width, height: r.height });
 
 /**
  * What the preview crops to: the border box plus the reach of its box
@@ -294,9 +344,10 @@ export function cropFor(el: Element): { pad: Insets; radii?: Corners } {
  * not lend the debugger, it is captured screen by screen and stitched (two
  * captures a second is Chrome's limit, so a very tall part takes a few
  * seconds). The whole page is always stitched: it keeps its header once, in
- * its first screen.
+ * its first screen. With `given`, the window picture taken before (for
+ * screenshot.png), only the preview is captured here.
  */
-export async function screenshotElement(el: Element, options: ShotOptions): Promise<ShotReply> {
+export async function screenshotElement(el: Element, options: ShotOptions, given?: WindowPicture): Promise<ShotReply> {
   const startX = window.scrollX;
   const startY = window.scrollY;
   // Bounds of every clip: the page area. viewportWidth (the bitmap's scale) stays the whole window.
@@ -334,17 +385,10 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
   };
   document.addEventListener('visibilitychange', onVisibility);
 
-  /** The visible tab as it is now, with the box of the element on it. */
-  const view = async (): Promise<{ screenshot?: string; bytes: number; box: PlacedBox } | typeof TAB_LEFT> => {
-    const box = placeOnView(el);
-    const reply = await send<ViewReply>({ type: 'shot:view' });
-    if (!reply.ok && reply.error === TAB_LEFT) return TAB_LEFT;
-    return reply.ok ? { screenshot: reply.screenshot, bytes: reply.bytes, box } : { bytes: 0, box };
-  };
+  const view = async () => given ?? viewWith(el, options);
 
   const showScrollbars = hidePageScrollbars();
   try {
-    await options.hide();
     if (!wholePage && height <= vh) {
       const r0 = boxOf();
       // Off to a side: bring it in, centred, when the page scrolls that way.
@@ -360,8 +404,13 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       const box = placeOnView(el);
       // Nothing fixed over the part: one capture is both the screenshot and the preview.
       if (!covering(floatingElements(el, false), boxOf()).length) {
-        const shot = await send<ShotReply>({ type: 'shot:single', clip: clip(), dpr: window.devicePixelRatio, viewportWidth: windowWidth, radii, view: true });
-        return shot.ok ? { ...shot, box } : shot;
+        const at = clip();
+        // Only the UI over the part leaves this capture, so screenshot.png comes from it only when none of ours is left on screen.
+        const shot = await captureWith(options, given ? [at] : undefined, () =>
+          send<ShotReply>({ type: 'shot:single', clip: at, dpr: window.devicePixelRatio, viewportWidth: windowWidth, radii, ...(given ? {} : { view: true }) }),
+        );
+        if (!shot.ok || !given) return shot.ok ? { ...shot, box } : shot;
+        return { ...shot, ...(given.screenshot ? { screenshot: given.screenshot, bytes: shot.bytes + given.bytes } : {}), box: given.box };
       }
       // A fixed or sticky header over the part: the screenshot shows the page
       // as it is, then the preview is taken without it.
@@ -371,8 +420,9 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       // Let the page paint without them before the capture.
       await nextFrame();
       await nextFrame();
-      const shot = await send<ShotReply>({ type: 'shot:single', clip: clip(), dpr: window.devicePixelRatio, viewportWidth: windowWidth, radii });
-      return shot.ok ? { ...shot, screenshot: page.screenshot, bytes: shot.bytes + page.bytes, box: page.box } : shot;
+      const at = clip();
+      const shot = await captureWith(options, [at], () => send<ShotReply>({ type: 'shot:single', clip: at, dpr: window.devicePixelRatio, viewportWidth: windowWidth, radii }));
+      return shot.ok ? { ...shot, ...(page.screenshot ? { screenshot: page.screenshot, bytes: shot.bytes + page.bytes } : {}), box: page.box } : shot;
     }
 
     // A part taller than the window: the screenshot shows it as the person
@@ -393,7 +443,7 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       // Then Chrome draws the part whole, in one render at the window size the person saw.
       if (left) return { ok: false, error: TAB_LEFT };
       const clip = pageClip(borderBox(), pad, { x: window.scrollX, y: window.scrollY }, { width: vw, height: vh }, MAX_HEIGHT);
-      const full = await send<ShotReply>({ type: 'shot:full', clip, dpr: window.devicePixelRatio, radii });
+      const full = await captureWith(options, [columnOf(inWindow(clip))], () => send<ShotReply>({ type: 'shot:full', clip, dpr: window.devicePixelRatio, radii }), false);
       if (left || (!full.ok && full.error === TAB_LEFT)) return { ok: false, error: TAB_LEFT };
       if (full.ok) {
         options.onProgress?.(1);
@@ -425,12 +475,10 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
       const viewTop = docTop + y - window.scrollY; // where the next slice starts in the window
       const sliceHeight = Math.min(vh - viewTop, height - y);
       if (sliceHeight <= 0) break;
-      const part = await send<{ ok: boolean; error?: string }>({
-        type: 'shot:part',
-        clip: { x: clipX, y: viewTop, width, height: sliceHeight },
-        destY: y,
-        viewportWidth: windowWidth,
-      });
+      const slice = { x: clipX, y: viewTop, width, height: sliceHeight };
+      const part = await captureWith(options, [slice], () =>
+        send<{ ok: boolean; error?: string }>({ type: 'shot:part', clip: slice, destY: y, viewportWidth: windowWidth }),
+      );
       if (!part.ok) return { ok: false, error: part.error ?? 'Capture failed' };
       y += sliceHeight;
       options.onProgress?.(y / height);
@@ -460,22 +508,19 @@ export async function screenshotElement(el: Element, options: ShotOptions): Prom
  * The visible tab with the element in it, for screenshot.png and the box,
  * when the preview comes from a file (an image's original, an icon's SVG).
  */
-export async function screenshotView(el: Element, options: ShotOptions): Promise<{ ok: true; screenshot?: string; bytes: number; box: PlacedBox } | { ok: false; error: string }> {
+export async function screenshotView(el: Element, options: ShotOptions): Promise<({ ok: true } & WindowPicture) | { ok: false; error: string }> {
   const startX = window.scrollX;
   const startY = window.scrollY;
   const showScrollbars = hidePageScrollbars();
   try {
-    await options.hide();
     const r = rectInTop(el);
     // Picked a moment ago, so normally in view; if the page moved it away, bring it back.
     if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) {
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' as ScrollBehavior });
       await settle();
     }
-    const box = placeOnView(el);
-    const reply = await send<ViewReply>({ type: 'shot:view' });
-    if (!reply.ok) return reply.error === TAB_LEFT ? reply : { ok: true, bytes: 0, box };
-    return { ok: true, screenshot: reply.screenshot, bytes: reply.bytes, box };
+    const view = await viewWith(el, options);
+    return view === TAB_LEFT ? { ok: false, error: TAB_LEFT } : { ok: true, ...view };
   } finally {
     window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
     showScrollbars();
@@ -487,14 +532,10 @@ export async function screenshotView(el: Element, options: ShotOptions): Promise
 export async function screenshotViewport(options: ShotOptions): Promise<ShotReply> {
   const showScrollbars = hidePageScrollbars();
   try {
-    await options.hide();
     const page = pageSize();
-    return await send<ShotReply>({
-      type: 'shot:single',
-      clip: { x: 0, y: 0, width: page.width, height: page.height },
-      dpr: window.devicePixelRatio,
-      viewportWidth: window.innerWidth,
-    });
+    const clip = { x: 0, y: 0, width: page.width, height: page.height };
+    // The whole window: all of our UI leaves it.
+    return await captureWith(options, undefined, () => send<ShotReply>({ type: 'shot:single', clip, dpr: window.devicePixelRatio, viewportWidth: window.innerWidth }));
   } finally {
     showScrollbars();
     options.show();
@@ -534,7 +575,6 @@ export async function screenshotArea(drawn: Rect, options: ShotOptions): Promise
   const showScrollbars = hidePageScrollbars();
   const tabLeft: ShotReply = { ok: false, error: TAB_LEFT };
   try {
-    await options.hide();
     const { width: vw, height: vh } = pageSize();
     const windowWidth = window.innerWidth;
     if (area.height <= vh && area.width <= vw) {
@@ -549,8 +589,8 @@ export async function screenshotArea(drawn: Rect, options: ShotOptions): Promise
       }
       if (left) return tabLeft;
       options.onProgress?.(1);
-      const clip = { x: area.x - window.scrollX, y: area.y - window.scrollY, width: area.width, height: area.height };
-      const shot = await send<ShotReply>({ type: 'shot:single', clip, dpr: window.devicePixelRatio, viewportWidth: windowWidth, whole: true });
+      const clip = inWindow(area);
+      const shot = await captureWith(options, [clip], () => send<ShotReply>({ type: 'shot:single', clip, dpr: window.devicePixelRatio, viewportWidth: windowWidth, whole: true }));
       return shot.ok ? { ...shot, box } : shot;
     }
 
@@ -568,7 +608,7 @@ export async function screenshotArea(drawn: Rect, options: ShotOptions): Promise
     window.scrollTo({ left: startX, top: startY, behavior: 'instant' as ScrollBehavior });
     await settle();
     if (left) return tabLeft;
-    const full = await send<ShotReply>({ type: 'shot:full', clip: area, dpr: window.devicePixelRatio, whole: true });
+    const full = await captureWith(options, [columnOf(inWindow(area))], () => send<ShotReply>({ type: 'shot:full', clip: area, dpr: window.devicePixelRatio, whole: true }), false);
     if (left || (!full.ok && full.error === TAB_LEFT)) return tabLeft;
     if (full.ok) {
       options.onProgress?.(1);
@@ -590,12 +630,10 @@ export async function screenshotArea(drawn: Rect, options: ShotOptions): Promise
       const viewTop = area.y + y - window.scrollY;
       const slice = Math.min(view.height - viewTop, area.height - y);
       if (slice <= 0) break;
-      const part = await send<{ ok: boolean; error?: string }>({
-        type: 'shot:part',
-        clip: { x: area.x - window.scrollX, y: viewTop, width, height: slice },
-        destY: y,
-        viewportWidth: window.innerWidth,
-      });
+      const clip = { x: area.x - window.scrollX, y: viewTop, width, height: slice };
+      const part = await captureWith(options, [clip], () =>
+        send<{ ok: boolean; error?: string }>({ type: 'shot:part', clip, destY: y, viewportWidth: window.innerWidth }),
+      );
       if (!part.ok) return { ok: false, error: part.error ?? 'Capture failed' };
       y += slice;
       options.onProgress?.(y / area.height);

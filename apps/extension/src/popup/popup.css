@@ -187,37 +187,31 @@ a:focus-visible {
 .status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   font: var(--cv-text-micro);
   color: var(--cv-text-secondary);
   white-space: nowrap;
 }
 
-.status::before {
-  content: '';
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--cv-accent-blue-solid);
+/* The status line leads with its icon (Phosphor, as on the page), in the tone's colour. */
+.status .cv-icon {
+  color: var(--cv-accent-blue-solid);
 }
 
 .status[data-tone='ok'] {
   color: var(--cv-accent-green-text);
 }
 
-.status[data-tone='ok']::before {
-  background: var(--cv-accent-green-solid);
-  box-shadow: 0 0 0 3px var(--cv-accent-green-tint);
+.status[data-tone='ok'] .cv-icon {
+  color: var(--cv-accent-green-text);
 }
 
 .status[data-tone='warn'] {
   color: var(--cv-accent-orange-text);
 }
 
-.status[data-tone='warn']::before {
-  background: var(--cv-accent-orange-solid);
-  box-shadow: 0 0 0 3px var(--cv-accent-orange-tint);
+.status[data-tone='warn'] .cv-icon {
+  color: var(--cv-accent-orange-solid);
 }
 
 /* Buttons. */
@@ -229,7 +223,7 @@ a:focus-visible {
   width: 100%;
   height: 36px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: 18px;
   font: var(--cv-text-caption);
   font-weight: 600;
   letter-spacing: -0.1px;
@@ -240,13 +234,20 @@ a:focus-visible {
 }
 
 .button:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
+/* Start capturing looks like the bar it opens: 44 px tall, rounded ends, a hairline inside the edge. */
 .button.primary {
   justify-content: space-between;
+  height: 44px;
+  padding: 0 8px 0 16px;
+  border-radius: 22px;
   background: var(--cv-surface-inverse);
   color: var(--cv-text-on-inverse);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--cv-text-on-inverse) 12%, transparent),
+    0 6px 16px color-mix(in srgb, var(--cv-surface-toast) 18%, transparent);
 }
 
 .button.primary:hover {
@@ -277,10 +278,10 @@ a:focus-visible {
 }
 
 .keys kbd {
-  min-width: 20px;
-  height: 20px;
-  padding: 0 4px;
-  border-radius: 5px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 8px;
   display: inline-grid;
   place-items: center;
   font: var(--cv-text-micro);
@@ -331,7 +332,7 @@ a:focus-visible {
   /* Text links get a 24 px target (WCAG 2.5.8). */
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-height: 28px;
   padding: 0 8px;
   margin-left: -8px;
@@ -347,6 +348,16 @@ a:focus-visible {
 .link:focus-visible {
   background: var(--cv-surface-card);
   color: var(--cv-text-primary);
+}
+
+.link .link-out {
+  color: var(--cv-text-tertiary);
+  transition: transform var(--cv-fast, 160ms) var(--cv-ease, ease-out);
+}
+
+/* The arrow nudges toward where the link goes. */
+.link:hover .link-out {
+  transform: translate(1px, -1px);
 }
 
 .free {
@@ -366,7 +377,8 @@ a:focus-visible {
     animation-name: cv-fade-in;
   }
 
-  .button:active {
+  .button:active,
+  .link:hover .link-out {
     transform: none;
   }
 }

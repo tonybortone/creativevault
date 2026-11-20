@@ -41,6 +41,7 @@ export class SpacePicker {
   private readonly clear: HTMLButtonElement;
   private head: HTMLDivElement | null = null;
   private header: PickerHeader | null = null;
+  private staggered = false;
 
   constructor(
     private readonly onPick: (space: Space) => void,
@@ -102,6 +103,12 @@ export class SpacePicker {
       if (i > 0) this.spaces.unshift(...this.spaces.splice(i, 1));
     }
     this.active = 0;
+    // The first rows arrive in a light stagger, once, as the picker opens; typing later redraws them at once.
+    if (!this.staggered) {
+      this.staggered = true;
+      this.el.setAttribute('data-stagger', '');
+      window.setTimeout(() => this.el.removeAttribute('data-stagger'), 400);
+    }
     this.render();
   }
 

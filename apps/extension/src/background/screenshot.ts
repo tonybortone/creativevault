@@ -10,11 +10,10 @@
 
 import { PREVIEW_QUALITY, captureScale, previewSize, scaleRect } from '../shared/crop';
 import { FAVICON_SIZE, fitSquare } from '../shared/favicon';
-import { TAB_LEFT, type Corners, type FaviconReply, type OriginalReply, type Rect, type ShotReply, type ViewReply } from '../shared/messages';
+import { CAPTURE_GAP_MS, TAB_LEFT, type Corners, type FaviconReply, type OriginalReply, type Rect, type ShotReply, type ViewReply } from '../shared/messages';
 import { FILE_LIMITS } from '@creativevault/core';
 import { LIMITS, MAX_PIXELS, ORIGINAL_IMAGE_TYPES, safeFetch, sniffImageType, tooManyPixels } from '../shared/safeFetch';
 
-const MIN_GAP_MS = 520;
 /** Canvas side limit in Chrome is 32767, area limit about 268 million pixels; stay well below. */
 const MAX_SIDE = 16000;
 /** An original image is kept at most this size, so a camera photo stays far below 50 MB as PNG. */
@@ -45,7 +44,7 @@ async function stillInFront(tabId: number, windowId: number) {
  * Checked before and after, so another tab never ends up in a save.
  */
 async function captureTab(tabId: number, windowId: number): Promise<{ bitmap: ImageBitmap; dataUrl: string; bytes: number }> {
-  const wait = lastCapture + MIN_GAP_MS - Date.now();
+  const wait = lastCapture + CAPTURE_GAP_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   await stillInFront(tabId, windowId);
   lastCapture = Date.now();

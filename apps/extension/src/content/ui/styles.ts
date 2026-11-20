@@ -39,6 +39,9 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-passive-layer * { pointer-events: none !important; }
 .cv-shield { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; background: transparent; visibility: visible; }
 .cv-shield[hidden] { display: none; }
+/* During a screenshot, our UI not marked to stay (Overlay.hideForShot) is out of the picture, all of it at once. */
+.cv-layer[data-shooting] > :not([data-shot]), .cv-layer[data-shooting] > :not([data-shot]) *,
+.cv-passive-layer[data-shooting] > :not([data-shot]), .cv-passive-layer[data-shooting] > :not([data-shot]) * { visibility: hidden !important; }
 
 /* Selection ---------------------------------------------------------- */
 .cv-hl {
@@ -152,33 +155,115 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 }
 .cv-area-save[hidden] { display: none; }
 .cv-shield[data-cursor] { cursor: var(--cv-area-cursor, crosshair); }
-/* Narrow windows: the second group folds into More, a menu that opens above the bar. */
+/* The bars: a hairline inside the edge and a soft shadow, so they read on light and dark pages alike.
+   Buttons give a little under the press. The bars rise in, and drop out (a copy, see Overlay.dropOut). */
+.cv-bar {
+  --cv-bar-hairline: color-mix(in srgb, var(--cv-on-toast) 12%, transparent);
+  --cv-bar-hover: color-mix(in srgb, var(--cv-on-toast) 10%, transparent);
+  box-shadow: inset 0 0 0 1px var(--cv-bar-hairline), 0 12px 32px color-mix(in srgb, var(--cv-surface-toast) 30%, transparent), 0 2px 6px color-mix(in srgb, var(--cv-surface-toast) 14%, transparent);
+}
+.cv-bar button { transition: background-color var(--cv-fast) var(--cv-ease), color var(--cv-fast) var(--cv-ease), transform var(--cv-fast) var(--cv-ease); }
+.cv-bar[data-closing] { transform: translate(-50%, 12px); transition: opacity var(--cv-fast) var(--cv-ease), transform var(--cv-fast) var(--cv-ease) !important; }
+
+/* Capture bar: 44 px tall, rounded ends, everything on a 4 px grid. The pick modes are a segmented
+   group of equal cells with one light pill that slides to the chosen mode (transform only); the
+   instant actions are quieter; Done sits apart with a fill of its own. */
+.cv-capture-bar { height: 44px; padding: 4px; gap: 4px; border-radius: 22px; }
+.cv-capture-bar button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 36px; min-height: 36px; padding: 0 12px; border-radius: 18px;
+  font: var(--cv-text-caption); line-height: 16px;
+}
+.cv-bar-icon { width: 16px; height: 16px; }
+.cv-bar-icon svg { display: block; }
+.cv-bar-modes { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+/* Whole pixel cells on the 4 px grid: every label fits in 96 px, so the equal cells come out 96 px exactly. */
+.cv-bar-modes > button { min-width: 96px; padding: 0 8px; }
+.cv-bar-modes > * { grid-row: 1; }
+.cv-bar-modes > button:nth-of-type(1) { grid-column: 1; }
+.cv-bar-modes > button:nth-of-type(2) { grid-column: 2; }
+.cv-bar-modes > button:nth-of-type(3) { grid-column: 3; }
+.cv-bar-modes > button:nth-of-type(4) { grid-column: 4; }
+.cv-bar-modes > button { position: relative; z-index: 1; color: color-mix(in srgb, var(--cv-on-toast) 88%, transparent); }
+.cv-bar-pill {
+  grid-column: 1; border-radius: 18px; pointer-events: none;
+  background: var(--cv-toast-pill-bg);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--cv-surface-toast) 35%, transparent);
+  transform: translateX(calc(var(--cv-pill, 0) * 100%));
+  transition: transform var(--cv-move) var(--cv-ease), opacity var(--cv-fast) var(--cv-ease), scale var(--cv-fast) var(--cv-ease);
+}
+.cv-bar-modes:not([data-pill]) .cv-bar-pill { opacity: 0; }
+/* Pressing the chosen mode presses its pill with it. */
+.cv-bar-modes:has(> button[aria-pressed="true"]:active) > .cv-bar-pill { scale: 0.97; }
+.cv-capture-bar .cv-bar-modes > button[aria-pressed="true"] { background: transparent; color: var(--cv-toast-pill-text); }
+.cv-capture-bar button:not([aria-pressed="true"]):hover { background: var(--cv-bar-hover); color: var(--cv-on-toast); }
+.cv-bar-group button .cv-bar-icon { opacity: 0.8; }
+.cv-capture-bar .cv-bar-done { background: color-mix(in srgb, var(--cv-on-toast) 12%, transparent); color: var(--cv-on-toast); }
+/* The pixel or two that rounds the bar to an even width goes before Done, where it cannot be seen. */
+.cv-capture-bar > .cv-bar-done { margin-left: auto; }
+.cv-capture-bar .cv-bar-done:hover { background: color-mix(in srgb, var(--cv-on-toast) 18%, transparent); }
+.cv-capture-bar .cv-bar-rule { height: 20px; margin: 0 4px; }
+/* Narrow windows: first the instant actions show icons only (the pick modes keep their words), then
+   every item does (the tip still names each one), then the second group folds into More. */
+.cv-capture-bar[data-short] .cv-bar-group button,
+.cv-capture-bar[data-compact] button { width: 36px; min-width: 36px; padding: 0; }
+.cv-capture-bar[data-short] .cv-bar-group button .cv-bar-label,
+.cv-capture-bar[data-compact] button:not([role="menuitem"]) .cv-bar-label {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
 .cv-bar-group { display: contents; }
 .cv-bar-group[hidden], .cv-bar-more[hidden] { display: none; }
 .cv-bar-more-wrap { position: relative; display: contents; }
 .cv-bar[data-folded] .cv-bar-more-wrap { display: inline-flex; }
 .cv-bar-menu {
-  position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
-  display: flex; flex-direction: column; gap: 2px; padding: 4px;
-  border-radius: 16px; background: var(--cv-toast-bg);
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--cv-surface-toast) 30%, transparent);
+  position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; gap: 4px; padding: 4px; min-width: 192px;
+  border-radius: 20px; background: var(--cv-toast-bg);
+  box-shadow: inset 0 0 0 1px var(--cv-bar-hairline), 0 12px 32px color-mix(in srgb, var(--cv-surface-toast) 30%, transparent);
+  transform-origin: bottom center;
+  animation: cv-menu-in var(--cv-fast) var(--cv-ease);
 }
 .cv-bar-menu[hidden] { display: none; }
-.cv-bar-menu button { text-align: left; white-space: nowrap; }
+.cv-capture-bar .cv-bar-menu button { width: auto; padding: 0 12px; justify-content: flex-start; text-align: left; white-space: nowrap; }
+/* The tip above the bar: the item's name and its key. It glides from one button to the next. */
+.cv-bar-tip {
+  position: absolute; left: 0; bottom: calc(100% + 8px);
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 4px 4px 12px; border-radius: 12px;
+  background: var(--cv-toast-bg); color: var(--cv-on-toast);
+  box-shadow: inset 0 0 0 1px var(--cv-bar-hairline), 0 8px 20px color-mix(in srgb, var(--cv-surface-toast) 24%, transparent);
+  font: var(--cv-text-micro); white-space: nowrap; pointer-events: none;
+  transform: translateX(calc(var(--cv-tip-x, 0px) - 50%));
+  transition: transform var(--cv-fast) var(--cv-ease);
+  animation: cv-tip-in var(--cv-fast) var(--cv-ease);
+}
+.cv-bar-tip[data-instant] { transition: none; }
+.cv-bar-tip[hidden], .cv-bar-tip kbd[hidden] { display: none; }
+.cv-bar-tip kbd {
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 8px;
+  display: inline-grid; place-items: center;
+  background: var(--cv-toast-key); color: var(--cv-on-toast); font: var(--cv-text-micro);
+}
+.cv-bar-tip:has(kbd[hidden]) { padding-right: 12px; }
 /* Save to opens where the bar is; the bar steps back while it is open. */
 .cv-bar[data-away] { opacity: 0; transform: translateX(-50%) scale(0.96); pointer-events: none; }
+/* A card at the bottom right sits above the bar's band while the bar is there, so they never overlap. */
+.cv-layer > .cv-card { transition: opacity var(--cv-move) var(--cv-ease), transform var(--cv-move) var(--cv-ease), translate var(--cv-move) var(--cv-ease); }
+.cv-layer:has(> .cv-capture-bar:not([data-away])) > .cv-card,
+.cv-layer > .cv-card[data-raised] { translate: 0 -56px; }
 
 /* Save to picker ------------------------------------------------------ */
 .cv-picker {
   position: absolute; width: 300px; display: flex; flex-direction: column; gap: 8px;
   transform-origin: top left;
-  animation: cv-rise var(--cv-move) var(--cv-ease);
+  animation: cv-pop var(--cv-move) var(--cv-ease);
 }
 /* At the bar, bottom centre: the field where the bar was, the spaces above it. */
 .cv-picker[data-place="bar"] {
   left: 50%; bottom: 24px; transform: translateX(-50%);
   flex-direction: column-reverse; transform-origin: bottom center;
-  animation: cv-rise-centre var(--cv-move) var(--cv-ease);
+  animation: cv-pop-centre var(--cv-move) var(--cv-ease);
 }
 .cv-search {
   display: flex; align-items: center; gap: 8px;
@@ -228,6 +313,15 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   cursor: pointer;
 }
 .cv-option[aria-selected="true"] { background: var(--cv-surface-control); }
+.cv-option:active { transform: scale(0.98); }
+.cv-option { transition: background-color var(--cv-fast) var(--cv-ease), transform var(--cv-fast) var(--cv-ease); }
+/* As Save to opens, its first rows arrive one after another, 24 ms apart. */
+.cv-picker[data-stagger] .cv-option { animation: cv-row-in var(--cv-move) var(--cv-ease) both; }
+.cv-picker[data-stagger] .cv-option:nth-child(2) { animation-delay: 24ms; }
+.cv-picker[data-stagger] .cv-option:nth-child(3) { animation-delay: 48ms; }
+.cv-picker[data-stagger] .cv-option:nth-child(4) { animation-delay: 72ms; }
+.cv-picker[data-stagger] .cv-option:nth-child(5) { animation-delay: 96ms; }
+.cv-picker[data-stagger] .cv-option:nth-child(n+6) { animation-delay: 120ms; }
 .cv-option .cv-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-option mark { background: none; color: var(--cv-text-primary); font-weight: 600; }
 .cv-option .cv-name:not(:has(mark)) { color: var(--cv-text-primary); }
@@ -260,10 +354,12 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   background: var(--cv-surface-page);
   box-shadow: var(--cv-shadow-panel);
   transform-origin: bottom right;
-  animation: cv-rise var(--cv-move) var(--cv-ease);
+  animation: cv-slide-up var(--cv-slide) var(--cv-ease);
   transition: opacity var(--cv-move) var(--cv-ease), transform var(--cv-move) var(--cv-ease);
 }
-.cv-card[data-leaving] { opacity: 0; transform: translateY(8px) scale(0.98); }
+/* A card that takes another card's place mid save arrives with no entrance. */
+.cv-card[data-instant] { animation: none; }
+.cv-card[data-leaving] { opacity: 0; transform: translateY(16px) scale(0.98); }
 
 /* Saved: the card becomes the receipt toast (its shape change is a FLIP in progress.ts). */
 .cv-card[data-state="saved"] {
@@ -291,6 +387,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 /* Closing: everything fades together instead of vanishing. */
 [data-closing] { opacity: 0 !important; pointer-events: none !important; transition: opacity var(--cv-fast) var(--cv-ease) !important; }
 .cv-picker[data-closing="shrink"], .cv-card[data-closing="shrink"] { scale: 0.98; transition: opacity var(--cv-fast) var(--cv-ease), scale var(--cv-fast) var(--cv-ease) !important; }
+.cv-card[data-closing] { transform: translateY(12px); transition: opacity var(--cv-fast) var(--cv-ease), transform var(--cv-fast) var(--cv-ease), scale var(--cv-fast) var(--cv-ease) !important; }
 .cv-hint-message { color: var(--cv-on-toast); }
 .cv-saved-thumb {
   width: 48px; height: 48px; flex: none; overflow: hidden;
@@ -311,14 +408,36 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--cv-accent-green-strong); color: var(--cv-on-accent);
 }
-.cv-ticks { display: flex; gap: 3px; }
-.cv-tick { width: 5px; height: 28px; border-radius: 2px; background: var(--cv-surface-control); transition: background-color var(--cv-fast) var(--cv-ease); }
-.cv-tick[data-on] { background: var(--cv-accent-blue-solid); }
-.cv-card[data-state="saved"] .cv-tick[data-on] { background: var(--cv-accent-green-solid); }
+/* The save fill: one rounded bar, moved by transform alone (progress.ts), blue while saving and
+   green once the save has landed. Then a check draws in beside the headline. */
+.cv-meter { position: relative; height: 8px; border-radius: 4px; overflow: hidden; background: var(--cv-surface-control); }
+.cv-meter-fill {
+  /* No radius and no layer of its own: the track's clip rounds it, and whole pixel moves keep it seamless. */
+  position: absolute; inset: 0;
+  background: var(--cv-accent-blue-solid);
+  transform: translateX(-100%);
+  transition: background-color var(--cv-move) var(--cv-ease);
+}
+/* Green that holds at least 3:1 against the track and the card, in light and dark. */
+.cv-card[data-fill="full"] .cv-meter-fill { background: var(--cv-accent-green-strong); }
+.cv-meter-check {
+  width: 28px; height: 28px; border-radius: 14px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--cv-accent-green-strong); color: var(--cv-surface-page);
+  opacity: 0; transform: scale(0.6);
+  transition: opacity var(--cv-fast) var(--cv-ease), transform var(--cv-slide) var(--cv-ease);
+}
+.cv-card[data-fill="full"] .cv-meter-check { opacity: 1; transform: none; }
+.cv-wipe, .cv-wipe-in { display: inline-flex; line-height: 0; }
+.cv-wipe { overflow: hidden; }
+.cv-card[data-fill="full"] .cv-wipe { animation: cv-wipe var(--cv-slide) var(--cv-ease) 60ms both; }
+.cv-card[data-fill="full"] .cv-wipe-in { animation: cv-wipe-in var(--cv-slide) var(--cv-ease) 60ms both; }
+@keyframes cv-wipe { from { transform: translateX(-100%); } }
+@keyframes cv-wipe-in { from { transform: translateX(100%); } }
 .cv-parts { display: flex; flex-direction: column; gap: 8px; padding: 12px 0 0; border-top: 1px solid var(--cv-line-hairline); margin: 0; list-style: none; }
 .cv-part { display: flex; align-items: center; gap: 12px; font: var(--cv-text-caption); color: var(--cv-text-primary); }
 .cv-part > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cv-part .cv-done { color: var(--cv-accent-green-solid); opacity: 0; transform: scale(0.6); transition: opacity var(--cv-fast) var(--cv-ease), transform var(--cv-move) var(--cv-ease); }
+.cv-part .cv-done { color: var(--cv-accent-green-strong); opacity: 0; transform: scale(0.6); transition: opacity var(--cv-fast) var(--cv-ease), transform var(--cv-move) var(--cv-ease); }
 .cv-part[data-done] .cv-done { opacity: 1; transform: none; }
 .cv-part[data-tone="info"] .cv-done { color: var(--cv-text-tertiary); }
 .cv-part[data-kind="section"] > .cv-icon:first-child { color: var(--cv-accent-blue-solid); }
@@ -385,6 +504,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   color: var(--cv-text-secondary);
 }
 .cv-close:hover, .cv-close:focus-visible { background: var(--cv-surface-raised); }
+.cv-close, .cv-space-button, .cv-clear { transition: background-color var(--cv-fast) var(--cv-ease), transform var(--cv-fast) var(--cv-ease); }
+.cv-close:active, .cv-space-button:active, .cv-clear:active { transform: scale(0.97); }
 .cv-group { display: flex; flex-direction: column; gap: 4px; }
 .cv-group-title { font: var(--cv-text-label); color: var(--cv-text-secondary); margin: 0 0 4px; }
 .cv-font-row {
@@ -551,13 +672,27 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 @keyframes cv-rise { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
 @keyframes cv-rise-bar { from { opacity: 0; transform: translate(-50%, 12px); } }
 @keyframes cv-rise-centre { from { opacity: 0; transform: translate(-50%, 8px); } }
+@keyframes cv-slide-up { from { opacity: 0; transform: translateY(16px); } }
+@keyframes cv-pop { from { opacity: 0; transform: translateY(6px) scale(0.96); } }
+@keyframes cv-pop-centre { from { opacity: 0; transform: translate(-50%, 6px) scale(0.96); } }
+@keyframes cv-row-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes cv-menu-in { from { opacity: 0; translate: 0 6px; scale: 0.96; } }
+@keyframes cv-tip-in { from { opacity: 0; translate: 0 4px; } }
 
 /* Reduced motion: things fade, nothing moves or scales. */
 @media (prefers-reduced-motion: reduce) {
-  .cv-hl, .cv-label, .cv-hint, .cv-bar, .cv-picker, .cv-card, .cv-card[data-state="saved"], .cv-dialog { animation-name: cv-fade !important; }
-  .cv-hl, .cv-card, .cv-panel, .cv-part .cv-done, .cv-tick, .cv-btn, .cv-swatch { transition-property: opacity, background-color, border-color, color !important; }
-  .cv-card[data-leaving], .cv-panel[data-entering], .cv-part .cv-done { transform: none; }
-  .cv-btn:active, .cv-bar button:active { transform: none; }
+  .cv-hl, .cv-label, .cv-hint, .cv-bar, .cv-picker, .cv-card, .cv-card[data-state="saved"], .cv-dialog, .cv-bar-menu, .cv-bar-tip, .cv-picker[data-stagger] .cv-option { animation-name: cv-fade !important; }
+  .cv-picker[data-stagger] .cv-option { animation-delay: 0ms !important; }
+  .cv-card[data-instant] { animation: none !important; }
+  .cv-hl, .cv-card, .cv-panel, .cv-part .cv-done, .cv-btn, .cv-swatch, .cv-meter-check, .cv-bar button, .cv-option, .cv-close, .cv-space-button, .cv-clear, .cv-layer > .cv-card { transition-property: opacity, background-color, border-color, color !important; }
+  .cv-card[data-leaving], .cv-card[data-closing], .cv-panel[data-entering], .cv-part .cv-done, .cv-meter-check { transform: none; }
+  .cv-btn:active, .cv-bar button:active, .cv-option:active, .cv-close:active, .cv-space-button:active, .cv-clear:active { transform: none; }
+  .cv-bar-modes:has(> button[aria-pressed="true"]:active) > .cv-bar-pill { scale: none; }
+  /* The pill and the tip move at once; the save fill does not animate; the check simply shows. */
+  .cv-bar-pill, .cv-bar-tip { transition: opacity var(--cv-fast) var(--cv-ease) !important; }
+  .cv-meter-fill { transition: none; }
+  .cv-card[data-fill="full"] .cv-wipe, .cv-card[data-fill="full"] .cv-wipe-in { animation: none; }
+  .cv-bar[data-closing] { transform: translateX(-50%); }
   .cv-picker[data-closing="shrink"], .cv-card[data-closing="shrink"] { scale: none; }
   .cv-mini-card[data-active], .cv-mini-cursor, .cv-mini-space, .cv-thumb { animation: none !important; }
   .cv-bar[data-away] { transform: translateX(-50%); }

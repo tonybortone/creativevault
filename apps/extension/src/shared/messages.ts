@@ -115,6 +115,9 @@ export interface PlacedBox {
 /** The visible tab, as a PNG data URL. */
 export type ViewReply = { ok: true; screenshot: string; bytes: number } | { ok: false; error: string };
 
+/** Chrome allows two captures of the visible tab a second: they are this far apart, at least. */
+export const CAPTURE_GAP_MS = 520;
+
 export type ShotReply = ShotResult | { ok: false; error: string };
 
 /** The original file of an image, as a data URL for files.image. */

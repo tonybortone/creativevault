@@ -123,6 +123,11 @@ export class Highlight {
       this.gliding = true;
       this.last = performance.now();
     }
+    // The label's new words fade in as it rides along (a fade alone under reduced motion).
+    if (changed && !fresh) {
+      const still = prefersReducedMotion();
+      this.label.animate?.(still ? [{ opacity: 0.4 }, { opacity: 1 }] : [{ opacity: 0.4, translate: '0 3px' }, { opacity: 1, translate: '0 0' }], { duration: 160, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    }
     this.place(performance.now());
     this.follow();
   }
