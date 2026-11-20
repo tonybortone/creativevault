@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Card over a tall band</title>
+    <style>
+      /* Test page only: plain colours, so the test can read what is under the save card in a picture. */
+      body { margin: 0; background: rgb(250, 200, 0); font: 16px/1.4 sans-serif; }
+      .top { height: 80px; }
+      /* Taller than the window and as wide: drawn whole through the debugger, under the save card. */
+      .band { height: 2400px; background: rgb(0, 160, 0); color: rgb(0, 160, 0); }
+      .end { height: 400px; }
+    </style>
+  </head>
+  <body>
+    <div class="top"></div>
+    <section class="band" id="band"><h2>A tall band</h2></section>
+    <div class="end"></div>
+  </body>
+</html>

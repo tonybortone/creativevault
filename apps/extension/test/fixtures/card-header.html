@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Card under a header</title>
+    <style>
+      /* Test page only: plain colours, so the test can read what is under the save card in a picture. */
+      html, body { margin: 0; height: 100%; }
+      body { background: rgb(250, 200, 0); font: 16px/1.4 sans-serif; overflow: hidden; }
+      /* A fixed site header over the part: the window is taken as it is, then the part without it. */
+      header { position: fixed; top: 0; left: 0; right: 0; height: 80px; z-index: 10; background: rgb(20, 20, 20); color: rgb(20, 20, 20); }
+      /* As wide as the window and down to its bottom, under the save card: no place for the card beside it. */
+      .wide { position: absolute; left: 0; right: 0; top: 40px; bottom: 0; background: rgb(0, 0, 255); color: rgb(0, 0, 255); }
+    </style>
+  </head>
+  <body>
+    <header>Site header</header>
+    <section class="wide" id="wide"><h2>As wide as the window</h2></section>
+  </body>
+</html>

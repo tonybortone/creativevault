@@ -245,6 +245,16 @@ export class ProgressCard {
     this.mountTimer = window.setTimeout(() => this.mountNow(), delay);
   }
 
+  /**
+   * Shows the card only when mountNow() or the save says so: for a save that
+   * takes its pictures first, so the card is never on screen for a capture
+   * that would have to hide it.
+   */
+  mountLater(layer: HTMLElement) {
+    window.clearTimeout(this.mountTimer);
+    this.layer = layer;
+  }
+
   /** Shows the card now, if it is meant to show and is not yet on screen. The bar starts here. */
   mountNow() {
     window.clearTimeout(this.mountTimer);

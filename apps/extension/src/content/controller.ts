@@ -30,7 +30,7 @@ import { pageFavicon } from './favicon';
 import { collectFontFiles } from './fontFiles';
 import { originalImageFile, originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
 import { linkKind } from '../shared/pagePicture';
-import { onPage, pageSize, screenshotArea, screenshotElement, screenshotView, screenshotViewport } from './screenshot';
+import { onPage, pageSize, screenshotArea, screenshotElement, screenshotView, screenshotViewport, type WindowPicture } from './screenshot';
 import { CaptureBar, type BarItem } from './ui/captureBar';
 import { FoundPanel } from './ui/foundPanel';
 import { Highlight } from './ui/highlight';
@@ -1537,14 +1537,15 @@ export class Controller {
     this.areaFrame?.hide();
     const container = this.areaContainer(area);
     const title = this.areaTitle(container, area);
-    const card = this.startCard([{ id: 'part', kind: 'section', label: title }], true);
+    // The card comes once the area's pictures are taken, so no capture has it to hide.
+    const card = this.startCard([{ id: 'part', kind: 'section', label: title }], true, true);
     card.setSubtitle(`to ${space.name}`);
     card.setProgress(5);
     try {
-      const capture = await captureSection(container, { kind: 'section', within: toClient(area, this.scroll) });
-      card.setProgress(30);
-      const shot = await screenshotArea(area, this.shotOptions(card));
+      const shot = await this.withPictures(card, () => screenshotArea(area, this.shotOptions(card, 5, 30, false)));
       card.partDone('part');
+      const capture = await captureSection(container, { kind: 'section', within: toClient(area, this.scroll) });
+      card.setProgress(40);
       const built = buildPartSave({ kind: 'section', space: space.folder, capture: { ...capture, title, box: { width: area.width, height: area.height } }, shot: okShot(shot) });
       await this.deliver(card, [built], space.name, { from: container, resume: 'area' });
     } catch (e) {
@@ -1646,11 +1647,14 @@ export class Controller {
   /**
    * The progress card for a save. It comes on screen once the first
    * screenshot is taken (so it never blinks out for it), or after CARD_MS,
-   * and its bar fills from there. A save after which picking carries on
-   * (`raised`) shows its card above the bar's band from the start, so it
-   * rises once instead of moving again when the bar comes back.
+   * and its bar fills from there. A save that takes its pictures first
+   * (`afterPictures`) shows it once they are all taken (withPictures), as a
+   * picture of the whole window, or of a part as wide as the window, would
+   * have to hide it. A save after which picking carries on (`raised`) shows
+   * its card above the bar's band from the start, so it rises once instead
+   * of moving again when the bar comes back.
    */
-  private startCard(parts: Part[], raised = false): ProgressCard {
+  private startCard(parts: Part[], raised = false, afterPictures = false): ProgressCard {
     const card: ProgressCard = new ProgressCard(parts, () => {
       // Closing an error ends the flow; closing a receipt only closes the toast.
       if (card.el.getAttribute('data-state') !== 'saved') this.stop();
@@ -1665,23 +1669,37 @@ export class Controller {
       const shown = Boolean(this.card?.isConnected);
       if (this.card && shown) this.overlay.fadeOut(this.card);
       else this.progress?.cancel();
-      card.mountAfter(this.overlay.layer, shown ? 0 : CARD_MS);
+      if (afterPictures) card.mountLater(this.overlay.layer);
+      else card.mountAfter(this.overlay.layer, shown ? 0 : CARD_MS);
     }
     this.card = card.el;
     this.progress = card;
     return card;
   }
 
-  private shotOptions(card?: ProgressCard, from = 30, to = 70) {
+  /**
+   * `mount`: the card comes on screen after the first capture. A save that
+   * takes its pictures first passes false, and withPictures shows it.
+   */
+  private shotOptions(card?: ProgressCard, from = 30, to = 70, mount = true) {
     return {
-      // Only what a capture would see leaves the screen; the card and its fill stay.
+      // Only what a capture would see leaves the screen; the rest stays.
       hide: (avoid?: Rect[]) => this.overlay.hideForShot(avoid),
       show: () => {
         this.overlay.showAfterShot();
-        card?.mountNow();
+        if (mount) card?.mountNow();
       },
       onProgress: (f: number) => card?.setProgress(from + (to - from) * f),
     };
+  }
+
+  /** Takes a save's pictures, then shows its card, whatever the pictures came to. */
+  private async withPictures<T>(card: ProgressCard, take: () => Promise<T>): Promise<T> {
+    try {
+      return await take();
+    } finally {
+      card.mountNow();
+    }
   }
 
   /** The bar leaves with a short drop instead of vanishing; it is off the page at once. */
@@ -1938,16 +1956,31 @@ export class Controller {
       resume: mode,
       ...opts,
     });
-    const card = this.startCard([{ id: 'part', kind: isMedia ? 'image' : 'section', label: title }], true);
+    // The card comes once the part's pictures are taken, so no capture has it to hide.
+    const card = this.startCard([{ id: 'part', kind: isMedia ? 'image' : 'section', label: title }], true, true);
     let current = card;
     card.setSubtitle(`to ${space.name}`);
     card.setProgress(5);
+    const options = (from: number, to: number) => this.shotOptions(card, from, to, false);
 
     try {
       let built: Built;
       if (isMedia) {
         const r = el.getBoundingClientRect();
         let html = el.tagName.toLowerCase() === 'svg' || el.tagName === 'IMG' || el.tagName === 'PICTURE' ? cleanCopy(el).clone.outerHTML : undefined;
+        // The pictures first, before the card comes. A part that fits the window gives its
+        // preview and screenshot.png in one capture. For a taller one only the window is taken
+        // now, and its preview later only when the file cannot be read, as drawing it whole is slow.
+        const fits = r.height <= pageSize().height;
+        const { crop, view } = await this.withPictures(card, async (): Promise<{ crop: ShotReply | null; view: WindowPicture | null }> => {
+          if (fits) {
+            const crop = await screenshotElement(el, options(5, 30));
+            return { crop: okShot(crop), view: crop.ok && crop.box ? { screenshot: crop.screenshot, bytes: crop.bytes, box: crop.box } : null };
+          }
+          const view = await screenshotView(el, options(5, 30));
+          if (!view.ok) okShot(view);
+          return { crop: null, view: view.ok ? view : null };
+        });
         card.setProgress(30);
         // The file itself when the page lets us read it: the SVG of an icon, the original of an image.
         let shot: ShotReply | null = null;
@@ -1960,20 +1993,20 @@ export class Controller {
         } else {
           shot = await originalImageShot(el);
         }
-        if (shot?.ok) {
-          // The preview came from the file: screenshot.png is the page around it, with its box.
-          const view = await screenshotView(el, this.shotOptions(card));
-          if (view.ok) shot = { ...shot, ...(view.screenshot ? { screenshot: view.screenshot } : {}), bytes: shot.bytes + view.bytes, box: view.box };
-          else okShot(view);
-        }
-        shot ??= await screenshotElement(el, this.shotOptions(card));
+        // The preview came from the file: screenshot.png is the page around it, with its box.
+        if (shot?.ok && view) shot = { ...shot, ...(view.screenshot ? { screenshot: view.screenshot } : {}), bytes: shot.bytes + view.bytes, box: view.box };
+        else if (!shot?.ok) shot = crop ?? (await screenshotElement(el, options(30, 70), view ?? undefined));
         // An image save also keeps the original file, as the page serves it.
         const image = kind === 'image' ? await originalImageFile(el) : null;
         built = buildImageSave({ kind: kind!, space: space.folder, title, shot: okShot(shot), html, image, box: { width: r.width, height: r.height } });
       } else {
+        const shot = await this.withPictures(card, () => screenshotElement(el, options(5, 25)));
+        okShot(shot);
+        card.partDone('part');
+        // The page is read once its pictures are taken: the scrolling and hiding they need must not count as motion.
         const scripted = mode === 'motion' ? watchScriptedMotion(el) : Promise.resolve(0);
         const capture = await captureSection(el, { kind: mode });
-        card.setProgress(25);
+        card.setProgress(40);
         const scriptedChanges = await scripted;
         let motion = mode === 'motion' ? capture.motion.main : undefined;
         if (mode === 'motion' && !motion && scriptedChanges > 10) motion = { trigger: 'script' };
@@ -1987,13 +2020,12 @@ export class Controller {
         // Errors from here on show on the card that is on screen.
         current = withParts;
         withParts.setSubtitle(`to ${space.name}`);
-        withParts.setProgress(30);
+        withParts.setProgress(40);
+        withParts.partDone('part');
         withParts.partDone('fonts');
         withParts.partDone('colours');
         // Motion mode on a part that does not move: saved, but as a section, and the card says so.
         withParts.partDone('motion', undefined, mode === 'motion' && !motion ? 'info' : 'done');
-        const shot = await screenshotElement(el, this.shotOptions(withParts));
-        withParts.partDone('part');
         const saveKind = mode === 'motion' && motion ? 'motion' : 'section';
         built = buildPartSave({ kind: saveKind, space: space.folder, capture, shot: okShot(shot), motion: saveKind === 'motion' ? motion : undefined });
         await this.deliver(withParts, [built], space.name, saved(mode === 'motion' && !motion ? { note: 'Saved as a section: no motion found' } : {}));
@@ -2016,12 +2048,15 @@ export class Controller {
     this.removeListeners();
     this.highlight?.hide();
     this.dropBar();
-    const card = this.startCard([{ id: 'page', kind: 'page', label: document.title || 'Whole page' }]);
+    // The page is stitched from captures of the whole window, which the card would be in:
+    // it comes once they are taken.
+    const card = this.startCard([{ id: 'page', kind: 'page', label: document.title || 'Whole page' }], false, true);
     card.setSubtitle(`to ${space.name}`);
     try {
+      const shot = await this.withPictures(card, () => screenshotElement(document.documentElement, this.shotOptions(card, 0, 50, false)));
+      okShot(shot);
       const page = await capturePage();
-      card.setProgress(25);
-      const shot = await screenshotElement(document.documentElement, this.shotOptions(card, 25, 70));
+      card.setProgress(70);
       card.partDone('page');
       const built = buildPageSave({ space: space.folder, html: page.html, css: page.css, shot: okShot(shot), fonts: page.fonts, colours: page.colours });
       await this.deliver(card, [built], space.name);
@@ -2040,12 +2075,16 @@ export class Controller {
     const kind = linkKind(location.href, metas);
     const ogTitle = metas.find((m) => m.key === 'og:title')?.content;
     const title = (kind !== 'link' && ogTitle) || document.title || ogTitle || location.hostname;
-    const card = this.startCard([{ id: 'link', kind: 'link', label: title }]);
+    // A screenshot of the window is taken first, while the picture the site chose loads, and
+    // the card comes after it: the card would be in it.
+    const card = this.startCard([{ id: 'link', kind: 'link', label: title }], false, true);
     card.setSubtitle(`to ${space.name}`);
     card.setProgress(20);
     try {
-      // The picture the site chose for sharing; a screenshot of the page only when none loads.
-      const shot = (await pagePictureShot(location.href, metas)) ?? (await screenshotViewport(this.shotOptions(card)));
+      const picture = pagePictureShot(location.href, metas);
+      const view = await this.withPictures(card, () => screenshotViewport(this.shotOptions(card, 20, 30, false)));
+      // The picture the site chose for sharing; the screenshot of the page only when none loads.
+      const shot = (await picture) ?? view;
       card.partDone('link');
       await this.deliver(card, [buildLinkSave(space.folder, okShot(shot), kind, title)], space.name);
     } catch (e) {

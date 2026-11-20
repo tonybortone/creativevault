@@ -4,8 +4,13 @@
 import { h, nextFrame, prefersReducedMotion } from '../../ui/dom';
 import { expandRect, overlaps, shadowExtents } from '../../shared/crop';
 import type { Rect } from '../../shared/messages';
-import { planShot, shownBoxes, type ShotItem } from './shotPlan';
+import { planShot, type ShotItem } from './shotPlan';
 import { OVERLAY_CSS } from './styles';
+
+/** UI on its way out: a card or the bar fading, a preview flying into its receipt. */
+const LEAVING = '[data-closing], .cv-ghost';
+/** How long a capture waits for UI on its way out to finish leaving: the bar's drop takes 200 ms. */
+const LEAVE_MS = 240;
 
 export class Overlay {
   readonly host: HTMLDivElement;
@@ -109,53 +114,68 @@ export class Overlay {
 
   /**
    * Readies our UI for one screenshot and waits until the page repainted.
-   * With `avoid`, the rectangles of the window the capture saves, only what
-   * would be in them leaves: a card or bar moves just clear of them, the
-   * rest hides, and everything else stays on screen (shotPlan.ts). Without
-   * it, all of our UI hides. Anything that comes on screen during the
-   * capture stays hidden until it ends. Resolves to where the UI left on
-   * screen paints. The shield stays: it is transparent, and while it covers
-   * the page the element under the pointer never shows its hover state in
-   * the capture.
+   * UI on its way out (a card fading, the bar dropping, a preview flying
+   * into its receipt) first gets a moment to finish, and what is still
+   * leaving then goes at once. With `avoid`, the rectangles of the window
+   * the capture saves, only what would be in them leaves: a card or bar
+   * moves just clear of them, the rest hides, and everything else stays on
+   * screen (shotPlan.ts). Without it, all of our UI hides. Anything that
+   * comes on screen during the capture stays hidden until it ends. The
+   * shield stays: it is transparent, and while it covers the page the
+   * element under the pointer never shows its hover state in the capture.
    */
-  async hideForShot(avoid?: Rect[]): Promise<Rect[]> {
+  async hideForShot(avoid?: Rect[]): Promise<void> {
     this.showAfterShot();
+    await this.letLeave();
     const layers = [this.passive, this.layer];
     const children = avoid ? layers.flatMap((l) => [...l.children] as HTMLElement[]) : [];
+    const view = () => ({ width: window.innerWidth, height: window.innerHeight });
+    const measured = new Map<HTMLElement, ShotItem>();
     if (avoid) {
-      const view = { width: window.innerWidth, height: window.innerHeight };
       // Measured twice, a frame apart: the outline and its label glide on a spring, and
       // one on its way may be over the part by the time the capture is taken.
       const before = children.map(shotItem);
       await nextFrame();
-      const items = children.map((el, i) => settled(before[i]!, shotItem(el), el.parentElement === this.passive, view));
-      planShot(items, avoid, view).forEach((place, i) => {
+      const items = children.map((el, i) => settled(before[i]!, shotItem(el), el.parentElement === this.passive, view()));
+      planShot(items, avoid, view()).forEach((place, i) => {
         const el = children[i]!;
         if (place.do === 'hide') return;
         el.setAttribute('data-shot', place.do);
+        measured.set(el, place.do === 'move' ? { ...items[i]!, rect: shiftRect(items[i]!.rect, place.dx, place.dy), paint: shiftRect(items[i]!.paint, place.dx, place.dy) } : items[i]!);
         if (place.do === 'move') this.moved.push(moveBy(el, place.dx, place.dy));
       });
     }
     for (const layer of layers) layer.setAttribute('data-shooting', '');
     await nextFrame();
     await nextFrame();
-    if (!avoid) return [];
-    // Anything that came into the capture since, all the same, leaves it.
-    const kept = children.filter((el) => el.hasAttribute('data-shot'));
-    const now = kept.map(shotItem);
+    if (!avoid) return;
+    // Anything that came into the capture since, or that started to move and may
+    // reach it before the capture is taken, all the same, leaves it.
     let late = false;
-    kept.forEach((el, i) => {
-      if (!avoid.some((a) => overlaps(now[i]!.paint, a))) return;
+    for (const el of children) {
+      const was = measured.get(el);
+      if (!was || !el.hasAttribute('data-shot')) continue;
+      const now = settled(was, shotItem(el), el.parentElement === this.passive, view());
+      if (!avoid.some((a) => overlaps(now.paint, a))) continue;
       el.removeAttribute('data-shot');
       late = true;
-    });
+    }
     if (late) {
       await nextFrame();
       await nextFrame();
     }
-    const view = { width: window.innerWidth, height: window.innerHeight };
-    const stay = now.filter((_, i) => kept[i]!.hasAttribute('data-shot'));
-    return shownBoxes(stay, stay.map(() => ({ do: 'keep' })), view);
+  }
+
+  /**
+   * Waits, LEAVE_MS at most, for UI on its way out to be gone, and takes out
+   * at once what is still there then: it is not to be in a picture, nor to
+   * come back after one.
+   */
+  private async letLeave() {
+    const leaving = () => [...this.passive.children, ...this.layer.children].filter((n) => n.matches(LEAVING));
+    const until = performance.now() + LEAVE_MS;
+    while (leaving().length && performance.now() < until) await nextFrame();
+    for (const n of leaving()) n.remove();
   }
 
   showAfterShot() {
@@ -222,21 +242,46 @@ function leaving(el: HTMLElement, how: string) {
   el.removeAttribute('role');
 }
 
-/** Where a piece of our UI is and paints, with all it holds: a menu or tip may stand outside its box. */
+/**
+ * Where a piece of our UI is and paints, with all it holds: a menu or tip may
+ * stand outside its box. What an overflow clip cuts off paints nothing, so
+ * it does not count: the save fill, moved left out of its track as it fills,
+ * would otherwise make the card look hundreds of pixels wider.
+ */
 function shotItem(el: HTMLElement): ShotItem {
   let rect: Rect | null = null;
   let paint: Rect | null = null;
-  for (const node of [el, ...el.querySelectorAll<HTMLElement>('*')]) {
+  const visit = (node: Element, clip: Rect | null) => {
     const r = node.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) continue;
-    const own = { x: r.left, y: r.top, width: r.width, height: r.height };
-    rect = rect ? union(rect, own) : own;
-    const reach = expandRect(own, shadowExtents(getComputedStyle(node).boxShadow));
-    paint = paint ? union(paint, reach) : reach;
-  }
+    const style = getComputedStyle(node);
+    const box = { x: r.left, y: r.top, width: r.width, height: r.height };
+    if (box.width > 0 && box.height > 0) {
+      const own = clip ? intersect(box, clip) : box;
+      const reach = expandRect(box, shadowExtents(style.boxShadow));
+      const paints = clip ? intersect(reach, clip) : reach;
+      if (own) rect = rect ? union(rect, own) : own;
+      if (paints) paint = paint ? union(paint, paints) : paints;
+    }
+    // Children are cut to this box when it clips them; an empty box clips them all away.
+    const clips = [style.overflow, style.overflowX, style.overflowY].some((v) => /\b(hidden|clip|auto|scroll)\b/.test(v ?? ''));
+    const inner = clips ? (clip ? intersect(box, clip) : box) ?? { x: box.x, y: box.y, width: 0, height: 0 } : clip;
+    for (const child of node.children) visit(child, inner);
+  };
+  visit(el, null);
   const none = { x: 0, y: 0, width: 0, height: 0 };
   return { rect: rect ?? none, paint: paint ?? none, movable: el.matches('.cv-card, .cv-bar') };
 }
+
+/** The part two rectangles share; null when they share none. */
+function intersect(a: Rect, b: Rect): Rect | null {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  const width = Math.min(a.x + a.width, b.x + b.width) - x;
+  const height = Math.min(a.y + a.height, b.y + b.height) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : null;
+}
+
+const shiftRect = (r: Rect, dx: number, dy: number): Rect => ({ x: r.x + dx, y: r.y + dy, width: r.width, height: r.height });
 
 /**
  * An item as it may be during the capture, from two measures a frame apart.

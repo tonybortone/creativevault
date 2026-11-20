@@ -20,7 +20,6 @@ import {
   forgetDebugger,
   fullCaptureCounts,
   fullShot,
-  patchShot,
   setRespectOtherClients,
   singleShot,
   stitchPart,
@@ -205,13 +204,10 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
     }
     case 'shot:single':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
-      return singleShot(tab.id, tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii, message.view, message.whole, message.hold);
+      return singleShot(tab.id, tab.windowId, message.clip, message.viewportWidth, message.dpr, message.radii, message.view, message.whole);
     case 'shot:view':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
-      return viewShot(tab.id, tab.windowId, message.hold ? message.viewportWidth ?? 0 : undefined);
-    case 'shot:patch':
-      if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
-      return patchShot(tab.id, tab.windowId, message.boxes, message.viewportWidth);
+      return viewShot(tab.id, tab.windowId);
     case 'shot:full':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
       return fullShot(tab.id, tab.windowId, message.clip, message.dpr, message.radii, message.whole);

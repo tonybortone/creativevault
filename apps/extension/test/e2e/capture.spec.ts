@@ -1202,45 +1202,39 @@ test.describe('capture', () => {
   });
 
   test.describe('our UI during the screenshots of a save', () => {
-    // One space: a pick saves at once, so a second pick saves while the first receipt is on screen
-    // and its card is there from the start, through every capture.
+    // One space: a pick saves at once, so a second pick saves while the first receipt is on screen.
     test.use({ spaces: 'Inspiration:blue' });
 
-    type Frame = { state: string | null; shooting?: boolean; visible?: boolean; inWindow?: boolean; rect?: { x: number; y: number; width: number; height: number } };
+    type Frame = { state: string | null; shooting: boolean; visible?: boolean; inWindow?: boolean; rect?: { x: number; y: number; width: number; height: number } };
 
     /** Notes, every frame, whether the save card is on screen and where, and whether a capture is under way. */
     const watchCard = (page: Page) =>
       page.evaluate(() => {
         const w = window as unknown as { __frames: unknown[]; __stop?: boolean };
         w.__frames = [];
+        w.__stop = false;
         const tick = () => {
           const root = document.querySelector('[data-creativevault]')?.shadowRoot;
           const card = root?.querySelector<HTMLElement>('[data-testid="cv-progress"]');
           const layer = root?.querySelector<HTMLElement>('.cv-layer');
+          const shooting = Boolean(layer?.hasAttribute('data-shooting'));
           if (card && layer) {
             const r = card.getBoundingClientRect();
             w.__frames.push({
               state: card.getAttribute('data-state'),
-              shooting: layer.hasAttribute('data-shooting'),
+              shooting,
               visible: card.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true } as CheckVisibilityOptions) && getComputedStyle(layer).opacity !== '0',
               inWindow: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
               rect: { x: r.left, y: r.top, width: r.width, height: r.height },
             });
-          } else w.__frames.push({ state: null });
+          } else w.__frames.push({ state: null, shooting });
           if (!w.__stop) requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
       });
 
-    /** Saves the part twice; the frames of the second save, from its first frame until its receipt. */
-    async function saveTwice(page: Page, library: string, selector: string): Promise<Frame[]> {
-      await page.locator(selector).hover({ position: { x: 40, y: 120 }, force: true });
-      await page.keyboard.press('Enter');
-      await waitSaved(page);
-      await watchCard(page);
-      await page.locator(selector).hover({ position: { x: 60, y: 140 }, force: true });
-      await page.keyboard.press('Enter');
-      await expect.poll(() => readLibrary(library).length, { timeout: 20000 }).toBe(2);
+    /** The frames from the start of the watch until the save's receipt is on screen. */
+    async function framesUntilSaved(page: Page): Promise<Frame[]> {
       await page.waitForFunction(() => {
         const frames = (window as unknown as { __frames: Frame[] }).__frames;
         const first = frames.findIndex((f) => f.state === 'saving');
@@ -1252,8 +1246,33 @@ test.describe('capture', () => {
         return w.__frames;
       });
       const first = frames.findIndex((f) => f.state === 'saving');
-      const last = frames.findIndex((f, i) => i > first && f.state === 'saved');
-      return frames.slice(first, last);
+      return frames.slice(0, frames.findIndex((f, i) => i > first && f.state === 'saved'));
+    }
+
+    /** Saves the part twice; the frames of the second save, which starts with the first receipt on screen. */
+    async function saveTwice(page: Page, library: string, selector: string, at = { x: 60, y: 300 }): Promise<Frame[]> {
+      await page.locator(selector).hover({ position: at, force: true });
+      await page.keyboard.press('Enter');
+      await waitSaved(page);
+      await watchCard(page);
+      await page.locator(selector).hover({ position: { x: at.x + 20, y: at.y + 20 }, force: true });
+      await page.keyboard.press('Enter');
+      await expect.poll(() => readLibrary(library).length, { timeout: 20000 }).toBe(2);
+      return framesUntilSaved(page);
+    }
+
+    /**
+     * The save card never blinks: once on screen it is there, whole and in the window, in every
+     * frame until the receipt. The captures ran in the save, before the card came, as each of
+     * them would have had it to hide. Returns where the card sat.
+     */
+    function expectNoBlink(frames: Frame[]) {
+      const shown = frames.slice(frames.findIndex((f) => f.state === 'saving'));
+      expect(shown.length).toBeGreaterThan(5);
+      expect(shown.filter((f) => !f.visible || !f.inWindow)).toEqual([]);
+      expect(frames.some((f) => f.shooting), 'the captures ran during the save').toBe(true);
+      expect(shown.filter((f) => f.shooting), 'no capture while the card is on screen').toEqual([]);
+      return shown.at(-1)!.rect!;
     }
 
     /** RGB at points (CSS pixels) of a picture in the library, and how many of its pixels are far from a colour. */
@@ -1276,45 +1295,86 @@ test.describe('capture', () => {
         { data: readFileSync(file).toString('base64'), type: file.endsWith('.webp') ? 'image/webp' : 'image/png', points, scale, rgb },
       );
     const near = (got: number[], want: number[]) => got.every((v, i) => Math.abs(v - want[i]!) <= 8);
-    /** Points inside a rectangle, a little in from its edges. */
+    /** Points inside a rectangle, at its edges and corners (2 px in) and across it. */
     const inside = (r: { x: number; y: number; width: number; height: number }): [number, number][] =>
-      [0.1, 0.5, 0.9].flatMap((fx) => [0.1, 0.5, 0.9].map((fy) => [r.x + r.width * fx, r.y + r.height * fy] as [number, number]));
+      [2, 0.25, 0.5, 0.75, -2].flatMap((fx) =>
+        [2, 0.25, 0.5, 0.75, -2].map((fy) => {
+          const x = fx === 2 ? r.x + 2 : fx === -2 ? r.x + r.width - 2 : r.x + r.width * fx;
+          const y = fy === 2 ? r.y + 2 : fy === -2 ? r.y + r.height - 2 : r.y + r.height * fy;
+          return [x, y] as [number, number];
+        }),
+      );
 
-    test('the save card stays on screen through every capture of a part away from it, and is in no picture', async ({ page, server, startPicker, library }) => {
+    /** screenshot.png has the page, in this colour, where the card sat: no card, no receipt of the first save. */
+    async function expectPageUnderCard(page: Page, file: string, card: Frame['rect'] & object, dpr: number, rgb: number[]) {
+      const shot = await look(page, file, inside(card), dpr, rgb);
+      for (const [i, got] of shot.at.entries()) expect(near(got, rgb), `screenshot.png under the card, point ${i}: ${got}`).toBe(true);
+    }
+
+    test('a part away from the card: the card never blinks, and is in no picture', async ({ page, server, startPicker, library }) => {
       await page.goto(`${server.origin}/card-room.html`);
       await startPicker(page);
-      const frames = await saveTwice(page, library, '#away');
-      expect(frames.length).toBeGreaterThan(5);
-      // Every frame of the save shows the card, whole, in the window: no blink while the fill runs.
-      expect(frames.filter((f) => !f.visible || !f.inWindow)).toEqual([]);
-      // And the captures did run while it was there.
-      expect(frames.some((f) => f.shooting)).toBe(true);
-      // Where it sat, over the green part at the window's corner: screenshot.png has the page there, not the card.
-      const still = frames.filter((f) => !f.shooting).at(-1)!.rect!;
+      const card = expectNoBlink(await saveTwice(page, library, '#away', { x: 40, y: 120 }));
       const item = readLibrary(library)[1]!;
       const { dpr } = await expectPlaced(page, item, '#away');
-      const shot = await look(page, join(item.dir, 'screenshot.png'), inside(still), dpr, [0, 160, 0]);
-      for (const [i, rgb] of shot.at.entries()) expect(near(rgb, [0, 160, 0]), `screenshot.png under the card, point ${i}: ${rgb}`).toBe(true);
+      // Where it sat, over the green part at the window's corner: screenshot.png has the page there.
+      await expectPageUnderCard(page, join(item.dir, 'screenshot.png'), card, dpr, [0, 160, 0]);
       expect((await look(page, join(item.dir, 'preview.webp'), [], 1, [0, 0, 255])).far, 'preview.webp is the part alone').toBe(0);
     });
 
-    test('a part under the save card is saved with no card in its pictures', async ({ page, server, startPicker, library }) => {
+    test('a part under the card: the card never blinks, and is in no picture', async ({ page, server, startPicker, library }) => {
       await page.goto(`${server.origin}/card-room.html`);
       await startPicker(page);
-      const frames = await saveTwice(page, library, '#under');
-      expect(frames.some((f) => f.shooting)).toBe(true);
-      // The card moves off the part for its capture instead of blinking out.
-      expect(frames.filter((f) => !f.visible || !f.inWindow)).toEqual([]);
-      const still = frames.filter((f) => !f.shooting).at(-1)!.rect!;
+      const card = expectNoBlink(await saveTwice(page, library, '#under', { x: 40, y: 120 }));
       const under = (await page.locator('#under').boundingBox())!;
-      expect(still.x >= under.x && still.y >= under.y, 'the card sits over the part').toBe(true);
+      expect(card.x >= under.x && card.y >= under.y, 'the card sits over the part').toBe(true);
       const item = readLibrary(library)[1]!;
       const { dpr } = await expectPlaced(page, item, '#under');
-      // The preview is the green part and nothing else.
       expect((await look(page, join(item.dir, 'preview.webp'), [], 1, [0, 160, 0])).far, 'preview.webp has no card in it').toBe(0);
-      // screenshot.png has the part where the card was.
-      const shot = await look(page, join(item.dir, 'screenshot.png'), inside(still), dpr, [0, 160, 0]);
-      for (const [i, rgb] of shot.at.entries()) expect(near(rgb, [0, 160, 0]), `screenshot.png under the card, point ${i}: ${rgb}`).toBe(true);
+      await expectPageUnderCard(page, join(item.dir, 'screenshot.png'), card, dpr, [0, 160, 0]);
+    });
+
+    test('a part as wide as the window under a fixed header: the card never blinks, and is in no picture', async ({ page, server, startPicker, library }) => {
+      await page.goto(`${server.origin}/card-header.html`);
+      await startPicker(page);
+      const card = expectNoBlink(await saveTwice(page, library, '#wide'));
+      const item = readLibrary(library)[1]!;
+      const { dpr } = await expectPlaced(page, item, '#wide');
+      // The preview without the header; screenshot.png as the page was, header and all.
+      expect((await look(page, join(item.dir, 'preview.webp'), [], 1, [0, 0, 255])).far, 'preview.webp is the part alone').toBe(0);
+      expect((await look(page, join(item.dir, 'screenshot.png'), [[600, 20]], dpr, [20, 20, 20])).at[0], 'the header is in screenshot.png').toEqual([20, 20, 20]);
+      await expectPageUnderCard(page, join(item.dir, 'screenshot.png'), card, dpr, [0, 0, 255]);
+    });
+
+    test('a part taller and as wide as the window, drawn through the debugger: the card never blinks, and is in no picture', async ({ page, server, worker, startPicker, library }) => {
+      await page.goto(`${server.origin}/card-tall.html`);
+      const before = await fullCaptures(worker);
+      await startPicker(page);
+      const card = expectNoBlink(await saveTwice(page, library, '#band'));
+      expect((await fullCaptures(worker)).captured).toBe(before.captured + 2);
+      const item = readLibrary(library)[1]!;
+      const { dpr } = await expectPlaced(page, item, '#band');
+      expect((await look(page, join(item.dir, 'preview.webp'), [], 1, [0, 160, 0])).far, 'preview.webp is the band alone').toBe(0);
+      await expectPageUnderCard(page, join(item.dir, 'screenshot.png'), card, dpr, [0, 160, 0]);
+    });
+
+    test('a picture under the card, in Image mode: the card never blinks, and is in no picture', async ({ page, server, startPicker, library }) => {
+      await page.goto(`${server.origin}/card-image.html`);
+      await startPicker(page);
+      await page.keyboard.press('4');
+      const card = expectNoBlink(await saveTwice(page, library, '#picture', { x: 120, y: 120 }));
+      const item = readLibrary(library)[1]!;
+      expect(item.save.kind).toBe('image');
+      const { dpr } = await expectPlaced(page, item, '#picture');
+      await expectPageUnderCard(page, join(item.dir, 'screenshot.png'), card, dpr, [0, 160, 0]);
+    });
+
+    test('the whole page: the card comes once the page is stitched, and never blinks', async ({ page, server, useBar, library }) => {
+      await page.goto(`${server.origin}/card-tall.html`);
+      await useBar(page, 'page');
+      await watchCard(page);
+      await expect.poll(() => readLibrary(library).length, { timeout: 30000 }).toBe(1);
+      expectNoBlink(await framesUntilSaved(page));
     });
   });
 

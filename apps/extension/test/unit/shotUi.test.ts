@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
 // Our UI during a screenshot: only what would be in the captured rectangle
-// leaves it, so the save card and its fill stay on screen through a save.
-// The card moves just clear of the rectangle when it can; what cannot move
-// (the outline on the part) hides for that one capture. screenshot.png is
-// the whole window, so the UI left on screen for it is filled in from a
-// second capture taken with that UI moved off those places.
+// leaves it. A card moves just clear of the rectangle when it can; what
+// cannot move (the outline on the part) hides for that one capture. A
+// picture of the whole window (screenshot.png) has all of our UI out of it,
+// so a save takes its pictures before its card comes on screen.
 
-import { columnOf, planShot, shownBoxes, type ShotItem } from '../../src/content/ui/shotPlan';
+import { columnOf, planShot, type ShotItem } from '../../src/content/ui/shotPlan';
 import { Overlay } from '../../src/content/ui/overlay';
 import { screenshotArea, screenshotElement } from '../../src/content/screenshot';
 import type { Rect } from '../../src/shared/messages';
@@ -68,15 +67,6 @@ describe('which of our UI leaves a capture', () => {
     expect(planShot([item(card, true)], [column], view)).toEqual([{ do: 'keep' }]);
     expect(planShot([item({ x: 300, y: 560, width: 320, height: 200 }, true)], [columnOf({ x: 0, y: 100, width: 1280, height: 3000 })], view)).toEqual([{ do: 'hide' }]);
   });
-
-  it('says where the UI left on screen paints, in the window, moved where it moved', () => {
-    const items = [item(card, true, 4), item({ x: -20, y: 10, width: 100, height: 40 }), item({ x: 10, y: 10, width: 10, height: 10 })];
-    const boxes = shownBoxes(items, [{ do: 'move', dx: 0, dy: -100 }, { do: 'keep' }, { do: 'hide' }], view);
-    expect(boxes).toEqual([
-      { x: 932, y: 456, width: 328, height: 208 },
-      { x: 0, y: 10, width: 80, height: 40 },
-    ]);
-  });
 });
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -103,21 +93,25 @@ describe('the overlay during a capture', () => {
     vi.unstubAllGlobals();
   });
 
+  const cardAt = (box: Box | (() => Box)) => {
+    const el = document.createElement('div');
+    el.className = 'cv-card';
+    el.style.boxShadow = 'none';
+    place(el, box);
+    return el;
+  };
+
   it('hides only what lies in the captured rectangle, keeps the card, and puts all back after', async () => {
     const outline = document.createElement('div');
     outline.className = 'cv-hl';
     place(outline, { x: 38, y: 38, width: 404, height: 204 });
-    const el = document.createElement('div');
-    el.className = 'cv-card';
-    el.style.boxShadow = 'none';
-    place(el, { x: innerWidth - 344, y: innerHeight - 224, width: 320, height: 200 });
+    const el = cardAt({ x: innerWidth - 344, y: innerHeight - 224, width: 320, height: 200 });
     overlay.passive.append(outline);
     overlay.layer.append(el);
-    const shown = await overlay.hideForShot([{ x: 40, y: 40, width: 400, height: 200 }]);
+    await overlay.hideForShot([{ x: 40, y: 40, width: 400, height: 200 }]);
     expect(overlay.layer.hasAttribute('data-shooting')).toBe(true);
     expect(el.dataset.shot).toBe('keep');
     expect(outline.dataset.shot).toBeUndefined();
-    expect(shown).toEqual([{ x: innerWidth - 344, y: innerHeight - 224, width: 320, height: 200 }]);
     // Anything that comes on screen during the capture stays out of it.
     const late = document.createElement('div');
     overlay.layer.append(late);
@@ -129,21 +123,35 @@ describe('the overlay during a capture', () => {
   });
 
   it('moves the card off a part under it for the capture, and back after', async () => {
-    const el = document.createElement('div');
-    el.className = 'cv-card';
-    el.style.boxShadow = 'none';
     const box = { x: innerWidth - 344, y: innerHeight - 224, width: 320, height: 200 };
-    place(el, box);
+    const el = cardAt(box);
     overlay.layer.append(el);
     // The part under the card starts at the card's top: up by the card's height clears it.
-    const shown = await overlay.hideForShot([{ x: innerWidth - 400, y: innerHeight - 224, width: 400, height: 224 }]);
+    await overlay.hideForShot([{ x: innerWidth - 400, y: innerHeight - 224, width: 400, height: 224 }]);
     expect(el.dataset.shot).toBe('move');
     expect(el.style.getPropertyValue('translate')).toBe('0px -200px');
-    expect(shown).toEqual([{ ...box, y: box.y - 200 }]);
     overlay.showAfterShot();
     expect(el.dataset.shot).toBeUndefined();
     expect(el.style.getPropertyValue('translate')).toBe('');
     expect(el.style.boxShadow).toBe('none');
+  });
+
+  it('measures the card by what it paints: the save fill, moved out of its clipped track, does not widen it', async () => {
+    const box = { x: innerWidth - 344, y: innerHeight - 224, width: 320, height: 200 };
+    const el = cardAt(box);
+    const meter = document.createElement('div');
+    meter.style.overflow = 'hidden';
+    place(meter, { x: box.x + 20, y: box.y + 80, width: 280, height: 8 });
+    const fill = document.createElement('div');
+    // At 10 percent: the fill stands 252 px left of its track, where it paints nothing.
+    place(fill, { x: box.x + 20 - 252, y: box.y + 80, width: 280, height: 8 });
+    meter.append(fill);
+    el.append(meter);
+    overlay.layer.append(el);
+    // A part that ends well left of the card, in the card's band.
+    await overlay.hideForShot([{ x: box.x - 236, y: box.y, width: 200, height: 200 }]);
+    expect(el.dataset.shot).toBe('keep');
+    overlay.showAfterShot();
   });
 
   it('hides an outline still gliding, which could reach the part before the capture', async () => {
@@ -155,9 +163,8 @@ describe('the overlay during a capture', () => {
       return { x, y: 500, width: 200, height: 100 };
     });
     overlay.passive.append(outline);
-    const shown = await overlay.hideForShot([{ x: 40, y: 40, width: 400, height: 200 }]);
+    await overlay.hideForShot([{ x: 40, y: 40, width: 400, height: 200 }]);
     expect(outline.dataset.shot).toBeUndefined();
-    expect(shown).toEqual([]);
     overlay.showAfterShot();
   });
 
@@ -168,34 +175,58 @@ describe('the overlay during a capture', () => {
     // Still for the first two measures, then over the part.
     place(label, () => (++calls > 2 ? { x: 60, y: 60, width: 80, height: 24 } : { x: 700, y: 500, width: 80, height: 24 }));
     overlay.passive.append(label);
-    const shown = await overlay.hideForShot([{ x: 40, y: 40, width: 400, height: 200 }]);
+    await overlay.hideForShot([{ x: 40, y: 40, width: 400, height: 200 }]);
     expect(label.dataset.shot).toBeUndefined();
-    expect(shown).toEqual([]);
+    overlay.showAfterShot();
+  });
+
+  it('takes out of the capture a card that started to move after it was measured, on its way to the part', async () => {
+    let calls = 0;
+    // Still for the first two measures, then 30 px nearer the part: not in it yet, but it may be by the capture.
+    const el = cardAt(() => ({ x: 600 - (++calls > 2 ? 30 : 0), y: 300, width: 320, height: 200 }));
+    overlay.layer.append(el);
+    await overlay.hideForShot([{ x: 40, y: 300, width: 480, height: 200 }]);
+    expect(el.dataset.shot).toBeUndefined();
+    overlay.showAfterShot();
+  });
+
+  it('lets UI on its way out finish leaving before a capture, and takes out what is still leaving', async () => {
+    const receipt = cardAt({ x: 10, y: 10, width: 100, height: 100 });
+    receipt.setAttribute('data-closing', 'shrink');
+    overlay.layer.append(receipt);
+    const ghost = document.createElement('img');
+    ghost.className = 'cv-ghost';
+    place(ghost, { x: 300, y: 300, width: 40, height: 40 });
+    overlay.passive.append(ghost);
+    setTimeout(() => receipt.remove(), 40);
+    const ready = overlay.hideForShot();
+    // Not yet: the receipt is still fading out.
+    expect(overlay.layer.hasAttribute('data-shooting')).toBe(false);
+    await ready;
+    expect(overlay.layer.hasAttribute('data-shooting')).toBe(true);
+    expect(receipt.isConnected).toBe(false);
+    // The flight that would not end in time lands at once rather than come back after the capture.
+    expect(ghost.isConnected).toBe(false);
     overlay.showAfterShot();
   });
 
   it('hides all of it when asked for no rectangle, as before', async () => {
-    const el = document.createElement('div');
-    el.className = 'cv-card';
-    place(el, { x: 10, y: 10, width: 100, height: 100 });
+    const el = cardAt({ x: 10, y: 10, width: 100, height: 100 });
     overlay.layer.append(el);
-    expect(await overlay.hideForShot()).toEqual([]);
+    await overlay.hideForShot();
     expect(el.dataset.shot).toBeUndefined();
     expect(overlay.layer.hasAttribute('data-shooting')).toBe(true);
     overlay.showAfterShot();
   });
 });
 
-describe('a screenshot keeps our UI out of every saved picture, and on screen otherwise', () => {
+describe('a screenshot keeps our UI out of every saved picture', () => {
   const sent: Record<string, any>[] = [];
   const avoided: (Rect[] | undefined)[] = [];
-  let left: Rect[] = [];
-  let patch: Record<string, unknown> = { ok: true, screenshot: 'data:image/png;base64,PATCHED', bytes: 7 };
   let full: Record<string, unknown> = { ok: true, preview: 'data:image/webp;base64,AA', width: 1, height: 1, bytes: 1 };
   const options = {
     hide: async (avoid?: Rect[]) => {
       avoided.push(avoid);
-      return avoid ? left : [];
     },
     show: () => undefined,
   };
@@ -203,17 +234,15 @@ describe('a screenshot keeps our UI out of every saved picture, and on screen ot
   beforeEach(() => {
     sent.length = 0;
     avoided.length = 0;
-    left = [];
-    patch = { ok: true, screenshot: 'data:image/png;base64,PATCHED', bytes: 7 };
     full = { ok: true, preview: 'data:image/webp;base64,AA', width: 1, height: 1, bytes: 1 };
     vi.stubGlobal('chrome', {
       runtime: {
         id: 'test',
         sendMessage: (message: Record<string, any>) => {
           sent.push(message);
-          if (message.type === 'shot:single') return Promise.resolve({ ok: true, preview: 'data:image/webp;base64,AA', width: 1, height: 1, bytes: 1, ...(message.view && !message.hold ? { screenshot: 'data:image/png;base64,VIEW' } : {}) });
+          if (message.type === 'shot:single') return Promise.resolve({ ok: true, preview: 'data:image/webp;base64,AA', width: 1, height: 1, bytes: 1, ...(message.view ? { screenshot: 'data:image/png;base64,VIEW' } : {}) });
+          if (message.type === 'shot:view') return Promise.resolve({ ok: true, screenshot: 'data:image/png;base64,WINDOW', bytes: 2 });
           if (message.type === 'shot:full') return Promise.resolve(full);
-          if (message.type === 'shot:patch') return Promise.resolve(patch);
           if (message.type === 'shot:end') return Promise.resolve({ ok: true, preview: 'data:image/webp;base64,AA', width: 1, height: 1, bytes: 1 });
           return Promise.resolve({ ok: true });
         },
@@ -235,31 +264,41 @@ describe('a screenshot keeps our UI out of every saved picture, and on screen ot
     return el;
   };
 
-  it('a part that fits: our UI leaves only the part, and the card left on screen is filled in on screenshot.png', async () => {
-    left = [{ x: 900, y: 560, width: 340, height: 220 }];
+  it('a part that fits: one capture is the preview and screenshot.png, and as that is the whole window, all of our UI leaves it', async () => {
     const shot = await screenshotElement(part(), options);
     const single = sent.find((m) => m.type === 'shot:single')!;
-    expect(avoided[0]).toEqual([single.clip]);
-    // The tab is held for the patch, which takes the places of the UI that stayed.
-    expect(single.hold).toBe(true);
-    expect(sent.find((m) => m.type === 'shot:patch')).toMatchObject({ boxes: left });
-    expect(avoided[1]).toEqual(left);
-    expect(shot.ok && shot.screenshot).toBe('data:image/png;base64,PATCHED');
-  });
-
-  it('with no UI left on screen, one capture is enough', async () => {
-    const shot = await screenshotElement(part(), options);
-    expect(sent.some((m) => m.type === 'shot:patch')).toBe(false);
-    expect(sent.find((m) => m.type === 'shot:single')!.hold).toBeFalsy();
+    expect(sent.filter((m) => m.type.startsWith('shot:'))).toHaveLength(1);
+    expect(avoided).toEqual([undefined]);
+    expect(single.view).toBe(true);
+    expect(single.hold).toBeUndefined();
     expect(shot.ok && shot.screenshot).toBe('data:image/png;base64,VIEW');
   });
 
-  it('when the patch fails, the save keeps no screenshot.png rather than one with our UI in it', async () => {
-    left = [{ x: 900, y: 560, width: 340, height: 220 }];
-    patch = { ok: false, error: 'Capture failed' };
-    const shot = await screenshotElement(part(), options);
-    expect(shot.ok).toBe(true);
-    expect(shot.ok && shot.screenshot).toBeUndefined();
+  it('a part under a fixed header: screenshot.png is taken with all of our UI out of the window, the preview with only the part left', async () => {
+    const el = part();
+    const header = document.createElement('header');
+    header.style.position = 'fixed';
+    header.style.opacity = '1';
+    place(header, { x: 0, y: 0, width: innerWidth, height: 60 });
+    document.body.append(header);
+    const shot = await screenshotElement(el, options);
+    expect(sent.map((m) => m.type).filter((t) => t.startsWith('shot:'))).toEqual(['shot:view', 'shot:single']);
+    expect(sent[0]!.hold).toBeUndefined();
+    // No rectangle: the whole window is in the picture, so all of our UI leaves it.
+    expect(avoided[0]).toBeUndefined();
+    expect(avoided[1]).toEqual([sent[1]!.clip]);
+    expect(shot.ok && shot.screenshot).toBe('data:image/png;base64,WINDOW');
+  });
+
+  it('with the window picture taken before, takes only the preview', async () => {
+    const box = { x: 40, y: 40, width: 400, height: 200, scrollX: 0, scrollY: 0, viewportWidth: innerWidth, viewportHeight: innerHeight };
+    const shot = await screenshotElement(part(), options, { screenshot: 'data:image/png;base64,BEFORE', bytes: 6, box });
+    const single = sent.find((m) => m.type === 'shot:single')!;
+    expect(sent.filter((m) => m.type.startsWith('shot:'))).toHaveLength(1);
+    expect(single.view).toBeFalsy();
+    expect(avoided).toEqual([[single.clip]]);
+    expect(shot.ok && shot.screenshot).toBe('data:image/png;base64,BEFORE');
+    expect(shot.ok && shot.box).toEqual(box);
   });
 
   it('a tall Area: the full size capture avoids its column, and each stitched step avoids its own slice', async () => {

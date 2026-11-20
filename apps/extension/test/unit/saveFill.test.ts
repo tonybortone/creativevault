@@ -116,6 +116,15 @@ describe('the progress card', () => {
     expect(card.el.querySelector('.cv-headline')!.textContent).toBe('Saved to Inspiration');
   });
 
+  it('a card held until the save has its pictures comes on screen only when the save says so', () => {
+    const card = new ProgressCard([], () => undefined);
+    card.mountLater(document.body);
+    vi.advanceTimersByTime(5000);
+    expect(card.mounted).toBe(false);
+    card.mountNow();
+    expect(card.mounted).toBe(true);
+  });
+
   it('a save that lands before the card shows still fills from 0, for FILL.min', async () => {
     const card = new ProgressCard([], () => undefined);
     card.mountAfter(document.body, 300);

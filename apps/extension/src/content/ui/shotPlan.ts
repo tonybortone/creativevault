@@ -1,9 +1,9 @@
 // Which of our UI may stay on screen while a screenshot is taken. Only what
-// would be in the captured rectangle leaves it, so the save card and its
-// fill stay in view through a save. A card or bar over that rectangle moves
-// just clear of it, the shortest way that keeps it whole in the window; what
-// cannot move (the outline on the part, a label) or finds no clear place
-// hides for that one capture. Everything here is in window coordinates.
+// would be in the captured rectangle leaves it. A card or bar over that
+// rectangle moves just clear of it, the shortest way that keeps it whole in
+// the window; what cannot move (the outline on the part, a label) or finds
+// no clear place hides for that one capture. Everything here is in window
+// coordinates.
 
 import { overlaps } from '../../shared/crop';
 import type { Rect } from '../../shared/messages';
@@ -48,22 +48,6 @@ export function planShot(items: ShotItem[], avoid: Rect[], view: Size): ShotPlac
     }
     return best ? { do: 'move', dx: best[0], dy: best[1] } : { do: 'hide' };
   });
-}
-
-/** Where the UI left on screen paints, moved where it moved and cut to the window: the places a patch must fill. */
-export function shownBoxes(items: ShotItem[], plan: ShotPlace[], view: Size): Rect[] {
-  const out: Rect[] = [];
-  items.forEach((item, i) => {
-    const place = plan[i] ?? { do: 'keep' };
-    if (place.do === 'hide') return;
-    const r = place.do === 'move' ? shift(item.paint, place.dx, place.dy) : item.paint;
-    const x = Math.max(0, r.x);
-    const y = Math.max(0, r.y);
-    const width = Math.min(view.width, r.x + r.width) - x;
-    const height = Math.min(view.height, r.y + r.height) - y;
-    if (width > 0 && height > 0) out.push({ x, y, width, height });
-  });
-  return out;
 }
 
 /**
