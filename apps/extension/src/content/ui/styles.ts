@@ -39,6 +39,9 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-passive-layer * { pointer-events: none !important; }
 .cv-shield { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; background: transparent; visibility: visible; }
 .cv-shield[hidden] { display: none; }
+/* During a screenshot, our UI not marked to stay (Overlay.hideForShot) is out of the picture, all of it at once. */
+.cv-layer[data-shooting] > :not([data-shot]), .cv-layer[data-shooting] > :not([data-shot]) *,
+.cv-passive-layer[data-shooting] > :not([data-shot]), .cv-passive-layer[data-shooting] > :not([data-shot]) * { visibility: hidden !important; }
 
 /* Selection ---------------------------------------------------------- */
 .cv-hl {

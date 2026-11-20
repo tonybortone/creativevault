@@ -36,10 +36,19 @@ export type ToBackground =
   | { type: 'app:open'; target: AppTarget }
   | { type: 'popup:open'; tabId: number; target: AppTarget }
   | { type: 'host:save'; save: Save; files: SaveFilesPayload }
-  /** view: also send the whole visible tab as the screenshot (screenshot.png). */
-  | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number; radii?: Corners; view?: boolean; whole?: boolean }
-  /** The visible tab alone, for screenshot.png. */
-  | { type: 'shot:view' }
+  /**
+   * view: also send the whole visible tab as the screenshot (screenshot.png).
+   * hold: keep that tab picture instead, for a shot:patch to clean of our UI.
+   */
+  | { type: 'shot:single'; clip: Rect; dpr: number; viewportWidth: number; radii?: Corners; view?: boolean; whole?: boolean; hold?: boolean }
+  /** The visible tab alone, for screenshot.png; with hold, kept for a shot:patch instead of sent. */
+  | { type: 'shot:view'; hold?: boolean; viewportWidth?: number }
+  /**
+   * The held tab picture with these places (window coordinates, CSS pixels),
+   * where our UI stayed on screen, taken from a new capture made with that UI
+   * moved off them. Answers with the clean picture for screenshot.png.
+   */
+  | { type: 'shot:patch'; boxes: Rect[]; viewportWidth: number }
   /** whole: the whole page, which keeps the stitched image as its screenshot. */
   | { type: 'shot:begin'; width: number; height: number; dpr: number; radii?: Corners; previewHeight?: number; whole?: boolean }
   | { type: 'image:fetch'; url: string }
@@ -109,8 +118,11 @@ export interface PlacedBox {
   viewportHeight: number;
 }
 
-/** The visible tab, as a PNG data URL. */
-export type ViewReply = { ok: true; screenshot: string; bytes: number } | { ok: false; error: string };
+/** The visible tab, as a PNG data URL; none when the picture is held for a shot:patch. */
+export type ViewReply = { ok: true; screenshot?: string; bytes: number } | { ok: false; error: string };
+
+/** Chrome allows two captures of the visible tab a second: they are this far apart, at least. */
+export const CAPTURE_GAP_MS = 520;
 
 export type ShotReply = ShotResult | { ok: false; error: string };
 

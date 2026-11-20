@@ -1674,7 +1674,8 @@ export class Controller {
 
   private shotOptions(card?: ProgressCard, from = 30, to = 70) {
     return {
-      hide: () => this.overlay.hideForShot(),
+      // Only what a capture would see leaves the screen; the card and its fill stay.
+      hide: (avoid?: Rect[]) => this.overlay.hideForShot(avoid),
       show: () => {
         this.overlay.showAfterShot();
         card?.mountNow();

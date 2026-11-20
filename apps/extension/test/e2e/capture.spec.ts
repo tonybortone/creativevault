@@ -1201,6 +1201,123 @@ test.describe('capture', () => {
       .toContain(`creativevault://save/${item!.save.id}`);
   });
 
+  test.describe('our UI during the screenshots of a save', () => {
+    // One space: a pick saves at once, so a second pick saves while the first receipt is on screen
+    // and its card is there from the start, through every capture.
+    test.use({ spaces: 'Inspiration:blue' });
+
+    type Frame = { state: string | null; shooting?: boolean; visible?: boolean; inWindow?: boolean; rect?: { x: number; y: number; width: number; height: number } };
+
+    /** Notes, every frame, whether the save card is on screen and where, and whether a capture is under way. */
+    const watchCard = (page: Page) =>
+      page.evaluate(() => {
+        const w = window as unknown as { __frames: unknown[]; __stop?: boolean };
+        w.__frames = [];
+        const tick = () => {
+          const root = document.querySelector('[data-creativevault]')?.shadowRoot;
+          const card = root?.querySelector<HTMLElement>('[data-testid="cv-progress"]');
+          const layer = root?.querySelector<HTMLElement>('.cv-layer');
+          if (card && layer) {
+            const r = card.getBoundingClientRect();
+            w.__frames.push({
+              state: card.getAttribute('data-state'),
+              shooting: layer.hasAttribute('data-shooting'),
+              visible: card.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true } as CheckVisibilityOptions) && getComputedStyle(layer).opacity !== '0',
+              inWindow: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+              rect: { x: r.left, y: r.top, width: r.width, height: r.height },
+            });
+          } else w.__frames.push({ state: null });
+          if (!w.__stop) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+
+    /** Saves the part twice; the frames of the second save, from its first frame until its receipt. */
+    async function saveTwice(page: Page, library: string, selector: string): Promise<Frame[]> {
+      await page.locator(selector).hover({ position: { x: 40, y: 120 }, force: true });
+      await page.keyboard.press('Enter');
+      await waitSaved(page);
+      await watchCard(page);
+      await page.locator(selector).hover({ position: { x: 60, y: 140 }, force: true });
+      await page.keyboard.press('Enter');
+      await expect.poll(() => readLibrary(library).length, { timeout: 20000 }).toBe(2);
+      await page.waitForFunction(() => {
+        const frames = (window as unknown as { __frames: Frame[] }).__frames;
+        const first = frames.findIndex((f) => f.state === 'saving');
+        return first >= 0 && frames.slice(first).some((f) => f.state === 'saved');
+      });
+      const frames = await page.evaluate(() => {
+        const w = window as unknown as { __frames: Frame[]; __stop?: boolean };
+        w.__stop = true;
+        return w.__frames;
+      });
+      const first = frames.findIndex((f) => f.state === 'saving');
+      const last = frames.findIndex((f, i) => i > first && f.state === 'saved');
+      return frames.slice(first, last);
+    }
+
+    /** RGB at points (CSS pixels) of a picture in the library, and how many of its pixels are far from a colour. */
+    const look = (page: Page, file: string, points: [number, number][], scale: number, rgb: number[]) =>
+      page.evaluate(
+        async ({ data, type, points, scale, rgb }) => {
+          const img = new Image();
+          img.src = `data:${type};base64,${data}`;
+          await img.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = img.width;
+          canvas.height = img.height;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(img, 0, 0);
+          const px = ctx.getImageData(0, 0, img.width, img.height).data;
+          let far = 0;
+          for (let k = 0; k < px.length; k += 4) if (Math.abs(px[k]! - rgb[0]!) + Math.abs(px[k + 1]! - rgb[1]!) + Math.abs(px[k + 2]! - rgb[2]!) > 60) far++;
+          return { far, at: points.map(([x, y]) => [...ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data.slice(0, 3)]) };
+        },
+        { data: readFileSync(file).toString('base64'), type: file.endsWith('.webp') ? 'image/webp' : 'image/png', points, scale, rgb },
+      );
+    const near = (got: number[], want: number[]) => got.every((v, i) => Math.abs(v - want[i]!) <= 8);
+    /** Points inside a rectangle, a little in from its edges. */
+    const inside = (r: { x: number; y: number; width: number; height: number }): [number, number][] =>
+      [0.1, 0.5, 0.9].flatMap((fx) => [0.1, 0.5, 0.9].map((fy) => [r.x + r.width * fx, r.y + r.height * fy] as [number, number]));
+
+    test('the save card stays on screen through every capture of a part away from it, and is in no picture', async ({ page, server, startPicker, library }) => {
+      await page.goto(`${server.origin}/card-room.html`);
+      await startPicker(page);
+      const frames = await saveTwice(page, library, '#away');
+      expect(frames.length).toBeGreaterThan(5);
+      // Every frame of the save shows the card, whole, in the window: no blink while the fill runs.
+      expect(frames.filter((f) => !f.visible || !f.inWindow)).toEqual([]);
+      // And the captures did run while it was there.
+      expect(frames.some((f) => f.shooting)).toBe(true);
+      // Where it sat, over the green part at the window's corner: screenshot.png has the page there, not the card.
+      const still = frames.filter((f) => !f.shooting).at(-1)!.rect!;
+      const item = readLibrary(library)[1]!;
+      const { dpr } = await expectPlaced(page, item, '#away');
+      const shot = await look(page, join(item.dir, 'screenshot.png'), inside(still), dpr, [0, 160, 0]);
+      for (const [i, rgb] of shot.at.entries()) expect(near(rgb, [0, 160, 0]), `screenshot.png under the card, point ${i}: ${rgb}`).toBe(true);
+      expect((await look(page, join(item.dir, 'preview.webp'), [], 1, [0, 0, 255])).far, 'preview.webp is the part alone').toBe(0);
+    });
+
+    test('a part under the save card is saved with no card in its pictures', async ({ page, server, startPicker, library }) => {
+      await page.goto(`${server.origin}/card-room.html`);
+      await startPicker(page);
+      const frames = await saveTwice(page, library, '#under');
+      expect(frames.some((f) => f.shooting)).toBe(true);
+      // The card moves off the part for its capture instead of blinking out.
+      expect(frames.filter((f) => !f.visible || !f.inWindow)).toEqual([]);
+      const still = frames.filter((f) => !f.shooting).at(-1)!.rect!;
+      const under = (await page.locator('#under').boundingBox())!;
+      expect(still.x >= under.x && still.y >= under.y, 'the card sits over the part').toBe(true);
+      const item = readLibrary(library)[1]!;
+      const { dpr } = await expectPlaced(page, item, '#under');
+      // The preview is the green part and nothing else.
+      expect((await look(page, join(item.dir, 'preview.webp'), [], 1, [0, 160, 0])).far, 'preview.webp has no card in it').toBe(0);
+      // screenshot.png has the part where the card was.
+      const shot = await look(page, join(item.dir, 'screenshot.png'), inside(still), dpr, [0, 160, 0]);
+      for (const [i, rgb] of shot.at.entries()) expect(near(rgb, [0, 160, 0]), `screenshot.png under the card, point ${i}: ${rgb}`).toBe(true);
+    });
+  });
+
   test.describe('with one space', () => {
     test.use({ spaces: 'Inspiration:blue' });
 

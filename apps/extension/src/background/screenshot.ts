@@ -10,11 +10,10 @@
 
 import { PREVIEW_QUALITY, captureScale, previewSize, scaleRect } from '../shared/crop';
 import { FAVICON_SIZE, fitSquare } from '../shared/favicon';
-import { TAB_LEFT, type Corners, type FaviconReply, type OriginalReply, type Rect, type ShotReply, type ViewReply } from '../shared/messages';
+import { CAPTURE_GAP_MS, TAB_LEFT, type Corners, type FaviconReply, type OriginalReply, type Rect, type ShotReply, type ViewReply } from '../shared/messages';
 import { FILE_LIMITS } from '@creativevault/core';
 import { LIMITS, MAX_PIXELS, ORIGINAL_IMAGE_TYPES, safeFetch, sniffImageType, tooManyPixels } from '../shared/safeFetch';
 
-const MIN_GAP_MS = 520;
 /** Canvas side limit in Chrome is 32767, area limit about 268 million pixels; stay well below. */
 const MAX_SIDE = 16000;
 /** An original image is kept at most this size, so a camera photo stays far below 50 MB as PNG. */
@@ -45,7 +44,7 @@ async function stillInFront(tabId: number, windowId: number) {
  * Checked before and after, so another tab never ends up in a save.
  */
 async function captureTab(tabId: number, windowId: number): Promise<{ bitmap: ImageBitmap; dataUrl: string; bytes: number }> {
-  const wait = lastCapture + MIN_GAP_MS - Date.now();
+  const wait = lastCapture + CAPTURE_GAP_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   await stillInFront(tabId, windowId);
   lastCapture = Date.now();
@@ -111,33 +110,86 @@ function clampClip(clip: Rect, bitmap: ImageBitmap, scale: number) {
 }
 
 /**
- * One capture: the element cut out of it for the preview and, with view,
- * the whole visible tab as the screenshot.
+ * Tab pictures kept for a patch: the window as captured with some of our UI
+ * still on screen, and its pixels per CSS pixel. One per tab; a new one
+ * replaces it.
  */
-export async function singleShot(tabId: number, windowId: number, clip: Rect, viewportWidth: number, dpr: number, radii?: Corners, view = false, whole = false): Promise<ShotReply> {
+const held = new Map<number, { bitmap: ImageBitmap; scale: number }>();
+
+function hold(tabId: number, bitmap: ImageBitmap, scale: number) {
+  held.get(tabId)?.bitmap.close();
+  held.set(tabId, { bitmap, scale });
+}
+
+/**
+ * One capture: the element cut out of it for the preview and, with view,
+ * the whole visible tab as the screenshot. With hold, the tab picture is
+ * kept for patchShot instead of sent, as our UI is still in it.
+ */
+export async function singleShot(tabId: number, windowId: number, clip: Rect, viewportWidth: number, dpr: number, radii?: Corners, view = false, whole = false, keep = false): Promise<ShotReply> {
   try {
     const { bitmap, dataUrl, bytes } = await captureTab(tabId, windowId);
     const scale = scaleOf(bitmap, viewportWidth, dpr);
     const { sx, sy, sw, sh } = clampClip(clip, bitmap, scale);
     const canvas = new OffscreenCanvas(sw, sh);
     canvas.getContext('2d')!.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
-    bitmap.close();
+    if (view && keep) hold(tabId, bitmap, scale);
+    else bitmap.close();
     // whole: the crop itself is screenshot.png too (an Area is exactly its rectangle).
     const shot = await encode(canvas, { scale, radii, whole });
-    return shot.ok && view ? { ...shot, screenshot: dataUrl, bytes: shot.bytes + bytes } : shot;
+    return shot.ok && view && !keep ? { ...shot, screenshot: dataUrl, bytes: shot.bytes + bytes } : shot;
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 
-/** The visible tab as it is, for screenshot.png. */
-export async function viewShot(tabId: number, windowId: number): Promise<ViewReply> {
+/** The visible tab as it is, for screenshot.png; with a viewport width to hold it at, kept for patchShot instead. */
+export async function viewShot(tabId: number, windowId: number, holdAt?: number): Promise<ViewReply> {
   try {
     const { bitmap, dataUrl, bytes } = await captureTab(tabId, windowId);
+    if (holdAt !== undefined) {
+      hold(tabId, bitmap, scaleOf(bitmap, holdAt, 1));
+      return { ok: true, bytes: 0 };
+    }
     bitmap.close();
     return { ok: true, screenshot: dataUrl, bytes };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * screenshot.png without our UI: the held tab picture, with the places where
+ * our UI stayed on screen taken from a capture made now, while that UI is
+ * moved off them. Boxes are in window coordinates and CSS pixels.
+ */
+export async function patchShot(tabId: number, windowId: number, boxes: Rect[], viewportWidth: number): Promise<ViewReply> {
+  const before = held.get(tabId);
+  held.delete(tabId);
+  if (!before) return { ok: false, error: 'No capture to patch' };
+  try {
+    const { bitmap } = await captureTab(tabId, windowId);
+    const scale = scaleOf(bitmap, viewportWidth, before.scale);
+    const canvas = new OffscreenCanvas(before.bitmap.width, before.bitmap.height);
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(before.bitmap, 0, 0);
+    for (const box of boxes) {
+      // Out to whole pixels, so no edge of the UI is left between the two pictures.
+      const x0 = Math.floor(box.x * before.scale);
+      const y0 = Math.floor(box.y * before.scale);
+      const x1 = Math.min(canvas.width, Math.ceil((box.x + box.width) * before.scale));
+      const y1 = Math.min(canvas.height, Math.ceil((box.y + box.height) * before.scale));
+      if (x1 <= x0 || y1 <= y0) continue;
+      const k = scale / before.scale;
+      ctx.drawImage(bitmap, x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, x0, y0, x1 - x0, y1 - y0);
+    }
+    bitmap.close();
+    const png = await canvas.convertToBlob({ type: 'image/png' });
+    return { ok: true, screenshot: await blobToDataUrl(png), bytes: png.size };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  } finally {
+    before.bitmap.close();
   }
 }
 
@@ -348,6 +400,8 @@ export async function fullShot(tabId: number, windowId: number, clip: Rect, dpr:
 /** Drops a stitch that failed half way. */
 export function cancelStitch(tabId: number): void {
   sessions.delete(tabId);
+  held.get(tabId)?.bitmap.close();
+  held.delete(tabId);
 }
 
 export async function endStitch(tabId: number): Promise<ShotReply> {

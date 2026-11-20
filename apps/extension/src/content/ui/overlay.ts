@@ -2,6 +2,9 @@
 // CSS cannot touch it and it cannot touch the page.
 
 import { h, nextFrame, prefersReducedMotion } from '../../ui/dom';
+import { expandRect, overlaps, shadowExtents } from '../../shared/crop';
+import type { Rect } from '../../shared/messages';
+import { planShot, shownBoxes, type ShotItem } from './shotPlan';
 import { OVERLAY_CSS } from './styles';
 
 export class Overlay {
@@ -101,25 +104,65 @@ export class Overlay {
     return document.elementsFromPoint(x, y).filter((el) => el !== this.host);
   }
 
+  /** Undoes what hideForShot() moved, while a capture runs. */
+  private moved: (() => void)[] = [];
+
   /**
-   * Hides our UI for a screenshot and waits until the page repainted. The
-   * shield stays: it is transparent, and while it covers the page the
-   * element under the pointer never shows its hover state in the capture.
+   * Readies our UI for one screenshot and waits until the page repainted.
+   * With `avoid`, the rectangles of the window the capture saves, only what
+   * would be in them leaves: a card or bar moves just clear of them, the
+   * rest hides, and everything else stays on screen (shotPlan.ts). Without
+   * it, all of our UI hides. Anything that comes on screen during the
+   * capture stays hidden until it ends. Resolves to where the UI left on
+   * screen paints. The shield stays: it is transparent, and while it covers
+   * the page the element under the pointer never shows its hover state in
+   * the capture.
    */
-  async hideForShot(): Promise<void> {
-    // Opacity as well: a child that sets visibility: visible would still show.
-    for (const layer of [this.passive, this.layer]) {
-      layer.style.setProperty('visibility', 'hidden', 'important');
-      layer.style.setProperty('opacity', '0', 'important');
+  async hideForShot(avoid?: Rect[]): Promise<Rect[]> {
+    this.showAfterShot();
+    const layers = [this.passive, this.layer];
+    const children = avoid ? layers.flatMap((l) => [...l.children] as HTMLElement[]) : [];
+    if (avoid) {
+      const view = { width: window.innerWidth, height: window.innerHeight };
+      // Measured twice, a frame apart: the outline and its label glide on a spring, and
+      // one on its way may be over the part by the time the capture is taken.
+      const before = children.map(shotItem);
+      await nextFrame();
+      const items = children.map((el, i) => settled(before[i]!, shotItem(el), el.parentElement === this.passive, view));
+      planShot(items, avoid, view).forEach((place, i) => {
+        const el = children[i]!;
+        if (place.do === 'hide') return;
+        el.setAttribute('data-shot', place.do);
+        if (place.do === 'move') this.moved.push(moveBy(el, place.dx, place.dy));
+      });
     }
+    for (const layer of layers) layer.setAttribute('data-shooting', '');
     await nextFrame();
     await nextFrame();
+    if (!avoid) return [];
+    // Anything that came into the capture since, all the same, leaves it.
+    const kept = children.filter((el) => el.hasAttribute('data-shot'));
+    const now = kept.map(shotItem);
+    let late = false;
+    kept.forEach((el, i) => {
+      if (!avoid.some((a) => overlaps(now[i]!.paint, a))) return;
+      el.removeAttribute('data-shot');
+      late = true;
+    });
+    if (late) {
+      await nextFrame();
+      await nextFrame();
+    }
+    const view = { width: window.innerWidth, height: window.innerHeight };
+    const stay = now.filter((_, i) => kept[i]!.hasAttribute('data-shot'));
+    return shownBoxes(stay, stay.map(() => ({ do: 'keep' })), view);
   }
 
   showAfterShot() {
+    for (const undo of this.moved.splice(0)) undo();
     for (const layer of [this.passive, this.layer]) {
-      layer.style.removeProperty('visibility');
-      layer.style.removeProperty('opacity');
+      layer.removeAttribute('data-shooting');
+      for (const child of layer.children) child.removeAttribute('data-shot');
     }
   }
 
@@ -177,4 +220,71 @@ function leaving(el: HTMLElement, how: string) {
   el.removeAttribute('data-testid');
   el.setAttribute('aria-hidden', 'true');
   el.removeAttribute('role');
+}
+
+/** Where a piece of our UI is and paints, with all it holds: a menu or tip may stand outside its box. */
+function shotItem(el: HTMLElement): ShotItem {
+  let rect: Rect | null = null;
+  let paint: Rect | null = null;
+  for (const node of [el, ...el.querySelectorAll<HTMLElement>('*')]) {
+    const r = node.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    const own = { x: r.left, y: r.top, width: r.width, height: r.height };
+    rect = rect ? union(rect, own) : own;
+    const reach = expandRect(own, shadowExtents(getComputedStyle(node).boxShadow));
+    paint = paint ? union(paint, reach) : reach;
+  }
+  const none = { x: 0, y: 0, width: 0, height: 0 };
+  return { rect: rect ?? none, paint: paint ?? none, movable: el.matches('.cv-card, .cv-bar') };
+}
+
+/**
+ * An item as it may be during the capture, from two measures a frame apart.
+ * Still, as it is. Moving: a card or bar in its entrance paints over all it
+ * may reach meanwhile; an outline or label on its way to a part is taken as
+ * anywhere in the window, so it leaves the capture.
+ */
+function settled(a: ShotItem, b: ShotItem, passive: boolean, view: { width: number; height: number }): ShotItem {
+  const dx = Math.abs(a.rect.x - b.rect.x) + Math.abs(a.rect.width - b.rect.width);
+  const dy = Math.abs(a.rect.y - b.rect.y) + Math.abs(a.rect.height - b.rect.height);
+  if (dx + dy < 0.5) return b;
+  if (passive) return { ...b, paint: { x: 0, y: 0, ...view }, movable: false };
+  const reach = Math.ceil(4 * Math.max(dx, dy));
+  return { ...b, paint: expandRect(union(a.paint, b.paint), { top: reach, right: reach, bottom: reach, left: reach }) };
+}
+
+function union(a: Rect, b: Rect): Rect {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+}
+
+/**
+ * Moves an element aside at once, on top of its own translate, with no
+ * transition either way. Returns the undo, which puts back exactly what
+ * its style attribute held.
+ */
+function moveBy(el: HTMLElement, dx: number, dy: number): () => void {
+  const hadStyle = el.hasAttribute('style');
+  const before = (['translate', 'transition'] as const).map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)] as const);
+  const [tx = 0, ty = 0] = (getComputedStyle(el).translate || '')
+    .split(/\s+/)
+    .map((v) => Number.parseFloat(v))
+    .map((v) => (Number.isFinite(v) ? v : 0));
+  el.style.setProperty('transition', 'none', 'important');
+  el.style.setProperty('translate', `${tx + dx}px ${ty + dy}px`, 'important');
+  return () => {
+    el.style.removeProperty('translate');
+    const [, value, priority] = before[0]!;
+    if (value) el.style.setProperty('translate', value, priority);
+    // Back in place before the transitions return, so it does not glide.
+    void el.offsetWidth;
+    el.style.removeProperty('transition');
+    const [, tValue, tPriority] = before[1]!;
+    if (tValue) el.style.setProperty('transition', tValue, tPriority);
+    if (!hadStyle && el.style.length === 0) {
+      el.getAttribute('style');
+      el.removeAttribute('style');
+    }
+  };
 }
