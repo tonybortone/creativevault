@@ -1,11 +1,13 @@
 // Screenshots of the capture bar, the save card and the popup, in light and
-// dark, for design review of the motion work: the bar at full width, narrow
-// (icons only) and folded into More, hover states, Save to, the save card as
+// dark, for design review of the motion work: the bar at full width, a little
+// narrow (the instant actions as icons), narrow (icons only) and folded into
+// More, hover states, Save to, the save card as
 // its bar fills (sampled while a real save runs on the mock host), the success
 // moment, the receipt, the popup, and two contact sheets (the save fill and
-// the bar's sliding pill). Not part of npm test.
+// the bar's sliding pill), and the receipt after Esc right after a save. Not
+// part of npm test.
 //
-//   MOTION_SHOTS=<folder> [MOTION_LABEL=after] [MOTION_SITE=https://stripe.com/] [MOTION_HEADED=1] npm run build:test && node test/sites/motion-shots.mjs
+//   MOTION_SHOTS=<folder> [MOTION_LABEL=after] [MOTION_SITE=https://stripe.com/] [MOTION_HEADED=1] [MOTION_SCALE=1] npm run build:test && node test/sites/motion-shots.mjs
 //
 // Chrome starts through launch.mjs on a temporary profile with the test
 // build, and the mock host writes into a temporary library that is deleted
@@ -60,7 +62,7 @@ const ui = (page) => ({
 });
 
 try {
-  chrome = await launchChrome({ library, support, headless: !HEADED, size: [1440, 900], scale: 2 });
+  chrome = await launchChrome({ library, support, headless: !HEADED, size: [1440, 900], scale: Number(process.env.MOTION_SCALE) || 2 });
   const { context, worker, browser } = chrome;
 
   const tabIdFor = (page) => worker.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u)?.id ?? null, page.url());
@@ -153,6 +155,12 @@ try {
       await sleep(600);
       await save(page, `${scheme}-${where}-1-picking`);
       await save(page, `${scheme}-${where}-2-bar-full`, await barClip(page));
+      // Where the bar and its mode cells sit: whole pixels, 96 px cells.
+      console.log('  bar', JSON.stringify(await ui(page).eval((root) => {
+        const bar = root.querySelector('[data-testid="cv-bar"]');
+        const r = (el) => { const b = el.getBoundingClientRect(); return [b.x, b.width]; };
+        return { bar: r(bar), modes: [...bar.querySelectorAll('.cv-bar-modes > button')].map((b) => [...r(b), b.scrollWidth > b.clientWidth]) };
+      })));
 
       // Hover and focus states on the bar.
       const area = page.getByTestId('cv-bar').locator('[data-item="area"]');
@@ -178,27 +186,31 @@ try {
         await contactSheet(`${scheme}-sheet-sliding-pill`, frames, scheme);
         await page.keyboard.press('1');
         await sleep(400);
-
-        // Narrow: icons only, then folded into More with its menu open.
-        for (const [width, name] of [[860, 'narrow'], [360, 'folded']]) {
-          await page.setViewportSize({ width, height: 900 });
-          await sleep(500);
-          await save(page, `${scheme}-${where}-4-bar-${name}`, await barClip(page, 24));
-        }
-        const more = page.getByTestId('cv-bar').locator('[data-item="more"]');
-        if (await more.isVisible().catch(() => false)) {
-          await more.click();
-          await sleep(400);
-          const clip = await barClip(page, 24);
-          await save(page, `${scheme}-${where}-4-bar-more-open`, { ...clip, y: Math.max(0, clip.y - 160), height: clip.height + 160 });
-          await page.keyboard.press('Escape');
-        }
-        await page.setViewportSize({ width: 1440, height: 900 });
-        await sleep(400);
-        await page.getByTestId('cv-bar').locator('[data-item="section"]').click();
-        if (target) await page.mouse.move(target.x + 2, target.y + 2, { steps: 2 });
-        await sleep(300);
       }
+
+      // Narrower windows: the instant actions as icons, icons only, then folded into More with its menu open.
+      for (const width of [900, 600, 340]) {
+        await page.setViewportSize({ width, height: 900 });
+        await sleep(500);
+        const fit = await ui(page).eval((root) => {
+          const b = root.querySelector('[data-testid="cv-bar"]');
+          return b.hasAttribute('data-folded') ? 'folded' : b.hasAttribute('data-compact') ? 'narrow' : b.hasAttribute('data-short') ? 'short' : 'full';
+        });
+        await save(page, `${scheme}-${where}-4-bar-${fit}-${width}`, await barClip(page, 24));
+      }
+      const more = page.getByTestId('cv-bar').locator('[data-item="more"]');
+      if (await more.isVisible().catch(() => false)) {
+        await more.click();
+        await sleep(400);
+        const clip = await barClip(page, 24);
+        await save(page, `${scheme}-${where}-4-bar-more-open`, { ...clip, y: Math.max(0, clip.y - 160), height: clip.height + 160 });
+        await page.keyboard.press('Escape');
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await sleep(400);
+      await page.getByTestId('cv-bar').locator('[data-item="section"]').click();
+      if (target) await page.mouse.move(target.x + 2, target.y + 2, { steps: 2 });
+      await sleep(300);
 
       // Save to, then the save: frames of the card while its bar fills.
       if (target) await page.mouse.move(target.x, target.y, { steps: 2 });
@@ -246,6 +258,27 @@ try {
         if (where === 'fixture' && frames.length) {
           const step = Math.max(1, Math.floor(frames.length / 12));
           await contactSheet(`${scheme}-sheet-save-fill`, frames.filter((_, i) => i % step === 0 || i === frames.length - 1).slice(0, 16), scheme);
+        }
+        // Esc right after the next save lands: picking ends at once, and the receipt still shows.
+        if (where === 'fixture' && target) {
+          await sleep(1500);
+          await page.mouse.move(target.x, target.y + 4, { steps: 2 });
+          await sleep(300);
+          await page.keyboard.press('Enter');
+          if (await picker.getByRole('option').first().waitFor({ timeout: 8000 }).then(() => true, () => false)) {
+            await page.keyboard.press('Enter');
+            const t0 = Date.now();
+            while (Date.now() - t0 < 8000 && !(await ui(page).eval((root) => root?.querySelector('[data-testid="cv-progress"][data-landed]') !== null))) await sleep(20);
+            await page.keyboard.press('Escape');
+            const clip = await cardClip(page);
+            const t1 = Date.now();
+            while (Date.now() - t1 < 3000 && !(await ui(page).eval((root) => root?.querySelector('[data-testid="cv-progress"][data-state="saved"]') !== null))) await sleep(20);
+            console.log(`  receipt ${Date.now() - t1} ms after Esc`);
+            // Long enough for the preview to land in the thumbnail.
+            await sleep(1200);
+            console.log('  thumbnail landed:', await ui(page).eval((root) => !root?.querySelector('.cv-saved-thumb[data-landing]')));
+            if (clip) await save(page, `${scheme}-${where}-7-esc-receipt`, clip);
+          }
         }
       } else console.log('  no Save to');
       await page.keyboard.press('Escape').catch(() => undefined);

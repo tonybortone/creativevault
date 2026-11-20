@@ -129,12 +129,12 @@ export class Overlay {
   }
 
   /**
-   * Fades out what is on screen now (160 ms) and removes it. What a new flow
-   * adds meanwhile stays. When nothing is left and `idle()` says so, the
-   * overlay leaves the page.
+   * Fades out what is on screen now (160 ms) and removes it, all but `keep`.
+   * What a new flow adds meanwhile stays. When nothing is left and `idle()`
+   * says so, the overlay leaves the page.
    */
-  fadeAway(idle: () => boolean) {
-    const nodes = [...this.passive.children, ...this.layer.children] as HTMLElement[];
+  fadeAway(idle: () => boolean, keep?: Element | null) {
+    const nodes = ([...this.passive.children, ...this.layer.children] as HTMLElement[]).filter((n) => n !== keep);
     for (const n of nodes) leaving(n, '');
     window.setTimeout(() => {
       for (const n of nodes) if (n.hasAttribute('data-closing')) n.remove();

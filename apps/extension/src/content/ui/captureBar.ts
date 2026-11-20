@@ -5,9 +5,10 @@
 // and colours, Whole page, Link); then Done, set apart, so a mouse user can
 // always get the page back. Every item has its Phosphor icon and its label;
 // keys 1 to 7 choose, and a tip above the bar names the key on hover and
-// keyboard focus. When the window is too narrow, the labels go first (icons
-// only, the tip still names each one); when even that does not fit, the
-// second group folds into More.
+// keyboard focus. When the window is too narrow, the labels go in steps:
+// first those of the instant actions, then all of them (icons only, the tip
+// still names each one); when even that does not fit, the second group
+// folds into More.
 
 import { h, svg } from '../../ui/dom';
 import { phosphor, type PhosphorName } from '../../ui/icons';
@@ -39,8 +40,11 @@ const isMode = (id: BarItem) => MODES.some((m) => m.id === id);
 /** Room kept free on each side of the bar before it gets smaller. */
 const MARGIN = 16;
 
-/** How the bar fits a window: everything, icons only, or icons only with the second group in More. */
-export type BarFit = 'full' | 'compact' | 'folded';
+/**
+ * How the bar fits a window: everything; the instant actions as icons
+ * (short); icons only (compact); or icons only with the second group in More.
+ */
+export type BarFit = 'full' | 'short' | 'compact' | 'folded';
 
 /**
  * Where the pill sits for a mode: its place in the segmented group, or null
@@ -176,29 +180,42 @@ export class CaptureBar {
 
   /** How the bar fits now. */
   get fitted(): BarFit {
-    return this.folded ? 'folded' : this.el.hasAttribute('data-compact') ? 'compact' : 'full';
+    if (this.folded) return 'folded';
+    return this.el.hasAttribute('data-compact') ? 'compact' : this.el.hasAttribute('data-short') ? 'short' : 'full';
   }
 
   /**
-   * Fits the bar to the window: labels and icons when there is room, icons
-   * only when not, and the second group folded into More when even that is
-   * too wide. Call once the bar is on the page, and when the window changes
-   * size.
+   * Fits the bar to the window: labels and icons when there is room; then
+   * the instant actions as icons, keeping the pick modes' words; then icons
+   * only; and the second group folded into More when even that is too wide.
+   * The bar's width is rounded up to an even number of pixels, so centred
+   * it sits on whole pixels and its icons stay sharp. Call once the bar is
+   * on the page, and when the window changes size.
    */
   fit(windowWidth = window.innerWidth): BarFit {
     this.unfold();
+    this.el.style.removeProperty('width');
     this.el.removeAttribute('data-compact');
+    this.el.removeAttribute('data-short');
     const fits = () => this.el.getBoundingClientRect().width + MARGIN * 2 <= windowWidth;
-    if (fits()) return 'full';
+    const fitted = (how: BarFit): BarFit => {
+      const w = this.el.getBoundingClientRect().width;
+      if (w > 0) this.el.style.width = `${Math.ceil(w / 2) * 2}px`;
+      return how;
+    };
+    if (fits()) return fitted('full');
+    this.el.setAttribute('data-short', '');
+    if (fits()) return fitted('short');
+    this.el.removeAttribute('data-short');
     this.el.setAttribute('data-compact', '');
-    if (fits()) return 'compact';
+    if (fits()) return fitted('compact');
     this.folded = true;
     this.el.setAttribute('data-folded', '');
     this.group.hidden = true;
     this.more.hidden = false;
     for (const a of this.actions) a.setAttribute('role', 'menuitem');
     this.menu.append(...this.actions);
-    return 'folded';
+    return fitted('folded');
   }
 
   private unfold() {

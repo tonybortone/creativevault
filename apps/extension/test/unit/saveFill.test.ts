@@ -4,7 +4,8 @@
 // then the success moment and the receipt. Errors stop it; reduced motion
 // shows saving, then saved.
 
-import { FILL, ProgressCard, creep, fillAt, finishMs, fullAt } from '../../src/content/ui/progress';
+import { FILL, ProgressCard, creep, easeOut, fillAt, finishMs, fullAt, partShare } from '../../src/content/ui/progress';
+import { Overlay } from '../../src/content/ui/overlay';
 
 const receipt = { space: 'Inspiration', parts: ['Code'], swatches: [] };
 
@@ -53,6 +54,25 @@ describe('the fill curve', () => {
       const d = finishMs(doneAt) / 10;
       expect(fillAt(end, doneAt) - fillAt(end - d, doneAt)).toBeLessThan(fillAt(doneAt + d, doneAt) - fillAt(doneAt, doneAt));
     }
+  });
+});
+
+describe('the finish', () => {
+  it('keeps moving to the end instead of sitting just short of full', () => {
+    expect(easeOut(0)).toBe(0);
+    expect(easeOut(1)).toBe(1);
+    // Still moving as it arrives: the last 2 % of the time moves the bar at least FILL.endSpeed of its average.
+    expect((easeOut(1) - easeOut(0.98)) / 0.02).toBeGreaterThanOrEqual(FILL.endSpeed - 1e-9);
+    // For a fast save, the bar spends under 150 ms between 95 and 100 percent.
+    let at95 = 0;
+    for (let t = 0; t <= FILL.min; t++) if (fillAt(t, 0) < 95) at95 = t;
+    expect(FILL.min - at95).toBeLessThan(150);
+    expect(FILL.success).toBeLessThanOrEqual(400);
+  });
+
+  it('ticks part i of n at its share of the bar', () => {
+    expect([0, 1, 2].map((i) => partShare(i, 3))).toEqual([25, 50, 75]);
+    expect(partShare(0, 1)).toBe(50);
   });
 });
 
@@ -168,5 +188,140 @@ describe('the progress card', () => {
     const landed = card.saved(receipt);
     expect(card.el.getAttribute('data-state')).toBe('saved');
     await landed;
+  });
+
+  const ticked = (card: ProgressCard) => [...card.el.querySelectorAll('.cv-part')].map((li) => li.hasAttribute('data-done'));
+  const threeParts = () =>
+    new ProgressCard(
+      [
+        { id: 'part', kind: 'section', label: 'Hero' },
+        { id: 'fonts', kind: 'fonts', label: 'Fonts' },
+        { id: 'colours', kind: 'colours', label: 'Colours' },
+      ],
+      () => undefined,
+    );
+
+  it('a fast save ticks its rows as the bar passes them, never all at once at the start', async () => {
+    const card = threeParts();
+    card.mountAfter(document.body, 300);
+    // Every part is in before the card shows.
+    card.partDone('part');
+    card.partDone('fonts');
+    card.partDone('colours');
+    const landed = card.saved(receipt);
+    expect(ticked(card)).toEqual([false, false, false]);
+    const seen: boolean[][] = [];
+    for (let t = 0; t < FILL.min; t += 20) {
+      vi.advanceTimersByTime(20);
+      const v = value(card);
+      const rows = ticked(card);
+      // A row is ticked only once the bar has passed its share.
+      rows.forEach((done, i) => expect(done, `row ${i} at ${v}`).toBe(v >= partShare(i, 3)));
+      seen.push(rows);
+    }
+    // They tick one after another, top to bottom, and all before the bar turns green.
+    expect(seen.some((r) => r.join() === 'true,false,false')).toBe(true);
+    expect(seen.some((r) => r.join() === 'true,true,false')).toBe(true);
+    vi.advanceTimersByTime(40);
+    expect(card.el.getAttribute('data-fill')).toBe('full');
+    expect(ticked(card)).toEqual([true, true, true]);
+    vi.advanceTimersByTime(FILL.success);
+    await landed;
+  });
+
+  it('a slow save ticks a row as it lands once the bar is past its share', () => {
+    const card = threeParts();
+    card.mountAfter(document.body, 0);
+    vi.advanceTimersByTime(3000);
+    expect(value(card)).toBeGreaterThan(75);
+    card.partDone('fonts');
+    expect(ticked(card)).toEqual([false, true, false]);
+  });
+
+  it('Esc or Done after the save landed keeps the card out of the fade and hurries it to the receipt', async () => {
+    const overlay = new Overlay();
+    overlay.mount();
+    const card = new ProgressCard([{ id: 'part', kind: 'section', label: 'Hero' }], () => undefined);
+    card.mountAfter(overlay.layer, 0);
+    vi.advanceTimersByTime(100);
+    const landed = card.saved({ ...receipt, thumb: { kind: 'image', src: 'data:image/png;base64,iVBORw0KGgo=' } });
+    expect(card.pending).toBe(true);
+    expect(card.el.hasAttribute('data-landed')).toBe(true);
+    // What stop() does: everything else fades; this card stays and hurries.
+    const other = overlay.layer.appendChild(document.createElement('div'));
+    card.hurry();
+    overlay.fadeAway(() => true, card.el);
+    vi.advanceTimersByTime(FILL.hurry);
+    expect(value(card)).toBe(100);
+    expect(card.el.getAttribute('data-fill')).toBe('full');
+    vi.advanceTimersByTime(FILL.hurrySuccess);
+    const thumb = await landed;
+    expect(thumb?.querySelector('img')).not.toBeNull();
+    expect(card.el.isConnected).toBe(true);
+    expect(other.isConnected).toBe(false);
+    expect(card.el.getAttribute('data-state')).toBe('saved');
+    expect(card.el.querySelector('.cv-headline')!.textContent).toBe('Saved to Inspiration');
+    expect(card.pending).toBe(false);
+    // Well before the full fill would have ended.
+    expect(100 + FILL.hurry + FILL.hurrySuccess).toBeLessThan(FILL.min);
+    overlay.unmount();
+  });
+
+  it('Esc during the success moment shortens it', async () => {
+    const card = new ProgressCard([], () => undefined);
+    card.mountAfter(document.body, 0);
+    const landed = card.saved(receipt);
+    vi.advanceTimersByTime(FILL.min);
+    expect(card.el.getAttribute('data-fill')).toBe('full');
+    card.hurry();
+    vi.advanceTimersByTime(FILL.hurrySuccess);
+    await landed;
+    expect(card.el.getAttribute('data-state')).toBe('saved');
+  });
+
+  it('stays quiet for screen readers while it fills, speaks as the receipt, and an error is an alert', async () => {
+    const card = new ProgressCard([], () => undefined);
+    card.mountAfter(document.body, 0);
+    expect(card.el.getAttribute('role')).toBe('status');
+    expect(card.el.getAttribute('aria-live')).toBe('off');
+    const landed = card.saved(receipt);
+    vi.advanceTimersByTime(FILL.min);
+    // The interim Saved is visual only.
+    expect(card.el.getAttribute('aria-live')).toBe('off');
+    vi.advanceTimersByTime(FILL.success);
+    await landed;
+    vi.advanceTimersByTime(100);
+    expect(card.el.getAttribute('aria-live')).toBe('polite');
+
+    const failed = new ProgressCard([], () => undefined);
+    failed.mountAfter(document.body, 0);
+    failed.error('Couldn’t save', 'Try again.');
+    expect(failed.el.getAttribute('role')).toBe('alert');
+    expect(failed.el.hasAttribute('aria-live')).toBe(false);
+  });
+
+  it('a thumbnail the preview will fly into stays empty until it lands', async () => {
+    const card = new ProgressCard([], () => undefined);
+    card.mountAfter(document.body, 0);
+    const landed = card.saved({ ...receipt, landing: true, thumb: { kind: 'image', src: 'data:image/png;base64,iVBORw0KGgo=' } });
+    vi.advanceTimersByTime(FILL.min + FILL.success);
+    const thumb = await landed;
+    expect(thumb!.hasAttribute('data-landing')).toBe(true);
+  });
+
+  it('moves the fill by whole device pixels', () => {
+    const dpr = window.devicePixelRatio;
+    Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
+    const card = new ProgressCard([], () => undefined);
+    const meter = card.el.querySelector<HTMLElement>('[role="progressbar"]')!;
+    Object.defineProperty(meter, 'clientWidth', { value: 277 });
+    card.mountAfter(document.body, 0);
+    const fill = card.el.querySelector<HTMLElement>('.cv-meter-fill')!;
+    for (let i = 0; i < 40; i++) {
+      vi.advanceTimersByTime(37);
+      const px = Number(/^translateX\((-?[\d.]+)px\)$/.exec(fill.style.transform)?.[1]);
+      expect(Number.isInteger(px * 2), fill.style.transform).toBe(true);
+    }
+    Object.defineProperty(window, 'devicePixelRatio', { value: dpr, configurable: true });
   });
 });

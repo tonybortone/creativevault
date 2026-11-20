@@ -8,6 +8,8 @@
 // toast stays while the pointer or focus is on it. Errors stop the bar and
 // say what happened in the headline and what to do under it. Under reduced
 // motion the bar does not animate: the card shows saving, then saved.
+// The part rows tick off as the bar passes their share of it, so a list
+// never says done while the bar is still near the start.
 
 import { h, prefersReducedMotion, svg, wait } from '../../ui/dom';
 import { icon, phosphor, type IconName } from '../../ui/icons';
@@ -23,7 +25,13 @@ export const FILL = {
   /** How fast it creeps: about two thirds of the cap after this long. */
   tau: 800,
   /** The success moment, before the card becomes the receipt. */
-  success: 520,
+  success: 400,
+  /** Esc or Done once the save has landed: the rest of the fill takes this long… */
+  hurry: 200,
+  /** …and the success moment this long, so the receipt still shows, soon. */
+  hurrySuccess: 240,
+  /** How fast the bar still moves as it reaches full, as a share of its average speed. */
+  endSpeed: 0.4,
 } as const;
 
 /** Where the bar is `t` ms into a save that is still running: fast at first, slowing toward the cap. */
@@ -41,8 +49,19 @@ export function fullAt(doneAt: number): number {
   return doneAt + finishMs(doneAt);
 }
 
-/** Ease out: quick to start, gentle at the end, and still visibly moving through the middle. */
-const easeOut = (x: number) => 1 - (1 - x) ** 2;
+/**
+ * Ease out: quick to start and slower at the end, but still moving as it
+ * arrives (FILL.endSpeed), so it never seems stuck just short of full.
+ */
+export function easeOut(x: number): number {
+  const k = FILL.endSpeed;
+  return k * x + (1 - k) * (1 - (1 - x) ** 2);
+}
+
+/** Where a part's row ticks off: part `i` of `n` once the bar passes this, in percent. */
+export function partShare(i: number, n: number): number {
+  return (100 * (i + 1)) / (n + 1);
+}
 
 /**
  * The bar, 0 to 100, `t` ms after the save started. `doneAt` is when the
@@ -120,6 +139,8 @@ export interface Receipt {
   open?: () => Promise<boolean>;
   /** Copies the save as Markdown for an AI. False when the clipboard refused. */
   copy?: () => Promise<boolean>;
+  /** The preview will fly into the thumbnail: it stays empty until it lands. */
+  landing?: boolean;
 }
 
 /** How long a receipt with buttons stays once the pointer and focus have left it. */
@@ -146,6 +167,18 @@ export class ProgressCard {
   private startedAt: number | null = null;
   /** When the save landed, in ms from the start; null while it runs. */
   private doneAt: number | null = null;
+  /** The receipt still to show once the bar is full, and who waits for it. */
+  private landing: { input: Receipt; resolve: (thumb: HTMLElement | null) => void } | null = null;
+  /** Hurried by Esc or Done: the bar runs from `from` to full in FILL.hurry ms from `at`. */
+  private rush: { at: number; from: number } | null = null;
+  /** Esc or Done asked for the receipt sooner. */
+  private hurried = false;
+  /** When the success moment began, by performance.now(). */
+  private fullSince = 0;
+  /** Parts saved whose row has not ticked yet: it ticks once the bar passes its share. */
+  private readonly waiting = new Set<string>();
+  /** The track's width in px, read once, so the fill moves by whole device pixels. */
+  private trackWidth = 0;
   private frame = 0;
   private finishTimer = 0;
   private mountTimer = 0;
@@ -186,7 +219,9 @@ export class ProgressCard {
       {
         class: 'cv-card',
         role: 'status',
-        'aria-live': 'polite',
+        // Quiet while it fills: the page says "Saved to <space>" once, as the
+        // save lands, and the receipt speaks up for what changes after that.
+        'aria-live': 'off',
         'data-testid': 'cv-progress',
         'data-state': 'saving',
       },
@@ -243,11 +278,41 @@ export class ProgressCard {
     return !this.gone && !this.failed && this.doneAt === null;
   }
 
+  /** The save has landed and the bar is on its way to the receipt, which is not up yet. */
+  get pending(): boolean {
+    return this.landing !== null && !this.gone;
+  }
+
+  /**
+   * Esc or Done before the receipt is up: the bar runs on to full in
+   * FILL.hurry ms and the success moment is shorter, so the person still
+   * sees where the save went, without the wait.
+   */
+  hurry() {
+    if (!this.landing || this.hurried || this.gone || this.startedAt === null || this.doneAt === null) return;
+    this.hurried = true;
+    window.clearTimeout(this.finishTimer);
+    if (this.el.getAttribute('data-fill') === 'full') {
+      const left = FILL.success - (performance.now() - this.fullSince);
+      this.finishTimer = window.setTimeout(() => this.land(), Math.max(0, Math.min(left, FILL.hurrySuccess)));
+      return;
+    }
+    const now = performance.now() - this.startedAt;
+    const left = fullAt(this.doneAt) - now;
+    if (left > FILL.hurry) {
+      this.rush = { at: now, from: Math.max(0, this.shown) };
+      this.start();
+    }
+    this.finishTimer = window.setTimeout(() => this.full(FILL.hurrySuccess), Math.max(0, Math.min(left, FILL.hurry)));
+  }
+
   /** Replaced or given up: it never shows, and goes if it is on screen. */
   cancel() {
     window.clearTimeout(this.mountTimer);
     this.stopFill();
     this.gone = true;
+    this.landing?.resolve(null);
+    this.landing = null;
     this.layer = null;
     this.el.remove();
   }
@@ -266,11 +331,19 @@ export class ProgressCard {
     if (prefersReducedMotion()) this.draw(this.value);
   }
 
-  /** Ticks a part off; `info` marks one that is saved but not as asked (no motion found). */
+  /**
+   * A part is saved; `info` marks one that is saved but not as asked (no
+   * motion found). Its row ticks off once the bar has passed its share, at
+   * once under reduced motion.
+   */
   partDone(id: string, label?: string, tone: 'done' | 'info' = 'done') {
     const li = this.parts.get(id);
     if (!li) return;
-    li.setAttribute('data-done', '');
+    if (!li.hasAttribute('data-done')) {
+      this.waiting.add(id);
+      if (prefersReducedMotion()) this.tickParts(100);
+      else this.tickParts(this.shown);
+    }
     if (tone === 'info') {
       li.setAttribute('data-tone', 'info');
       li.lastElementChild?.replaceWith(svg(icon('info', 16), 'cv-icon cv-done'));
@@ -281,6 +354,18 @@ export class ProgressCard {
   removePart(id: string) {
     this.parts.get(id)?.remove();
     this.parts.delete(id);
+    this.waiting.delete(id);
+  }
+
+  /** Ticks off the waiting rows whose share the bar has passed. */
+  private tickParts(value: number) {
+    if (!this.waiting.size) return;
+    const ids = [...this.parts.keys()];
+    for (const id of [...this.waiting]) {
+      if (value < partShare(ids.indexOf(id), ids.length)) continue;
+      this.waiting.delete(id);
+      this.parts.get(id)?.setAttribute('data-done', '');
+    }
   }
 
   /** The bar starts with the card on screen (once). */
@@ -291,8 +376,9 @@ export class ProgressCard {
     const tick = () => {
       if (this.startedAt === null || this.failed || this.gone) return;
       const t = performance.now() - this.startedAt;
-      this.draw(fillAt(t, this.doneAt));
-      if (this.doneAt === null || t < fullAt(this.doneAt)) this.frame = requestAnimationFrame(tick);
+      const rush = this.rush;
+      this.draw(rush ? rush.from + (100 - rush.from) * easeOut(Math.min(1, (t - rush.at) / FILL.hurry)) : fillAt(t, this.doneAt));
+      if (this.shown < 100) this.frame = requestAnimationFrame(tick);
     };
     tick();
   }
@@ -302,13 +388,22 @@ export class ProgressCard {
     window.clearTimeout(this.finishTimer);
   }
 
-  /** The bar at `value` percent: one transform, and the number for assistive tech. */
+  /**
+   * The bar at `value` percent: one transform by whole device pixels (a
+   * fractional one shows a seam), and the number for assistive tech.
+   */
   private draw(value: number) {
     const v = Math.max(0, Math.min(100, value));
     if (v === this.shown) return;
     this.shown = v;
-    this.fill.style.transform = `translateX(${(v - 100).toFixed(2)}%)`;
+    if (!this.trackWidth && this.meter.isConnected) this.trackWidth = this.meter.clientWidth;
+    if (this.trackWidth > 0) {
+      const dpr = window.devicePixelRatio || 1;
+      const px = Math.round(((v - 100) / 100) * this.trackWidth * dpr) / dpr;
+      this.fill.style.transform = `translateX(${px === 0 ? 0 : px}px)`;
+    } else this.fill.style.transform = `translateX(${(v - 100).toFixed(2)}%)`;
     this.meter.setAttribute('aria-valuenow', String(Math.floor(v)));
+    this.tickParts(v);
   }
 
   /**
@@ -320,30 +415,45 @@ export class ProgressCard {
    */
   saved(input: Receipt): Promise<HTMLElement | null> {
     window.clearTimeout(this.mountTimer);
-    if (this.gone) return Promise.resolve(null);
-    for (const id of this.parts.keys()) if (!this.parts.get(id)!.hasAttribute('data-done')) this.partDone(id);
+    if (this.gone || this.landing) return Promise.resolve(null);
+    // Every part is in; the rows still waiting tick off as the bar passes them.
+    for (const [id, li] of this.parts) if (!li.hasAttribute('data-done')) this.waiting.add(id);
     this.value = 100;
     // A save that never showed the card shows it now, and its bar fills from 0.
     this.mountNow();
     if (!this.layer && !this.el.isConnected) return Promise.resolve(null);
+    this.el.setAttribute('data-landed', '');
     if (prefersReducedMotion() || this.startedAt === null) {
       this.doneAt = 0;
       this.draw(100);
+      this.tickParts(100);
       return Promise.resolve(this.receipt(input));
     }
     this.doneAt = performance.now() - this.startedAt;
     const left = fullAt(this.doneAt) - this.doneAt;
     // Timers, not frames, decide when: a tab in the background has no frames.
     return new Promise((resolve) => {
-      this.finishTimer = window.setTimeout(() => {
-        if (this.went()) return resolve(null);
-        cancelAnimationFrame(this.frame);
-        this.draw(100);
-        this.el.setAttribute('data-fill', 'full');
-        this.headline.textContent = 'Saved';
-        this.finishTimer = window.setTimeout(() => resolve(this.went() ? null : this.receipt(input)), FILL.success);
-      }, left);
+      this.landing = { input, resolve };
+      this.finishTimer = window.setTimeout(() => this.full(FILL.success), left);
     });
+  }
+
+  /** The bar is full: it turns green, the check draws in, and after `ms` the receipt shows. */
+  private full(ms: number) {
+    if (this.went()) return this.land();
+    cancelAnimationFrame(this.frame);
+    this.draw(100);
+    this.el.setAttribute('data-fill', 'full');
+    this.headline.textContent = 'Saved';
+    this.fullSince = performance.now();
+    this.finishTimer = window.setTimeout(() => this.land(), ms);
+  }
+
+  /** The success moment is over: the receipt, unless the card went meanwhile. */
+  private land() {
+    const landing = this.landing;
+    this.landing = null;
+    landing?.resolve(this.went() ? null : this.receipt(landing.input));
   }
 
   /** Taken off the screen by another flow (faded out, or removed) after it showed. */
@@ -364,6 +474,8 @@ export class ProgressCard {
     this.headline.textContent = `Saved to ${input.space}`;
     this.sub.textContent = [input.parts.join(' · '), input.note].filter(Boolean).join(' · ');
     const thumb = thumbFor(input.thumb ?? null);
+    // Empty until the preview lands in it (liftAndLand), so it never shows twice.
+    if (thumb && input.landing && !prefersReducedMotion()) thumb.setAttribute('data-landing', '');
     if (thumb) this.titleRow.prepend(thumb);
     const close = h(
       'button',
@@ -382,6 +494,8 @@ export class ProgressCard {
       }
       for (const part of [this.titleRow, this.body]) part.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: EASE });
     }
+    // The receipt speaks for itself from now on (Copied, Open CreativeVault…), not for what it just became.
+    window.setTimeout(() => this.el.getAttribute('data-state') === 'saved' && this.el.setAttribute('aria-live', 'polite'), 100);
     return thumb;
   }
 
@@ -454,7 +568,11 @@ export class ProgressCard {
     // The bar stops where it is; the card says what happened instead.
     this.stopFill();
     this.failed = true;
+    this.landing?.resolve(null);
+    this.landing = null;
     this.el.removeAttribute('data-fill');
+    // An alert speaks at once.
+    this.el.removeAttribute('aria-live');
     this.check.remove();
     this.el.setAttribute('data-state', 'error');
     this.el.setAttribute('role', 'alert');

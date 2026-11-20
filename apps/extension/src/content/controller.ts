@@ -319,10 +319,14 @@ export class Controller {
     this.bar = null;
     this.picker = null;
     this.panel = null;
-    this.card = null;
-    // A card still waiting to show never will; one on screen fades with the rest.
-    if (this.progress && !this.progress.mounted) this.progress.cancel();
-    this.progress = null;
+    // A save that has landed keeps its card: it hurries to its receipt, so
+    // Esc or Done right after a save still says where it went. Any other card
+    // still waiting to show never will; one on screen fades with the rest.
+    const keep = this.progress?.pending && this.progress.mounted ? this.progress : null;
+    if (keep) keep.hurry();
+    else if (this.progress && !this.progress.mounted) this.progress.cancel();
+    this.card = keep?.el ?? null;
+    this.progress = keep;
     this.current = null;
     this.downStack = [];
     this.prefetch = null;
@@ -333,11 +337,13 @@ export class Controller {
     this.motionBar = null;
     this.motionPress = null;
     this.overlay.hideShield();
-    this.overlay.fadeAway(() => this.state === 'idle');
+    this.overlay.fadeAway(() => this.state === 'idle', keep?.el);
     this.state = 'idle';
     const back = this.returnFocus;
     this.returnFocus = null;
     if (back?.isConnected) back.focus({ preventScroll: true });
+    // Esc again closes the receipt that stayed.
+    if (keep) this.escapeStops();
   }
 
   private reset() {
@@ -491,6 +497,8 @@ export class Controller {
     this.overlay.hideShield();
     this.highlight?.hide();
     this.dropBar();
+    // The card was raised for a bar that is not coming back: it settles to the corner.
+    this.progress?.el.removeAttribute('data-raised');
     this.state = 'idle';
     this.escapeStops();
   }
@@ -1529,7 +1537,7 @@ export class Controller {
     this.areaFrame?.hide();
     const container = this.areaContainer(area);
     const title = this.areaTitle(container, area);
-    const card = this.startCard([{ id: 'part', kind: 'section', label: title }]);
+    const card = this.startCard([{ id: 'part', kind: 'section', label: title }], true);
     card.setSubtitle(`to ${space.name}`);
     card.setProgress(5);
     try {
@@ -1638,13 +1646,16 @@ export class Controller {
   /**
    * The progress card for a save. It comes on screen once the first
    * screenshot is taken (so it never blinks out for it), or after CARD_MS,
-   * and its bar fills from there.
+   * and its bar fills from there. A save after which picking carries on
+   * (`raised`) shows its card above the bar's band from the start, so it
+   * rises once instead of moving again when the bar comes back.
    */
-  private startCard(parts: Part[]): ProgressCard {
+  private startCard(parts: Part[], raised = false): ProgressCard {
     const card: ProgressCard = new ProgressCard(parts, () => {
       // Closing an error ends the flow; closing a receipt only closes the toast.
       if (card.el.getAttribute('data-state') !== 'saved') this.stop();
     });
+    if (raised) card.el.setAttribute('data-raised', '');
     const before = this.progress && this.card === this.progress.el && this.progress.saving ? this.progress : null;
     if (before) {
       // The same save with more parts: the new card takes its place, and the bar goes on.
@@ -1710,7 +1721,7 @@ export class Controller {
         const words = describeHostError(error, opts.context);
         card.error(words.title, words.detail, error.code === 'trial_ended' ? undefined : () => {
           card.el.remove();
-          const retryCard = this.startCard([]);
+          const retryCard = this.startCard([], Boolean(opts.resume));
           void this.deliver(retryCard, builds.slice(done), spaceName, opts);
         });
         this.overlay.announce(`Not saved. ${words.title}.`);
@@ -1724,6 +1735,7 @@ export class Controller {
     if (p && p.freeSavesLeft !== undefined) p.freeSavesLeft = Math.max(0, p.freeSavesLeft - builds.length);
     const left = p?.freeSavesLeft;
     // The card's bar runs on to full and the receipt follows; the page is free at once.
+    const preview = builds.find((b) => b.files.preview)?.files.preview;
     const receipt = card.saved({
       space: spaceName,
       parts: receiptParts(builds),
@@ -1732,15 +1744,17 @@ export class Controller {
       thumb: savedThumb(builds),
       open: () => this.openSave(builds[0]!.save.id),
       copy: () => copyText(receiptCopyText(builds), this.overlay.layer),
+      landing: Boolean(preview && opts.from),
     });
+    // Said once, as the save lands; the card stays quiet while its bar fills.
     this.overlay.announce(`Saved to ${spaceName}.`);
     opts.onSaved?.();
     if (opts.resume && left !== 0) this.resumePicking(opts.resume);
     else this.settle();
     const thumb = await receipt;
-    // The picture lifts off the page and lands in the toast.
-    const preview = builds.find((b) => b.files.preview)?.files.preview;
+    // The picture lifts off the page and lands in the toast; with nothing to fly, the thumbnail shows at once.
     if (thumb && preview && opts.from?.isConnected) liftAndLand(this.overlay.passive, preview, opts.from.getBoundingClientRect(), thumb);
+    else thumb?.removeAttribute('data-landing');
     await card.linger();
     // A new flow may have started meanwhile; leave it alone.
     if (this.card === card.el) {
@@ -1765,7 +1779,7 @@ export class Controller {
       (space) => {
         this.state = 'saving';
         for (const built of builds) built.save.space = space.folder;
-        const retryCard = this.startCard([]);
+        const retryCard = this.startCard([], Boolean(opts.resume));
         retryCard.setSubtitle(`to ${space.name}`);
         void this.deliver(retryCard, builds, space.name, opts);
       },
@@ -1893,7 +1907,7 @@ export class Controller {
   /** A code block picked in Section mode, saved as Code. Picking carries on afterwards, as for every pick. */
   private async saveCodeBlock(code: CodeBlockCapture, space: Space) {
     this.state = 'saving';
-    const card = this.startCard([{ id: 'code', kind: 'code', label: `Code · ${languageName(code.language.id)}` }]);
+    const card = this.startCard([{ id: 'code', kind: 'code', label: `Code · ${languageName(code.language.id)}` }], true);
     card.setSubtitle(`to ${space.name}`);
     const built = buildCodeSave({ space: space.folder, text: code.text, language: code.language, fileName: code.fileName, lineAnchor: code.lineAnchor, lines: code.lines, partial: code.partial });
     built.files = fitFiles(built.files).files;
@@ -1923,7 +1937,7 @@ export class Controller {
       resume: mode,
       ...opts,
     });
-    const card = this.startCard([{ id: 'part', kind: isMedia ? 'image' : 'section', label: title }]);
+    const card = this.startCard([{ id: 'part', kind: isMedia ? 'image' : 'section', label: title }], true);
     let current = card;
     card.setSubtitle(`to ${space.name}`);
     card.setProgress(5);
@@ -1968,7 +1982,7 @@ export class Controller {
         if (capture.motion.main || mode === 'motion') {
           extra.push({ id: 'motion', kind: 'motion', label: motionLabel(motion ?? capture.motion.main) });
         }
-        const withParts = this.startCard([{ id: 'part', kind: 'section', label: capture.title }, ...extra]);
+        const withParts = this.startCard([{ id: 'part', kind: 'section', label: capture.title }, ...extra], true);
         // Errors from here on show on the card that is on screen.
         current = withParts;
         withParts.setSubtitle(`to ${space.name}`);

@@ -98,9 +98,11 @@ export function flightTransform(from: Box, at: Box): string {
  */
 export function liftAndLand(layer: HTMLElement, src: string, from: DOMRect, thumb: HTMLElement): void {
   const onScreen = from.width > 4 && from.height > 4 && from.bottom > 0 && from.right > 0 && from.top < window.innerHeight && from.left < window.innerWidth;
-  if (prefersReducedMotion() || !onScreen || !/^data:image\//.test(src)) return;
+  // No flight: the thumbnail shows its picture at once.
+  const show = () => thumb.removeAttribute('data-landing');
+  if (prefersReducedMotion() || !onScreen || !/^data:image\//.test(src)) return show();
   const to = thumb.getBoundingClientRect();
-  if (to.width < 4) return;
+  if (to.width < 4) return show();
   const ghost = document.createElement('img');
   ghost.className = 'cv-ghost';
   ghost.alt = '';

@@ -146,7 +146,7 @@ function render(state: PopupState, shortcut: string | null) {
                 { type: 'button', class: 'link', 'data-testid': 'open-library', onclick: () => void openApp(state.tabId, 'library') },
                 svg(phosphor('folder-simple', 16)),
                 'Open library',
-                svg(icon('arrow-up-right', 14), 'cv-icon link-out'),
+                svg(phosphor('arrow-up-right', 14), 'cv-icon link-out'),
               )
             : '',
           view.freeSaves ? h('span', { class: 'free', 'data-testid': 'free-saves' }, view.freeSaves) : '',

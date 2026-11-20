@@ -24,13 +24,13 @@ function setup(width: number) {
 const labels = (root: Element, selector: string) => [...root.querySelectorAll<HTMLElement>(selector)].filter((b) => !b.closest('[hidden]') && !b.hidden).map((b) => b.textContent);
 const css = OVERLAY_CSS.replace(/\s+/g, ' ');
 
-/** A bar whose width depends on how it fits: full, icons only. */
-function sized(full: number, compact: number) {
+/** A bar whose width depends on how it fits: full, the instant actions as icons, icons only. */
+function sized(full: number, compact: number, short = full) {
   const chosen: BarItem[] = [];
   const bar = new CaptureBar((item) => chosen.push(item), () => undefined);
   document.body.replaceChildren(bar.el);
   bar.el.getBoundingClientRect = () => {
-    const width = bar.el.hasAttribute('data-compact') ? compact : full;
+    const width = bar.el.hasAttribute('data-compact') ? compact : bar.el.hasAttribute('data-short') ? short : full;
     return { width, height: 44, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 44, toJSON: () => ({}) } as DOMRect;
   };
   bar.setMode('section');
@@ -160,6 +160,11 @@ describe('CaptureBar', () => {
     // The pill moves by transform alone: one cell (100 % of its own width) per place, equal cells.
     expect(css).toContain('transform: translateX(calc(var(--cv-pill, 0) * 100%));');
     expect(css).toContain('grid-auto-columns: 1fr;');
+    // Whole pixel cells: every mode is at least 96 px, so the equal cells come out 96 px, on the 4 px grid.
+    expect(css).toContain('.cv-bar-modes > button { min-width: 96px;');
+    // Pressing the chosen mode presses its pill too (scale), and not under reduced motion.
+    expect(css).toContain('.cv-bar-modes:has(> button[aria-pressed="true"]:active) > .cv-bar-pill { scale: 0.97; }');
+    expect(css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))).toContain('.cv-bar-modes:has(> button[aria-pressed="true"]:active) > .cv-bar-pill { scale: none; }');
     expect(css).toMatch(/\.cv-bar-pill \{[^}]*transition: transform var\(--cv-move\) var\(--cv-ease\)/);
   });
 
@@ -188,6 +193,26 @@ describe('CaptureBar', () => {
     // Wide again: the labels come back.
     expect(bar.fit(1440)).toBe('full');
     expect(bar.el.hasAttribute('data-compact')).toBe(false);
+  });
+
+  it('a window a little too narrow keeps the words of the pick modes and shows the instant actions as icons first', () => {
+    const { bar } = sized(869, 338, 700);
+    // 869 + 2 × 16 does not fit 900: the instant actions go to icons, the modes keep their labels.
+    expect(bar.fit(900)).toBe('short');
+    expect(bar.fitted).toBe('short');
+    expect(bar.el.hasAttribute('data-short')).toBe(true);
+    expect(bar.el.hasAttribute('data-compact')).toBe(false);
+    expect(bar.el.hasAttribute('data-folded')).toBe(false);
+    expect(css).toContain('.cv-capture-bar[data-short] .cv-bar-group button .cv-bar-label,');
+    // Its width is rounded up to even whole pixels, so centred it sits on whole pixels.
+    expect(bar.el.style.width).toBe('700px');
+    expect(bar.fit(1440)).toBe('full');
+    expect(bar.el.style.width).toBe('870px');
+    expect(bar.el.hasAttribute('data-short')).toBe(false);
+    // Narrower: icons only, then folded.
+    expect(bar.fit(600)).toBe('compact');
+    expect(bar.el.hasAttribute('data-short')).toBe(false);
+    expect(bar.fit(300)).toBe('folded');
   });
 
   it('every animation of the bar and the cards has a reduced motion fallback', () => {

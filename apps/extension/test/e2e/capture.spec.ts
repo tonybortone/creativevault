@@ -151,6 +151,29 @@ test.describe('capture', () => {
     await page.locator('#cta').click();
   });
 
+  test('Escape or Done right after a save still shows where it went, sooner', async ({ page, startPicker }) => {
+    for (const how of ['Escape', 'Done'] as const) {
+      await startPicker(page);
+      await page.locator('#hero h1').hover({ force: true });
+      await page.keyboard.press('Enter');
+      await saveTo(page, 'Inspiration');
+      // The save has landed and picking goes on, but the bar is still filling toward the receipt.
+      const card = page.getByTestId('cv-progress');
+      await expect(card).toHaveAttribute('data-landed', '');
+      await expect(card).toHaveAttribute('data-state', 'saving');
+      if (how === 'Escape') await page.keyboard.press('Escape');
+      else await page.getByTestId('cv-bar').getByRole('button', { name: 'Done' }).click();
+      // Picking ends at once, and the card stays to become the receipt.
+      await expect(page.getByTestId('cv-bar')).toHaveCount(0);
+      await expect(card).toHaveAttribute('data-state', 'saved', { timeout: 1000 });
+      await expect(card).toContainText('Saved to Inspiration');
+      await expect(card.getByTestId('cv-copy-ai')).toBeVisible();
+      // Escape again closes it, and CreativeVault leaves the page.
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[data-creativevault]')).toHaveCount(0);
+    }
+  });
+
   test('Escape with the focus in the capture bar ends picking at once', async ({ page, startPicker }) => {
     await startPicker(page);
     await page.locator('#hero h1').hover({ force: true });

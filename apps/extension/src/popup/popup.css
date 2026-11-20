@@ -203,7 +203,7 @@ a:focus-visible {
 }
 
 .status[data-tone='ok'] .cv-icon {
-  color: var(--cv-accent-green-solid);
+  color: var(--cv-accent-green-text);
 }
 
 .status[data-tone='warn'] {

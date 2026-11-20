@@ -173,6 +173,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-bar-icon { width: 16px; height: 16px; }
 .cv-bar-icon svg { display: block; }
 .cv-bar-modes { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+/* Whole pixel cells on the 4 px grid: every label fits in 96 px, so the equal cells come out 96 px exactly. */
+.cv-bar-modes > button { min-width: 96px; padding: 0 8px; }
 .cv-bar-modes > * { grid-row: 1; }
 .cv-bar-modes > button:nth-of-type(1) { grid-column: 1; }
 .cv-bar-modes > button:nth-of-type(2) { grid-column: 2; }
@@ -184,17 +186,24 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   background: var(--cv-toast-pill-bg);
   box-shadow: 0 1px 3px color-mix(in srgb, var(--cv-surface-toast) 35%, transparent);
   transform: translateX(calc(var(--cv-pill, 0) * 100%));
-  transition: transform var(--cv-move) var(--cv-ease), opacity var(--cv-fast) var(--cv-ease);
+  transition: transform var(--cv-move) var(--cv-ease), opacity var(--cv-fast) var(--cv-ease), scale var(--cv-fast) var(--cv-ease);
 }
 .cv-bar-modes:not([data-pill]) .cv-bar-pill { opacity: 0; }
+/* Pressing the chosen mode presses its pill with it. */
+.cv-bar-modes:has(> button[aria-pressed="true"]:active) > .cv-bar-pill { scale: 0.97; }
 .cv-capture-bar .cv-bar-modes > button[aria-pressed="true"] { background: transparent; color: var(--cv-toast-pill-text); }
 .cv-capture-bar button:not([aria-pressed="true"]):hover { background: var(--cv-bar-hover); color: var(--cv-on-toast); }
 .cv-bar-group button .cv-bar-icon { opacity: 0.8; }
 .cv-capture-bar .cv-bar-done { background: color-mix(in srgb, var(--cv-on-toast) 12%, transparent); color: var(--cv-on-toast); }
+/* The pixel or two that rounds the bar to an even width goes before Done, where it cannot be seen. */
+.cv-capture-bar > .cv-bar-done { margin-left: auto; }
 .cv-capture-bar .cv-bar-done:hover { background: color-mix(in srgb, var(--cv-on-toast) 18%, transparent); }
 .cv-capture-bar .cv-bar-rule { height: 20px; margin: 0 4px; }
-/* Narrow windows: icons only first (the tip still names each one), then the second group folds into More. */
-.cv-capture-bar[data-compact] button { width: 36px; padding: 0; }
+/* Narrow windows: first the instant actions show icons only (the pick modes keep their words), then
+   every item does (the tip still names each one), then the second group folds into More. */
+.cv-capture-bar[data-short] .cv-bar-group button,
+.cv-capture-bar[data-compact] button { width: 36px; min-width: 36px; padding: 0; }
+.cv-capture-bar[data-short] .cv-bar-group button .cv-bar-label,
 .cv-capture-bar[data-compact] button:not([role="menuitem"]) .cv-bar-label {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
@@ -237,7 +246,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-bar[data-away] { opacity: 0; transform: translateX(-50%) scale(0.96); pointer-events: none; }
 /* A card at the bottom right sits above the bar's band while the bar is there, so they never overlap. */
 .cv-layer > .cv-card { transition: opacity var(--cv-move) var(--cv-ease), transform var(--cv-move) var(--cv-ease), translate var(--cv-move) var(--cv-ease); }
-.cv-layer:has(> .cv-capture-bar:not([data-away])) > .cv-card { translate: 0 -56px; }
+.cv-layer:has(> .cv-capture-bar:not([data-away])) > .cv-card,
+.cv-layer > .cv-card[data-raised] { translate: 0 -56px; }
 
 /* Save to picker ------------------------------------------------------ */
 .cv-picker {
@@ -398,16 +408,18 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
    green once the save has landed. Then a check draws in beside the headline. */
 .cv-meter { position: relative; height: 8px; border-radius: 4px; overflow: hidden; background: var(--cv-surface-control); }
 .cv-meter-fill {
-  position: absolute; inset: 0; border-radius: 4px;
+  /* No radius and no layer of its own: the track's clip rounds it, and whole pixel moves keep it seamless. */
+  position: absolute; inset: 0;
   background: var(--cv-accent-blue-solid);
-  transform: translateX(-100%); will-change: transform;
+  transform: translateX(-100%);
   transition: background-color var(--cv-move) var(--cv-ease);
 }
-.cv-card[data-fill="full"] .cv-meter-fill { background: var(--cv-accent-green-solid); }
+/* Green that holds at least 3:1 against the track and the card, in light and dark. */
+.cv-card[data-fill="full"] .cv-meter-fill { background: var(--cv-accent-green-strong); }
 .cv-meter-check {
   width: 28px; height: 28px; border-radius: 14px; flex: none;
   display: inline-flex; align-items: center; justify-content: center;
-  background: var(--cv-accent-green-strong); color: var(--cv-on-accent);
+  background: var(--cv-accent-green-strong); color: var(--cv-surface-page);
   opacity: 0; transform: scale(0.6);
   transition: opacity var(--cv-fast) var(--cv-ease), transform var(--cv-slide) var(--cv-ease);
 }
@@ -421,7 +433,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-parts { display: flex; flex-direction: column; gap: 8px; padding: 12px 0 0; border-top: 1px solid var(--cv-line-hairline); margin: 0; list-style: none; }
 .cv-part { display: flex; align-items: center; gap: 12px; font: var(--cv-text-caption); color: var(--cv-text-primary); }
 .cv-part > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cv-part .cv-done { color: var(--cv-accent-green-solid); opacity: 0; transform: scale(0.6); transition: opacity var(--cv-fast) var(--cv-ease), transform var(--cv-move) var(--cv-ease); }
+.cv-part .cv-done { color: var(--cv-accent-green-strong); opacity: 0; transform: scale(0.6); transition: opacity var(--cv-fast) var(--cv-ease), transform var(--cv-move) var(--cv-ease); }
 .cv-part[data-done] .cv-done { opacity: 1; transform: none; }
 .cv-part[data-tone="info"] .cv-done { color: var(--cv-text-tertiary); }
 .cv-part[data-kind="section"] > .cv-icon:first-child { color: var(--cv-accent-blue-solid); }
@@ -671,6 +683,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   .cv-hl, .cv-card, .cv-panel, .cv-part .cv-done, .cv-btn, .cv-swatch, .cv-meter-check, .cv-bar button, .cv-option, .cv-close, .cv-space-button, .cv-clear, .cv-layer > .cv-card { transition-property: opacity, background-color, border-color, color !important; }
   .cv-card[data-leaving], .cv-card[data-closing], .cv-panel[data-entering], .cv-part .cv-done, .cv-meter-check { transform: none; }
   .cv-btn:active, .cv-bar button:active, .cv-option:active, .cv-close:active, .cv-space-button:active, .cv-clear:active { transform: none; }
+  .cv-bar-modes:has(> button[aria-pressed="true"]:active) > .cv-bar-pill { scale: none; }
   /* The pill and the tip move at once; the save fill does not animate; the check simply shows. */
   .cv-bar-pill, .cv-bar-tip { transition: opacity var(--cv-fast) var(--cv-ease) !important; }
   .cv-meter-fill { transition: none; }

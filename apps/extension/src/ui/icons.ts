@@ -29,6 +29,7 @@ import settings from './icons/settings.svg?raw';
 import type from './icons/type.svg?raw';
 import x from './icons/x.svg?raw';
 import xCircle from './icons/x-circle.svg?raw';
+import phArrowUpRight from './icons/phosphor/arrow-up-right.svg?raw';
 import phCheck from './icons/phosphor/check.svg?raw';
 import phCheckCircle from './icons/phosphor/check-circle.svg?raw';
 import phDotsThree from './icons/phosphor/dots-three.svg?raw';
@@ -116,6 +117,7 @@ export function folderIcon(colour: string, size = 16): string {
  * currentColor.
  */
 const PHOSPHOR = {
+  'arrow-up-right': phArrowUpRight,
   check: phCheck,
   'check-circle': phCheckCircle,
   'dots-three': phDotsThree,
