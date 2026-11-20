@@ -213,9 +213,9 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return fullShot(tab.id, tab.windowId, message.clip, message.dpr, message.radii, message.whole);
     case 'rec:start':
       if (!tab?.id) return Promise.resolve({ ok: false, error: 'No tab' });
-      return recordings.start(tab.id, sender.documentId, message.crop, message.view, message.dpr);
+      return recordings.start(tab.id, sender.documentId, message.crop, message.view, message.dpr, message.mark ?? null);
     case 'rec:crop':
-      if (tab?.id) void recordings.move(tab.id, message.crop, message.cover, message.view);
+      if (tab?.id) void recordings.move(tab.id, message.crop, message.cover, message.view, message.mark);
       return Promise.resolve({ ok: true });
     case 'rec:hold':
       if (tab?.id) void recordings.hold(tab.id);

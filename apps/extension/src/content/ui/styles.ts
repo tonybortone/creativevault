@@ -112,6 +112,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-bar { transition: opacity var(--cv-move) var(--cv-ease), transform var(--cv-move) var(--cv-ease); }
 /* Area: a dashed frame just outside the rectangle, eight handles, and the label with Save. */
 .cv-area {
+  /* Line and corners as areaFrame.ts says (LINE, RADIUS; while recording, recordingLine): the recorder looks for them in the tab's picture. */
   position: absolute; left: 0; top: 0;
   border: 2px dashed var(--cv-accent-blue-solid);
   border-radius: 4px;

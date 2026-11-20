@@ -11,9 +11,14 @@
 // (checkDark), it also says whether every frame at the start was black, so
 // that the background can tell a black page from a browser that sends a
 // black picture of the tab.
+//
+// Where the page is in the tab's picture is not assumed: the recorder finds
+// our red frame in it, at the start and whenever it may have moved, and cuts
+// where the frame says the area is (shared/calibrate).
 
-import { AreaPainter, DARK_LEVEL, DARK_WAIT_MS, FIRST_FRAME_MS, OUTPUT_DELAY_MS, RECORD_SECONDS, VIDEO_FPS, VideoOutput, allDark, colourEdges, fileType, firstWithin, nextFormat, recordingTypes, sameRect, sameRects } from './recording';
+import { AreaPainter, DARK_LEVEL, HOLD_BEFORE_MS, DARK_WAIT_MS, FIRST_FRAME_MS, OUTPUT_DELAY_MS, RECORD_SECONDS, VIDEO_FPS, VideoOutput, allDark, colourEdges, edgeStrip, fileType, fixEdgeColour, firstWithin, nextFormat, recordingTypes, sameRect, sameRects } from './recording';
 import type { Rect } from './messages';
+import { Calibration, calibrateFrame, type FrameMark, type Pixels } from './calibrate';
 
 /** Chrome's insertable streams; not in the DOM typings yet. */
 declare class MediaStreamTrackProcessor<T> {
@@ -30,8 +35,10 @@ type Size = { width: number; height: number };
 export interface TabVideoOptions {
   /** The area in the window, CSS pixels. */
   crop: Rect;
-  /** The window's CSS size: the tab's frames show all of it. */
+  /** The window's CSS size. */
   view: Size;
+  /** Where the page draws our red frame, which tells where the page is in the tab's frames; null while it is hidden. */
+  mark?: FrameMark | null;
   /** The video's size in pixels. */
   size: Size;
   bitrate: number;
@@ -45,8 +52,12 @@ export type TabVideoResult = { ok: true; blob: Blob; type: string; ms: number } 
 export interface TabVideo {
   /** The format it records in. */
   readonly type: string;
-  /** The page scrolled, our UI moved, or the window changed size: the crop, what our UI covers and the window follow, and the video holds its last right picture until it is still. */
-  move(crop: Rect, cover: Rect[], view?: Size): void;
+  /**
+   * The page scrolled, our UI moved, or the window changed size: the crop,
+   * what our UI covers, the window and our frame follow (a mark left out is
+   * as it was), and the video holds its last right picture until it is still.
+   */
+  move(crop: Rect, cover: Rect[], view?: Size, mark?: FrameMark | null): void;
   /** The page is about to scroll: the video holds its last right picture until it is still. */
   hold(): void;
   /** The video so far. Its frames still waiting go in first, at their own pace. */
@@ -115,6 +126,19 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
     options.view,
     options.size,
   );
+  // Where the page is in the tab's frames: found from our frame, in pixels read from them.
+  const calibration = new Calibration(options.view, options.mark ?? null);
+  const reading = new OffscreenCanvas(1, 1);
+  const readingCtx = reading.getContext('2d')!;
+  const read = (frame: VideoFrame, size: Size, r: Rect): Pixels => {
+    if (reading.width !== size.width || reading.height !== size.height) {
+      reading.width = size.width;
+      reading.height = size.height;
+    }
+    readingCtx.imageSmoothingEnabled = false;
+    readingCtx.drawImage(frame, r.x, r.y, r.width, r.height, r.x, r.y, r.width, r.height);
+    return { data: readingCtx.getImageData(r.x, r.y, r.width, r.height).data, ...r };
+  };
   const processor = new MediaStreamTrackProcessor<VideoFrame>({ track });
   const generator = new MediaStreamTrackGenerator({ kind: 'video' });
   const writer = generator.writable.getWriter();
@@ -164,6 +188,15 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
     const size = { width: frame.displayWidth, height: frame.displayHeight };
     if (!size.width || !size.height) return;
     look(frame);
+    // Our frame elsewhere, or missing: the video keeps its last right picture,
+    // from the last frame in which the frame was where it should be.
+    try {
+      calibrateFrame(calibration, now, size, (r) => read(frame, size, r), painter, HOLD_BEFORE_MS);
+    } catch (e) {
+      // Reading the frame failed: it is cut with the mapping as it is.
+      console.warn('CreativeVault: could not look for the frame', e);
+    }
+    const place = calibration.placement(size);
     painter.frame(
       now,
       crop.now,
@@ -174,13 +207,13 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
           keptCtx.drawImage(canvas, h.x, h.y, h.width, h.height, h.x, h.y, h.width, h.height);
         }
         ctx.drawImage(frame, source.x, source.y, source.width, source.height, dest.x, dest.y, dest.width, dest.height);
-        // An edge on an odd row or column of the tab's frame has half its colour from outside the area: it takes the colour inside it.
-        const edges = colourEdges(source, dest, size);
-        if (edges.length) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'color';
-          for (const { to, from } of edges) ctx.drawImage(canvas, from.x, from.y, from.width, from.height, to.x, to.y, to.width, to.height);
-          ctx.restore();
+        // The outer two pixels of the tab's frame at each edge have some of their colour from outside the area:
+        // where they are as bright as the two inside them, they take those ones' colour (see fixEdgeColour).
+        for (const edge of colourEdges(source, dest, size, place.margin)) {
+          const strip = edgeStrip(edge);
+          const pixels = ctx.getImageData(strip.x, strip.y, strip.width, strip.height);
+          fixEdgeColour(pixels.data, strip, edge);
+          ctx.putImageData(pixels, strip.x, strip.y);
         }
         for (const h of holes) {
           ctx.clearRect(h.x, h.y, h.width, h.height);
@@ -188,6 +221,7 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
         }
       },
       crop.cover,
+      place,
     );
     output.push(now, new VideoFrame(canvas, { timestamp: Math.round(now * 1000) }));
     firstFrame();
@@ -223,7 +257,7 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
     stopTracks(stream);
     generator.stop();
     checking = false;
-    for (const c of [canvas, last, kept, ...copies, ...(probe ? [probe] : [])]) c.width = c.height = 0;
+    for (const c of [canvas, last, kept, reading, ...copies, ...(probe ? [probe] : [])]) c.width = c.height = 0;
   };
 
   if (!(await firstWithin(first, options.firstFrameMs ?? FIRST_FRAME_MS))) {
@@ -287,9 +321,13 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
     get type() {
       return recorder.mimeType || types[0]!;
     },
-    move: (rect, cover, view) => {
+    move: (rect, cover, view, mark) => {
       const now = performance.now();
-      if (view) painter.setView(view, now);
+      if (view) {
+        painter.setView(view, now);
+        calibration.setView(view);
+      }
+      if (mark !== undefined) calibration.setMark(mark);
       if (sameRect(rect, crop.now) && sameRects(cover, crop.cover)) return;
       crop.now = rect;
       crop.cover = cover;
@@ -308,7 +346,8 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
       chunks = [];
       free();
       if (!blob.size) return { ok: false, error: `The recording is empty (frames ${counts.in} in, ${counts.written} written)` };
-      return { ok: true, blob, type, ms: Math.round(end - started) };
+      // The video may start a moment after the recorder did, with the first right picture.
+      return { ok: true, blob, type, ms: Math.round(Math.min(end - started, (counts.written * 1000) / VIDEO_FPS)) };
     },
     cancel: () => {
       if (ended) return;

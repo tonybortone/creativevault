@@ -14,10 +14,11 @@
 
 import { recordTab, type TabVideo } from '../shared/tabVideo';
 import type { Rect } from '../shared/messages';
+import type { FrameMark } from '../shared/calibrate';
 
 export type RecorderMessage =
-  | { target: 'offscreen'; type: 'rec:start'; streamId: string; crop: Rect; view: { width: number; height: number }; dpr: number; size: { width: number; height: number }; bitrate: number }
-  | { target: 'offscreen'; type: 'rec:crop'; crop: Rect; cover?: Rect[]; view?: { width: number; height: number } }
+  | { target: 'offscreen'; type: 'rec:start'; streamId: string; crop: Rect; mark?: FrameMark | null; view: { width: number; height: number }; dpr: number; size: { width: number; height: number }; bitrate: number }
+  | { target: 'offscreen'; type: 'rec:crop'; crop: Rect; cover?: Rect[]; view?: { width: number; height: number }; mark?: FrameMark | null }
   | { target: 'offscreen'; type: 'rec:hold' }
   | { target: 'offscreen'; type: 'rec:stop' }
   | { target: 'offscreen'; type: 'rec:cancel' };
@@ -44,7 +45,7 @@ async function start(message: Extract<RecorderMessage, { type: 'rec:start' }>): 
     } as MediaTrackConstraints,
   });
   let video: TabVideo | null = null;
-  const started = await recordTab(stream, { crop: message.crop, view: message.view, size: message.size, bitrate: message.bitrate, checkDark: true }, (error) => {
+  const started = await recordTab(stream, { crop: message.crop, mark: message.mark ?? null, view: message.view, size: message.size, bitrate: message.bitrate, checkDark: true }, (error) => {
     // The browser stopped lending the tab (it crashed, or another capture
     // took it), or the recorder failed: nothing is kept, and the background
     // tells the page at once.
@@ -97,7 +98,7 @@ chrome.runtime.onMessage.addListener((message: RecorderMessage, _sender, reply) 
       start(message).then(reply, (e: unknown) => reply({ ok: false, error: e instanceof Error ? e.message : String(e) }));
       return true;
     case 'rec:crop':
-      session?.move(message.crop, message.cover ?? [], message.view);
+      session?.move(message.crop, message.cover ?? [], message.view, message.mark);
       reply({ ok: true });
       return false;
     case 'rec:hold':

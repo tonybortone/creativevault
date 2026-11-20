@@ -11,6 +11,7 @@ import { send } from './instance';
 import { NO_PICTURE, recordTab } from '../shared/tabVideo';
 import { endReason, recordingBitrate, recordingSize, type RecordingEnd } from '../shared/recording';
 import type { Rect } from '../shared/messages';
+import type { FrameMark } from '../shared/calibrate';
 import type { StopReply } from '../background/recording';
 
 type Size = { width: number; height: number };
@@ -18,8 +19,8 @@ type Size = { width: number; height: number };
 export interface RecorderLink {
   /** The recording runs in this page, on a tab the person shared. */
   readonly here: boolean;
-  /** Where the area is in the window (as the screen shows it), what our UI covers of it, and the window's size. */
-  crop(crop: Rect, cover: Rect[], view: Size): void;
+  /** Where the area is in the window (as the screen shows it), what our UI covers of it, the window's size, and where our red frame is drawn (null while hidden). */
+  crop(crop: Rect, cover: Rect[], view: Size, mark: FrameMark | null): void;
   /** The page is about to scroll: the video holds its last right picture. */
   hold(): void;
   stop(): Promise<StopReply>;
@@ -29,7 +30,7 @@ export interface RecorderLink {
 /** The background's recorder, on the tab chrome.tabCapture lends. */
 export const backgroundRecorder: RecorderLink = {
   here: false,
-  crop: (crop, cover, view) => void send({ type: 'rec:crop', crop, cover, view }).catch(() => undefined),
+  crop: (crop, cover, view, mark) => void send({ type: 'rec:crop', crop, cover, view, mark }).catch(() => undefined),
   hold: () => void send({ type: 'rec:hold' }).catch(() => undefined),
   stop: () => send<StopReply>({ type: 'rec:stop' }).catch((e: unknown) => ({ ok: false as const, error: String(e), reason: 'stopped' as const })),
   cancel: () => void send({ type: 'rec:cancel' }).catch(() => undefined),
@@ -52,12 +53,13 @@ function mayShare(doc: Document): boolean {
 
 /**
  * Records this tab, shared by the person, cut to `crop` (window CSS
- * pixels). Called while the Record press still counts as the person's
+ * pixels); `mark` is where our red frame is drawn, which the recorder finds
+ * in the shared picture (the browser may show its sharing bar in it). Called while the Record press still counts as the person's
  * (the browser asks only then): `again` when it no longer did, so that the
  * next press of Record asks at once. `lost` hears when sharing stops (the
  * browser's Stop sharing) or the recorder fails, with why.
  */
-export async function recordSharedTab(crop: Rect, dpr: number, lost: (error?: string) => void): Promise<SharedStart> {
+export async function recordSharedTab(crop: Rect, dpr: number, lost: (error?: string) => void, mark: () => FrameMark | null = () => null): Promise<SharedStart> {
   const devices = navigator.mediaDevices as (MediaDevices & { getDisplayMedia?: MediaDevices['getDisplayMedia'] }) | undefined;
   if (typeof devices?.getDisplayMedia !== 'function' || !mayShare(document)) return { ok: false, error: NO_PICTURE, reason: 'blank' };
   let stream: MediaStream;
@@ -83,15 +85,16 @@ export async function recordSharedTab(crop: Rect, dpr: number, lost: (error?: st
     for (const t of stream.getTracks()) t.stop();
     return { ok: false, error: NOT_SHARED, reason: 'declined' };
   }
+  // The window and our frame as they are now: the browser's sharing bar may have changed the window's size meanwhile.
   const view = { width: window.innerWidth, height: window.innerHeight };
-  const started = await recordTab(stream, { crop, view, size: recordingSize(crop, dpr), bitrate: recordingBitrate() }, lost);
+  const started = await recordTab(stream, { crop, mark: mark(), view, size: recordingSize(crop, dpr), bitrate: recordingBitrate() }, lost);
   if (!started.ok) return { ok: false, error: started.error, reason: endReason(started.error) };
   const video = started.video;
   return {
     ok: true,
     link: {
       here: true,
-      crop: (rect, cover, size) => video.move(rect, cover, size),
+      crop: (rect, cover, size, frame) => video.move(rect, cover, size, frame),
       hold: () => video.hold(),
       stop: async () => {
         const done = await video.stop();
