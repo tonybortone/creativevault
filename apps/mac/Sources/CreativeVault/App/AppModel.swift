@@ -73,6 +73,8 @@ enum Dialog: Identifiable {
     case otherTool(SavedItem)
     /// Done on a prompt whose file changed while it was edited.
     case editConflict(SavedItem, text: String, save: Save)
+    /// New Note on a page that is no space: which space it goes in.
+    case newNoteWhere
 
     var id: String {
         switch self {
@@ -91,6 +93,7 @@ enum Dialog: Identifiable {
         case .fillVariables(let item): "fill-variables-\(item.id)"
         case .otherTool(let item): "other-tool-\(item.id)"
         case .editConflict(let item, _, _): "edit-conflict-\(item.id)"
+        case .newNoteWhere: "new-note-where"
         }
     }
 }
@@ -177,6 +180,10 @@ final class AppModel {
     var detailFocus: DetailFocus = .none
     /// The prompt being edited in the detail, if any.
     var editingPromptID: String?
+    /// A note just made: its editor takes the keyboard as soon as it opens.
+    var focusNoteID: String?
+    /// The editor of the note on screen, for the format bar and the Format menu.
+    @ObservationIgnored weak var noteEditor: NoteEditorController?
     /// ← and → on a board tile or a result: the detail asks its tiles to move focus.
     var detailFocusMove = DetailFocusMove()
     /// The values typed in the variables dialog, per save, for this session.
@@ -303,6 +310,9 @@ final class AppModel {
     @ObservationIgnored private var launchResults: String?
     /// Debug builds: `--setup-ask` shows setup's first Mac question or its waiting state.
     let launchSetupAsk: String?
+    /// Debug builds: `--new-note <text>` makes a note in the page's space and types the text
+    /// into it, key by key (`\n` for Return), to check the editor and its saving by hand.
+    @ObservationIgnored private var launchNewNote: String?
 
     init(configStore: AppConfigStore = AppConfigStore(), licenceStore: LicenceStore = .live(), launch: LaunchOptions = .current) {
         self.configStore = configStore
@@ -318,6 +328,7 @@ final class AppModel {
         self.launchSearch = launch.search
         self.launchResults = launch.results
         self.launchSetupAsk = launch.setupAsk
+        self.launchNewNote = launch.newNote
         Motion.forcedReduce = launch.reduceMotion
         viewMode = config.viewMode
         cardSize = config.cardSize
@@ -617,6 +628,17 @@ final class AppModel {
         if let query = launchResults, !snapshot.items.isEmpty {
             launchResults = nil
             showResults(.text(query))
+        }
+        if let text = launchNewNote, hasLoadedOnce {
+            launchNewNote = nil
+            newNote()
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                guard let view = self?.noteEditor?.textView else { return }
+                for character in text.replacingOccurrences(of: "\\n", with: "\n") {
+                    if character == "\n" { view.insertNewline(nil) } else { view.insertText(String(character), replacementRange: NSRange(location: NSNotFound, length: 0)) }
+                }
+            }
         }
     }
 
@@ -1077,7 +1099,10 @@ final class AppModel {
     // MARK: Quick Look
 
     /// The file Quick Look shows for a save: the original image, else the preview.
-    nonisolated static func peekURL(_ item: SavedItem) -> URL? { item.imageURL ?? item.previewURL ?? item.screenshotURL }
+    /// What Quick Look and a drag show of a save: its picture, or a note's own Markdown file.
+    nonisolated static func peekURL(_ item: SavedItem) -> URL? {
+        item.kind == .note ? item.textURL : item.imageURL ?? item.previewURL ?? item.screenshotURL
+    }
 
     /// Space: Quick Look on the selection (or `item`), starting at `item`.
     func quickLook(_ item: SavedItem) {
@@ -1099,6 +1124,12 @@ final class AppModel {
             MainActor.assumeIsolated { handler(model) }
         }
         undoManager.setActionName(name)
+    }
+
+    /// A save the app just made, shown at once, before the folder is read again.
+    func showMade(_ item: SavedItem) {
+        guard snapshot.item(id: item.id) == nil else { return }
+        withCVAnimation { snapshot.items.insert(item, at: 0) }
     }
 
     func replace(_ item: SavedItem) {
@@ -1291,11 +1322,11 @@ final class AppModel {
 
     func copyForAIInput(_ item: SavedItem, settings: CopyForAISettings) -> CopyForAI.Input {
         switch item.kind {
-        case .prompt, .code, .board:
+        case .prompt, .code, .board, .note:
             // The whole text, up to 1 or 2 MB, never readText's 512 KB.
             let results = item.resultURLs.count
             let pictures = item.kind == .board ? item.boardImageURLs.count : results
-            let attachment: CopyForAI.Input.Attachment = item.kind == .code || pictures == 0 || !settings.screenshot
+            let attachment: CopyForAI.Input.Attachment = item.kind == .code || item.kind == .note || pictures == 0 || !settings.screenshot
                 ? .none : (pictures == 1 && item.kind == .prompt ? .image : .contactSheet)
             return CopyForAI.Input(
                 save: item.save,
@@ -1321,7 +1352,7 @@ final class AppModel {
     /// menu or the keyboard.
     func copyForAI(_ item: SavedItem, inline: Bool = false) {
         guard filesHere(copyForAIFiles(item), then: "Copy for AI") else { return }
-        if [.prompt, .code, .board].contains(item.kind) { return copyKindForAI(item, inline: inline) }
+        if [.prompt, .code, .board, .note].contains(item.kind) { return copyKindForAI(item, inline: inline) }
         let options = settings.copyForAI
         let input = copyForAIInput(item, settings: options)
         // One clipboard item with both the text and the image, so a single paste in a
@@ -1388,7 +1419,7 @@ final class AppModel {
     private func copyForAIFiles(_ item: SavedItem) -> [URL] {
         let options = settings.copyForAI
         switch item.kind {
-        case .prompt, .code:
+        case .prompt, .code, .note:
             return [item.textURL].compactMap { $0 } + (options.screenshot && item.kind == .prompt ? item.resultURLs : [])
         case .board:
             return options.screenshot ? item.boardImageURLs : []
@@ -2181,6 +2212,7 @@ struct LaunchOptions {
     /// Debug builds only: `--setup-ask first-mac` (or `waiting`) shows setup's question for a
     /// synced folder with no library yet, for the folder `--library` names.
     var setupAsk: String?
+    var newNote: String?
     var expand: [String] = []
 
     static var current: LaunchOptions {
@@ -2207,6 +2239,7 @@ struct LaunchOptions {
         options.results = value("--results")
         options.expand = value("--expand")?.split(separator: ",").map(String.init) ?? []
         options.setupAsk = value("--setup-ask")
+        options.newNote = value("--new-note")
         #endif
         if let index = args.firstIndex(of: "--window-size"), index + 1 < args.count {
             let parts = args[index + 1].split(separator: "x").compactMap { Double($0) }

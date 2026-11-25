@@ -27,6 +27,8 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
     public var code: CodeInfo?
     /// Board saves.
     public var board: BoardInfo?
+    /// When a note's text last changed, written by the Mac app. Notes only.
+    public var editedAt: Date?
     /// Top level fields this app does not know.
     public var extras: [String: JSONValue] = [:]
 
@@ -46,7 +48,8 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         motion: Motion? = nil,
         prompt: PromptInfo? = nil,
         code: CodeInfo? = nil,
-        board: BoardInfo? = nil
+        board: BoardInfo? = nil,
+        editedAt: Date? = nil
     ) {
         self.schemaVersion = Save.currentSchemaVersion
         self.id = id
@@ -65,6 +68,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         self.prompt = prompt
         self.code = code
         self.board = board
+        self.editedAt = editedAt
     }
 
     public struct Source: Codable, Hashable, Sendable {
@@ -636,7 +640,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
     // MARK: Codable
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case schemaVersion, id, kind, title, source, space, createdAt, starred, note, files, box, colours, fonts, motion, prompt, code, board
+        case schemaVersion, id, kind, title, source, space, createdAt, starred, note, files, box, colours, fonts, motion, prompt, code, board, editedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -662,6 +666,12 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         prompt = try c.decodeIfPresent(PromptInfo.self, forKey: .prompt)
         code = try c.decodeIfPresent(CodeInfo.self, forKey: .code)
         board = try c.decodeIfPresent(BoardInfo.self, forKey: .board)
+        if let edited = try c.decodeIfPresent(String.self, forKey: .editedAt) {
+            guard let date = ISODate.parse(edited) else {
+                throw DecodingError.dataCorruptedError(forKey: .editedAt, in: c, debugDescription: "editedAt is not an ISO 8601 date: \(edited)")
+            }
+            editedAt = date
+        }
         extras = try UnknownFields.decode(from: decoder, known: CodingKeys.self)
     }
 
@@ -685,6 +695,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         try c.encodeIfPresent(prompt, forKey: .prompt)
         try c.encodeIfPresent(code, forKey: .code)
         try c.encodeIfPresent(board, forKey: .board)
+        try c.encodeIfPresent(editedAt.map(ISODate.format), forKey: .editedAt)
     }
 }
 

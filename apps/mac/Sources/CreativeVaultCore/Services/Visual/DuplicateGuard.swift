@@ -61,6 +61,7 @@ extension SaveKind {
         case .code: 5
         case .prompt: 6
         case .board: 7
+        case .note: 8
         }
     }
 

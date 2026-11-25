@@ -124,7 +124,7 @@ describe('the new kinds in a save', () => {
   });
 
   it('every kind is known, and the ten older kinds are the ones every app writes', () => {
-    expect([...SAVE_KINDS].slice(-3)).toEqual(['prompt', 'code', 'board']);
+    expect([...SAVE_KINDS].slice(-4)).toEqual(['prompt', 'code', 'board', 'note']);
     expect([...LEGACY_KINDS]).toEqual(SAVE_KINDS.slice(0, 10));
   });
 
@@ -279,5 +279,38 @@ describe('words for the new errors', () => {
     expect(describeHostError({ code: 'too_big', message: '' }).detail).toContain('↓');
     for (const code of ['kind_unsupported', 'text_too_long']) expect(describeHostError({ code, message: '' }).title).not.toMatch(/\.$/);
     expect(selection.title).not.toMatch(/\.$/);
+  });
+});
+
+describe('notes', () => {
+  const note = (extra: Partial<Save> = {}): Save => ({
+    ...createSave({ ...base, kind: 'note', title: 'Shopping list', url: 'file:note', files: { text: 'note.md' } }),
+    editedAt: '2026-11-16T09:30:00.000Z',
+    ...extra,
+  });
+
+  it('is a kind of its own, written in the Mac app and never one of the older kinds', () => {
+    expect(SAVE_KINDS).toContain('note');
+    expect(LEGACY_KINDS as readonly string[]).not.toContain('note');
+    // An app lists the kinds the extension may send; notes are never among them.
+    expect(appAcceptsKind({}, 'note')).toBe(false);
+  });
+
+  it('keeps its text in note.md, and finds it there when files.text is missing', () => {
+    expect(textPath({ kind: 'note' })).toBe('note.md');
+    expect(locateText({}, (p) => p === 'note.md')).toBe('note.md');
+    expect(locateText({ files: { text: 'note.md' } }, (p) => p === 'note.md')).toBe('note.md');
+  });
+
+  it('is a valid save, with the date its text was last edited', () => {
+    expect(validateSave(note())).toEqual([]);
+    expect(validateSave(note({ editedAt: 'yesterday' })).map((e) => e.path)).toEqual(['editedAt']);
+  });
+
+  it('Copy for AI gives the note’s own Markdown, with secrets masked', () => {
+    const text = '# Shopping list\n- [ ] milk\n- [x] bread\nkey sk-test-not-a-real-key-0000000000\n';
+    expect(copyForAI(note(), { text })).toBe('# Shopping list\n- [ ] milk\n- [x] bread\nkey [secret removed]\n');
+    // An empty note still says what it is.
+    expect(copyForAI(note(), { text: '' })).toBe('## Shopping list (note)\n');
   });
 });

@@ -325,12 +325,13 @@ public struct SearchIndex: Sendable {
         return Score(field: .code, value: 0)
     }
 
-    /// The reason chip for words in a save's body: in prompt, in code, in caption.
+    /// The reason chip for words in a save's body: in prompt, in code, in caption, in note.
     private static func bodyReason(_ kind: SaveKind) -> SearchReason? {
         switch kind {
         case .prompt: .inPrompt
         case .code: .code
         case .board: .inCaption
+        case .note: .note
         default: nil
         }
     }

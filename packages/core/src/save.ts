@@ -215,6 +215,7 @@ const TOP_KEYS = new Set([
   'prompt',
   'code',
   'board',
+  'editedAt',
 ]);
 const REQUIRED = ['schemaVersion', 'id', 'kind', 'title', 'source', 'space', 'createdAt'];
 const HEX = /^#[0-9A-Fa-f]{6}$/;
@@ -255,6 +256,9 @@ export function validateSave(value: unknown): ValidationError[] {
   if ('space' in value && !isString(value.space)) err('space', 'must be a string');
   if ('createdAt' in value && !(isString(value.createdAt) && DATE_TIME.test(value.createdAt))) {
     err('createdAt', 'must be an ISO date time');
+  }
+  if ('editedAt' in value && !(isString(value.editedAt) && DATE_TIME.test(value.editedAt))) {
+    err('editedAt', 'must be an ISO date time');
   }
   if ('starred' in value && typeof value.starred !== 'boolean') err('starred', 'must be true or false');
   if ('note' in value && !isString(value.note)) err('note', 'must be a string');

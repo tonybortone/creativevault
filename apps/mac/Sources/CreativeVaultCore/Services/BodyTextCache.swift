@@ -1,6 +1,6 @@
 import Foundation
 
-/// The searchable text of prompts, code and boards, kept between reloads. Its own entries,
+/// The searchable text of prompts, code, boards and notes, kept between reloads. Its own entries,
 /// keyed by save folder and stamped by the text file's modification date, so it never shares
 /// `CodeTextCache`'s entries, which are stamped by other files. A text that is not on this
 /// Mac yet is skipped until it arrives, so indexing never downloads the library.
@@ -30,8 +30,9 @@ public final class BodyTextCache: @unchecked Sendable {
         !CodeTextCache.isNotDownloaded(url)
     }
 
-    /// A prompt's text with its settings, a code save's text, a board's captions. Nil for
-    /// other kinds, and for a text that is not on this Mac yet.
+    /// A prompt's text with its settings, a code save's text, a board's captions, a note's
+    /// words without their Markdown. Nil for other kinds, and for a text that is not on this
+    /// Mac yet.
     public func body(for item: SavedItem, store: LibraryStore) -> String? {
         switch item.kind {
         case .board:
@@ -44,6 +45,8 @@ public final class BodyTextCache: @unchecked Sendable {
             return parts.isEmpty ? nil : parts.joined(separator: "\n")
         case .code:
             return text(for: item, store: store)
+        case .note:
+            return text(for: item, store: store).map(NoteMarkdown.plainText)
         default:
             return nil
         }

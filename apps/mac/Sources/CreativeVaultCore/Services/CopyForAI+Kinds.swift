@@ -16,8 +16,16 @@ extension CopyForAI {
         case .prompt: promptMarkdown(input, settings: settings)
         case .code: codeMarkdown(input, settings: settings)
         case .board: boardMarkdown(input, settings: settings)
+        case .note: [noteMarkdown(input)]
         default: nil
         }
+    }
+
+    /// A note is its own Markdown, as written: its first line is its title. An empty note
+    /// still says what it is.
+    static func noteMarkdown(_ input: Input) -> String {
+        let text = SecretText.mask(input.text ?? "").replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        return text.isEmpty ? "## \(input.save.displayTitle) (note)" : text
     }
 
     /// A prompt save with a named skill. A code save changed from a skill keeps the skill's
@@ -164,6 +172,8 @@ extension CopyForAI {
             if let fileName = nonEmpty(save.code?.fileName) { code["fileName"] = fileName }
             code["text"] = SecretText.mask(input.text ?? "")
             object["code"] = code
+        case .note:
+            object["text"] = SecretText.mask(input.text ?? "")
         case .board:
             let attached = picturesAttached(input, settings: settings)
             let items = save.board?.items ?? []
@@ -195,6 +205,8 @@ extension CopyForAI {
             return "Copied for AI: the prompt and \(results == 1 ? "1 result" : "\(results) results")"
         case .code:
             return "Copied for AI: the code"
+        case .note:
+            return "Copied for AI: the note"
         case .board:
             let count = boardLines(input).count
             guard attached, count > 0 else { return "Copied for AI: the board" }

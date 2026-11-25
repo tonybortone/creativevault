@@ -17,6 +17,7 @@ export const SAVE_KINDS = [
   'prompt',
   'code',
   'board',
+  'note',
 ] as const;
 
 export type SaveKind = (typeof SAVE_KINDS)[number];
@@ -41,7 +42,7 @@ export interface SaveFiles {
   /** The original image, image.<ext>. */
   image?: string;
   fonts?: string[];
-  /** The text of a prompt (prompt.txt or prompt.md) or a code save (code/snippet.<ext>). Readers open this path. */
+  /** The text of a prompt (prompt.txt or prompt.md), a code save (code/snippet.<ext>) or a note (note.md). Readers open this path. */
   text?: string;
   /** What a prompt made, results/<n>.<ext>, in order, at most 12. */
   results?: string[];
@@ -171,6 +172,8 @@ export interface Save {
   prompt?: SavePrompt;
   code?: SaveCode;
   board?: SaveBoard;
+  /** ISO 8601 date and time the text of a note was last changed. Notes only, written by the Mac app. */
+  editedAt?: string;
 }
 
 /** Space colours, the same names as the accent tokens. */

@@ -45,22 +45,34 @@ struct SaveDetailView: View {
             }
             .modifier(Chrome(appeared: appeared))
             HStack(alignment: .top, spacing: 0) {
-                main
-                    .padding(.leading, 28)
-                    .padding(.trailing, 28)
-                    .padding(.bottom, 24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                Rectangle()
-                    .fill(Theme.lineHairline)
-                    .frame(width: 1)
-                    .padding(.bottom, 24)
-                    .modifier(Chrome(appeared: appeared))
-                // The inspector crossfades when moving between saves.
-                InspectorView(item: item)
-                    .id(item.id)
-                    .transition(.opacity)
-                    .frame(width: 276)
-                    .modifier(Chrome(appeared: appeared))
+                if item.kind == .note {
+                    // A note is the page it is written on: no inspector, no source.
+                    NoteDetail(item: item)
+                        .geometryGroup()
+                        .heroGeometry(model.heroID == item.id ? item.id : "detail-\(item.id)")
+                        .id(item.id)
+                        .transition(Motion.slide(forward: model.detailForward, reduceMotion))
+                        .padding(.horizontal, 28)
+                        .padding(.bottom, 24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else {
+                    main
+                        .padding(.leading, 28)
+                        .padding(.trailing, 28)
+                        .padding(.bottom, 24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    Rectangle()
+                        .fill(Theme.lineHairline)
+                        .frame(width: 1)
+                        .padding(.bottom, 24)
+                        .modifier(Chrome(appeared: appeared))
+                    // The inspector crossfades when moving between saves.
+                    InspectorView(item: item)
+                        .id(item.id)
+                        .transition(.opacity)
+                        .frame(width: 276)
+                        .modifier(Chrome(appeared: appeared))
+                }
             }
         }
         .onExitCommand { handle(.escape) }

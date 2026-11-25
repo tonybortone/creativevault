@@ -11,26 +11,31 @@ public enum TextFiles {
     public static let resultsFolder = "results"
     public static let boardFolder = "board"
     public static let cover = "preview.jpg"
+    /// A note's Markdown, the single truth of its text.
+    public static let note = "note.md"
 
     /// The name for a new text, used only when the store writes a text or renames one (a
     /// format or language change), never to read: `prompt.txt` or `prompt.md`, or
-    /// `code/snippet.<ext>` with `txt` for a language not in the table. Nil for other kinds.
+    /// `code/snippet.<ext>` with `txt` for a language not in the table, or `note.md`. Nil for
+    /// other kinds.
     public static func path(for save: Save) -> String? {
         switch save.kind {
         case .prompt:
             return (save.prompt?.textFormat ?? .text) == .markdown ? promptMarkdown : promptText
         case .code:
             return "\(snippet).\(CodeLanguage.extensionFor(save.code?.language ?? CodeLanguage.plainText))"
+        case .note:
+            return note
         default:
             return nil
         }
     }
 
     /// The read rule: `files.text` when that file exists, else `prompt.md`, then `prompt.txt`,
-    /// then the only file in `code/`. A relative path, or nil when there is no text.
+    /// then `note.md`, then the only file in `code/`. A relative path, or nil when there is no text.
     public static func locate(save: Save, exists: (String) -> Bool, codeFiles: () -> [String]) -> String? {
         if let text = save.files?.text, !text.isEmpty, exists(text) { return text }
-        for name in [promptMarkdown, promptText] where exists(name) { return name }
+        for name in [promptMarkdown, promptText, note] where exists(name) { return name }
         let files = codeFiles()
         return files.count == 1 ? "\(codeFolder)/\(files[0])" : nil
     }

@@ -33,13 +33,17 @@ CreativeVault/
         save.json           a board save
         preview.jpg         the cover, drawn by the app from the first four pictures
         board/              the pictures: 1.jpg, 2.png … up to 60
+      2026-11-24-trip-to-lisbon-01M87.../
+        save.json           a note, written in the app
+        note.md             the note's Markdown, the single truth of its text
 ```
 
 Rules
 - A space is a folder. Moving a save between spaces moves its folder.
 - Save folder names start with the date and a slug, then a short unique id, so they sort well in Finder.
 - `save.json` is the only required file. Everything else is optional and listed in it.
-- The text of a prompt or a code save is a plain file next to `save.json`, UTF 8 with LF line ends, so it opens in any editor and an agent can read it. `files.text` names it, and readers open that path.
+- The text of a prompt, a code save or a note is a plain file next to `save.json`, UTF 8 with LF line ends, so it opens in any editor and an agent can read it. `files.text` names it, and readers open that path.
+- A note's `note.md` holds one paragraph per line: `# Title`, `## Heading`, `### Subheading`, body lines, `* ` bulleted, `- ` dashed and `1. ` numbered items (a tab per indent), `- [ ]` and `- [x]` checklist items, monospaced lines in a fence, `**bold**`, `*italic*`, `<u>underline</u>`, `~~strikethrough~~` and `[links](https://…)`. Characters that would read as Markdown are escaped with a backslash. The first line with words in it is the note's title.
 - Deleting a save moves its folder to the macOS Trash.
 - Each Mac keeps its search index and caches in `~/Library/Application Support/CreativeVault/Libraries/`, never in the library, so nothing extra syncs.
 
@@ -50,13 +54,13 @@ See `schema/save.schema.json`. Main fields:
 | Field | Meaning |
 | --- | --- |
 | `id` | Unique id (ULID) |
-| `kind` | `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, and in 1.1 `motion`, `post`, `video`. Then `prompt` (a prompt for an AI tool, a skill file, any `.md` or `.txt`), `code` (a snippet) and `board` (several pictures with captions, made in the app) |
+| `kind` | `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, and in 1.1 `motion`, `post`, `video`. Then `prompt` (a prompt for an AI tool, a skill file, any `.md` or `.txt`), `code` (a snippet) `board` (several pictures with captions, made in the app) and `note` (the user's own writing, made in the app, never captured) |
 | `title` | Short name, editable |
 | `source` | `url`, `domain` (never empty, `This Mac` for files and imports), `title` of the page, `favicon` file |
 | `space` | Space folder name |
 | `createdAt` | ISO date |
 | `starred` | true or false |
-| `files` | Paths of preview, screenshot, code, original image, fonts; `text` and `results` for prompts and code |
+| `files` | Paths of preview, screenshot, code, original image, fonts; `text` and `results` for prompts and code; `text` (`note.md`) for notes |
 | `colours` | List of `{ name, hex, role, coverage }` for colour saves |
 | `fonts` | List of `{ family, weights, usage }` for font saves |
 | `motion` | 1.1: `{ video, duration, easing, delay, properties, trigger }` |
@@ -64,6 +68,7 @@ See `schema/save.schema.json`. Main fields:
 | `code` | `{ language, languageFrom, fileName, lines, partial }` for code saves |
 | `board` | `{ items: [{ file, caption, sourceURL, from, width, height }], nextNumber }` for board saves, at most 60 pictures |
 | `note` | Optional user note |
+| `editedAt` | ISO date the text of a note last changed. Notes only; Recent counts a note by it |
 
 ## 3. Extension
 
@@ -81,6 +86,7 @@ Pages Chrome does not allow (chrome:// pages, the Web Store, some protected vide
 
 - Watches the library folder, so changes from Finder or another Mac appear live.
 - Builds a search index on this Mac, in Application Support (title, domain, kind, space, note, words in code, colours, fonts and the words in pictures). Each result says why it matched.
+- Notes: File › New Note (⌥⌘N), the note button in the toolbar, an empty space or ⌘K make an empty note in the space or folder on screen and open it for writing. The editor (an AppKit text view) has Title, Heading, Subheading, Body and Monospaced, bold, italic, underline, strikethrough, bulleted, dashed and numbered lists, checklists with round checkboxes and links, with a format bar and the Format menu. It saves `note.md` by itself a moment after typing stops, when the note closes and when the app quits. Notes show as square cards on the note paper, search finds them by their words, and Copy for AI copies their Markdown.
 - Makes boards from selected saves or dropped images. ⌘V with copied text makes a prompt or a code save; dragging a `.md`, `.txt`, skill or code file in imports it as one.
 - Copy for AI builds Markdown (format below) and puts it on the clipboard with the screenshot.
 - Exports: colours as CSS variables, Tailwind theme, JSON tokens, Adobe swatches (.ase); fonts as CSS.
@@ -100,7 +106,7 @@ Screenshot: attached
 
 What is included follows Settings › Copy for AI.
 
-A prompt adds its tool, settings, the variable names and the text in a fence, then `Results:` with the number of pictures attached (one, or several on one sheet). A skill reads `(skill)` with a `Description:` line. Code adds `Language:`, `File:` and the code in a fence of its language, always. A board lists its pictures numbered, with their captions and sites, the first 12 attached as one sheet. Keys and passwords in prompt and code text are masked (`[secret removed]`); the file on disk keeps the text as written.
+A prompt adds its tool, settings, the variable names and the text in a fence, then `Results:` with the number of pictures attached (one, or several on one sheet). A skill reads `(skill)` with a `Description:` line. Code adds `Language:`, `File:` and the code in a fence of its language, always. A board lists its pictures numbered, with their captions and sites, the first 12 attached as one sheet. A note is its own Markdown, as written. Keys and passwords in prompt, code and note text are masked (`[secret removed]`); the file on disk keeps the text as written.
 
 ## 6. MCP server (1.1)
 
@@ -114,6 +120,7 @@ Optional write tool, off by default: `add_save(url, space)`.
 ## 7. Licence
 
 - Count saves locally, on each Mac. After 20 the app shows the Trial ended dialog, the library stays readable (open, search, Copy for AI, export).
+- Notes are not counted. They are the user's own writing, not saves of what they found, so writing, copying and duplicating a note never uses a free save, also after the trial ends.
 - Paying 49 € once at Polar gives one Polar licence key with 3 activations: it works on up to 3 Macs. Settings › Licence › Restore purchase activates this Mac with it. The key is on the buyer's purchase page (Polar's customer portal), where they can also free a Mac.
 - The key is checked with Polar when Activate is clicked, then about once a day while the app is used. Each check sends the key, this Mac's name, a code made from this Mac (a hash, never its hardware id itself) and the app version, and nothing about the saves. No token is ever in the app.
 - Offline, the Mac stays licensed, with no time limit. Only definite answers count against it (the key is no longer active, has expired, or its activation is gone): 3 of them over at least 72 hours, with no confirmation between, turn this Mac off. The key is kept so Restore purchase opens filled in, and the free save counter applies again.

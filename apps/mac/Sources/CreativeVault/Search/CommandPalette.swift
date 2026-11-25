@@ -24,6 +24,7 @@ struct CommandPalette: View {
         case showSite(Website)
         case showAll(count: Int)
         case newSpace
+        case newNote
         case capture
 
         var id: String {
@@ -33,6 +34,7 @@ struct CommandPalette: View {
             case .showSite(let site): "show-\(site.domain)"
             case .showAll: "show-all"
             case .newSpace: "new-space"
+            case .newNote: "new-note"
             case .capture: "capture"
             }
         }
@@ -65,7 +67,7 @@ struct CommandPalette: View {
     private var sections: [(String, [Row])] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else {
             let recent = model.snapshot.items.prefix(5).map { Row.save(SearchHit(item: $0, score: 0, field: .title)) }
-            return [("Recent", Array(recent)), ("Actions", [.capture, .newSpace])].filter { !$0.1.isEmpty }
+            return [("Recent", Array(recent)), ("Actions", [.capture, .newNote, .newSpace])].filter { !$0.1.isEmpty }
         }
         var result: [(String, [Row])] = []
         if !websites.isEmpty { result.append(("Websites", websites.map(Row.website))) }
@@ -73,6 +75,9 @@ struct CommandPalette: View {
         var actions: [Row] = []
         if !found.hits.isEmpty { actions.append(.showAll(count: found.hits.count)) }
         if let first = websites.first { actions.append(.showSite(first)) }
+        // Typing "new note", or "note", offers to write one.
+        let typed = query.lowercased().trimmingCharacters(in: .whitespaces)
+        if "new note".hasPrefix(typed) || typed.contains("note") { actions.append(.newNote) }
         if !actions.isEmpty { result.append(("Actions", actions)) }
         return result
     }
@@ -243,6 +248,11 @@ struct CommandPalette: View {
                 Text("New space").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
                 Spacer()
                 Kbd(keys: "⌘N")
+            case .newNote:
+                AppIconImage(.note, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
+                Text("New note").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
+                Spacer()
+                Kbd(keys: "⌥⌘N")
             case .capture:
                 AppIconImage(.crosshairSimple, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
                 Text("Open \(model.browserName) to capture").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
@@ -296,6 +306,8 @@ struct CommandPalette: View {
             model.showResults(.text(query.trimmingCharacters(in: .whitespaces)))
         case .newSpace:
             model.dialog = .newSpace
+        case .newNote:
+            model.newNote()
         case .capture:
             model.startCapture()
         }

@@ -150,7 +150,7 @@ public struct SaveSort: Codable, Hashable, Sendable {
 
     /// Kinds in the order of the kinds chips, then links, posts, videos and unknown kinds.
     static func kindRank(_ kind: SaveKind) -> Int {
-        let order: [SaveKind] = [.section, .page, .motion, .image, .board, .icon, .font, .colours, .prompt, .code, .link, .post, .video]
+        let order: [SaveKind] = [.note, .section, .page, .motion, .image, .board, .icon, .font, .colours, .prompt, .code, .link, .post, .video]
         return order.firstIndex(of: kind) ?? order.count
     }
 
@@ -188,12 +188,28 @@ extension LibraryFilter {
 /// One Stack pile: the saves of one website on the current page, or the files imported from
 /// this Mac. Piles come most recently used site first.
 public struct SitePile: Identifiable, Hashable, Sendable {
-    /// The website, or nil for files from this Mac.
+    /// The website, or nil for files from this Mac and for notes.
     public var domain: String?
     /// Newest first.
     public var items: [SavedItem]
+    /// The person's own notes, in a pile of their own rather than with files from this Mac.
+    public var isNotes: Bool
 
-    public var id: String { domain ?? LibraryStore.localDomain }
+    public init(domain: String?, items: [SavedItem], isNotes: Bool = false) {
+        self.domain = domain
+        self.items = items
+        self.isNotes = isNotes
+    }
+
+    /// The key of the notes pile. A website's domain never holds a space.
+    public static let notesKey = "notes pile"
+
+    /// What a pile is called, by its `id`.
+    public static func title(of id: String) -> String { id == notesKey ? "Notes" : id }
+
+    public var id: String { isNotes ? Self.notesKey : (domain ?? LibraryStore.localDomain) }
+    /// What the pile is called: the site, This Mac, or Notes.
+    public var title: String { isNotes ? "Notes" : (domain ?? LibraryStore.localDomain) }
     public var newest: Date { items.first?.createdAt ?? .distantPast }
     public var faviconURL: URL? { items.lazy.compactMap(\.faviconURL).first }
 
@@ -203,22 +219,27 @@ public struct SitePile: Identifiable, Hashable, Sendable {
         return domain.isEmpty || domain == LibraryStore.localDomain || SourceLink.isLocal(item.save) ? nil : domain
     }
 
-    /// Groups saves by website, the site with the newest save first.
+    /// The pile a save goes in: its website, This Mac, or the notes.
+    static func key(of item: SavedItem) -> String {
+        item.kind == .note ? notesKey : (site(of: item) ?? LibraryStore.localDomain)
+    }
+
+    /// Groups saves by website, the site with the newest save first. Notes have their own pile.
     public static func group(_ items: [SavedItem]) -> [SitePile] {
         var order: [String] = []
         var groups: [String: [SavedItem]] = [:]
         for item in items.sorted(by: SaveSort.newerFirst) {
-            let key = site(of: item) ?? LibraryStore.localDomain
+            let key = key(of: item)
             if groups[key] == nil { order.append(key) }
             groups[key, default: []].append(item)
         }
         return order.map { key in
-            SitePile(domain: key == LibraryStore.localDomain ? nil : key, items: groups[key] ?? [])
+            SitePile(domain: key == LibraryStore.localDomain || key == notesKey ? nil : key, items: groups[key] ?? [], isNotes: key == notesKey)
         }
     }
 
     /// The saves of one pile, by its `id`, for the Grid a pile opens to.
     public static func filter(_ items: [SavedItem], pile id: String) -> [SavedItem] {
-        items.filter { (site(of: $0) ?? LibraryStore.localDomain) == id }
+        items.filter { key(of: $0) == id }
     }
 }

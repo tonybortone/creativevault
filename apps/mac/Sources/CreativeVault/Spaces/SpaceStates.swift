@@ -26,7 +26,7 @@ struct EmptySpaceView: View {
     }
 }
 
-/// "Nothing saved here yet" with Capture from a website, Import files and the ⌃ ⇧ C tip.
+/// "Nothing saved here yet" with Capture from a website, Import files, New note and the ⌃ ⇧ C tip.
 struct NothingSavedYet: View {
     @Environment(AppModel.self) private var model
     var space: Space?
@@ -49,6 +49,11 @@ struct NothingSavedYet: View {
                     .buttonStyle(PillButtonStyle(kind: .primary))
                 Button { model.importWithPanel(into: space) } label: { AppLabel("Import files", icon: .downloadSimple) }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
+                Button {
+                    if let space { model.createNote(in: space, folder: nil) } else { model.newNote() }
+                } label: { AppLabel("New note", icon: .note) }
+                    .buttonStyle(PillButtonStyle(kind: .secondary))
+                    .help("Write a note of your own \u{2325}\u{2318}N")
             }
             .padding(.top, 4)
             Text("Drop files here, or press \u{2318}V to paste text or code.")

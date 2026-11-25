@@ -333,6 +333,8 @@ struct SavePreview: View {
     var body: some View {
         Group {
             switch item.kind {
+            case .note:
+                NoteThumbnail(item: item, iconSize: iconSize)
             case .colours where !(item.save.colours ?? []).isEmpty && item.previewURL == nil:
                 SwatchesPreview(colours: item.save.colours ?? [], showsHex: false)
             case .font where item.previewURL == nil:
