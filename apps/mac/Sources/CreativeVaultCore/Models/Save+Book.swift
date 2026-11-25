@@ -101,8 +101,9 @@ extension Save {
                     throw SaveValidationError.badBook("authors must be at most \(Save.Limits.bookAuthors) names of 1 to 200 characters")
                 }
             }
-            if let status, BookStatus(rawValue: status) == nil {
-                throw SaveValidationError.badBook("status must be toRead, reading or finished")
+            // Another value is a newer app's, kept as written: only its shape is checked.
+            if let status, !Self.isStatus(status) {
+                throw SaveValidationError.badBook("status must be a word of 1 to 32 letters, such as toRead, reading or finished")
             }
             for (name, day) in [("started date", startedOn), ("finished date", finishedOn)] {
                 if let day, !Self.isDay(day) { throw SaveValidationError.badBook("\(name) must be a date, YYYY-MM-DD") }
@@ -112,6 +113,12 @@ extension Save {
             if let percent, !(0...100).contains(percent) { throw SaveValidationError.badBook("percent must be 0 to 100") }
             if let isbn, !Self.isISBN(isbn) { throw SaveValidationError.badBook("ISBN must be 10 or 13 digits") }
             if let openLibrary, !Self.isOpenLibraryID(openLibrary) { throw SaveValidationError.badBook("Open Library id must look like OL1W") }
+        }
+
+        /// `^[A-Za-z]{1,32}$`: toRead, reading, finished, or a newer app's word.
+        public static func isStatus(_ value: String) -> Bool {
+            let scalars = value.unicodeScalars
+            return (1...32).contains(scalars.count) && scalars.allSatisfy { ("a"..."z").contains($0) || ("A"..."Z").contains($0) }
         }
 
         /// `^\d{4}-\d{2}-\d{2}$` and a real day.

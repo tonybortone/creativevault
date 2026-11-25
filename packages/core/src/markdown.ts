@@ -125,7 +125,7 @@ function bookMarkdown(save: Save, options: CopyForAIOptions): string[] {
   if (authors.length) lines.push(`${authors.length === 1 ? 'Author' : 'Authors'}: ${authors.join(', ')}`);
   const status = book.status ?? 'toRead';
   if (status in BOOK_STATUS_WORDS) {
-    let line = `Status: ${BOOK_STATUS_WORDS[status]}`;
+    let line = `Status: ${BOOK_STATUS_WORDS[status as keyof typeof BOOK_STATUS_WORDS]}`;
     if (status === 'reading' && book.pages && book.currentPage) line += `, page ${book.currentPage} of ${book.pages}`;
     else if (status === 'reading' && book.percent !== undefined) line += `, ${Math.round(book.percent)}%`;
     else if (status !== 'reading' && book.pages) line += `, ${book.pages} pages`;

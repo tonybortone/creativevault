@@ -6,10 +6,16 @@ import UniformTypeIdentifiers
 /// An import of highlights, from reading the file to how it went.
 struct HighlightImportReview {
     enum Phase: Equatable {
+        /// Reading the files and the books they go to, off the main thread.
+        case reading
         case review
-        /// Writing, and looking up `looked` of `toLookUp` new books on Open Library.
+        /// Looking up `looked` of `toLookUp` new books on Open Library. Cancel stops it, and
+        /// nothing is written.
         case working(looked: Int, toLookUp: Int)
-        case done(summary: String, failed: Int)
+        /// Writing the books and highlights.
+        case writing
+        /// `skipped` books were left as they were: their highlights are not on this Mac yet.
+        case done(summary: String, failed: Int, skipped: Int)
     }
 
     var files: [String]
@@ -70,43 +76,50 @@ extension AppModel {
 
     // MARK: The book page
 
-    /// The book's highlights, read from `highlights.md`.
-    func highlights(of item: SavedItem) -> [Highlight] {
-        store?.readHighlights(snapshot.item(id: item.id) ?? item) ?? []
+    /// The book's highlights, read from `highlights.md`, and whether they can be changed here:
+    /// not while the file is still downloading, or larger than a book holds.
+    func bookHighlights(of item: SavedItem) -> (highlights: [Highlight], availability: HighlightsAvailability) {
+        store?.highlightsState(snapshot.item(id: item.id) ?? item) ?? ([], .ready)
     }
 
-    /// Writes the highlights whole. `undoName` lets ⌘Z put the old list back.
+    /// One change to the highlights, made to the file as it is now (another Mac may have
+    /// changed it). Returns the highlights after it, or nil when it could not be written.
+    /// `undoName` lets ⌘Z make the opposite change, again to the file as it is then.
     @discardableResult
-    func setHighlights(_ item: SavedItem, _ highlights: [Highlight], undoName: String? = nil) -> Bool {
-        guard let store else { return false }
+    func editHighlights(_ item: SavedItem, _ edit: HighlightEdit, undoName: String? = nil) -> [Highlight]? {
+        guard let store else { return nil }
         let current = snapshot.item(id: item.id) ?? item
-        let before = store.readHighlights(current)
         do {
-            let updated = try store.updateHighlights(current, highlights)
-            replace(updated)
+            let change = try store.editHighlights(current, edit)
+            replace(change.item)
             highlightsVersion += 1
-            if let undoName {
+            if let undoName, change.after != change.before {
+                let undo = edit.inverse(before: change.before, after: change.after)
                 registerUndo(undoName) { model in
-                    if let book = model.item(id: item.id) { model.setHighlights(book, before, undoName: undoName) }
+                    if let book = model.item(id: item.id) { model.editHighlights(book, undo, undoName: undoName) }
                 }
             }
-            return true
+            return change.after
         } catch {
             showError(Self.message(for: error, otherwise: "Couldn\u{2019}t save the highlights of \u{201C}\(current.title)\u{201D}. Try again."))
-            return false
+            return nil
         }
     }
 
-    /// Writes the title and details from the book page.
-    func updateBook(_ item: SavedItem, title: String, info: Save.BookInfo) {
-        guard let store else { return }
+    /// Writes what the book page changed since `base`; every other field stays as the book is
+    /// now. Returns the book as written, or nil when nothing was or it failed.
+    @discardableResult
+    func updateBook(_ item: SavedItem, from base: BookFields, to mine: BookFields) -> SavedItem? {
+        guard let store, base != mine else { return nil }
         let current = snapshot.item(id: item.id) ?? item
-        guard current.title != BookDraft(title: title).cleanTitle || current.save.book != info else { return }
         do {
-            replace(try store.updateBook(current, title: title, info: info))
+            let updated = try store.updateBook(current, from: base, to: mine)
+            replace(updated)
             highlightsVersion += 1
+            return updated
         } catch {
             showError(Self.message(for: error, otherwise: "Couldn\u{2019}t save the details of \u{201C}\(current.title)\u{201D}. Try again."))
+            return nil
         }
     }
 
@@ -157,78 +170,152 @@ extension AppModel {
         importHighlights(panel.urls, into: space)
     }
 
-    /// Reads the files and shows what they hold. Nothing is written until Import.
+    /// Reads the files and shows what they hold, off the main thread, however large. Nothing
+    /// is written until Import.
     func importHighlights(_ urls: [URL], into space: Space? = nil) {
         guard let store else { return }
-        var books: [ImportedBook] = []
+        importTask?.cancel()
+        let place = space.map { ($0, nil as String?) } ?? bookPlace
+        highlightImport = HighlightImportReview(
+            files: urls.map(\.lastPathComponent),
+            source: nil,
+            plan: ImportPlan(source: nil, entries: []),
+            space: place?.space ?? snapshot.spaces.first,
+            folder: place?.folder,
+            phase: .reading
+        )
+        withCVAnimation { dialog = .importHighlights }
+        let books = snapshot.items.filter { $0.kind == .book }
+        importTask = Task { @MainActor in
+            let read = await Self.readImport(urls, books: books, store: store)
+            guard !Task.isCancelled, highlightImport?.phase == .reading else { return }
+            if !read.unreadable.isEmpty {
+                let names = read.unreadable
+                showError("\(names.joined(separator: ", ")) \(names.count == 1 ? "isn\u{2019}t" : "aren\u{2019}t") a Kindle My Clippings.txt or a Readwise CSV export, so nothing was imported from \(names.count == 1 ? "it" : "them").")
+            }
+            guard let plan = read.plan, !plan.isEmpty else {
+                if read.unreadable.isEmpty { show(Toast(style: .info, message: "No highlights were found in that file.")) }
+                closeImport()
+                return
+            }
+            highlightImport?.files = urls.map(\.lastPathComponent).filter { !read.unreadable.contains($0) }
+            highlightImport?.source = read.sources.count == 1 ? read.sources.first : nil
+            highlightImport?.plan = plan
+            highlightImport?.phase = .review
+            if launchImportConfirm {
+                launchImportConfirm = false
+                performImport(lookUp: false)
+            }
+        }
+    }
+
+    /// The files read, and the plan against the books as they are: away from the main thread,
+    /// stopping between files and books when cancelled.
+    nonisolated static func readImport(_ urls: [URL], books: [SavedItem], store: LibraryStore) async -> (plan: ImportPlan?, sources: Set<HighlightSource>, unreadable: [String]) {
+        var imported: [ImportedBook] = []
         var sources: Set<HighlightSource> = []
         var unreadable: [String] = []
         for url in urls {
+            if Task.isCancelled { return (nil, sources, unreadable) }
             do {
                 let read = try HighlightImport.read(url)
-                books += read.books
+                imported += read.books
                 sources.insert(read.source)
             } catch {
                 unreadable.append(url.lastPathComponent)
             }
         }
-        if !unreadable.isEmpty {
-            showError("\(unreadable.joined(separator: ", ")) \(unreadable.count == 1 ? "isn\u{2019}t" : "aren\u{2019}t") a Kindle My Clippings.txt or a Readwise CSV export, so nothing was imported from \(unreadable.count == 1 ? "it" : "them").")
+        guard !imported.isEmpty else { return (nil, sources, unreadable) }
+        var shelf: [LibraryBook] = []
+        for book in books {
+            if Task.isCancelled { return (nil, sources, unreadable) }
+            shelf.append(store.libraryBook(book))
         }
-        guard !books.isEmpty else {
-            if unreadable.isEmpty { show(Toast(style: .info, message: "No highlights were found in that file.")) }
-            return
-        }
-        let shelf = snapshot.items.filter { $0.kind == .book }.map { LibraryBook(item: $0, highlights: store.readHighlights($0)) }
-        let place = space.map { ($0, nil as String?) } ?? bookPlace
-        highlightImport = HighlightImportReview(
-            files: urls.map(\.lastPathComponent).filter { !unreadable.contains($0) },
-            source: sources.count == 1 ? sources.first : nil,
-            plan: HighlightImport.plan(books, library: shelf, source: sources.first),
-            space: place?.space ?? snapshot.spaces.first,
-            folder: place?.folder
-        )
-        withCVAnimation { dialog = .importHighlights }
-        if launchImportConfirm {
-            launchImportConfirm = false
-            Task { @MainActor in await performImport(lookUp: false) }
-        }
+        return (HighlightImport.plan(imported, library: shelf, source: sources.first), sources, unreadable)
     }
 
-    /// Writes the import. With `lookUp`, each new book is searched on Open Library by its
-    /// title and author first, and takes the details and cover of a result with the same title.
-    func performImport(lookUp: Bool) async {
-        guard let store, var review = highlightImport, let space = review.space else { return }
+    /// Writes the import, once: a second Import while it runs does nothing. With `lookUp`, the
+    /// new books are searched on Open Library first, four at a time, each taking the details
+    /// and cover of a result with the same title; Cancel stops the lookups and writes nothing.
+    /// The writing runs off the main thread and merges with every book as it is then, so a
+    /// retry after a failure never adds anything twice.
+    func performImport(lookUp: Bool) {
+        guard let store, let review = highlightImport, review.phase == .review, let space = review.space else { return }
         let newEntries = review.plan.entries.filter { $0.existing == nil }
-        review.phase = .working(looked: 0, toLookUp: lookUp ? newEntries.count : 0)
-        highlightImport = review
-        var details: [String: BookDraft] = [:]
-        var failed = 0
-        if lookUp {
-            for (index, entry) in newEntries.enumerated() {
-                if let draft = await lookUpDetails(entry.book) { details[entry.id] = draft } else { failed += 1 }
-                highlightImport?.phase = .working(looked: index + 1, toLookUp: newEntries.count)
+        let toLookUp = lookUp ? newEntries : []
+        highlightImport?.phase = toLookUp.isEmpty ? .writing : .working(looked: 0, toLookUp: toLookUp.count)
+        importTask = Task { @MainActor in
+            var details: [String: BookDraft] = [:]
+            var failed = 0
+            if !toLookUp.isEmpty {
+                (details, failed) = await lookUpAll(toLookUp)
+                guard !Task.isCancelled, highlightImport != nil else { return }
             }
-        }
-        do {
-            try store.apply(review.plan, inSpace: space.folder, subfolder: review.folder, details: details)
+            highlightImport?.phase = .writing
+            let plan = review.plan
+            let folder = review.folder
+            let outcome = await Task.detached(priority: .userInitiated) {
+                Result { try store.apply(plan, inSpace: space.folder, subfolder: folder, details: details) }
+            }.value
             highlightsVersion += 1
             reload()
-            highlightImport?.phase = .done(summary: review.plan.summary, failed: failed)
-        } catch {
-            highlightImport?.phase = .review
-            showError(Self.message(for: error, otherwise: "Couldn\u{2019}t import the highlights. Nothing was changed; try again."))
+            switch outcome {
+            case .success(let result):
+                highlightImport?.phase = .done(summary: result.summary, failed: failed, skipped: result.skipped)
+            case .failure(let error):
+                highlightImport?.phase = .review
+                showError(Self.message(for: error, otherwise: "Couldn\u{2019}t import every highlight. Try again: nothing already imported is added twice."))
+            }
         }
     }
 
-    /// The first Open Library result with the same title, and its cover. Nil when there is
-    /// none, offline, or Open Library did not answer.
-    private func lookUpDetails(_ book: ImportedBook) async -> BookDraft? {
+    /// Cancel, Esc or Done: stops reading or looking up, and closes the dialog. Writing that
+    /// has begun finishes, safely, on its own.
+    func closeImport() {
+        if highlightImport?.phase != .writing { importTask?.cancel() }
+        importTask = nil
+        if case .importHighlights? = dialog { withCVAnimation { dialog = nil } }
+        highlightImport = nil
+    }
+
+    /// The Open Library details of each new book, four searches at a time.
+    private func lookUpAll(_ entries: [ImportPlan.Entry]) async -> ([String: BookDraft], Int) {
+        let lookup = bookLookup
+        var details: [String: BookDraft] = [:]
+        var failed = 0
+        var looked = 0
+        await withTaskGroup(of: (String, BookDraft?).self) { group in
+            var next = 0
+            while next < min(4, entries.count) {
+                let entry = entries[next]
+                group.addTask { (entry.id, await Self.lookUpDetails(entry.book, lookup: lookup)) }
+                next += 1
+            }
+            while let (id, draft) = await group.next() {
+                if Task.isCancelled { group.cancelAll(); break }
+                if let draft { details[id] = draft } else { failed += 1 }
+                looked += 1
+                highlightImport?.phase = .working(looked: looked, toLookUp: entries.count)
+                if next < entries.count {
+                    let entry = entries[next]
+                    group.addTask { (entry.id, await Self.lookUpDetails(entry.book, lookup: lookup)) }
+                    next += 1
+                }
+            }
+        }
+        return (details, failed)
+    }
+
+    /// The first Open Library result with the same title, and its cover within 10 seconds.
+    /// Nil when there is none, offline, or Open Library did not answer.
+    nonisolated private static func lookUpDetails(_ book: ImportedBook, lookup: any BookLookup) async -> BookDraft? {
         let query = ([book.title] + book.authors.prefix(1)).joined(separator: " ")
-        guard let results = try? await bookLookup.search(query),
+        guard let results = try? await lookup.search(query),
               let match = results.first(where: { HighlightImport.isSameTitle($0.title, book.title) }) else { return nil }
         var cover: Data?
-        if let id = match.coverID { cover = try? await bookLookup.cover(id, size: .large) }
+        if let id = match.coverID {
+            cover = await Deadline.value(within: 10) { try? await lookup.cover(id, size: .large) }
+        }
         return OpenLibrary.draft(from: match, cover: cover)
     }
 

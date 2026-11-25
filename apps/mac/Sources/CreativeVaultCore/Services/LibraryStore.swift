@@ -16,6 +16,9 @@ public enum LibraryError: Error, Equatable, LocalizedError {
     case textTooLong(name: String, limitMB: Int)
     /// The text file changed while it was being edited (another app, another Mac).
     case changedElsewhere
+    /// A file still in iCloud or Dropbox, not on this Mac yet: it is asked for, and never
+    /// written over until it is here.
+    case notOnThisMac(String)
 
     public var errorDescription: String? {
         switch self {
@@ -32,6 +35,7 @@ public enum LibraryError: Error, Equatable, LocalizedError {
         case .textTooLong(let name, let limitMB):
             "\(name) is over \(limitMB) MB, too long for one save. Split it into smaller files, then import them."
         case .changedElsewhere: "This prompt changed in another app. Open it again to see the new version."
+        case .notOnThisMac(let name): "\u{201C}\(name)\u{201D} isn\u{2019}t on this Mac yet. It is downloading now; try again in a moment."
         }
     }
 }

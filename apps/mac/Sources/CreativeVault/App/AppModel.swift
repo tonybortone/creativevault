@@ -194,6 +194,8 @@ final class AppModel {
     @ObservationIgnored let bookLookup: any BookLookup = AppModel.makeBookLookup()
     /// The import of highlights shown in its dialog, from reading the file to its summary.
     var highlightImport: HighlightImportReview?
+    /// Reading the files of an import, or looking its books up: Cancel stops it.
+    @ObservationIgnored var importTask: Task<Void, Never>?
     /// Changes whenever a book's highlights are written here, so the pages that show them
     /// read them again.
     var highlightsVersion = 0
@@ -2153,7 +2155,7 @@ final class AppModel {
     /// Apple's words.
     nonisolated static func message(for error: Error, otherwise: String) -> String {
         switch error as? LibraryError {
-        case .spaceExists, .folderExists, .invalidName, .diskFull, .spaceNotFound, .fileTooBig, .textTooLong, .changedElsewhere, .missingText:
+        case .spaceExists, .folderExists, .invalidName, .diskFull, .spaceNotFound, .fileTooBig, .textTooLong, .changedElsewhere, .missingText, .notOnThisMac:
             error.localizedDescription
         default: otherwise
         }

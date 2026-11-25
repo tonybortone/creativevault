@@ -8,7 +8,10 @@ struct NewBookDialog: View {
     @Environment(AppModel.self) private var model
     @ViewState private var query = ""
     @ViewState private var state: SearchState = .idle
-    @ViewState private var selected: BookSearchResult?
+    /// The results, with the one chosen; they belong to the words they answer.
+    @ViewState private var found = BookResults()
+    /// The cover being fetched for the book chosen; Cancel stops it, and nothing is added.
+    @ViewState private var addTask: Task<Void, Never>?
     @ViewState private var manual = false
     @ViewState private var manualTitle = ""
     @ViewState private var manualAuthors = ""
@@ -20,9 +23,11 @@ struct NewBookDialog: View {
     enum Field: Hashable { case search, title }
 
     enum SearchState: Equatable {
-        case idle, searching, offline, failed
-        case results([BookSearchResult])
+        case idle, searching, offline, failed, results
     }
+
+    /// The result Add book and Return add: one for the words typed now, never an older search's.
+    private var selected: BookSearchResult? { found.pick(for: query) }
 
     private var place: (space: Space, folder: String?)? {
         model.bookPlace ?? model.space(spaceFolder).map { ($0, nil) }
@@ -56,7 +61,11 @@ struct NewBookDialog: View {
                         .buttonStyle(PillButtonStyle(kind: .quiet))
                 }
                 Spacer()
-                Button("Cancel") { withCVAnimation { model.dialog = nil } }
+                Button("Cancel") {
+                    addTask?.cancel()
+                    addTask = nil
+                    withCVAnimation { model.dialog = nil }
+                }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
                     .keyboardShortcut(.cancelAction)
                 Button(adding ? "Adding\u{2026}" : "Add book", action: add)
@@ -74,6 +83,8 @@ struct NewBookDialog: View {
             }
             focus = .search
         }
+        // Closed any way (Esc too): a cover still coming is not waited for, and no book is added.
+        .onDisappear { addTask?.cancel() }
     }
 
     // MARK: Search
@@ -88,7 +99,11 @@ struct NewBookDialog: View {
                     .foregroundStyle(Theme.textPrimary)
                     .focused($focus, equals: .search)
                     .onSubmit { if selected != nil { add() } }
+                    // ↓ and ↑ choose among the results while typing stays here.
+                    .onKeyPress(.downArrow) { found.move(1); return .handled }
+                    .onKeyPress(.upArrow) { found.move(-1); return .handled }
                     .accessibilityLabel("Search Open Library")
+                    .accessibilityHint("Down and up arrows choose a result, Return adds it")
                 if state == .searching { ProgressView().controlSize(.small) }
             }
             .padding(.horizontal, 14)
@@ -103,22 +118,23 @@ struct NewBookDialog: View {
         // A pause in typing searches; each new key cancels the search before it.
         .task(id: query) {
             let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard typed.count >= 2 else { state = .idle; selected = nil; return }
+            guard typed.count >= 2 else { state = .idle; found.clear(); return }
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             state = .searching
             do {
-                let found = try await model.bookLookup.search(typed)
+                let results = try await model.bookLookup.search(typed)
                 guard !Task.isCancelled else { return }
-                state = .results(found)
-                selected = found.first
+                found.show(results, for: typed)
+                state = .results
             } catch BookLookupError.offline {
+                guard !Task.isCancelled else { return }
+                found.clear()
                 state = .offline
-                selected = nil
             } catch {
                 guard !Task.isCancelled else { return }
+                found.clear()
                 state = .failed
-                selected = nil
             }
         }
     }
@@ -134,19 +150,29 @@ struct NewBookDialog: View {
             calm(icon: .cloud, title: "You seem to be offline", text: "Add the book yourself now; its title and author are all it needs.", action: ("Add without searching", startManual))
         case .failed:
             calm(icon: .info, title: "Open Library didn\u{2019}t answer", text: "Try again in a moment, or add the book yourself.", action: ("Add without searching", startManual))
-        case .results(let found) where found.isEmpty:
-            calm(icon: .bookOpen, title: "No books found for \u{201C}\(query.trimmingCharacters(in: .whitespaces))\u{201D}", text: "Check the spelling, try the author, or add it yourself.", action: ("Add without searching", startManual))
-        case .results(let found):
-            ScrollView {
-                VStack(spacing: 4) {
-                    ForEach(found) { result in
-                        ResultRow(result: result, selected: selected == result)
-                            .onTapGesture(count: 2) { selected = result; add() }
-                            .onTapGesture { selected = result }
+        case .results where found.results.isEmpty:
+            calm(icon: .bookOpen, title: "No books found for \u{201C}\(found.query)\u{201D}", text: "Check the spelling, try the author, or add it yourself.", action: ("Add without searching", startManual))
+        case .results:
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(found.results) { result in
+                            // A button, so the keyboard, Full Keyboard Access and VoiceOver
+                            // can choose any result, not only the first.
+                            Button { found.select(result) } label: {
+                                ResultRow(result: result, selected: found.selected == result)
+                            }
+                            .buttonStyle(.plain)
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { found.select(result); add() })
+                            .id(result.id)
+                        }
                     }
                 }
+                .scrollIndicators(.automatic)
+                .onChange(of: found.index) { _, _ in
+                    if let id = found.selected?.id { withCVAnimation { reader.scrollTo(id) } }
+                }
             }
-            .scrollIndicators(.automatic)
         }
     }
 
@@ -209,13 +235,18 @@ struct NewBookDialog: View {
         }
         guard let result = selected else { return }
         adding = true
-        Task { @MainActor in
+        let lookup = model.bookLookup
+        addTask = Task { @MainActor in
             var cover: Data?
             if let id = result.coverID {
-                cover = try? await model.bookLookup.cover(id, size: .large)
-                if cover == nil { cover = try? await model.bookLookup.cover(id, size: .medium) }
+                // The cover waits at most 10 seconds; past that the book comes without one.
+                cover = await Deadline.value(within: 10) {
+                    if let large = try? await lookup.cover(id, size: .large) { return large }
+                    return try? await lookup.cover(id, size: .medium)
+                }
             }
             adding = false
+            guard !Task.isCancelled else { return }
             withCVAnimation { model.dialog = nil }
             model.addBook(OpenLibrary.draft(from: result, cover: cover), in: place.space, folder: place.folder)
         }
@@ -282,13 +313,18 @@ struct ImportHighlightsDialog: View {
         DialogCard(width: 520) {
             if let review = model.highlightImport {
                 switch review.phase {
+                case .reading: progress("Reading \(review.files.joined(separator: ", "))\u{2026}", cancel: true)
                 case .review: reviewing(review)
-                case .working(let looked, let toLookUp): working(looked: looked, toLookUp: toLookUp)
-                case .done(let summary, let failed): done(summary: summary, failed: failed)
+                case .working(let looked, let toLookUp):
+                    progress(looked < toLookUp ? "Looking up \(looked + 1) of \(toLookUp) on Open Library\u{2026}" : "Importing\u{2026}", cancel: looked < toLookUp)
+                case .writing: progress("Importing\u{2026}", cancel: false)
+                case .done(let summary, let failed, let skipped): done(summary: summary, failed: failed, skipped: skipped)
                 }
             }
         }
         .onAppear { spaceFolder = model.highlightImport?.space?.folder ?? model.snapshot.spaces.first?.folder ?? "" }
+        // Esc closes the dialog: what was reading or looking up stops too.
+        .onDisappear { if model.highlightImport != nil { model.closeImport() } }
     }
 
     private func source(_ review: HighlightImportReview) -> String {
@@ -301,7 +337,13 @@ struct ImportHighlightsDialog: View {
     private func reviewing(_ review: HighlightImportReview) -> some View {
         Text("Import highlights").textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 6)
         Text(source(review)).textStyle(.labelRegular).foregroundStyle(Theme.textSecondary).lineLimit(2).padding(.bottom, 16)
-        Text(review.plan.summary).textStyle(.callout).foregroundStyle(Theme.textPrimary).padding(.bottom, 10)
+        Text(review.plan.summary).textStyle(.callout).foregroundStyle(Theme.textPrimary).padding(.bottom, review.plan.waiting > 0 ? 4 : 10)
+        if review.plan.waiting > 0 {
+            Text("\(Formatting.plural(review.plan.waiting, "book")) in your library \(review.plan.waiting == 1 ? "is" : "are") still downloading from \(CloudDownloads.shared.provider), so \(review.plan.waiting == 1 ? "it stays" : "they stay") as \(review.plan.waiting == 1 ? "it is" : "they are"). Import the file again later; nothing is added twice.")
+                .textStyle(.caption).foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 10)
+        }
         ScrollView {
             VStack(spacing: 2) {
                 ForEach(review.plan.entries) { entry in
@@ -348,10 +390,10 @@ struct ImportHighlightsDialog: View {
             Button("Cancel") { close() }
                 .buttonStyle(PillButtonStyle(kind: .secondary))
                 .keyboardShortcut(.cancelAction)
-            Button(review.plan.highlightCount == 0 ? "Done" : "Import") {
-                guard review.plan.highlightCount > 0 || review.plan.newBooks > 0 else { return close() }
+            Button(review.plan.hasChanges ? "Import" : "Done") {
+                guard review.plan.hasChanges else { return close() }
                 if let space = model.space(spaceFolder), model.bookPlace == nil { model.highlightImport?.space = space; model.highlightImport?.folder = nil }
-                Task { @MainActor in await model.performImport(lookUp: lookUp) }
+                model.performImport(lookUp: lookUp)
             }
             .buttonStyle(PillButtonStyle(kind: .primary))
             .keyboardShortcut(.defaultAction)
@@ -360,25 +402,35 @@ struct ImportHighlightsDialog: View {
     }
 
     private func entryLine(_ entry: ImportPlan.Entry) -> String {
+        if entry.waiting { return "still downloading" }
         var parts: [String] = []
         if !entry.added.isEmpty { parts.append("+\(entry.added.count)") }
+        if entry.updated > 0 { parts.append("\(entry.updated) updated") }
         if entry.alreadyThere > 0 { parts.append("\(entry.alreadyThere) there") }
         parts.append(entry.existing == nil ? "new book" : "in your library")
         return parts.joined(separator: " \u{00B7} ")
     }
 
-    private func working(looked: Int, toLookUp: Int) -> some View {
+    private func progress(_ text: String, cancel: Bool) -> some View {
         VStack(spacing: 14) {
             ProgressView().controlSize(.regular)
-            Text(toLookUp > 0 && looked < toLookUp ? "Looking up \(looked + 1) of \(toLookUp) on Open Library\u{2026}" : "Importing\u{2026}")
+            Text(text)
                 .textStyle(.callout).foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+            if cancel {
+                Button("Cancel") { close() }
+                    .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
+                    .keyboardShortcut(.cancelAction)
+                    .help("Stops here; nothing is written")
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
     }
 
     @ViewBuilder
-    private func done(summary: String, failed: Int) -> some View {
+    private func done(summary: String, failed: Int, skipped: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             DialogIcon(icon: .check, tones: .green).padding(.bottom, 16)
             Text("Highlights imported").textStyle(.headline).foregroundStyle(Theme.textPrimary).padding(.bottom, 8)
@@ -386,6 +438,12 @@ struct ImportHighlightsDialog: View {
             if failed > 0 {
                 Text("\(Formatting.plural(failed, "book")) weren\u{2019}t found on Open Library and kept what the file says.")
                     .textStyle(.labelRegular).foregroundStyle(Theme.textSecondary)
+            }
+            if skipped > 0 {
+                Text("\(Formatting.plural(skipped, "book")) stayed as \(skipped == 1 ? "it was" : "they were"): \(skipped == 1 ? "its" : "their") highlights aren\u{2019}t on this Mac yet. Import the file again later; nothing is added twice.")
+                    .textStyle(.labelRegular).foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
             }
             HStack(spacing: 12) {
                 Spacer()
@@ -403,7 +461,6 @@ struct ImportHighlightsDialog: View {
     }
 
     private func close() {
-        withCVAnimation { model.dialog = nil }
-        model.highlightImport = nil
+        model.closeImport()
     }
 }

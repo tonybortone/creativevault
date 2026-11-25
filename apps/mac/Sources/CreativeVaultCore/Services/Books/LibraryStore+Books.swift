@@ -102,18 +102,97 @@ extension LibraryStore {
         return try write(save, files: SaveFilesPayload(text: markdown, bookCover: draft.cover), subfolder: subfolder)
     }
 
-    /// Every highlight of a book, read from `highlights.md`. Empty when it has none, and while
-    /// the file is not on this Mac yet (it is asked for).
+    /// Every highlight of a book, read from `highlights.md`, for showing. Empty when it has none,
+    /// and while the file is not on this Mac yet (it is asked for). Never the start of a change:
+    /// changes read through `highlightsForChange`, which refuses a file it cannot read whole.
     public func readHighlights(_ item: SavedItem) -> [Highlight] {
         readSaveText(item).map(HighlightsMarkdown.parse) ?? []
     }
 
+    /// Where a book's highlights are, or would be: `files.text`, else `highlights.md`.
+    public func highlightsURL(_ item: SavedItem) -> URL {
+        item.textURL ?? item.folderURL.appendingPathComponent(item.save.files?.text ?? TextFiles.highlights)
+    }
+
+    /// Whether the highlights can be changed now: on this Mac, and whole.
+    public func highlightsAvailability(_ item: SavedItem) -> HighlightsAvailability {
+        highlightsState(item).availability
+    }
+
+    /// The highlights for the book page, read once, and whether they can be changed. A file
+    /// too long to change still shows what a read finds; one not on this Mac shows none.
+    public func highlightsState(_ item: SavedItem) -> (highlights: [Highlight], availability: HighlightsAvailability) {
+        do {
+            return (try highlightsForChange(item), .ready)
+        } catch LibraryError.notOnThisMac {
+            return ([], .notOnThisMac)
+        } catch {
+            return (readHighlights(item), .tooLong)
+        }
+    }
+
+    /// Every highlight, read whole from the file as it is now, to change. Throws `notOnThisMac`
+    /// while the file is in iCloud or Dropbox only (it is asked for), and `textTooLong` for a
+    /// file over 5 MB, which a read would cut short. No file is no highlights.
+    func highlightsForChange(_ item: SavedItem) throws -> [Highlight] {
+        let url = highlightsURL(item)
+        switch probe.state(of: url) {
+        case .missing:
+            return []
+        case .notDownloaded, .downloading:
+            probe.requestDownload(url)
+            throw LibraryError.notOnThisMac(item.title)
+        case .local:
+            break
+        }
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        if size > TextFiles.limit(for: .book) {
+            throw LibraryError.textTooLong(name: item.title, limitMB: TextFiles.limit(for: .book) / 1_000_000)
+        }
+        var data = Data()
+        try FileCoordination.read(url) { source in data = try Data(contentsOf: source) }
+        guard data.count <= TextFiles.limit(for: .book) else {
+            throw LibraryError.textTooLong(name: item.title, limitMB: TextFiles.limit(for: .book) / 1_000_000)
+        }
+        return HighlightsMarkdown.parse(Self.withoutByteOrderMark(String(decoding: data, as: UTF8.self)))
+    }
+
+    /// A book of the library with its highlights, for an import plan. `complete` is false when
+    /// they cannot be read whole now; such a book waits.
+    public func libraryBook(_ item: SavedItem) -> LibraryBook {
+        do {
+            return LibraryBook(item: item, highlights: try highlightsForChange(item))
+        } catch {
+            return LibraryBook(item: item, highlights: readHighlights(item), complete: false)
+        }
+    }
+
+    /// One change to a book's highlights, made to the file as it is now, where the book is now.
+    /// Nothing is written when it changes nothing. A book no longer in the library throws
+    /// `notFound`; a file not on this Mac, or too long, is never written over.
+    @discardableResult
+    public func editHighlights(_ item: SavedItem, _ edit: HighlightEdit, now: Date = Date()) throws -> HighlightChange {
+        guard item.kind == .book else { throw LibraryError.missingText }
+        guard let item = locate(item) else { throw LibraryError.notFound(item.title) }
+        let before = try highlightsForChange(item)
+        let after = edit.apply(to: before)
+        guard after != before else { return HighlightChange(item: item, before: before, after: after) }
+        return HighlightChange(item: try writeHighlights(item, after, now: now), before: before, after: after)
+    }
+
     /// Writes a book's highlights whole, where the book is now, then its `save.json` with
-    /// `editedAt`. A book no longer in the library throws `notFound`.
+    /// `editedAt`. Only when the file there can be read whole: one not on this Mac yet, or too
+    /// long, throws and stays as it is. A book no longer in the library throws `notFound`.
     @discardableResult
     public func updateHighlights(_ item: SavedItem, _ highlights: [Highlight], now: Date = Date()) throws -> SavedItem {
         guard item.kind == .book else { throw LibraryError.missingText }
         guard let item = locate(item) else { throw LibraryError.notFound(item.title) }
+        _ = try highlightsForChange(item)
+        return try writeHighlights(item, highlights, now: now)
+    }
+
+    /// Writes `highlights.md` and then `save.json`, for a book just located.
+    func writeHighlights(_ item: SavedItem, _ highlights: [Highlight], now: Date) throws -> SavedItem {
         var save = item.save
         let markdown = HighlightsMarkdown.render(title: save.displayTitle, authors: save.book?.authorList ?? [], highlights: highlights)
         if TextFiles.tooLong(markdown, for: .book) {
@@ -129,23 +208,43 @@ extension LibraryStore {
         return try rewrite(item, save)
     }
 
-    /// Writes a book's title and details. The header of `highlights.md` follows the title and
-    /// the authors; its highlights are kept as they are, and a file not on this Mac yet is
-    /// never written over.
+    /// Writes a book's title and details as given. The header of `highlights.md` follows the
+    /// title and the authors; its highlights are kept as they are, and a file not on this Mac
+    /// yet, or too long, is never written over: only `save.json` changes then.
     @discardableResult
     public func updateBook(_ item: SavedItem, title: String, info: Save.BookInfo, now: Date = Date()) throws -> SavedItem {
         guard item.kind == .book else { throw LibraryError.missingText }
         guard let item = locate(item) else { throw LibraryError.notFound(item.title) }
+        return try writeBook(item, BookFields(title: title, info: info), now: now)
+    }
+
+    /// The book page's change: each field the person changed since `base`, every other field as
+    /// the book is now, so a change made on another Mac in the meantime stays. Nothing is
+    /// written when nothing changed.
+    @discardableResult
+    public func updateBook(_ item: SavedItem, from base: BookFields, to mine: BookFields, now: Date = Date()) throws -> SavedItem {
+        guard item.kind == .book else { throw LibraryError.missingText }
+        guard let item = locate(item) else { throw LibraryError.notFound(item.title) }
+        let theirs = BookFields(item)
+        var merged = BookFields.merged(base: base, mine: mine, theirs: theirs)
+        merged.title = BookDraft.title(merged.title)
+        guard merged != theirs else { return item }
+        return try writeBook(item, merged, now: now)
+    }
+
+    private func writeBook(_ item: SavedItem, _ fields: BookFields, now: Date) throws -> SavedItem {
         var save = item.save
         let oldTitle = save.displayTitle
         let oldAuthors = save.book?.authorList ?? []
-        save.title = BookDraft.title(title)
-        save.book = info
+        save.title = BookDraft.title(fields.title)
+        save.book = fields.info
         save.editedAt = ISODate.parse(ISODate.format(now)) ?? now
         save.space = item.spaceFolder
         try save.validate()
-        if save.displayTitle != oldTitle || info.authorList != oldAuthors, let text = readSaveText(item) {
-            let markdown = HighlightsMarkdown.render(title: save.displayTitle, authors: info.authorList, highlights: HighlightsMarkdown.parse(text))
+        if save.displayTitle != oldTitle || fields.info.authorList != oldAuthors,
+           let highlights = try? highlightsForChange(item),
+           probe.state(of: highlightsURL(item)) == .local {
+            let markdown = HighlightsMarkdown.render(title: save.displayTitle, authors: fields.info.authorList, highlights: highlights)
             try place(text: markdown, at: item.folderURL.appendingPathComponent(TextFiles.highlights))
             var files = save.files ?? Save.Files()
             files.text = TextFiles.highlights

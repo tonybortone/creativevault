@@ -160,7 +160,7 @@
       "description": "Book saves, added in the Mac app. The highlights are in files.text (highlights.md), the cover in files.preview (cover.jpg)",
       "properties": {
         "authors": { "type": "array", "maxItems": 20, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
-        "status": { "enum": ["toRead", "reading", "finished"], "description": "Missing reads as toRead" },
+        "status": { "type": "string", "pattern": "^[A-Za-z]{1,32}$", "description": "toRead, reading or finished; missing reads as toRead. Another word is a newer app's, kept as written and read as toRead" },
         "startedOn": { "type": "string", "format": "date" },
         "finishedOn": { "type": "string", "format": "date" },
         "pages": { "type": "integer", "minimum": 1 },

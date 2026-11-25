@@ -186,8 +186,8 @@ export type BookStatus = (typeof BOOK_STATUSES)[number];
 export interface SaveBook {
   /** In the order the book gives them, at most 20. */
   authors?: string[];
-  /** Missing reads as toRead. */
-  status?: BookStatus;
+  /** Missing reads as toRead. Another word (1 to 32 letters) is a newer app's, kept as written and read as toRead. */
+  status?: BookStatus | (string & {});
   /** Calendar dates, YYYY-MM-DD. */
   startedOn?: string;
   finishedOn?: string;

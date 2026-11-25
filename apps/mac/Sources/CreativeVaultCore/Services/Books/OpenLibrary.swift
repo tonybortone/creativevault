@@ -67,6 +67,8 @@ public struct OpenLibrary: BookLookup {
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 15
+        // The whole answer, however slowly it comes, waits at most this long.
+        configuration.timeoutIntervalForResource = 30
         return URLSession(configuration: configuration)
     }
 

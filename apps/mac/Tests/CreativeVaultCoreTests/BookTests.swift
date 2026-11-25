@@ -485,7 +485,7 @@ struct HighlightImportTests {
         #expect(first.alreadyThere == 0)
         #expect(first.summary == "6 books, 8 highlights")
         let result = try store.apply(first, inSpace: "inspiration", now: Sample.date)
-        #expect(result.count == 6)
+        #expect(result.books.count == 6)
         #expect(store.load().items.filter { $0.kind == .book }.count == 6)
 
         // The same file again: nothing new.
@@ -521,7 +521,7 @@ struct HighlightImportTests {
         var details = BookFixtures.draft(cover: Sample.png)
         details.title = "Atomic Habits: An Easy and Proven Way"
         let made = try store.apply(plan, inSpace: "inspiration", details: [entry.id: details], now: Sample.date)
-        let book = try #require(made.first)
+        let book = try #require(made.books.first)
         // The title stays the one in the file; the rest comes from Open Library.
         #expect(book.title == "Atomic Habits")
         #expect(book.save.book?.isbn == "9780735211292")

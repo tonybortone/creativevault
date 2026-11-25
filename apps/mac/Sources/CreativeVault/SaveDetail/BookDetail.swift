@@ -1,8 +1,14 @@
+import AppKit
 import CreativeVaultCore
 import SwiftUI
 
 /// A book open: the cover large, its title and author, where the reading is, the dates, then
 /// its highlights. Every change is written as it is made, so closing the page never loses one.
+///
+/// Changes are made to the book as it is on disk now, never to a copy read earlier: a
+/// highlight is changed by what it is, not by its place, and the details write only the fields
+/// changed here, so what another Mac changed meanwhile stays. While `highlights.md` is still
+/// downloading, or larger than a book holds, the highlights cannot be changed.
 struct BookDetail: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
@@ -12,10 +18,13 @@ struct BookDetail: View {
     @ViewState private var info = Save.BookInfo()
     @ViewState private var byPercent = false
     @ViewState private var loaded = false
+    /// The title and details as last read or written: a commit writes only what changed since.
+    @ViewState private var baseline = BookFields(title: "", info: Save.BookInfo())
     @ViewState private var highlights: [Highlight] = []
-    /// The highlight being written: its index, or nil for a new one, while `composing`.
+    @ViewState private var availability: HighlightsAvailability = .ready
+    /// The highlight being written, while `composing`: the one being edited, or nil for a new one.
     @ViewState private var composing = false
-    @ViewState private var editingIndex: Int?
+    @ViewState private var editing: Highlight?
     @ViewState private var draft = HighlightDraft()
     @FocusState private var focus: Field?
 
@@ -38,8 +47,22 @@ struct BookDetail: View {
         }
         .onAppear(perform: load)
         .onDisappear(perform: commit)
-        .task(id: "\(item.id)#\(model.highlightsVersion)#\(item.save.editedAt?.timeIntervalSince1970 ?? 0)") {
-            highlights = model.highlights(of: item)
+        // ⌘Q with the page open: what was typed or slid is written before the app quits.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in commit() }
+        .task(id: "\(item.id)#\(model.highlightsVersion)#\(item.save.editedAt?.timeIntervalSince1970 ?? 0)#\(CloudDownloads.shared.token(for: model.store?.highlightsURL(item)))") {
+            let read = model.bookHighlights(of: item)
+            highlights = read.highlights
+            availability = read.availability
+            if read.availability == .notOnThisMac, let url = model.store?.highlightsURL(item) { CloudDownloads.shared.request(url) }
+            if read.availability != .ready, composing { closeComposer() }
+        }
+        // Another Mac changed the details: the fields not being changed here follow.
+        .onChange(of: BookFields(item)) { _, fresh in refresh(fresh) }
+        // The percent slider and its arrow keys are written a moment after they stop.
+        .task(id: info.percent) {
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            commit()
         }
         // Esc in a highlight being written cancels it (`DetailKeys`), and only then closes.
         .onChange(of: model.editingPromptID) { _, id in
@@ -148,11 +171,12 @@ struct BookDetail: View {
             HStack(spacing: 12) {
                 Text("Progress").textStyle(.label).foregroundStyle(Theme.textSecondary)
                 PillPicker(options: [(false, "Pages"), (true, "Percent")], selection: $byPercent, label: "Progress in")
+                    .onChange(of: byPercent) { _, _ in commit() }
             }
             if byPercent {
                 HStack(spacing: 12) {
-                    Slider(value: percentBinding, in: 0...100, step: 1) { Text("Percent read") }
-                        .labelsHidden()
+                    Slider(value: percentBinding, in: 0...100, step: 1, onEditingChanged: { sliding in if !sliding { commit() } })
+                        .accessibilityLabel("Percent read")
                         .frame(maxWidth: 320)
                         .tint(AccentTones.blue.solid)
                     Text("\(Int((info.percent ?? 0).rounded()))%")
@@ -211,11 +235,58 @@ struct BookDetail: View {
                 Spacer()
                 Button { sortByPage() } label: { AppLabel("Sort by page", icon: .arrowsDownUp) }
                     .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
-                    .disabled(highlights.count < 2 || HighlightsMarkdown.sortedByPage(highlights) == highlights)
+                    .disabled(!editable || highlights.count < 2 || HighlightsMarkdown.sortedByPage(highlights) == highlights)
                 Button { startComposer(nil) } label: { AppLabel("Add highlight", icon: .plus) }
                     .buttonStyle(PillButtonStyle(kind: .primary, size: .small))
-                    .disabled(composing)
+                    .disabled(composing || !editable)
             }
+            if availability == .notOnThisMac {
+                waitingNotice
+            } else {
+                if availability == .tooLong { tooLongNotice }
+                highlightsList
+            }
+        }
+    }
+
+    private var editable: Bool { availability == .ready }
+
+    /// The place of the highlight being edited, or nil for a new one (or one deleted meanwhile).
+    private var editingIndex: Int? { editing.flatMap { highlights.firstIndex(of: $0) } }
+
+    /// Until `highlights.md` is on this Mac nothing can be added, so the highlights another Mac
+    /// wrote are never written over by an empty list.
+    private var waitingNotice: some View {
+        VStack(spacing: 10) {
+            AppIconImage(CloudDownloads.shared.icon, size: 26).foregroundStyle(Theme.textTertiary)
+            Text("These highlights are still downloading from \(CloudDownloads.shared.provider).")
+                .textStyle(.callout).foregroundStyle(Theme.textSecondary)
+            Text("They can be changed once they are on this Mac.")
+                .textStyle(.labelRegular).foregroundStyle(Theme.textTertiary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+        .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+    }
+
+    /// A file written in another app past what a book holds: shown, never written over.
+    private var tooLongNotice: some View {
+        HStack(spacing: 12) {
+            AppIconImage(.info, size: 18).foregroundStyle(Theme.textTertiary)
+            Text("highlights.md is larger than CreativeVault can change (5 MB), so it is shown as it is.")
+                .textStyle(.labelRegular).foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Show in Finder") { model.showInFinder(item) }
+                .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
+        }
+        .padding(14)
+        .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var highlightsList: some View {
+        VStack(alignment: .leading, spacing: 16) {
             if composing, editingIndex == nil { composer }
             if highlights.isEmpty, !composing {
                 VStack(spacing: 10) {
@@ -239,10 +310,11 @@ struct BookDetail: View {
                         HighlightRow(
                             highlight: highlight,
                             tones: tones,
+                            editable: editable,
                             onCopy: { model.copyHighlight(highlight, of: item) },
-                            onEdit: { startComposer(index) },
-                            onDelete: { delete(index) },
-                            onMove: index > 0 || index < highlights.count - 1 ? { up in move(index, up: up) } : nil,
+                            onEdit: { startComposer(highlight) },
+                            onDelete: { delete(highlight) },
+                            onMove: editable && highlights.count > 1 ? { up in move(highlight, up: up) } : nil,
                             canMoveUp: index > 0,
                             canMoveDown: index < highlights.count - 1
                         )
@@ -277,7 +349,7 @@ struct BookDetail: View {
                 Spacer()
                 Button("Cancel") { withCVAnimation { closeComposer() } }
                     .buttonStyle(PillButtonStyle(kind: .secondary, size: .small))
-                Button(editingIndex == nil ? "Add" : "Save") { saveComposer() }
+                Button(editing == nil ? "Add" : "Save") { saveComposer() }
                     .buttonStyle(PillButtonStyle(kind: .primary, size: .small))
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(draft.isEmpty)
@@ -295,28 +367,55 @@ struct BookDetail: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
-        title = item.title
-        info = item.save.book ?? Save.BookInfo()
-        authors = info.authorList.joined(separator: ", ")
+        baseline = BookFields(item)
+        show(baseline)
         byPercent = info.pages == nil && info.percent != nil
-        highlights = model.highlights(of: item)
+        let read = model.bookHighlights(of: item)
+        highlights = read.highlights
+        availability = read.availability
     }
 
-    /// Writes the title and details when they changed.
-    private func commit() {
-        guard loaded else { return }
+    /// The fields on screen, as the page would write them.
+    private var fields: BookFields {
         var next = info
         let names = authors.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         next.authors = names.isEmpty ? nil : names
         if let pages = next.pages, let page = next.currentPage, page > pages { next.currentPage = pages }
-        info = next
-        model.updateBook(item, title: title, info: next)
+        return BookFields(title: title, info: next)
     }
 
-    private func startComposer(_ index: Int?) {
+    /// Puts fields on screen; one being typed in keeps what is typed.
+    private func show(_ shown: BookFields) {
+        if focus != .title { title = shown.title }
+        if focus != .authors { authors = shown.info.authorList.joined(separator: ", ") }
+        info = shown.info
+    }
+
+    /// Writes what changed here since the details were last read or written, and nothing else.
+    private func commit() {
+        guard loaded else { return }
+        let mine = fields
+        guard mine != baseline else { return }
+        if let updated = model.updateBook(item, from: baseline, to: mine) {
+            baseline = BookFields(updated)
+            show(baseline)
+        }
+    }
+
+    /// The details changed on disk (another Mac, or this page's own write): what is being
+    /// changed here stays, the rest follows.
+    private func refresh(_ fresh: BookFields) {
+        guard loaded, fresh != baseline else { return }
+        let merged = BookFields.merged(base: baseline, mine: fields, theirs: fresh)
+        baseline = fresh
+        show(merged)
+    }
+
+    private func startComposer(_ highlight: Highlight?) {
+        guard editable else { return }
         withCVAnimation {
-            editingIndex = index
-            draft = index.map { HighlightDraft(highlights[$0]) } ?? HighlightDraft()
+            editing = highlight
+            draft = highlight.map(HighlightDraft.init) ?? HighlightDraft()
             composing = true
         }
         model.editingPromptID = item.id
@@ -324,52 +423,45 @@ struct BookDetail: View {
 
     private func closeComposer() {
         composing = false
-        editingIndex = nil
+        editing = nil
         draft = HighlightDraft()
         if model.editingPromptID == item.id { model.editingPromptID = nil }
     }
 
+    /// Adds the highlight, or puts the edited one in place of the one it was, wherever that
+    /// one is in the file now.
     private func saveComposer() {
         guard !draft.isEmpty else { return }
-        var list = highlights
-        if let index = editingIndex, list.indices.contains(index) {
-            var edited = draft.highlight
-            edited.added = list[index].added
-            list[index] = edited
+        var new = draft.highlight
+        let edit: HighlightEdit
+        if let old = editing {
+            new.added = old.added
+            edit = .replace(old, with: new)
         } else {
-            var new = draft.highlight
             new.added = HighlightsMarkdown.day(Date())
-            list.append(new)
+            edit = .add(new)
         }
-        if model.setHighlights(item, list, undoName: editingIndex == nil ? "Add Highlight" : "Edit Highlight") {
+        if let after = model.editHighlights(item, edit, undoName: editing == nil ? "Add Highlight" : "Edit Highlight") {
             withCVAnimation {
-                highlights = list
+                highlights = after
                 closeComposer()
             }
         }
     }
 
-    private func delete(_ index: Int) {
-        var list = highlights
-        guard list.indices.contains(index) else { return }
-        list.remove(at: index)
-        if model.setHighlights(item, list, undoName: "Delete Highlight") {
-            withCVAnimation { highlights = list }
+    private func delete(_ highlight: Highlight) {
+        if let after = model.editHighlights(item, .delete(highlight), undoName: "Delete Highlight") {
+            withCVAnimation { highlights = after }
             model.show(Toast(style: .info, message: "Highlight deleted. \u{2318}Z puts it back."))
         }
     }
 
-    private func move(_ index: Int, up: Bool) {
-        let target = up ? index - 1 : index + 1
-        guard highlights.indices.contains(index), highlights.indices.contains(target) else { return }
-        var list = highlights
-        list.swapAt(index, target)
-        if model.setHighlights(item, list, undoName: "Move Highlight") { withCVAnimation { highlights = list } }
+    private func move(_ highlight: Highlight, up: Bool) {
+        if let after = model.editHighlights(item, .move(highlight, up: up), undoName: "Move Highlight") { withCVAnimation { highlights = after } }
     }
 
     private func sortByPage() {
-        let list = HighlightsMarkdown.sortedByPage(highlights)
-        if model.setHighlights(item, list, undoName: "Sort by Page") { withCVAnimation { highlights = list } }
+        if let after = model.editHighlights(item, .sortByPage, undoName: "Sort by Page") { withCVAnimation { highlights = after } }
     }
 }
 
@@ -405,6 +497,8 @@ struct HighlightDraft: Equatable {
 struct HighlightRow: View {
     let highlight: Highlight
     let tones: AccentTones
+    /// False while the highlights cannot be changed: only Copy is offered.
+    var editable = true
     let onCopy: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -449,9 +543,11 @@ struct HighlightRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 2) {
                 IconButton(icon: .copy, label: "Copy highlight", size: 28, bordered: false, tint: hovering ? Theme.textPrimary : Theme.textTertiary, action: onCopy)
-                Button("Edit", action: onEdit)
-                    .buttonStyle(PillButtonStyle(kind: .quiet, size: .small))
-                IconButton(icon: .trash, label: "Delete highlight", size: 28, bordered: false, tint: hovering ? Theme.textPrimary : Theme.textTertiary, action: onDelete)
+                if editable {
+                    Button("Edit", action: onEdit)
+                        .buttonStyle(PillButtonStyle(kind: .quiet, size: .small))
+                    IconButton(icon: .trash, label: "Delete highlight", size: 28, bordered: false, tint: hovering ? Theme.textPrimary : Theme.textTertiary, action: onDelete)
+                }
             }
         }
         .padding(.vertical, 14)
@@ -461,19 +557,21 @@ struct HighlightRow: View {
         .onHover { hovering = $0 }
         .contextMenu {
             Button("Copy Highlight", action: onCopy)
-            Button("Edit", action: onEdit)
-            if let onMove {
+            if editable {
+                Button("Edit", action: onEdit)
+                if let onMove {
+                    Divider()
+                    Button("Move Up") { onMove(true) }.disabled(!canMoveUp)
+                    Button("Move Down") { onMove(false) }.disabled(!canMoveDown)
+                }
                 Divider()
-                Button("Move Up") { onMove(true) }.disabled(!canMoveUp)
-                Button("Move Down") { onMove(false) }.disabled(!canMoveDown)
+                Button("Delete", action: onDelete)
             }
-            Divider()
-            Button("Delete", action: onDelete)
         }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Copy highlight", onCopy)
-        .accessibilityAction(named: "Edit", onEdit)
-        .accessibilityAction(named: "Delete", onDelete)
+        .accessibilityAction(named: "Edit") { if editable { onEdit() } }
+        .accessibilityAction(named: "Delete") { if editable { onDelete() } }
     }
 }
 

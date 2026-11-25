@@ -339,7 +339,9 @@ describe('books', () => {
   it('is a valid save with its details, and refuses details that are not', () => {
     expect(validateSave(book())).toEqual([]);
     const paths = (b: Record<string, unknown>) => validateSave(book({ book: b as Save['book'] })).map((e) => e.path);
-    expect(paths({ status: 'abandoned' })).toEqual(['book.status']);
+    expect(paths({ status: 'abandoned' })).toEqual([]);
+    expect(paths({ status: 'to read' })).toEqual(['book.status']);
+    expect(paths({ status: '' })).toEqual(['book.status']);
     expect(paths({ pages: 0 })).toEqual(['book.pages']);
     expect(paths({ currentPage: -1 })).toEqual(['book.currentPage']);
     expect(paths({ percent: 101 })).toEqual(['book.percent']);

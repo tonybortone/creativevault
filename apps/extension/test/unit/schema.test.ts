@@ -78,7 +78,9 @@ const mutations: Mutation[] = [
   // Books, added in the Mac app.
   ['a book save', (s) => Object.assign(s, { kind: 'book', source: { url: 'file:book', domain: 'This Mac' }, files: { text: 'highlights.md', preview: 'cover.jpg' }, editedAt: '2026-11-25T09:30:00.000Z', book: { authors: ['James Clear'], status: 'reading', pages: 320, currentPage: 120, percent: 37.5, startedOn: '2026-11-01', finishedOn: '2026-11-20', isbn: '073521129X', openLibrary: 'OL17930368W', year: 2018 } })],
   ['an empty book', (s) => (s.book = {})],
-  ['a book status that is not known', (s) => (s.book = { status: 'abandoned' })],
+  ['a book status from a newer app', (s) => (s.book = { status: 'abandoned' })],
+  ['a book status with a space', (s) => (s.book = { status: 'to read' })],
+  ['a book status that is empty', (s) => (s.book = { status: '' })],
   ['a book of 0 pages', (s) => (s.book = { pages: 0 })],
   ['a current page below 0', (s) => (s.book = { currentPage: -1 })],
   ['a percent over 100', (s) => (s.book = { percent: 101 })],

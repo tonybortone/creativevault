@@ -4,7 +4,6 @@
 // check it agrees with a real JSON Schema validator.
 
 import {
-  BOOK_STATUSES,
   SAVE_KINDS,
   SCHEMA_VERSION,
   type Save,
@@ -410,6 +409,7 @@ function validateBoard(b: unknown, err: Report) {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISBN = /^([0-9]{9}[0-9X]|[0-9]{13})$/;
+const BOOK_STATUS = /^[A-Za-z]{1,32}$/;
 const OPEN_LIBRARY = /^OL[0-9]+[A-Z]$/;
 export const MAX_BOOK_AUTHORS = 20;
 
@@ -426,7 +426,8 @@ function validateBook(b: unknown, err: Report) {
   if ('authors' in b && !(Array.isArray(b.authors) && b.authors.length <= MAX_BOOK_AUTHORS && b.authors.every((a) => within(a, 1, TITLE_MAX)))) {
     err('book.authors', `must be a list of at most ${MAX_BOOK_AUTHORS} names`);
   }
-  if ('status' in b && !(BOOK_STATUSES as readonly unknown[]).includes(b.status)) err('book.status', 'must be toRead, reading or finished');
+  // toRead, reading or finished; another word is a newer app's, kept as written.
+  if ('status' in b && !(isString(b.status) && BOOK_STATUS.test(b.status))) err('book.status', 'must be a word of 1 to 32 letters, such as toRead, reading or finished');
   for (const k of ['startedOn', 'finishedOn'] as const) if (k in b && !isDay(b[k])) err(`book.${k}`, 'must be a date, YYYY-MM-DD');
   if ('pages' in b && !isWhole(b.pages, 1)) err('book.pages', 'must be a whole number from 1');
   if ('currentPage' in b && !isWhole(b.currentPage, 0)) err('book.currentPage', 'must be a whole number from 0');
