@@ -174,3 +174,23 @@ test.describe('keys', () => {
     for (const words of ['record', 'stop and save', 'copy for AI', 'pick a space', 'show these shortcuts']) await expect(keys).toContainText(words);
   });
 });
+
+test.describe('Save to, with a space whose name starts with a number', () => {
+  test.use({ spaces: 'Inspo:blue,Clients:pink,2025 Moodboard:green' });
+
+  test('typing 2025 finds that space: the 2 types, nothing is saved until Return', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/landing.html`);
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Enter');
+    const picker = page.getByTestId('cv-space-picker');
+    await expect(picker.getByRole('option').first()).toBeVisible();
+    await page.keyboard.type('2025');
+    await expect(picker.locator('input')).toHaveValue('2025');
+    await expect(picker.getByRole('option')).toHaveCount(1);
+    await expect(picker.getByRole('option').locator('.cv-name')).toHaveText('2025 Moodboard');
+    expect(readLibrary(library)).toEqual([]);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('cv-progress')).toContainText('Saved to 2025 Moodboard');
+  });
+});

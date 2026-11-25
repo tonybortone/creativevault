@@ -148,6 +148,11 @@ export class MotionBar {
   focus() {
     this.el.querySelector<HTMLButtonElement>('button')?.focus();
   }
+
+  /** While it records: the focus on Stop and save, where S and Return stop. Never a scroll for it. */
+  focusStop() {
+    this.el.querySelector<HTMLButtonElement>('[data-item="stop"]')?.focus({ preventScroll: true });
+  }
 }
 
 /** :focus-visible, where the engine knows it (happy-dom in tests may not). */

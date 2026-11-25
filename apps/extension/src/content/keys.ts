@@ -1,7 +1,10 @@
 // The keyboard shortcuts on the page, in one list: the ? sheet and How it
 // works show them from here. And the one rule every new key follows: it
-// never fires while the person types in a field (the page's own, or our
-// search), where letters, arrows and Return belong to the field.
+// never fires while the person types in a field of the page, where letters,
+// arrows and Return belong to the field. In our own search (Save to), the
+// number keys and N pick only while it is empty, and never one that starts a
+// word of a space's name, which types so a search for it works. While Motion
+// records, the page's keys are the page's: S and Return stop only on our bar.
 
 /** One shortcut: its keys (each a combination, as alternatives) and what it does. */
 export interface Shortcut {
@@ -51,14 +54,14 @@ export const SHORTCUTS: ShortcutGroup[] = [
   {
     title: 'Recording',
     shortcuts: [
-      { keys: [['S'], ['↵']], join: 'or', text: 'stop and save' },
       { keys: [['Esc']], text: 'stop and save' },
+      { keys: [['S'], ['↵']], join: 'or', text: 'stop and save, on the bar' },
     ],
   },
   {
     title: 'Save to',
     shortcuts: [
-      { keys: [['1'], ['9']], join: 'to', text: 'pick a space' },
+      { keys: [['1'], ['9']], join: 'to', text: 'pick a space, with the search empty' },
       { keys: [['N']], text: 'new space' },
       { keys: [['↵']], text: 'save' },
       { keys: [['Esc']], text: 'go back' },

@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 // Keys in Save to and on the receipt: 1 to 9 pick a space and N starts a new
-// one while the search is empty (once it has text, every key types); C copies
-// the save for AI and O opens it while the receipt shows.
+// one while the search is empty (once it has text, every key types), unless a
+// word of a space's name starts with that key, which then types so a search
+// for it still works; C copies the save for AI and O opens it while the
+// receipt shows.
 
 import type { Space } from '@creativevault/core';
 import { SpacePicker } from '../../src/content/ui/spacePicker';
@@ -10,7 +12,14 @@ import { ProgressCard } from '../../src/content/ui/progress';
 const spaces: Space[] = [
   { name: 'Inspiration', folder: 'inspiration', colour: 'blue', count: 3 },
   { name: 'Moodboard', folder: 'moodboard', colour: 'pink', count: 1 },
-  { name: 'Nav bars', folder: 'nav-bars', colour: 'green', count: 2 },
+  { name: 'Tab bars', folder: 'tab-bars', colour: 'green', count: 2 },
+];
+
+/** The order a reviewer found: a name that starts with a number, third. */
+const numbered: Space[] = [
+  { name: 'Inspo', folder: 'inspo', colour: 'blue', count: 3 },
+  { name: 'Clients', folder: 'clients', colour: 'pink', count: 1 },
+  { name: '2025 Moodboard', folder: '2025-moodboard', colour: 'green', count: 2 },
 ];
 
 function key(target: EventTarget, k: string, init: KeyboardEventInit = {}): KeyboardEvent {
@@ -30,13 +39,13 @@ function type(input: HTMLInputElement, text: string) {
   }
 }
 
-function setup(create = true) {
+function setup(create = true, list: Space[] = spaces, preferred: string | null = 'moodboard') {
   const picked: string[] = [];
   const made: string[] = [];
   const cancelled: number[] = [];
   const picker = new SpacePicker((s) => picked.push(s.folder), () => cancelled.push(1), create ? (name) => made.push(name) : undefined);
   document.body.replaceChildren(picker.el);
-  picker.setSpaces(spaces, 'moodboard');
+  picker.setSpaces(list, preferred);
   picker.focus();
   const input = picker.el.querySelector('input[role="combobox"]') as HTMLInputElement;
   return { picker, input, picked, made, cancelled };
@@ -51,7 +60,7 @@ describe('Save to', () => {
     expect(key(input, '1').defaultPrevented).toBe(true);
     expect(picked).toEqual(['moodboard']);
     key(input, '3');
-    expect(picked).toEqual(['moodboard', 'nav-bars']);
+    expect(picked).toEqual(['moodboard', 'tab-bars']);
     expect(input.value).toBe('');
   });
 
@@ -64,7 +73,7 @@ describe('Save to', () => {
   it('once the search has text, numbers and N type into it', () => {
     const { picker, input, picked, made } = setup();
     type(input, 'bar');
-    expect(rows(picker)).toEqual(['Nav bars2']);
+    expect(rows(picker)).toEqual(['Tab bars2']);
     type(input, '1n');
     expect(input.value).toBe('bar1n');
     expect(picked).toEqual([]);
@@ -114,12 +123,76 @@ describe('Save to', () => {
     expect(key(input, 'n').defaultPrevented).toBe(false);
   });
 
+  it('a number a space’s name starts with types, so the search finds that space and nothing is saved', () => {
+    const { picker, input, picked } = setup(true, numbered, null);
+    expect(key(input, '2').defaultPrevented).toBe(false);
+    input.value = '2';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    type(input, '025');
+    expect(picked).toEqual([]);
+    expect(rows(picker)).toEqual(['2025 Moodboard2']);
+    key(input, 'Enter');
+    expect(picked).toEqual(['2025-moodboard']);
+  });
+
+  it('a word that starts with the number counts too, and the other numbers still pick', () => {
+    const { picker, input, picked } = setup(true, [...numbered.slice(0, 2), { name: 'Q4 1999', folder: 'q4', colour: 'green', count: 1 }], null);
+    // 1 starts the word 1999: it types. 3 has no word of its own: it picks.
+    expect(key(input, '1').defaultPrevented).toBe(false);
+    expect(picked).toEqual([]);
+    expect([...picker.el.querySelectorAll('[role="option"]')].map((li) => li.getAttribute('aria-keyshortcuts'))).toEqual([null, '2', '3']);
+    expect(picker.el.querySelector('.cv-list-footer')!.textContent).toContain('2 to 3 picks');
+    key(input, '3');
+    expect(picked).toEqual(['q4']);
+  });
+
+  it('the line under the list names only the numbers that pick', () => {
+    const { picker } = setup(true, numbered, null);
+    expect([...picker.el.querySelectorAll('[role="option"]')].map((li) => li.getAttribute('aria-keyshortcuts'))).toEqual(['1', null, '3']);
+    expect(picker.el.querySelector('.cv-list-footer')!.textContent).toContain('1, 3 picks');
+  });
+
+  it('N types when a word of a space’s name starts with N, so a search for it still works', () => {
+    const { picker, input, made } = setup(true, [...spaces, { name: 'Nav bars', folder: 'nav-bars', colour: 'green', count: 2 }]);
+    expect(key(input, 'n').defaultPrevented).toBe(false);
+    input.value = 'n';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    type(input, 'av');
+    expect(input.placeholder).toBe('Save to…');
+    expect(rows(picker)).toEqual(['Nav bars2']);
+    expect(made).toEqual([]);
+    expect(picker.el.querySelector('.cv-list-footer')!.textContent).not.toContain('N new space');
+  });
+
+  it('a number typed in a field of the page, which took the focus back, types into the search and saves nothing', () => {
+    const { picker, picked, made } = setup();
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.focus();
+    for (const k of ['2', 'n']) {
+      const e = new KeyboardEvent('keydown', { key: k, bubbles: true, composed: true });
+      Object.defineProperty(e, 'isTrusted', { value: true });
+      field.dispatchEvent(e);
+      expect(picker.takeKey(e)).toBe(true);
+    }
+    expect(picked).toEqual([]);
+    expect(made).toEqual([]);
+    expect((picker.el.querySelector('input[role="combobox"]') as HTMLInputElement).value).toBe('2n');
+  });
+
   it('the same keys when the page holds the focus', () => {
     const { picker, picked, made } = setup();
+    // A site dialog took the focus: a part of the page, not a field.
+    const dialog = document.createElement('div');
+    dialog.tabIndex = -1;
+    document.body.append(dialog);
+    dialog.focus();
     const outside = new KeyboardEvent('keydown', { key: '2' });
     Object.defineProperty(outside, 'isTrusted', { value: true });
     expect(picker.takeKey(outside)).toBe(true);
     expect(picked).toEqual(['inspiration']);
+    // The trap takes the focus back again.
+    dialog.focus();
     const n = new KeyboardEvent('keydown', { key: 'n' });
     Object.defineProperty(n, 'isTrusted', { value: true });
     picker.takeKey(n);

@@ -1062,7 +1062,7 @@ test.describe('keys while Motion records', () => {
     expect(videoFrames(join(item!.dir, video)).seconds).toBeGreaterThan(0.8);
   });
 
-  test('S stops and saves; while the focus is in a field of the page, S and Esc are the field’s', async ({ context, worker, page, server, startPicker }) => {
+  test('S on the bar stops and saves; while the focus is in a field of the page, S and Esc are the field’s', async ({ context, worker, page, server, startPicker }) => {
     const recorder = await standInRecorder(context, worker);
     await page.goto(`${server.origin}/record-area.html`);
     await page.evaluate(() => {
@@ -1087,9 +1087,49 @@ test.describe('keys while Motion records', () => {
     expect(await page.locator('#field').inputValue()).toBe('save');
     await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
     expect((await got(recorder)).map((m) => m.type)).not.toContain('rec:stop');
-    // Out of the field, S stops and saves.
-    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    // On the bar, S stops and saves.
+    await motionBar.locator('[data-item="stop"]').focus();
     await page.keyboard.press('s');
+    await expect(page.getByTestId('cv-space-picker').getByRole('option').first()).toBeVisible();
+    expect((await got(recorder)).map((m) => m.type)).toContain('rec:stop');
+  });
+
+  test('while it records, Return on a button of the page presses that button, S on the page is the page’s, and Esc stops and saves', async ({ context, worker, page, server, startPicker }) => {
+    const recorder = await standInRecorder(context, worker);
+    await page.goto(`${server.origin}/record-area.html`);
+    await page.evaluate(() => {
+      const w = window as unknown as { menu: number; keys: string[] };
+      w.menu = 0;
+      w.keys = [];
+      const button = document.createElement('button');
+      button.id = 'menu';
+      button.textContent = 'Open menu';
+      Object.assign(button.style, { position: 'absolute', left: '700px', top: '200px' });
+      button.addEventListener('click', () => w.menu++);
+      document.body.append(button);
+      addEventListener('keydown', (e) => w.keys.push(e.key));
+    });
+    await page.bringToFront();
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await drawArea(page, { x: 100, y: 120, width: 400, height: 300 });
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await motionBar.locator('[data-item="record"]').click();
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    // The person Tabs to the page's button, as when recording a menu opening, and presses Return.
+    await page.locator('#menu').focus();
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate(() => (window as unknown as { menu: number }).menu)).toBe(1);
+    await page.keyboard.press('s');
+    // A click on the page (a canvas game, say), then S again.
+    await page.mouse.click(900, 600);
+    await page.keyboard.press('s');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    expect((await got(recorder)).map((m) => m.type)).not.toContain('rec:stop');
+    expect(await page.evaluate(() => (window as unknown as { keys: string[] }).keys)).toEqual(['Enter', 's', 's', 'Enter']);
+    await page.keyboard.press('Escape');
     await expect(page.getByTestId('cv-space-picker').getByRole('option').first()).toBeVisible();
     expect((await got(recorder)).map((m) => m.type)).toContain('rec:stop');
   });
@@ -1224,5 +1264,92 @@ test.describe('a view that shrinks at the top just after Record', () => {
     expect(size).toEqual({ width: 800, height: 600 });
     const wrong = notTheArea(allFrames(file, size), size);
     expect(wrong.slice(0, 8), `${wrong.length} frames show something else`).toEqual([]);
+  });
+});
+
+test.describe('a page whose layout follows the window’s height, when the view shrinks just after Record', () => {
+  test.skip(!hasFfmpeg, 'Reading the video needs ffmpeg and ffprobe.');
+
+  /** The card as the window shows it now. */
+  const cardInWindow = (page: Page) =>
+    page.evaluate(() => {
+      const r = document.querySelector('#card')!.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+  const lastCrop = async (recorder: Page) => (await got(recorder)).filter((m) => m.type === 'rec:crop').at(-1) as Got & { view?: { width: number; height: number } };
+  /** A window 1280 × 800, scrolled to 900: the card at (100, 120). */
+  async function open(page: Page, context: BrowserContext, url: string) {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false });
+    await page.goto(url);
+    await page.evaluate(() => window.scrollTo({ top: 900, behavior: 'instant' }));
+    expect(await cardInWindow(page)).toEqual({ x: 100, y: 120, width: 400, height: 300 });
+    // The scroll event of that scroll comes a frame later: watch only after it.
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.evaluate(() => {
+      const w = window as unknown as { scrolls: number[] };
+      w.scrolls = [];
+      addEventListener('scroll', () => w.scrolls.push(scrollY));
+    });
+    return cdp;
+  }
+  const scrolls = (page: Page) => page.evaluate(() => (window as unknown as { scrolls: number[] }).scrolls);
+
+  test('the browser keeps the card in place on screen (scroll anchoring): the crop stays on it, and the video is only the card', async ({ context, worker, page, server, startPicker, library }) => {
+    const recorder = await standInRecorder(context, worker);
+    // The tab's picture while it is shared: the page 40 px lower, under the browser's bar.
+    await browserPicture(recorder, { picture: { width: 2560, height: 1600 }, x: 0, y: 80, sx: 2, sy: 2, bar: 80 });
+    const cdp = await open(page, context, `${server.origin}/record-vh.html`);
+    await page.bringToFront();
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    // An area drawn over the card, not the card itself.
+    await drawArea(page, { x: 100, y: 120, width: 400, height: 300 });
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await motionBar.locator('[data-item="record"]').click();
+    // The view loses 40 px; the hero above the card, 100vh, loses them too.
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 2, mobile: false });
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    await page.waitForTimeout(2500);
+    expect(await page.evaluate(() => innerHeight)).toBe(760);
+    // The browser scrolled the page up 40 px so the card stays where it was on screen; our code scrolled nothing.
+    expect(await scrolls(page)).toEqual([860]);
+    expect(await cardInWindow(page)).toEqual({ x: 100, y: 120, width: 400, height: 300 });
+    const last = await lastCrop(recorder);
+    expect(last.view).toEqual({ width: 1280, height: 760 });
+    expect(last.crop).toEqual({ x: 100, y: 120, width: 400, height: 300 });
+    await motionBar.locator('[data-item="stop"]').click();
+    await expect(page.getByTestId('cv-space-picker').getByRole('option').first()).toBeVisible();
+    await page.keyboard.press('1');
+    await expect(page.getByTestId('cv-progress')).toHaveAttribute('data-state', 'saved');
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+    const [item] = readLibrary(library);
+    const file = join(item!.dir, item!.files.find((f) => /^motion\.(mp4|webm)$/.test(f))!);
+    const size = videoSize(file);
+    expect(size).toEqual({ width: 800, height: 600 });
+    const wrong = notTheArea(allFrames(file, size), size);
+    expect(wrong.slice(0, 8), `${wrong.length} frames show something else`).toEqual([]);
+  });
+
+  test('the card chosen as a part, on a page with scroll anchoring off: the card moves up 40 px on screen and the crop follows it', async ({ context, worker, page, server, startPicker }) => {
+    const recorder = await standInRecorder(context, worker);
+    const cdp = await open(page, context, `${server.origin}/record-vh.html?anchor=none`);
+    await page.bringToFront();
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await page.locator('#card').hover({ position: { x: 200, y: 150 }, force: true });
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('cv-area-label')).toContainText('Motion · 400 × 300');
+    const motionBar = page.getByTestId('cv-motion-bar');
+    await motionBar.locator('[data-item="record"]').click();
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 2, mobile: false });
+    await expect(motionBar.locator('[data-item="stop"]')).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => scrollY)).toBe(900);
+    expect(await scrolls(page)).toEqual([]);
+    expect(await cardInWindow(page)).toEqual({ x: 100, y: 80, width: 400, height: 300 });
+    expect((await lastCrop(recorder)).crop).toEqual({ x: 100, y: 80, width: 400, height: 300 });
+    await motionBar.locator('[data-item="cancel"]').click();
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
   });
 });

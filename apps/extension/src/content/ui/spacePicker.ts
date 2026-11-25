@@ -3,7 +3,10 @@
 // A name no space has yet gets a last row, New space “name”, that makes it.
 // While the search is empty, 1 to 9 save to the space in that row and N
 // starts a new space, whose name the search then takes; once it has text,
-// every key types.
+// every key types. A key that starts a word of a space's name always types,
+// so a search for "2025 Moodboard" or "Nav bars" finds it rather than saving
+// somewhere else at the first key. Keys typed in a field of the page (one
+// that took the focus back) only type into the search.
 
 import type { Space } from '@creativevault/core';
 
@@ -25,6 +28,19 @@ export interface PickerHeader {
 }
 import { folderIcon, icon } from '../../ui/icons';
 import { h, matchParts, svg } from '../../ui/dom';
+import { inField } from '../keys';
+
+/** Does a word of one of these names start with this key? Then it is typing, never a shortcut. */
+export function startsAWord(names: string[], key: string): boolean {
+  const k = key.toLowerCase();
+  return names.some((name) => name.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(k)));
+}
+
+/** The numbers that pick, as the line under the list says them: 1 to 3, 1, 3 or 2. */
+export function numbersSaid(keys: number[]): string {
+  if (keys.length > 1 && keys.at(-1)! - keys[0]! === keys.length - 1) return `${keys[0]} to ${keys.at(-1)}`;
+  return keys.join(', ');
+}
 
 let uid = 0;
 
@@ -256,7 +272,7 @@ export class SpacePicker {
             'aria-selected': String(i === this.active),
             'data-folder': space.folder,
             // While the search is empty, the number keys pick the first nine.
-            'aria-keyshortcuts': this.numbered() && i < 9 ? String(i + 1) : null,
+            'aria-keyshortcuts': this.digits().includes(i + 1) ? String(i + 1) : null,
           },
           svg(folderIcon(space.colour), 'cv-icon'),
           name,
@@ -313,7 +329,8 @@ export class SpacePicker {
     if (current || onNew) {
       this.input.setAttribute('aria-activedescendant', `${this.id}-${this.active}`);
       const words = current ? `↵  Save to ${current.name}` : this.newName ? `↵  Make “${this.newName}” and save there` : 'Type a name for the new space';
-      const keys = this.numbered() ? `${this.filtered.length > 1 ? `1 to ${Math.min(9, this.filtered.length)}` : '1'} picks${this.onCreate ? ' · N new space' : ''}` : '';
+      const digits = this.digits();
+      const keys = [...(digits.length ? [`${numbersSaid(digits)} picks`] : []), ...(this.newKey() ? ['N new space'] : [])].join(' · ');
       this.footer.replaceChildren(h('span', {}, words), ...(keys ? [h('span', { class: 'cv-list-keys' }, keys)] : []));
       this.list.children[this.active]?.scrollIntoView({ block: 'nearest' });
     }
@@ -324,11 +341,27 @@ export class SpacePicker {
     return !this.naming && !this.input.value && this.filtered.length > 0;
   }
 
+  /** A key that starts a word of a space's name types. */
+  private free(key: string): boolean {
+    return !startsAWord(this.spaces.map((s) => s.name), key);
+  }
+
+  /** The numbers that pick a row now: 1 to 9, as many as there are rows, but those that start a name. */
+  private digits(): number[] {
+    if (!this.numbered()) return [];
+    return Array.from({ length: Math.min(9, this.filtered.length) }, (_, i) => i + 1).filter((n) => this.free(String(n)));
+  }
+
+  /** Does N start a new space now? */
+  private newKey(): boolean {
+    return this.numbered() && Boolean(this.onCreate) && this.free('n');
+  }
+
   /**
    * 1 to 9 and N with the search empty, and the way back from naming a new
    * space. True when the key was used.
    */
-  private shortcut(e: KeyboardEvent): boolean {
+  private shortcut(e: KeyboardEvent, typing = false): boolean {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
     if (this.naming) {
       if (e.key === 'Escape' || (e.key === 'Backspace' && !this.input.value)) {
@@ -337,15 +370,16 @@ export class SpacePicker {
       }
       return false;
     }
-    if (!this.numbered()) return false;
+    // Typed in a field of the page: a number or N is text there.
+    if (typing) return false;
     const n = /^[1-9]$/.test(e.key) ? Number(e.key) : 0;
     if (n) {
       const space = this.filtered[n - 1];
-      if (!space) return false;
+      if (!space || !this.digits().includes(n)) return false;
       this.onPick(space);
       return true;
     }
-    if (e.key.toLowerCase() === 'n' && this.onCreate) {
+    if (e.key.toLowerCase() === 'n' && this.newKey()) {
       this.naming = true;
       this.input.placeholder = 'Name the new space';
       this.active = 0;
@@ -366,11 +400,13 @@ export class SpacePicker {
   /**
    * A key pressed while the page holds focus, for example a site dialog
    * with a focus trap. Typing, arrows, Enter and Escape still reach the
-   * picker, and its number keys and N. True when the key was used.
+   * picker, and its number keys and N, but those only from a part of the
+   * page that is not a field: typed in the page's field, they type into
+   * the search. True when the key was used.
    */
   takeKey(e: KeyboardEvent): boolean {
     if (!e.isTrusted || e.metaKey || e.ctrlKey || e.altKey) return false;
-    if (this.shortcut(e)) {
+    if (this.shortcut(e, inField(e))) {
       this.focus();
       return true;
     }

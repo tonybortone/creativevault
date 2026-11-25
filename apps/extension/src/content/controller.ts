@@ -246,6 +246,15 @@ export class Controller {
   private recordScroll: ReturnType<typeof setTimeout> | null = null;
   /** Where the window was scrolled at the last scroll event of a recording: an element scrolling inside the page leaves it. */
   private recordScrolledTo: Point | null = null;
+  /**
+   * What the recorded rectangle sits on (the part, or the page's element at
+   * the middle of an area drawn) and where the page lays it out: when the
+   * window changes size, the page's layout may move it (a hero as tall as
+   * the window above it), or the browser may scroll to keep it in place.
+   */
+  private recordAnchor: { el: Element; at: Point } | null = null;
+  /** The window's size when the recorded rectangle was last worked out. */
+  private recordView: { width: number; height: number } | null = null;
   /** The last wheel turn of a recording that scrolled something else than the window, which the next turns of it do too. */
   private recordWheel: { at: number; dx: number; dy: number } | null = null;
   /** The crop and cover last sent to the recorder. */
@@ -683,7 +692,9 @@ export class Controller {
       return;
     }
     // ? shows every shortcut, from the page or from our bars, never from a field.
-    if ((this.state === 'picking' || this.state === 'motion') && e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey && !inField(e)) {
+    // Never while the recorder starts: the sheet would be in the video.
+    const starting = this.recordLook || Boolean(this.recordStarting);
+    if ((this.state === 'picking' || this.state === 'motion') && !starting && e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey && !inField(e)) {
       e.preventDefault();
       e.stopImmediatePropagation();
       this.openSheet();
@@ -1215,6 +1226,8 @@ export class Controller {
     const scroll = this.scroll;
     if (inView) {
       t.recorded = { ...inView, x: inView.x + scroll.x, y: inView.y + scroll.y };
+      this.recordAnchor = this.anchorFor(t, inView);
+      this.recordView = view;
       // The frame turns red (its handles go) and is on screen before the
       // recorder starts, so the video's very first frame is already right.
       // Its label says it is starting, until the recorder records.
@@ -1259,6 +1272,11 @@ export class Controller {
       return;
     }
     const link = reply.link;
+    // The focus was on our bar (Record clicked) or on nothing of the page:
+    // Stop and save takes it, so S and Return stop from there. A part of the
+    // page that had it (R pressed there) keeps it, with its own keys.
+    const focused = document.activeElement;
+    const focusOurs = !focused || focused === document.body || focused === document.documentElement || focused === this.overlay.host;
     this.state = 'recording';
     this.removeListeners();
     this.overlay.hideShield();
@@ -1269,6 +1287,7 @@ export class Controller {
     // the area, and changes nothing here.
     this.recordScrolledTo = this.scroll;
     this.listen('scroll', () => {
+      this.followLayout();
       const at = this.scroll;
       const was = this.recordScrolledTo;
       if (was && at.x === was.x && at.y === was.y) return;
@@ -1303,7 +1322,11 @@ export class Controller {
       { passive: false },
     );
     // A zoom, a pinch or a resize: the tab's frames no longer match the crop.
-    this.listen('resize', () => this.scrolled(true));
+    // The page may lay itself out again: the crop follows what it records.
+    this.listen('resize', () => {
+      this.followLayout();
+      this.scrolled(true);
+    });
     const viewport = window.visualViewport;
     if (viewport) {
       const changed = () => this.scrolled(true);
@@ -1317,23 +1340,64 @@ export class Controller {
     document.addEventListener('visibilitychange', this.onRecordingHidden);
     this.recording = { started: performance.now(), stopping: false, timer: setInterval(() => this.tickRecording(), 250), link };
     this.motionBar?.recording();
+    if (focusOurs) this.motionBar?.focusStop();
+    // The window may have changed size while the recorder started (a browser's sharing bar).
+    this.followLayout();
     this.renderMotion();
     // The page may have scrolled while the recorder started: the crop follows it now, not at the next scroll.
     this.recordCropSent = null;
     this.sendCrop();
-    this.overlay.announce('Recording. S, Return or Escape stops and saves it. It stops by itself after 30 seconds.');
+    this.overlay.announce('Recording. Escape stops and saves it, and so do S and Return on Stop and save. It stops by itself after 30 seconds.');
+  }
+
+  /** What the recorded rectangle sits on: the part, or the page's element at the middle of the area, as the window shows it now. */
+  private anchorFor(t: MotionTarget, shown: Rect): { el: Element; at: Point } | null {
+    // Never one of our own hosts, of which a page can hold more than one.
+    const el = t.el?.isConnected ? t.el : this.overlay.pageElementsAt(shown.x + shown.width / 2, shown.y + shown.height / 2).find((e) => !e.hasAttribute('data-creativevault'));
+    if (!el || el === document.documentElement || el === document.body) return null;
+    return { el, at: laidOut(el) };
   }
 
   /**
-   * Keys while Motion records: Esc, S or Return stop it and save it, as Stop
-   * and save does, so nothing is lost; Cancel stays on its button. None of
-   * them while the person types in a field of the page, which is theirs while
-   * it records, and Return on one of our buttons presses that button.
+   * The window changed size: the page may have laid itself out again, which
+   * moves what is recorded on the page (a hero as tall as the window above
+   * it), and the browser may have scrolled to keep it in place on screen
+   * (scroll anchoring). Either way the recorded rectangle moves with what it
+   * sits on, so the crop stays on it. Never a scroll of ours. A scroll alone
+   * (the person's) moves nothing here: the crop follows the window as before.
+   */
+  private followLayout() {
+    const t = this.motionTarget;
+    const was = this.recordView;
+    if (!t?.recorded || !was) return;
+    const view = { width: window.innerWidth, height: window.innerHeight };
+    if (view.width === was.width && view.height === was.height) return;
+    this.recordView = view;
+    const anchor = this.recordAnchor;
+    if (!anchor?.el.isConnected) return;
+    const at = laidOut(anchor.el);
+    const dx = at.x - anchor.at.x;
+    const dy = at.y - anchor.at.y;
+    anchor.at = at;
+    if (dx || dy) t.recorded = { ...t.recorded, x: t.recorded.x + dx, y: t.recorded.y + dy };
+  }
+
+  /**
+   * Keys while Motion records: Esc stops it and saves it, as Stop and save
+   * does, so nothing is lost; Cancel stays on its button. The page is the
+   * person's while it records, so S and Return stop only on our bar (where
+   * Record leaves the focus): on the page they are its own (a button, a
+   * menu, a game). None of them while the person types in a field of the
+   * page, and Return on Cancel presses Cancel.
    */
   private recordingKey(e: KeyboardEvent) {
     if (!e.isTrusted || !this.recording || e.metaKey || e.ctrlKey || e.altKey || inField(e)) return;
-    const stop = e.key === 'Escape' || e.key === 'Enter' || e.key.toLowerCase() === 's';
-    if (!stop || (e.key === 'Enter' && this.overlay.owns(e))) return;
+    if (e.key !== 'Escape') {
+      const bar = this.motionBar?.el;
+      if (!bar?.isConnected || !e.composedPath().includes(bar)) return;
+      const item = (e.composedPath()[0] as Element | null)?.closest?.('[data-item]')?.getAttribute('data-item');
+      if (e.key === 'Enter' ? item !== 'stop' : e.key.toLowerCase() !== 's') return;
+    }
     e.preventDefault();
     e.stopImmediatePropagation();
     void this.stopRecording();
@@ -1441,6 +1505,8 @@ export class Controller {
     this.recordScroll = null;
     this.recordWheel = null;
     this.recordScrolledTo = null;
+    this.recordAnchor = null;
+    this.recordView = null;
     this.recordViewportOff?.();
     this.recordViewportOff = null;
     this.areaFrame?.conceal(false);
@@ -2381,4 +2447,31 @@ function motionLabel(motion: { duration?: number; easing?: string; trigger?: str
   if (motion.trigger === 'script' && motion.duration === undefined) return 'Animated by a script, timing can’t be read';
   const trigger = motion.trigger === 'hover' ? 'Hover animation' : motion.trigger === 'loop' ? 'Looping animation' : 'Animation';
   return `${trigger} · ${motion.duration} ms`;
+}
+
+/**
+ * Where the page lays an element out, in page coordinates: its offsets up to
+ * the page, so its transforms (and those of what it is in) never count, and
+ * neither does an animation that moves it. An element not laid out by
+ * offsets (SVG) is measured as the window shows it.
+ */
+function laidOut(el: Element): Point {
+  if (!(el instanceof HTMLElement)) {
+    const r = el.getBoundingClientRect();
+    return { x: r.x + window.scrollX, y: r.y + window.scrollY };
+  }
+  let x = 0;
+  let y = 0;
+  let last = el;
+  for (let e: HTMLElement | null = el; e; e = e.offsetParent as HTMLElement | null) {
+    x += e.offsetLeft;
+    y += e.offsetTop;
+    last = e;
+  }
+  // A fixed element is laid out in the window, not the page.
+  if (getComputedStyle(last).position === 'fixed') {
+    x += window.scrollX;
+    y += window.scrollY;
+  }
+  return { x, y };
 }

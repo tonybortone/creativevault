@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// The keys on the page: Esc, S and Return stop a recording and save it; R
+// The keys on the page: Esc stops a recording and saves it, and S and Return
+// do too on our bar (the page's own keys are the page's while it records); R
 // records and T saves timing in Motion; the arrows move and resize an Area;
 // ? shows every shortcut. None of them fires while the person types in a
 // field of the page.
@@ -169,18 +170,55 @@ describe('while Motion records', () => {
     await vi.waitFor(() => expect(picker()).not.toBeNull());
   });
 
-  it('S stops and saves', async () => {
+  it('Esc pressed on the page itself stops and saves too', async () => {
     await recording();
-    press('s');
+    (root().activeElement as HTMLElement | null)?.blur();
+    expect(press('Escape', {}, document.body).defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(types()).toContain('rec:stop'));
+  });
+
+  it('Record leaves the focus on Stop and save, where S stops and saves', async () => {
+    await recording();
+    const stop = motionBar()!.querySelector('[data-item="stop"]')!;
+    expect(root().activeElement).toBe(stop);
+    press('s', {}, stop);
     await vi.waitFor(() => expect(types()).toContain('rec:stop'));
     expect(types()).not.toContain('rec:cancel');
   });
 
-  it('Return stops and saves', async () => {
+  it('Return on Stop and save stops and saves', async () => {
     await recording();
-    press('Enter');
+    press('Enter', {}, motionBar()!.querySelector('[data-item="stop"]')!);
     await vi.waitFor(() => expect(types()).toContain('rec:stop'));
     expect(types()).not.toContain('rec:cancel');
+  });
+
+  it('S and Return are the page’s once it has the focus: its buttons, links, games', async () => {
+    await recording();
+    const button = document.createElement('button');
+    button.textContent = 'Open menu';
+    document.body.append(button);
+    button.focus();
+    expect(press('Enter', {}, button).defaultPrevented).toBe(false);
+    expect(press('s', {}, button).defaultPrevented).toBe(false);
+    button.blur();
+    // The page itself, as after a click on a canvas game.
+    expect(press('s', {}, document.body).defaultPrevented).toBe(false);
+    expect(press('Enter', {}, document.body).defaultPrevented).toBe(false);
+    await wait(50);
+    expect(types()).not.toContain('rec:stop');
+    expect(motionBar()?.querySelector('[data-item="stop"]')).not.toBeNull();
+  });
+
+  it('Record started from a part of the page with the focus leaves the focus there', async () => {
+    await chooseArea();
+    const button = document.createElement('button');
+    document.body.append(button);
+    button.focus();
+    press('r', {}, button);
+    await vi.waitFor(() => expect(motionBar()?.querySelector('[data-item="stop"]')).not.toBeNull());
+    await wait(50);
+    expect(document.activeElement).toBe(button);
   });
 
   it('none of them while the person types in a field of the page, which is theirs while it records', async () => {
@@ -350,6 +388,16 @@ describe('the ? sheet', () => {
     expect(sheet()).toBeNull();
     // Motion is still chosen.
     expect(motionBar()?.querySelector('[data-item="record"]')).not.toBeNull();
+  });
+
+  it('never opens while the recorder starts, where it would be in the video', async () => {
+    await chooseArea();
+    click(motionBar()!.querySelector('[data-item="record"]')!);
+    expect(label()).toContain('Starting to record');
+    press('?', { shiftKey: true }, document.body);
+    expect(sheet()).toBeNull();
+    await vi.waitFor(() => expect(motionBar()?.querySelector('[data-item="stop"]')).not.toBeNull());
+    expect(sheet()).toBeNull();
   });
 
   it('never opens while the focus is in a field of the page', async () => {
