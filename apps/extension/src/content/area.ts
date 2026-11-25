@@ -122,3 +122,18 @@ export function intersect(r: Rect, clip: Rect): Rect | null {
   const y2 = Math.min(r.y + r.height, clip.y + clip.height);
   return x2 > x && y2 > y ? { x, y, width: x2 - x, height: y2 - y } : null;
 }
+
+const ARROWS: Record<string, Point> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
+
+/**
+ * The rectangle after an arrow key: moved 1 px, 10 px with Shift; with
+ * Option, resized from its right and bottom edges instead, never below the
+ * minimum. It stays inside the document. Null for any other key.
+ */
+export function nudge(r: Rect, key: string, mods: { shift?: boolean; alt?: boolean }, doc: { width: number; height: number }): Rect | null {
+  const d = ARROWS[key];
+  if (!d) return null;
+  const step = mods.shift ? 10 : 1;
+  if (mods.alt) return cutTo(adjust(r, d.x ? 'e' : 's', d.x * step, d.y * step), doc);
+  return clampTo({ ...r, x: r.x + d.x * step, y: r.y + d.y * step }, doc);
+}

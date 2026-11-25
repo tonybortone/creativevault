@@ -167,6 +167,8 @@ export class ProgressCard {
   private startedAt: number | null = null;
   /** When the save landed, in ms from the start; null while it runs. */
   private doneAt: number | null = null;
+  /** The receipt's keys while it shows: C and O. */
+  private readonly keys = new Map<string, () => void>();
   /** The receipt still to show once the bar is full, and who waits for it. */
   private landing: { input: Receipt; resolve: (thumb: HTMLElement | null) => void } | null = null;
   /** Hurried by Esc or Done: the bar runs from `from` to full in FILL.hurry ms from `at`. */
@@ -509,7 +511,25 @@ export class ProgressCard {
     return thumb;
   }
 
+  /** The pointer or the focus is on the card. */
+  get engaged(): boolean {
+    return this.held > 0 || this.el.hasAttribute('data-focused');
+  }
+
+  /**
+   * C copies the save for AI and O opens it, as their buttons do, while the
+   * receipt shows. True when the key was used.
+   */
+  takeKey(key: string): boolean {
+    if (this.el.getAttribute('data-state') !== 'saved' || !this.el.isConnected) return false;
+    const run = this.keys.get(key.toLowerCase());
+    if (!run) return false;
+    run();
+    return true;
+  }
+
   private receiptActions(input: Receipt): HTMLDivElement {
+    this.keys.clear();
     const dots = h(
       'div',
       { class: 'cv-dots', 'aria-hidden': 'true' },
@@ -517,27 +537,28 @@ export class ProgressCard {
     );
     const actions = h('div', { class: 'cv-receipt-actions' }, dots);
     if (input.copy) {
-      const copy = h('button', { type: 'button', class: 'cv-btn cv-btn-secondary cv-btn-small', 'data-testid': 'cv-copy-ai' }, 'Copy for AI');
-      copy.addEventListener('click', (e) => {
-        if (!e.isTrusted) return;
+      const copy = h('button', { type: 'button', class: 'cv-btn cv-btn-secondary cv-btn-small', 'data-testid': 'cv-copy-ai', 'aria-keyshortcuts': 'C', title: 'Copy for AI (C)' }, 'Copy for AI');
+      const run = () =>
         void input.copy!().then((ok) => {
           copy.textContent = ok ? 'Copied' : 'Couldn’t copy';
           window.setTimeout(() => (copy.textContent = 'Copy for AI'), 1600);
         });
-      });
+      copy.addEventListener('click', (e) => e.isTrusted && run());
+      this.keys.set('c', run);
       actions.append(copy);
     }
     if (input.open) {
-      const open = h('button', { type: 'button', class: 'cv-btn cv-btn-primary cv-btn-small', 'data-testid': 'cv-open' }, 'Open');
-      open.addEventListener('click', (e) => {
-        if (!e.isTrusted) return;
+      const open = h('button', { type: 'button', class: 'cv-btn cv-btn-primary cv-btn-small', 'data-testid': 'cv-open', 'aria-keyshortcuts': 'O', title: 'Open in CreativeVault (O)' }, 'Open');
+      const run = () =>
         void input.open!().then((ok) => {
           if (ok) return this.dismiss();
           // Never a button that does nothing: say what to do instead.
           open.remove();
+          this.keys.delete('o');
           this.sub.textContent = 'Open CreativeVault on your Mac to see it.';
         });
-      });
+      open.addEventListener('click', (e) => e.isTrusted && run());
+      this.keys.set('o', run);
       actions.append(open);
     }
     return actions;

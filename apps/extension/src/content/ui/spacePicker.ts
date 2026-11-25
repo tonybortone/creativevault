@@ -1,6 +1,9 @@
 // "Save to" picker: a search pill and the list of spaces. Type to filter,
 // ↑ ↓ to move, Enter to save, Esc to go back. Matched letters turn bold.
 // A name no space has yet gets a last row, New space “name”, that makes it.
+// While the search is empty, 1 to 9 save to the space in that row and N
+// starts a new space, whose name the search then takes; once it has text,
+// every key types.
 
 import type { Space } from '@creativevault/core';
 
@@ -42,6 +45,8 @@ export class SpacePicker {
   private head: HTMLDivElement | null = null;
   private header: PickerHeader | null = null;
   private staggered = false;
+  /** N was pressed: the search names a new space. */
+  private naming = false;
 
   constructor(
     private readonly onPick: (space: Space) => void,
@@ -221,10 +226,16 @@ export class SpacePicker {
   private render() {
     const typed = this.input.value.trim();
     const q = typed.toLowerCase();
-    this.filtered = q ? this.spaces.filter((s) => s.name.toLowerCase().includes(q)) : this.spaces;
     const exists = this.spaces.some((s) => s.name.toLowerCase() === q);
-    // A name no space has, not even in part, can become a space; an empty library asks for a name.
-    this.newName = !this.onCreate || exists ? null : typed && !this.filtered.length ? typed.slice(0, 100) : !typed && !this.spaces.length ? '' : null;
+    if (this.naming) {
+      // Naming a new space: only its row, or the space that already has that name.
+      this.filtered = exists ? this.spaces.filter((s) => s.name.toLowerCase() === q) : [];
+      this.newName = exists ? null : typed.slice(0, 100);
+    } else {
+      this.filtered = q ? this.spaces.filter((s) => s.name.toLowerCase().includes(q)) : this.spaces;
+      // A name no space has, not even in part, can become a space; an empty library asks for a name.
+      this.newName = !this.onCreate || exists ? null : typed && !this.filtered.length ? typed.slice(0, 100) : !typed && !this.spaces.length ? '' : null;
+    }
     this.active = Math.min(this.active, Math.max(0, this.rows - 1));
     if (!this.rows) {
       this.list.replaceChildren(
@@ -244,6 +255,8 @@ export class SpacePicker {
             role: 'option',
             'aria-selected': String(i === this.active),
             'data-folder': space.folder,
+            // While the search is empty, the number keys pick the first nine.
+            'aria-keyshortcuts': this.numbered() && i < 9 ? String(i + 1) : null,
           },
           svg(folderIcon(space.colour), 'cv-icon'),
           name,
@@ -300,18 +313,67 @@ export class SpacePicker {
     if (current || onNew) {
       this.input.setAttribute('aria-activedescendant', `${this.id}-${this.active}`);
       const words = current ? `↵  Save to ${current.name}` : this.newName ? `↵  Make “${this.newName}” and save there` : 'Type a name for the new space';
-      this.footer.replaceChildren(h('span', {}, words));
+      const keys = this.numbered() ? `${this.filtered.length > 1 ? `1 to ${Math.min(9, this.filtered.length)}` : '1'} picks${this.onCreate ? ' · N new space' : ''}` : '';
+      this.footer.replaceChildren(h('span', {}, words), ...(keys ? [h('span', { class: 'cv-list-keys' }, keys)] : []));
       this.list.children[this.active]?.scrollIntoView({ block: 'nearest' });
     }
+  }
+
+  /** Do the number keys pick a row now? Only with the search empty, in the list of every space. */
+  private numbered(): boolean {
+    return !this.naming && !this.input.value && this.filtered.length > 0;
+  }
+
+  /**
+   * 1 to 9 and N with the search empty, and the way back from naming a new
+   * space. True when the key was used.
+   */
+  private shortcut(e: KeyboardEvent): boolean {
+    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (this.naming) {
+      if (e.key === 'Escape' || (e.key === 'Backspace' && !this.input.value)) {
+        this.leaveNaming();
+        return true;
+      }
+      return false;
+    }
+    if (!this.numbered()) return false;
+    const n = /^[1-9]$/.test(e.key) ? Number(e.key) : 0;
+    if (n) {
+      const space = this.filtered[n - 1];
+      if (!space) return false;
+      this.onPick(space);
+      return true;
+    }
+    if (e.key.toLowerCase() === 'n' && this.onCreate) {
+      this.naming = true;
+      this.input.placeholder = 'Name the new space';
+      this.active = 0;
+      this.render();
+      return true;
+    }
+    return false;
+  }
+
+  private leaveNaming() {
+    this.naming = false;
+    this.input.value = '';
+    this.input.placeholder = 'Save to…';
+    this.active = 0;
+    this.render();
   }
 
   /**
    * A key pressed while the page holds focus, for example a site dialog
    * with a focus trap. Typing, arrows, Enter and Escape still reach the
-   * picker. True when the key was used.
+   * picker, and its number keys and N. True when the key was used.
    */
   takeKey(e: KeyboardEvent): boolean {
     if (!e.isTrusted || e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (this.shortcut(e)) {
+      this.focus();
+      return true;
+    }
     if (e.key.length === 1 || e.key === 'Backspace') {
       this.input.value = e.key === 'Backspace' ? this.input.value.slice(0, -1) : this.input.value + e.key;
       this.active = 0;
@@ -326,6 +388,10 @@ export class SpacePicker {
   private onKey(e: KeyboardEvent, forwarded = false) {
     if (!e.isTrusted) return;
     if (!forwarded) e.stopPropagation();
+    if (!forwarded && this.shortcut(e)) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!this.rows) return;

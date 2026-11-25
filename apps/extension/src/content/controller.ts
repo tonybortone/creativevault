@@ -42,10 +42,12 @@ import { SpacePicker, type PickerHeader } from './ui/spacePicker';
 import { plural } from '../ui/dom';
 import { blockAround, motionHint, sectionTarget } from './picking';
 import { elementsThroughFrames, isSvg, styleOf } from './frames';
-import { MAX_AREA_HEIGHT, MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, cutTo, edgeScroll, fromPoints, handleAt, intersect, rounded, toClient, toPage, type Handle, type Point } from './area';
+import { MAX_AREA_HEIGHT, MIN_AREA, adjust, areaLabel, bigEnough, clampTo, contains, cutTo, edgeScroll, fromPoints, handleAt, intersect, nudge, rounded, toClient, toPage, type Handle, type Point } from './area';
 import { AreaFrame, LABEL_ROOM } from './ui/areaFrame';
 import { BAND, MotionBar, SHADOW } from './ui/motionBar';
-import { clock, endReason, endWords, inVisualViewport, recordedRect, recordingLabel, timeIsUp, type RecordingEnd } from '../shared/recording';
+import { clock, endReason, endWords, inVisualViewport, recordedRect, recordingLabel, scrollToRecord, timeIsUp, type RecordingEnd } from '../shared/recording';
+import { inField, plainKey } from './keys';
+import { shortcutSheet } from './ui/shortcutSheet';
 import { backgroundRecorder, recordSharedTab, type RecorderLink, type SharedStart } from './recorderLink';
 import type { FrameMark } from '../shared/calibrate';
 import { runtimeAlive, send } from './instance';
@@ -276,6 +278,10 @@ export class Controller {
   private readonly listeners: [string, EventListener, boolean][] = [];
   /** Where focus was on the page before a dialog took it, given back on close. */
   private returnFocus: HTMLElement | null = null;
+  /** The ? sheet of every shortcut, while it is open, and where the focus was before it. */
+  private sheet: { el: HTMLElement; back: Element | null } | null = null;
+  /** While a receipt with Copy for AI and Open is on screen: its C and O keys, on the window. */
+  private receiptKeys: { card: ProgressCard; keys: (e: Event) => void } | null = null;
 
   /**
    * A copy of the content script from an older build is still on the page
@@ -337,6 +343,7 @@ export class Controller {
     this.motionTarget = null;
     this.motionBar = null;
     this.motionPress = null;
+    this.closeSheet(false);
     this.overlay.hideShield();
     this.overlay.fadeAway(() => this.state === 'idle', keep?.el);
     this.state = 'idle';
@@ -360,6 +367,7 @@ export class Controller {
     this.retired = true;
     this.stop();
     this.removeListeners();
+    this.unwatchReceiptKeys();
     this.overlay.unmount();
   }
 
@@ -664,16 +672,36 @@ export class Controller {
   }
 
   private onKey(e: KeyboardEvent) {
-    if (!e.isTrusted || this.overlay.owns(e)) return;
-    if (this.state === 'motion') {
-      // Return records; Esc goes back to picking.
-      if (e.key === 'Enter') void this.record();
-      else if (e.key === 'Escape') this.cancelMotion();
-      else if (e.key !== 'Tab') return;
-      if (e.key !== 'Tab') {
+    if (!e.isTrusted) return;
+    // The ? sheet first: Esc or ? closes it, wherever the focus went.
+    if (this.sheet) {
+      if (e.key === 'Escape' || e.key === '?') {
         e.preventDefault();
         e.stopImmediatePropagation();
+        this.closeSheet();
       }
+      return;
+    }
+    // ? shows every shortcut, from the page or from our bars, never from a field.
+    if ((this.state === 'picking' || this.state === 'motion') && e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey && !inField(e)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.openSheet();
+      return;
+    }
+    // In Motion its own bar's buttons take R, T and Esc too; Return there presses the button.
+    const fromMotionBar = this.state === 'motion' && Boolean(this.motionBar?.el.isConnected) && e.composedPath().includes(this.motionBar!.el);
+    if (this.overlay.owns(e) && !(fromMotionBar && e.key !== 'Enter' && e.key !== ' ')) return;
+    if (this.state === 'motion') {
+      // Return or R records; T saves a part's timing; Esc goes back to picking. Letters never in a field.
+      const letter = !inField(e);
+      if (e.key === 'Enter') void this.record();
+      else if (letter && plainKey(e, 'r')) void this.record();
+      else if (letter && plainKey(e, 't') && this.motionTarget?.el) this.saveTiming();
+      else if (e.key === 'Escape') this.cancelMotion();
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
       return;
     }
     if (this.state !== 'picking') {
@@ -691,9 +719,11 @@ export class Controller {
   }
 
   private pickKey(e: KeyboardEvent): boolean {
-    // ⌥ only with Return: it saves a code block as a section.
-    if (e.metaKey || e.ctrlKey || (e.altKey && e.key !== 'Enter')) return false;
+    if (e.metaKey || e.ctrlKey) return false;
+    // In Area ⌥ resizes with the arrows.
     if (this.mode === 'area') return this.areaKey(e);
+    // ⌥ only with Return: it saves a code block as a section.
+    if (e.altKey && e.key !== 'Enter') return false;
     const cur = this.current;
     switch (e.key) {
       case 'Escape':
@@ -782,6 +812,31 @@ export class Controller {
     if (!this.current) return;
     const r = this.current.getBoundingClientRect();
     this.overlay.announce(`${titleFor(this.current, this.mode)}, ${Math.round(r.width)} by ${Math.round(r.height)}`);
+  }
+
+  // Every shortcut -------------------------------------------------------------
+
+  /** The ? sheet over the page, while picking or in Motion. Esc closes it, and picking goes on. */
+  private openSheet() {
+    if (this.sheet) return;
+    const back = document.activeElement;
+    const el = shortcutSheet(() => this.closeSheet());
+    this.sheet = { el, back };
+    this.overlay.layer.append(el);
+    this.overlay.announce('Keyboard shortcuts. Escape closes them.');
+  }
+
+  /** Closes the ? sheet; `refocus` gives the focus back to where it was. */
+  private closeSheet(refocus = true) {
+    const sheet = this.sheet;
+    if (!sheet) return;
+    this.sheet = null;
+    sheet.el.remove();
+    if (refocus && sheet.back instanceof HTMLElement && sheet.back.isConnected && sheet.back !== document.body) sheet.back.focus({ preventScroll: true });
+    else if (refocus) {
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      this.overlay.host.blur();
+    }
   }
 
   // Choosing a space --------------------------------------------------------
@@ -964,6 +1019,17 @@ export class Controller {
   }
 
   private areaKey(e: KeyboardEvent): boolean {
+    // The arrows move the area drawn (1 px, 10 px with Shift), ⌥ resizes it; never in a field of the page.
+    const area = this.area;
+    if (area && !this.areaDrag && e.key.startsWith('Arrow') && !inField(e)) {
+      const next = nudge(area, e.key, { shift: e.shiftKey, alt: e.altKey }, this.docSize());
+      if (!next) return false;
+      this.area = next;
+      this.renderArea();
+      this.overlay.announce(areaLabel(rounded(next)));
+      return true;
+    }
+    if (e.altKey && e.key !== 'Enter') return false;
     switch (e.key) {
       case 'Escape':
         this.escape();
@@ -1046,16 +1112,20 @@ export class Controller {
     this.current = null;
     this.highlight?.hide();
     this.bar?.el.setAttribute('data-away', '');
-    this.motionBar ??= new MotionBar({
-      record: () => void this.record(),
-      saveTiming: () => this.saveTiming(),
-      stop: () => void this.stopRecording(),
-      cancel: () => (this.recording ? void this.cancelRecording() : this.cancelMotion()),
-    });
+    this.motionBar ??= new MotionBar(
+      {
+        record: () => void this.record(),
+        saveTiming: () => this.saveTiming(),
+        stop: () => void this.stopRecording(),
+        cancel: () => (this.recording ? void this.cancelRecording() : this.cancelMotion()),
+      },
+      // A tip over the area while it records: the recorder keeps its last picture there.
+      () => this.sendCrop(),
+    );
     this.motionBar.choose(Boolean(target.el));
     if (!this.motionBar.el.isConnected) this.overlay.layer.append(this.motionBar.el);
     this.renderMotion();
-    this.overlay.announce(`${target.el ? 'This part' : 'This area'} is chosen. Return records it, Escape goes back.`);
+    this.overlay.announce(`${target.el ? 'This part is chosen. R or Return records it, T saves its timing' : 'This area is chosen. R or Return records it'}, Escape goes back.`);
   }
 
   /** Places the frame, its label and the bar. True when the bar moved. */
@@ -1125,11 +1195,16 @@ export class Controller {
   }
 
   private async startRecording(t: MotionTarget) {
-    // All of it in view first: only what is in the window can be recorded.
+    // Only what is in the window can be recorded. The page stays where it is
+    // when the area, as it will be recorded, is in view already; else one
+    // instant scroll, the least that brings it in (never smooth, which a
+    // page's own scroll-behavior would make it).
     let client = toClient(t.area, this.scroll);
-    if (client.y < 0 || client.y + client.height > window.innerHeight || client.x < 0 || client.x + client.width > window.innerWidth) {
-      window.scrollTo({ left: Math.max(0, t.area.x - Math.max(0, (window.innerWidth - t.area.width) / 2)), top: Math.max(0, t.area.y - Math.max(0, (window.innerHeight - t.area.height) / 2)), behavior: 'instant' as ScrollBehavior });
+    const needed = scrollToRecord(client, pageSize(), { label: LABEL_ROOM, bar: BAND });
+    if (needed) {
+      window.scrollBy({ left: needed.dx, top: needed.dy, behavior: 'instant' as ScrollBehavior });
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (this.state !== 'motion' || this.motionTarget !== t) return;
       client = toClient(t.area, this.scroll);
     }
     // What is bigger than the window is cut to it: the frame, the video and the save are that rectangle.
@@ -1187,13 +1262,7 @@ export class Controller {
     this.state = 'recording';
     this.removeListeners();
     this.overlay.hideShield();
-    this.listen('keydown', (e) => {
-      const k = e as KeyboardEvent;
-      if (!k.isTrusted || k.key !== 'Escape') return;
-      k.preventDefault();
-      k.stopImmediatePropagation();
-      void this.cancelRecording();
-    });
+    this.listen('keydown', (e) => this.recordingKey(e as KeyboardEvent));
     // The window scrolls: the frame hides while it moves, and the crop
     // follows, which holds the recorder from a moment before (AreaPainter).
     // An element scrolling inside the page (a list, a carousel) does not move
@@ -1252,7 +1321,22 @@ export class Controller {
     // The page may have scrolled while the recorder started: the crop follows it now, not at the next scroll.
     this.recordCropSent = null;
     this.sendCrop();
-    this.overlay.announce('Recording. Stop and save, or Escape to cancel. It stops by itself after 30 seconds.');
+    this.overlay.announce('Recording. S, Return or Escape stops and saves it. It stops by itself after 30 seconds.');
+  }
+
+  /**
+   * Keys while Motion records: Esc, S or Return stop it and save it, as Stop
+   * and save does, so nothing is lost; Cancel stays on its button. None of
+   * them while the person types in a field of the page, which is theirs while
+   * it records, and Return on one of our buttons presses that button.
+   */
+  private recordingKey(e: KeyboardEvent) {
+    if (!e.isTrusted || !this.recording || e.metaKey || e.ctrlKey || e.altKey || inField(e)) return;
+    const stop = e.key === 'Escape' || e.key === 'Enter' || e.key.toLowerCase() === 's';
+    if (!stop || (e.key === 'Enter' && this.overlay.owns(e))) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    void this.stopRecording();
   }
 
   private tickRecording() {
@@ -1318,6 +1402,8 @@ export class Controller {
       const b = bar.getBoundingClientRect();
       if (b.width > 0) add({ x: b.x - SHADOW.side, y: b.y - SHADOW.above, width: b.width + SHADOW.side * 2, height: b.height + SHADOW.above + SHADOW.below });
     }
+    const tip = this.motionBar?.tipBox();
+    if (tip) add({ x: tip.x, y: tip.y, width: tip.width, height: tip.height });
     const label = this.areaFrame?.label;
     if (label?.isConnected && !this.areaFrame?.concealed) {
       const l = label.getBoundingClientRect();
@@ -1795,15 +1881,51 @@ export class Controller {
     if (opts.resume && left !== 0) this.resumePicking(opts.resume);
     else this.settle();
     const thumb = await receipt;
+    // C and O while the receipt shows.
+    if (card.el.getAttribute('data-state') === 'saved') this.watchReceiptKeys(card);
     // The picture lifts off the page and lands in the toast; with nothing to fly, the thumbnail shows at once.
     if (thumb && preview && opts.from?.isConnected) liftAndLand(this.overlay.passive, preview, opts.from.getBoundingClientRect(), thumb);
     else thumb?.removeAttribute('data-landing');
     await card.linger();
+    this.unwatchReceiptKeys(card);
     // A new flow may have started meanwhile; leave it alone.
     if (this.card === card.el) {
       this.card = null;
       if (this.state === 'idle') this.stop();
     }
+  }
+
+  /**
+   * The receipt's keys, C copies for AI and O opens the save, on the window
+   * while it shows: while picking goes on and in Motion; once the flow ended
+   * only while the pointer or the focus is on the receipt, as the page's own
+   * keys are the page's again (a mail site's C, say). Never in Save to, a
+   * dialog or a panel, nor while the person types in a field. A save has no
+   * undo, so there is no U.
+   */
+  private watchReceiptKeys(card: ProgressCard) {
+    this.unwatchReceiptKeys();
+    const keys = (event: Event) => {
+      const e = event as KeyboardEvent;
+      if (!card.el.isConnected) return this.unwatchReceiptKeys(card);
+      const ours = this.state === 'picking' || this.state === 'motion' || (this.state === 'idle' && card.engaged);
+      if (!e.isTrusted || this.sheet || !ours) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || inField(e)) return;
+      if (card.takeKey(e.key)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener('keydown', keys, true);
+    this.receiptKeys = { card, keys };
+  }
+
+  /** Stops the receipt's keys: those of `card` only, when given, as a newer receipt may have its own. */
+  private unwatchReceiptKeys(card?: ProgressCard) {
+    const r = this.receiptKeys;
+    if (!r || (card && r.card !== card)) return;
+    window.removeEventListener('keydown', r.keys, true);
+    this.receiptKeys = null;
   }
 
   /**
