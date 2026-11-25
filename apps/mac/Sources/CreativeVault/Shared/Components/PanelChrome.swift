@@ -181,6 +181,16 @@ struct NewNoteButton: View {
     }
 }
 
+/// New book, in the space or folder on screen.
+struct NewBookButton: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        IconButton(icon: .bookOpen, label: "New book \u{2303}\u{2318}N") { model.newBook() }
+            .accessibilityLabel("New book")
+    }
+}
+
 /// List, Grid and Stack.
 struct ViewModeSwitch: View {
     @Environment(AppModel.self) private var model

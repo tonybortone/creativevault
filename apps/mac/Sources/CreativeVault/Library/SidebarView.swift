@@ -24,6 +24,7 @@ struct SidebarView: View {
                     SidebarItem(title: "Recent", icon: .clockCounterClockwise, count: model.snapshot.count(.recent), route: .library(.recent))
                     SidebarItem(title: "Starred", icon: .star, count: model.snapshot.count(.starred), route: .library(.starred))
                     SidebarItem(title: "Content", icon: .chatCenteredText, count: model.snapshot.count(.content), route: .library(.content))
+                    SidebarItem(title: "Reading", icon: .bookOpen, count: model.snapshot.count(.reading), route: .library(.reading))
                     SidebarItem(title: "Websites", icon: .globeSimple, count: model.websites.count, route: .websites)
                     SidebarLabel(title: "Spaces") {
                         IconButton(icon: .plus, label: "New space", size: 22, bordered: false, tint: Theme.textSecondary) {

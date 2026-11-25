@@ -219,6 +219,8 @@ struct ContentPanel: View {
         switch model.route {
         case .library(.content):
             ContentPage()
+        case .library(.reading):
+            ReadingPage()
         case .library(let filter):
             LibraryPage(filter: filter)
                 .id(filter)

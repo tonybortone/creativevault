@@ -12,18 +12,21 @@ public enum SaveKind: Codable, CaseIterable, Sendable, Hashable {
     /// The person's own writing, made in the Mac app: the Markdown sits in `files.text`
     /// (`note.md`). Never captured from a website.
     case note
+    /// A book the person reads, added in the Mac app: its details in `save.json` (`book`), its
+    /// highlights in `files.text` (`highlights.md`), its cover in `files.preview` (`cover.jpg`).
+    case book
     /// A kind from a newer app or extension. Shown as a plain card and written back unchanged.
     case unknown(String)
 
     /// The kinds this app knows.
-    public static let allCases: [SaveKind] = [.section, .image, .icon, .font, .colours, .link, .page, .motion, .post, .video, .prompt, .code, .board, .note]
+    public static let allCases: [SaveKind] = [.section, .image, .icon, .font, .colours, .link, .page, .motion, .post, .video, .prompt, .code, .board, .note, .book]
 
     /// The kinds the native host accepts from the extension, listed as `kinds` in the ping
-    /// reply. Boards and notes are made in the Mac app only.
+    /// reply. Boards, notes and books are made in the Mac app only.
     public static let hostWritable: [SaveKind] = allCases.filter { !$0.isMadeInApp }
 
-    /// Boards and notes: made in the Mac app, never sent by the extension.
-    public var isMadeInApp: Bool { self == .board || self == .note }
+    /// Boards, notes and books: made in the Mac app, never sent by the extension.
+    public var isMadeInApp: Bool { self == .board || self == .note || self == .book }
 
     public init(rawValue: String) {
         self = Self.allCases.first { $0.rawValue == rawValue } ?? .unknown(rawValue)
@@ -45,6 +48,7 @@ public enum SaveKind: Codable, CaseIterable, Sendable, Hashable {
         case .code: "code"
         case .board: "board"
         case .note: "note"
+        case .book: "book"
         case .unknown(let value): value
         }
     }
@@ -75,6 +79,7 @@ public enum SaveKind: Codable, CaseIterable, Sendable, Hashable {
         case .code: "Code"
         case .board: "Board"
         case .note: "Note"
+        case .book: "Book"
         case .unknown: "Save"
         }
     }
@@ -86,7 +91,7 @@ public enum SaveKind: Codable, CaseIterable, Sendable, Hashable {
 /// The kinds filter above the library grid and list.
 public enum KindFilter: String, CaseIterable, Identifiable, Sendable, Hashable {
     /// Declaration order is the chip order.
-    case all, notes, sections, pages, animations, images, boards, icons, fonts, colours, prompts, code, links
+    case all, notes, books, sections, pages, animations, images, boards, icons, fonts, colours, prompts, code, links
 
     public var id: String { rawValue }
 
@@ -94,6 +99,7 @@ public enum KindFilter: String, CaseIterable, Identifiable, Sendable, Hashable {
         switch self {
         case .all: "All"
         case .notes: "Notes"
+        case .books: "Books"
         case .sections: "Sections"
         case .pages: "Pages"
         case .animations: "Animations"
@@ -112,6 +118,7 @@ public enum KindFilter: String, CaseIterable, Identifiable, Sendable, Hashable {
         switch self {
         case .all: true
         case .notes: kind == .note
+        case .books: kind == .book
         case .sections: kind == .section
         case .pages: kind == .page
         case .animations: kind == .motion

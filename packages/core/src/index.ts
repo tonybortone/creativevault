@@ -9,3 +9,4 @@ export * from './messages';
 export * from './markdown';
 export * from './prompt';
 export * from './code';
+export * from './highlights';

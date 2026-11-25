@@ -36,6 +36,10 @@ CreativeVault/
       2026-11-24-trip-to-lisbon-01M87.../
         save.json           a note, written in the app
         note.md             the note's Markdown, the single truth of its text
+      2026-11-25-walden-01M8B2.../
+        save.json           a book, added in the app
+        highlights.md       its highlights, the single truth of them
+        cover.jpg           its cover, when it has one
 ```
 
 Rules
@@ -43,6 +47,17 @@ Rules
 - Save folder names start with the date and a slug, then a short unique id, so they sort well in Finder.
 - `save.json` is the only required file. Everything else is optional and listed in it.
 - The text of a prompt, a code save or a note is a plain file next to `save.json`, UTF 8 with LF line ends, so it opens in any editor and an agent can read it. `files.text` names it, and readers open that path.
+- A book's `highlights.md` is Markdown any editor, search tool or agent reads, UTF 8 with LF line ends. Its first block is the header: `# <title>`, then the authors joined by `, ` when there are any. Every other block, separated by a blank line, is one highlight in order: its passage as quote lines (`> ` then the text; a lone `>` is an empty line inside it), then an optional details line with any of `Page <page>`, `Location <location>` and `Added <YYYY-MM-DD>` joined by ` · `, then optional `Note: ` lines, the reader's own note. A block with a note and no passage is a note on its own. A line a reader does not know is kept: as the passage while no line had a quote mark, else as the note. The app writes the whole file again on each change, always from the file as it is then: a change names the highlight it is about, never its place in a list read earlier. While the file is not on this Mac yet (in iCloud or Dropbox only), or is larger than a book holds (5 MB), the app never writes it; the book page says so and offers no edits, and an import leaves that book for later. Two Macs' copies are merged, never one thrown away: the file keeps its highlights and takes in those of each conflict copy and iCloud version it lacks (the same passage, whatever its spaces, case and quote marks, is one highlight), and the copies go to the Trash. A highlight deleted on one Mac while the other still had it can come back; none is lost. An import adds only highlights not there yet, joins a note made later to its highlight, and puts a passage made longer on the Kindle in the place of the shorter one; applying it again adds nothing twice. `schema/fixtures/highlights-markdown.json` holds the cases the Mac app and `packages/core` agree on. Example:
+
+  ```
+  # Walden
+  Henry David Thoreau
+
+  > Our life is frittered away by detail.
+  > Simplify, simplify.
+  Page 92 · Added 2026-11-12
+  Note: The whole book in one line.
+  ```
 - A note's `note.md` holds one paragraph per line: `# Title`, `## Heading`, `### Subheading`, body lines, `* ` bulleted, `- ` dashed and `1. ` numbered items (a tab per indent), `- [ ]` and `- [x]` checklist items, monospaced lines in a fence, `**bold**`, `*italic*`, `<u>underline</u>`, `~~strikethrough~~` and `[links](https://…)`. Characters that would read as Markdown are escaped with a backslash. The first line with words in it is the note's title.
 - Deleting a save moves its folder to the macOS Trash.
 - Each Mac keeps its search index and caches in `~/Library/Application Support/CreativeVault/Libraries/`, never in the library, so nothing extra syncs.
@@ -54,13 +69,13 @@ See `schema/save.schema.json`. Main fields:
 | Field | Meaning |
 | --- | --- |
 | `id` | Unique id (ULID) |
-| `kind` | `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, and in 1.1 `motion`, `post`, `video`. Then `prompt` (a prompt for an AI tool, a skill file, any `.md` or `.txt`), `code` (a snippet) `board` (several pictures with captions, made in the app) and `note` (the user's own writing, made in the app, never captured) |
+| `kind` | `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, and in 1.1 `motion`, `post`, `video`. Then `prompt` (a prompt for an AI tool, a skill file, any `.md` or `.txt`), `code` (a snippet) `board` (several pictures with captions, made in the app) `note` (the user's own writing, made in the app, never captured) and `book` (a book the user reads, added in the app, never captured) |
 | `title` | Short name, editable |
 | `source` | `url`, `domain` (never empty, `This Mac` for files and imports), `title` of the page, `favicon` file |
 | `space` | Space folder name |
 | `createdAt` | ISO date |
 | `starred` | true or false |
-| `files` | Paths of preview, screenshot, code, original image, fonts; `text` and `results` for prompts and code; `text` (`note.md`) for notes |
+| `files` | Paths of preview, screenshot, code, original image, fonts; `text` and `results` for prompts and code; `text` (`note.md`) for notes; `text` (`highlights.md`) and `preview` (`cover.jpg`) for books |
 | `colours` | List of `{ name, hex, role, coverage }` for colour saves |
 | `fonts` | List of `{ family, weights, usage }` for font saves |
 | `motion` | 1.1: `{ video, duration, easing, delay, properties, trigger }` |
@@ -68,7 +83,8 @@ See `schema/save.schema.json`. Main fields:
 | `code` | `{ language, languageFrom, fileName, lines, partial }` for code saves |
 | `board` | `{ items: [{ file, caption, sourceURL, from, width, height }], nextNumber }` for board saves, at most 60 pictures |
 | `note` | Optional user note |
-| `editedAt` | ISO date the text of a note last changed. Notes only; Recent counts a note by it |
+| `book` | `{ authors, status, startedOn, finishedOn, pages, currentPage, percent, isbn, openLibrary, year }` for book saves. `status` is `toRead`, `reading` or `finished` (missing reads as `toRead`; another word of 1 to 32 letters is a newer app's, kept as written and read as `toRead`); the dates are days, `YYYY-MM-DD`; `percent` (0 to 100) is for a book read by percent; `openLibrary` is the Open Library work (`OL…W`) or edition (`OL…M`) it was found as |
+| `editedAt` | ISO date the text of a note or the highlights or details of a book last changed. Recent counts a note or a book by it |
 
 ## 3. Extension
 
@@ -87,6 +103,11 @@ Pages Chrome does not allow (chrome:// pages, the Web Store, some protected vide
 - Watches the library folder, so changes from Finder or another Mac appear live.
 - Builds a search index on this Mac, in Application Support (title, domain, kind, space, note, words in code, colours, fonts and the words in pictures). Each result says why it matched.
 - Notes: File › New Note (⌥⌘N), the note button in the toolbar, an empty space or ⌘K make an empty note in the space or folder on screen and open it for writing. The editor (an AppKit text view) has Title, Heading, Subheading, Body and Monospaced, bold, italic, underline, strikethrough, bulleted, dashed and numbered lists, checklists with round checkboxes and links, with a format bar and the Format menu. It saves `note.md` by itself a moment after typing stops, when the note closes and when the app quits, always where the note is now (after Move To or a folder rename it is found again by its id; a note in the Trash is never written again). When a note closes, its folder takes its title. Cut, copy, paste and drag inside notes keep every style; text from other apps comes in plain. Each note has its own undo, apart from the window's. A note holds up to 1 MB of Markdown: typing past it is refused. Notes show as square cards on the note paper, search finds them by their words, and Copy for AI copies their Markdown.
+- Books: File › New Book (⌃⌘N), the book button in the toolbar, an empty space, the page menu or ⌘K open New Book: one search field that searches Open Library (openlibrary.org, its search and covers.openlibrary.org) by title, author or ISBN a moment after typing stops, sending only what was typed. Results show the cover, title, author and year; picking one fills the book and downloads its cover. Add without searching types the title, authors and pages by hand; offline, the sheet says so and offers the same. The book goes in the space or folder on screen, or the sheet asks which space. Nothing else ever reaches Open Library.
+- A book opens as its own page: the cover large (Change cover takes any picture, kept as `cover.jpg`), the title and authors to edit in place, To read, Reading or Finished, progress as a page of the pages or a percent with a calm bar, the started and finished days, Copy for AI, then the highlights: add (the passage, a note, a page and a location), edit, delete with Undo, move up or down, sort by page, copy one. Every change is written as it is made.
+- File › Import Highlights…, or a file dropped on the window: Kindle's `My Clippings.txt` (highlights, clips and notes; bookmarks skipped; a note joins the highlight at its location; a highlight made longer on the Kindle keeps only the longer one) or a Readwise CSV export. The sheet lists the books, makes the ones not in the library yet, adds only highlights not there already, so a second import adds nothing, and says so ("12 books, 340 highlights, 3 already there"). Looking up covers and details on Open Library is off unless the person ticks it in the sheet; then each new book's title and first author are searched.
+- Library › Reading: every book on shelves (Reading, To read, Finished) and the daily review on top: three highlights picked for the day from different books, the same all day and new ones tomorrow, each with Copy and Open book. Nothing about it is stored.
+- A book card is the same size as every other card: its cover stands at 2 by 3, centred in the picture with a calm margin and a soft shadow (a cover typeset from the tokens when there is no picture, on a quiet wash of its tone), then the title and one line with the first author and the status ("James Clear · Reading 27%"), and a thin progress line along the foot of the picture while reading. The List says the authors and the status instead of "This Mac", and ⌘K says "by" the first two authors. ⌘K finds New book, Show Reading and Import highlights by words such as "books", "reading", "import", "kindle" and "highlights"; one or two letters alone offer no actions. A small typeset cover fits its title and first author inside its height: short of room the title gives up a line, then the author is left out. Stack has a Books pile. Search finds books by title, author ("by author") and the words of their highlights and notes ("in highlights").
 - Makes boards from selected saves or dropped images. ⌘V with copied text makes a prompt or a code save; dragging a `.md`, `.txt`, skill or code file in imports it as one.
 - Copy for AI builds Markdown (format below) and puts it on the clipboard with the screenshot.
 - Exports: colours as CSS variables, Tailwind theme, JSON tokens, Adobe swatches (.ase); fonts as CSS.
@@ -106,7 +127,7 @@ Screenshot: attached
 
 What is included follows Settings › Copy for AI.
 
-A prompt adds its tool, settings, the variable names and the text in a fence, then `Results:` with the number of pictures attached (one, or several on one sheet). A skill reads `(skill)` with a `Description:` line. Code adds `Language:`, `File:` and the code in a fence of its language, always. A board lists its pictures numbered, with their captions and sites, the first 12 attached as one sheet. A note is its own Markdown, as written. Keys and passwords in prompt, code and note text are masked (`[secret removed]`); the file on disk keeps the text as written.
+A prompt adds its tool, settings, the variable names and the text in a fence, then `Results:` with the number of pictures attached (one, or several on one sheet). A skill reads `(skill)` with a `Description:` line. Code adds `Language:`, `File:` and the code in a fence of its language, always. A board lists its pictures numbered, with their captions and sites, the first 12 attached as one sheet. A note is its own Markdown, as written. A book gives its authors, status and progress, dates, year, ISBN and Open Library link, then `Highlights (n):` and its `highlights.md` without the header (`schema/fixtures/book-copy-for-ai.json`). Keys and passwords in prompt, code, note and highlights text are masked (`[secret removed]`); the file on disk keeps the text as written.
 
 ## 6. MCP server (1.1)
 
@@ -121,6 +142,7 @@ Optional write tool, off by default: `add_save(url, space)`.
 
 - Count saves locally, on each Mac. After 20 the app shows the Trial ended dialog, the library stays readable (open, search, Copy for AI, export).
 - Notes are not counted. They are the user's own writing, not saves of what they found, so writing, copying and duplicating a note never uses a free save, also after the trial ends.
+- Books are not counted either, for the same reason: adding, importing, copying and duplicating a book never uses a free save, also after the trial ends.
 - Paying 49 € once at Polar gives one Polar licence key with 3 activations: it works on up to 3 Macs. Settings › Licence › Restore purchase activates this Mac with it. The key is on the buyer's purchase page (Polar's customer portal), where they can also free a Mac.
 - The key is checked with Polar when Activate is clicked, then about once a day while the app is used. Each check sends the key, this Mac's name, a code made from this Mac (a hash, never its hardware id itself) and the app version, and nothing about the saves. No token is ever in the app.
 - Offline, the Mac stays licensed, with no time limit. Only definite answers count against it (the key is no longer active, has expired, or its activation is gone): 3 of them over at least 72 hours, with no confirmation between, turn this Mac off. The key is kept so Restore purchase opens filled in, and the free save counter applies again.

@@ -61,8 +61,12 @@ struct AppCommands: Commands {
             // New command, and nothing else in the app or in macOS uses it here.
             Button("New Note") { Task { @MainActor in model.newNote() } }
                 .keyboardShortcut("n", modifiers: [.command, .option])
+            // ⌃⌘N: the N again, the one New command left free here and in macOS.
+            Button("New Book\u{2026}") { Task { @MainActor in model.newBook() } }
+                .keyboardShortcut("n", modifiers: [.command, .control])
             Button("Import Files…") { Task { @MainActor in model.importWithPanel() } }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
+            Button("Import Highlights\u{2026}") { Task { @MainActor in model.importHighlightsWithPanel() } }
             Button("Add a Post…") { Task { @MainActor in model.dialog = .addPost } }
             Button("New Save from Clipboard") { Task { @MainActor in model.pasteAsNewSave() } }
         }
@@ -80,6 +84,7 @@ struct AppCommands: Commands {
             Button("Recent") { Task { @MainActor in model.route = .library(.recent) } }
             Button("Starred") { Task { @MainActor in model.route = .library(.starred) } }
             Button("Content") { Task { @MainActor in model.route = .library(.content) } }
+            Button("Reading") { Task { @MainActor in model.route = .library(.reading) } }
             Button("Websites") { Task { @MainActor in model.route = .websites } }
             Divider()
             Button("Make Board from Selection") { Task { @MainActor in model.makeBoard(from: model.selectedItems) } }

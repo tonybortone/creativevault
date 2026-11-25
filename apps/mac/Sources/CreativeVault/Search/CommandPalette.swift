@@ -25,7 +25,21 @@ struct CommandPalette: View {
         case showAll(count: Int)
         case newSpace
         case newNote
+        case newBook
+        case importHighlights
+        case reading
         case capture
+
+        init(_ action: PaletteAction) {
+            switch action {
+            case .newNote: self = .newNote
+            case .newBook: self = .newBook
+            case .reading: self = .reading
+            case .importHighlights: self = .importHighlights
+            case .newSpace: self = .newSpace
+            case .capture: self = .capture
+            }
+        }
 
         var id: String {
             switch self {
@@ -35,10 +49,17 @@ struct CommandPalette: View {
             case .showAll: "show-all"
             case .newSpace: "new-space"
             case .newNote: "new-note"
+            case .newBook: "new-book"
+            case .importHighlights: "import-highlights"
+            case .reading: "reading"
             case .capture: "capture"
             }
         }
     }
+
+    /// The tallest the list grows before it scrolls: the empty palette's three recent saves
+    /// and four actions fit whole.
+    private static let listCap: CGFloat = 400
 
     private var websites: [Website] { found.websites }
     private var hits: [SearchHit] { Array(found.hits.prefix(8)) }
@@ -66,8 +87,9 @@ struct CommandPalette: View {
 
     private var sections: [(String, [Row])] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else {
-            let recent = model.snapshot.items.prefix(5).map { Row.save(SearchHit(item: $0, score: 0, field: .title)) }
-            return [("Recent", Array(recent)), ("Actions", [.capture, .newNote, .newSpace])].filter { !$0.1.isEmpty }
+            // Few enough recent saves that New note and New book show without scrolling.
+            let recent = model.snapshot.items.prefix(PaletteAction.recentLimit).map { Row.save(SearchHit(item: $0, score: 0, field: .title)) }
+            return [("Recent", Array(recent)), ("Actions", PaletteAction.suggested.map(Row.init))].filter { !$0.1.isEmpty }
         }
         var result: [(String, [Row])] = []
         if !websites.isEmpty { result.append(("Websites", websites.map(Row.website))) }
@@ -75,9 +97,8 @@ struct CommandPalette: View {
         var actions: [Row] = []
         if !found.hits.isEmpty { actions.append(.showAll(count: found.hits.count)) }
         if let first = websites.first { actions.append(.showSite(first)) }
-        // Typing "new note", or "note", offers to write one.
-        let typed = query.lowercased().trimmingCharacters(in: .whitespaces)
-        if "new note".hasPrefix(typed) || typed.contains("note") { actions.append(.newNote) }
+        // Typing "new note", "import", "kindle", "books" or "reading" offers those actions.
+        actions += PaletteAction.matching(query).map(Row.init)
         if !actions.isEmpty { result.append(("Actions", actions)) }
         return result
     }
@@ -152,7 +173,16 @@ struct CommandPalette: View {
                             .onChange(of: proxy.size.height) { _, height in listHeight = height }
                     })
                 }
-                .frame(height: min(max(listHeight, 44), 340))
+                .frame(height: min(max(listHeight, 44), Self.listCap))
+                // A longer list fades out at its foot, so it reads as one that scrolls.
+                .overlay(alignment: .bottom) {
+                    if listHeight > Self.listCap + 1 {
+                        LinearGradient(colors: [Theme.surfacePage.opacity(0), Theme.surfacePage], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 28)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .onChange(of: selection) { _, new in
                     guard rows.indices.contains(new) else { return }
                     proxy.scrollTo(rows[new].id)
@@ -214,7 +244,22 @@ struct CommandPalette: View {
                     .frame(width: 40, height: 26)
                     .clipShape(RoundedRectangle(cornerRadius: 5))
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.lineHairline))
-                if hit.field == .title || query.isEmpty {
+                if hit.item.kind == .book, let authors = (hit.item.save.book ?? Save.BookInfo()).shortAuthorLine {
+                    // A book says who wrote it, never where it is: "by David Thomas, Andrew Hunt".
+                    // Found by its author, the title gives way first, so the match stays in view.
+                    let byAuthor = hit.field == .author
+                    HStack(spacing: 4) {
+                        highlighted(hit.item.title)
+                            .frame(minWidth: byAuthor ? 72 : nil, alignment: .leading)
+                            .layoutPriority(byAuthor ? 0 : 1)
+                        // Only the names are matched, never the word "by".
+                        (Text("by ").foregroundStyle(Theme.textSecondary) + highlightedText(authors))
+                            .textStyle(.labelRegular)
+                            .lineLimit(1)
+                            .layoutPriority(byAuthor ? 1 : 0)
+                    }
+                    .accessibilityElement(children: .combine)
+                } else if hit.field == .title || query.isEmpty || hit.item.kind == .book {
                     highlighted(hit.item.title)
                 } else {
                     (Text(hit.item.title + " from ").foregroundStyle(Theme.textSecondary) + highlightedText(hit.item.domain))
@@ -253,6 +298,19 @@ struct CommandPalette: View {
                 Text("New note").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
                 Spacer()
                 Kbd(keys: "⌥⌘N")
+            case .newBook:
+                AppIconImage(.bookOpen, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
+                Text("New book").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
+                Spacer()
+                Kbd(keys: "⌃⌘N")
+            case .importHighlights:
+                AppIconImage(.downloadSimple, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
+                Text("Import highlights from Kindle or Readwise").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
+                Spacer()
+            case .reading:
+                AppIconImage(.quotes, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
+                Text("Show Reading").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
+                Spacer()
             case .capture:
                 AppIconImage(.crosshairSimple, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
                 Text("Open \(model.browserName) to capture").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
@@ -308,6 +366,12 @@ struct CommandPalette: View {
             model.dialog = .newSpace
         case .newNote:
             model.newNote()
+        case .newBook:
+            model.newBook()
+        case .importHighlights:
+            model.importHighlightsWithPanel()
+        case .reading:
+            model.route = .library(.reading)
         case .capture:
             model.startCapture()
         }

@@ -169,9 +169,14 @@ extension SavedItem {
             default: break
             }
         }
-        let label = kind == .note
-            ? "\(title), Note, edited \(Formatting.spokenAge(lastChanged))"
-            : "\(title), \(kindText) from \(domain), saved \(Formatting.spokenAge(createdAt))"
+        let label: String
+        switch kind {
+        case .note: label = "\(title), Note, edited \(Formatting.spokenAge(lastChanged))"
+        case .book:
+            let info = save.book ?? Save.BookInfo()
+            label = "\(title), Book\(info.authorLine.map { " by \($0)" } ?? ""), \(info.statusText)"
+        default: label = "\(title), \(kindText) from \(domain), saved \(Formatting.spokenAge(createdAt))"
+        }
         return save.starred ? label + ", starred" : label
     }
 }
@@ -272,10 +277,12 @@ struct SaveCard: View {
                     .heroGeometry(item.id, isSource: model.openSaveID != item.id)
                     .overlay(alignment: .bottomTrailing) { hoverActions }
             } else {
-                SaveArtboard(item: item, playing: active && !reduceMotion)
+                // A book's flight starts from its cover, not the whole picture, so it keeps
+                // its 2 by 3 shape all the way to the book's page.
+                SaveArtboard(item: item, playing: active && !reduceMotion, bookHero: item.kind == .book ? model.openSaveID != item.id : nil)
                     .aspectRatio(CardShape.picture.aspectRatio, contentMode: .fit)
                     .clipShape(top)
-                    .heroGeometry(item.id, isSource: model.openSaveID != item.id)
+                    .heroGeometry(item.id, isSource: model.openSaveID != item.id, enabled: item.kind != .book)
                     .overlay(alignment: .topTrailing) { hoverActions }
                 SaveCardMeta(item: item, reason: reason)
             }
@@ -452,8 +459,21 @@ struct SaveRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
                     HStack(spacing: 8) {
-                        Favicon(url: item.faviconURL, domain: item.domain)
-                        Text(item.domain).textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                        if item.kind == .book {
+                            // A book says who wrote it and how far it is read, not where it is.
+                            let info = item.save.book ?? Save.BookInfo()
+                            AppIconImage(.bookOpen, size: 14).foregroundStyle(Theme.textTertiary).frame(width: 16, height: 16)
+                            // The authors give way before the status does.
+                            HStack(spacing: 0) {
+                                Text(info.authorsText).lineLimit(1)
+                                Text(verbatim: " \u{00B7} \(info.statusText)").lineLimit(1).fixedSize().layoutPriority(1)
+                            }
+                            .textStyle(.caption).monospacedDigit().foregroundStyle(Theme.textTertiary)
+                            .accessibilityElement(children: .combine)
+                        } else {
+                            Favicon(url: item.faviconURL, domain: item.domain)
+                            Text(item.domain).textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                        }
                     }
                 }
             }
@@ -526,7 +546,10 @@ private struct Pile: View {
             VStack(spacing: 16) {
                 ZStack {
                     ForEach(Array(pile.items.prefix(4).enumerated().reversed()), id: \.element.id) { index, item in
-                        SavePreview(item: item, iconSize: 22)
+                        Group {
+                            // A book stands in the card like it does in the grid, not edge to edge.
+                            if item.kind == .book { BookCardPreview(item: item, showsProgress: false) } else { SavePreview(item: item, iconSize: 22) }
+                        }
                             .frame(width: 180, height: 113)
                             .background(Theme.surfaceCard)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -560,6 +583,8 @@ private struct Pile: View {
         Group {
             if pile.isNotes {
                 AppIconImage(.note, size: 16).foregroundStyle(AccentTones.yellow.text)
+            } else if pile.isBooks {
+                AppIconImage(.bookOpen, size: 16).foregroundStyle(SaveKind.book.tones.text)
             } else {
                 Favicon(url: pile.faviconURL, domain: pile.domain ?? LibraryStore.localDomain)
             }
@@ -616,6 +641,9 @@ struct ItemMenuItems: View {
                 Button("Copy Note") { model.copyNote(item) }
                 Button("Copy for AI") { model.copyForAI(item) }
                 Button("Open Text File") { model.openTextFile(item) }
+            case .book:
+                Button("Copy for AI") { model.copyForAI(item) }
+                Button("Open Highlights File") { model.openTextFile(item) }
             default:
                 Button("Copy for AI") { model.copyForAI(item) }
                 if AppModel.peekURL(item) != nil { Button("Copy Image") { model.copyImage(item) } }
@@ -627,10 +655,11 @@ struct ItemMenuItems: View {
             Button("Make Board from \(AppModel.boardPictures(targets).count) Saves") { model.makeBoard(from: targets) }
         }
         // A note's title is its first line, and it has no picture to look alike.
-        if !many, item.kind != .note { Button("Find Similar") { model.findSimilar(item) } }
+        if !many, item.kind != .note, item.kind != .book { Button("Find Similar") { model.findSimilar(item) } }
         Divider()
         Button(targets.allSatisfy(\.save.starred) ? "Unstar" : "Star") { model.toggleStar(item) }
-        if !many, item.kind != .note { Button("Rename\u{2026}") { withCVAnimation { model.dialog = .renameSave(item) } } }
+        // A note's title is its first line; a book's is changed on its page.
+        if !many, item.kind != .note, item.kind != .book { Button("Rename\u{2026}") { withCVAnimation { model.dialog = .renameSave(item) } } }
         Menu(many ? "Move \(targets.count) Saves To" : "Move To") {
             ForEach(model.snapshot.spaces) { space in
                 if space.folders.isEmpty {

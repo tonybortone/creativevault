@@ -75,6 +75,23 @@ const mutations: Mutation[] = [
   // Notes, written in the Mac app.
   ['a note save', (s) => Object.assign(s, { kind: 'note', source: { url: 'file:note', domain: 'This Mac' }, files: { text: 'note.md' }, editedAt: '2026-11-16T09:30:00.000Z' })],
   ['editedAt that is not a date', (s) => (s.editedAt = 'yesterday')],
+  // Books, added in the Mac app.
+  ['a book save', (s) => Object.assign(s, { kind: 'book', source: { url: 'file:book', domain: 'This Mac' }, files: { text: 'highlights.md', preview: 'cover.jpg' }, editedAt: '2026-11-25T09:30:00.000Z', book: { authors: ['James Clear'], status: 'reading', pages: 320, currentPage: 120, percent: 37.5, startedOn: '2026-11-01', finishedOn: '2026-11-20', isbn: '073521129X', openLibrary: 'OL17930368W', year: 2018 } })],
+  ['an empty book', (s) => (s.book = {})],
+  ['a book status from a newer app', (s) => (s.book = { status: 'abandoned' })],
+  ['a book status with a space', (s) => (s.book = { status: 'to read' })],
+  ['a book status that is empty', (s) => (s.book = { status: '' })],
+  ['a book of 0 pages', (s) => (s.book = { pages: 0 })],
+  ['a current page below 0', (s) => (s.book = { currentPage: -1 })],
+  ['a percent over 100', (s) => (s.book = { percent: 101 })],
+  ['a started date that is not a date', (s) => (s.book = { startedOn: '1 November' })],
+  ['a finished date with a time', (s) => (s.book = { finishedOn: '2026-11-01T10:00:00Z' })],
+  ['an ISBN with a hyphen', (s) => (s.book = { isbn: '978-0735211292' })],
+  ['an Open Library id that is a path', (s) => (s.book = { openLibrary: '/works/OL1W' })],
+  ['an empty author', (s) => (s.book = { authors: [''] })],
+  ['21 authors', (s) => (s.book = { authors: Array.from({ length: 21 }, (_, i) => `A${i}`) })],
+  ['a year that is not whole', (s) => (s.book = { year: 2018.5 })],
+  ['a book that is a list', (s) => (s.book = [])],
   ['a skill name of 101 characters', (s) => (s.prompt = { skill: { name: 'n'.repeat(101) } })],
 ];
 

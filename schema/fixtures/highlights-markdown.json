@@ -1,0 +1,140 @@
+{
+  "about": "highlights.md, the highlights of a book (docs/spec.md). parse: HighlightsMarkdown.parse in Swift, parseHighlights in packages/core. render: HighlightsMarkdown.render, renderHighlights. Missing fields are absent; text is always there, empty for a note on its own.",
+  "parse": [
+    {
+      "name": "a header, two highlights, details and a note",
+      "markdown": "# Atomic Habits\nJames Clear\n\n> You do not rise to the level of your goals.\n> You fall to the level of your systems.\nPage 27 · Location 401-403 · Added 2026-11-25\nNote: Remember this for the team.\n\n> Habits are the compound interest of self improvement.\nAdded 2026-11-24\n",
+      "highlights": [
+        {
+          "text": "You do not rise to the level of your goals.\nYou fall to the level of your systems.",
+          "page": "27",
+          "location": "401-403",
+          "added": "2026-11-25",
+          "note": "Remember this for the team."
+        },
+        {
+          "text": "Habits are the compound interest of self improvement.",
+          "added": "2026-11-24"
+        }
+      ]
+    },
+    {
+      "name": "an empty line inside a passage is a lone >",
+      "markdown": "# Poems\n\n> First stanza.\n>\n> Second stanza.\n",
+      "highlights": [
+        {
+          "text": "First stanza.\n\nSecond stanza."
+        }
+      ]
+    },
+    {
+      "name": "a note with no passage is a note on its own",
+      "markdown": "# Book\n\nNote: My own thought.\nNote: On two lines.\n",
+      "highlights": [
+        {
+          "text": "",
+          "note": "My own thought.\nOn two lines."
+        }
+      ]
+    },
+    {
+      "name": "Windows line ends and a byte order mark",
+      "markdown": "﻿# Book\r\nAn Author\r\n\r\n> One.\r\nPage xii\r\n\r\n> Two.\r\n",
+      "highlights": [
+        {
+          "text": "One.",
+          "page": "xii"
+        },
+        {
+          "text": "Two."
+        }
+      ]
+    },
+    {
+      "name": "a block of details only is dropped, a line it does not know is kept",
+      "markdown": "# Book\n\nPage 3 · Added 2026-01-01\n\nA paragraph typed without a quote mark.\n\n> Quote.\nLocation 50\nSomething after the details.\n",
+      "highlights": [
+        {
+          "text": "A paragraph typed without a quote mark."
+        },
+        {
+          "text": "Quote.",
+          "location": "50",
+          "note": "Something after the details."
+        }
+      ]
+    },
+    {
+      "name": "a details line that is not one stays in the note",
+      "markdown": "# Book\n\n> Quote.\nAdded yesterday\n",
+      "highlights": [
+        {
+          "text": "Quote.",
+          "note": "Added yesterday"
+        }
+      ]
+    },
+    {
+      "name": "no header, unicode and blank lines between blocks",
+      "markdown": "\n\n> Das Leben ist schön, 生活很美好, नमस्ते 📚\n\n\n\n> Next.\n",
+      "highlights": [
+        {
+          "text": "Das Leben ist schön, 生活很美好, नमस्ते 📚"
+        },
+        {
+          "text": "Next."
+        }
+      ]
+    },
+    {
+      "name": "an empty file has no highlights",
+      "markdown": "",
+      "highlights": []
+    }
+  ],
+  "render": [
+    {
+      "name": "header with two authors, every detail, a note on two lines",
+      "title": "Thinking, Fast and Slow (Penguin)",
+      "authors": [
+        "Daniel Kahneman",
+        "Amos Tversky"
+      ],
+      "highlights": [
+        {
+          "text": "Nothing in life is as important as you think it is.\n\nWhile you are thinking about it.",
+          "page": "402",
+          "location": "6120-6122",
+          "added": "2026-11-20",
+          "note": "True.\nVery true."
+        },
+        {
+          "text": "System 1 operates automatically."
+        }
+      ],
+      "markdown": "# Thinking, Fast and Slow (Penguin)\nDaniel Kahneman, Amos Tversky\n\n> Nothing in life is as important as you think it is.\n>\n> While you are thinking about it.\nPage 402 · Location 6120-6122 · Added 2026-11-20\nNote: True.\nNote: Very true.\n\n> System 1 operates automatically.\n"
+    },
+    {
+      "name": "no authors, no highlights",
+      "title": "Notebook",
+      "authors": [],
+      "highlights": [],
+      "markdown": "# Notebook\n"
+    },
+    {
+      "name": "a note on its own and a page with a dot in it",
+      "title": "Book",
+      "authors": [
+        "A"
+      ],
+      "highlights": [
+        {
+          "text": "",
+          "note": "Just a thought.",
+          "page": "3 · 4"
+        }
+      ],
+      "markdown": "# Book\nA\n\nPage 3 4\nNote: Just a thought.\n"
+    }
+  ]
+}

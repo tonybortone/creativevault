@@ -8,7 +8,7 @@
   "properties": {
     "schemaVersion": { "const": 1 },
     "id": { "type": "string", "description": "ULID" },
-    "kind": { "enum": ["section", "image", "icon", "font", "colours", "link", "page", "motion", "post", "video", "prompt", "code", "board", "note"] },
+    "kind": { "enum": ["section", "image", "icon", "font", "colours", "link", "page", "motion", "post", "video", "prompt", "code", "board", "note", "book"] },
     "title": { "type": "string", "maxLength": 200 },
     "source": {
       "type": "object",
@@ -22,7 +22,7 @@
     },
     "space": { "type": "string", "description": "Space folder name" },
     "createdAt": { "type": "string", "format": "date-time" },
-    "editedAt": { "type": "string", "format": "date-time", "description": "When the text of a note was last changed. Notes only, written by the Mac app" },
+    "editedAt": { "type": "string", "format": "date-time", "description": "When the text of a note or the highlights of a book last changed, written by the Mac app" },
     "starred": { "type": "boolean", "default": false },
     "note": { "type": "string" },
     "files": {
@@ -35,7 +35,7 @@
         "video": { "type": "string" },
         "image": { "type": "string", "description": "Relative path to the original image, image.<ext>" },
         "fonts": { "type": "array", "maxItems": 10, "items": { "type": "string" }, "description": "Relative paths to the font files, fonts/<name>" },
-        "text": { "type": "string", "description": "Relative path to the text of a prompt (prompt.txt or prompt.md), a code save (code/snippet.<ext>) or a note (note.md, Markdown). Readers open this path" },
+        "text": { "type": "string", "description": "Relative path to the text of a prompt (prompt.txt or prompt.md), a code save (code/snippet.<ext>), a note (note.md, Markdown) or the highlights of a book (highlights.md, Markdown). Readers open this path" },
         "results": { "type": "array", "maxItems": 12, "items": { "type": "string" }, "description": "Relative paths to what a prompt made, results/<n>.<ext>, in order" }
       }
     },
@@ -153,6 +153,22 @@
           }
         },
         "nextNumber": { "type": "integer", "minimum": 1, "description": "The number the next board picture takes. Never goes down" }
+      }
+    },
+    "book": {
+      "type": "object",
+      "description": "Book saves, added in the Mac app. The highlights are in files.text (highlights.md), the cover in files.preview (cover.jpg)",
+      "properties": {
+        "authors": { "type": "array", "maxItems": 20, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+        "status": { "type": "string", "pattern": "^[A-Za-z]{1,32}$", "description": "toRead, reading or finished; missing reads as toRead. Another word is a newer app's, kept as written and read as toRead" },
+        "startedOn": { "type": "string", "format": "date" },
+        "finishedOn": { "type": "string", "format": "date" },
+        "pages": { "type": "integer", "minimum": 1 },
+        "currentPage": { "type": "integer", "minimum": 0 },
+        "percent": { "type": "number", "minimum": 0, "maximum": 100, "description": "For a book read by percent, such as an ebook with no pages" },
+        "isbn": { "type": "string", "pattern": "^([0-9]{9}[0-9X]|[0-9]{13})$" },
+        "openLibrary": { "type": "string", "pattern": "^OL[0-9]+[A-Z]$", "description": "The Open Library work (OL...W) or edition (OL...M)" },
+        "year": { "type": "integer", "description": "The year it was first published" }
       }
     }
   },

@@ -219,8 +219,8 @@ extension View {
     /// Links a save's card and its detail view for the open and close animation.
     /// `isSource` false lets a view follow the one that is: the grid's card follows the
     /// open detail, and becomes the source again on Back, so it animates home.
-    func heroGeometry(_ id: String, isSource: Bool = true) -> some View {
-        modifier(HeroGeometryModifier(id: id, isSource: isSource))
+    func heroGeometry(_ id: String, isSource: Bool = true, enabled: Bool = true) -> some View {
+        modifier(HeroGeometryModifier(id: id, isSource: isSource, enabled: enabled))
     }
 
     /// The sidebar's selected row background, which slides between rows.
@@ -234,8 +234,11 @@ private struct HeroGeometryModifier: ViewModifier {
     @Environment(\.cvReduceMotion) private var reduceMotion
     let id: String
     var isSource = true
+    /// False where another view of the same save takes the flight (a book's cover inside its
+    /// card's picture).
+    var enabled = true
     func body(content: Content) -> some View {
-        if let namespace, !reduceMotion {
+        if enabled, let namespace, !reduceMotion {
             content.matchedGeometryEffect(id: "hero-\(id)", in: namespace, isSource: isSource)
         } else {
             content

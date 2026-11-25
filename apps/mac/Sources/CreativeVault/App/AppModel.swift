@@ -75,6 +75,10 @@ enum Dialog: Identifiable {
     case editConflict(SavedItem, text: String, save: Save)
     /// New Note on a page that is no space: which space it goes in.
     case newNoteWhere
+    /// File › New Book: search Open Library, or type the book in.
+    case newBook
+    /// Import Highlights: what the file holds, then how it went (`AppModel.highlightImport`).
+    case importHighlights
 
     var id: String {
         switch self {
@@ -94,6 +98,8 @@ enum Dialog: Identifiable {
         case .otherTool(let item): "other-tool-\(item.id)"
         case .editConflict(let item, _, _): "edit-conflict-\(item.id)"
         case .newNoteWhere: "new-note-where"
+        case .newBook: "new-book"
+        case .importHighlights: "import-highlights"
         }
     }
 }
@@ -184,6 +190,15 @@ final class AppModel {
     var focusNoteID: String?
     /// The editor of the note on screen, for the format bar and the Format menu.
     @ObservationIgnored weak var noteEditor: NoteEditorController?
+    /// Where books are looked up: Open Library, only when the person searches.
+    @ObservationIgnored let bookLookup: any BookLookup = AppModel.makeBookLookup()
+    /// The import of highlights shown in its dialog, from reading the file to its summary.
+    var highlightImport: HighlightImportReview?
+    /// Reading the files of an import, or looking its books up: Cancel stops it.
+    @ObservationIgnored var importTask: Task<Void, Never>?
+    /// Changes whenever a book's highlights are written here, so the pages that show them
+    /// read them again.
+    var highlightsVersion = 0
     /// ← and → on a board tile or a result: the detail asks its tiles to move focus.
     var detailFocusMove = DetailFocusMove()
     /// The values typed in the variables dialog, per save, for this session.
@@ -313,6 +328,14 @@ final class AppModel {
     /// Debug builds: `--new-note <text>` makes a note in the page's space and types the text
     /// into it, key by key (`\n` for Return), to check the editor and its saving by hand.
     @ObservationIgnored private var launchNewNote: String?
+    /// Debug builds: `--new-book <query>` opens New Book with the query typed, and
+    /// `--import-highlights <file>` opens the import of that file (`--import-confirm` imports
+    /// it at once, for its summary).
+    @ObservationIgnored private var launchNewBook: String?
+    @ObservationIgnored private var launchImport: String?
+    @ObservationIgnored var launchImportConfirm = false
+    /// The query New Book opens with, once.
+    @ObservationIgnored var newBookQuery: String?
 
     init(configStore: AppConfigStore = AppConfigStore(), licenceStore: LicenceStore = .live(), launch: LaunchOptions = .current) {
         self.configStore = configStore
@@ -329,6 +352,9 @@ final class AppModel {
         self.launchResults = launch.results
         self.launchSetupAsk = launch.setupAsk
         self.launchNewNote = launch.newNote
+        self.launchNewBook = launch.newBook
+        self.launchImport = launch.importHighlights
+        self.launchImportConfirm = launch.importConfirm
         Motion.forcedReduce = launch.reduceMotion
         viewMode = config.viewMode
         cardSize = config.cardSize
@@ -629,6 +655,15 @@ final class AppModel {
             launchResults = nil
             showResults(.text(query))
         }
+        if let query = launchNewBook, hasLoadedOnce {
+            launchNewBook = nil
+            newBookQuery = query
+            newBook()
+        }
+        if let path = launchImport, hasLoadedOnce {
+            launchImport = nil
+            importHighlights([URL(fileURLWithPath: (path as NSString).expandingTildeInPath)])
+        }
         if let text = launchNewNote, hasLoadedOnce {
             launchNewNote = nil
             newNote()
@@ -900,6 +935,7 @@ final class AppModel {
         case .library(.recent): "Recent"
         case .library(.starred): "Starred"
         case .library(.content): "Content"
+        case .library(.reading): "Reading"
         case .library(.space(let folder)): space(folder)?.name ?? "Space"
         case .library(.folder(_, let name)): SpaceFolder(name: name, saveCount: 0).displayName
         case .library(.website(let domain)): domain
@@ -1327,11 +1363,11 @@ final class AppModel {
 
     func copyForAIInput(_ item: SavedItem, settings: CopyForAISettings) -> CopyForAI.Input {
         switch item.kind {
-        case .prompt, .code, .board, .note:
+        case .prompt, .code, .board, .note, .book:
             // The whole text, up to 1 or 2 MB, never readText's 512 KB.
             let results = item.resultURLs.count
             let pictures = item.kind == .board ? item.boardImageURLs.count : results
-            let attachment: CopyForAI.Input.Attachment = item.kind == .code || item.kind == .note || pictures == 0 || !settings.screenshot
+            let attachment: CopyForAI.Input.Attachment = item.kind == .code || item.kind == .note || item.kind == .book || pictures == 0 || !settings.screenshot
                 ? .none : (pictures == 1 && item.kind == .prompt ? .image : .contactSheet)
             return CopyForAI.Input(
                 save: item.save,
@@ -1357,7 +1393,7 @@ final class AppModel {
     /// menu or the keyboard.
     func copyForAI(_ item: SavedItem, inline: Bool = false) {
         guard filesHere(copyForAIFiles(item), then: "Copy for AI") else { return }
-        if [.prompt, .code, .board, .note].contains(item.kind) { return copyKindForAI(item, inline: inline) }
+        if [.prompt, .code, .board, .note, .book].contains(item.kind) { return copyKindForAI(item, inline: inline) }
         let options = settings.copyForAI
         let input = copyForAIInput(item, settings: options)
         // One clipboard item with both the text and the image, so a single paste in a
@@ -1424,7 +1460,7 @@ final class AppModel {
     private func copyForAIFiles(_ item: SavedItem) -> [URL] {
         let options = settings.copyForAI
         switch item.kind {
-        case .prompt, .code, .note:
+        case .prompt, .code, .note, .book:
             return [item.textURL].compactMap { $0 } + (options.screenshot && item.kind == .prompt ? item.resultURLs : [])
         case .board:
             return options.screenshot ? item.boardImageURLs : []
@@ -1743,6 +1779,11 @@ final class AppModel {
 
     /// Dropped or imported files become saves. Each one counts as a save for the licence.
     func importFiles(_ urls: [URL], into space: Space? = nil) {
+        // Kindle's My Clippings.txt and a Readwise export are highlights, never text saves.
+        let highlights = urls.filter { HighlightImport.source(of: $0) != nil }
+        if !highlights.isEmpty { importHighlights(highlights, into: space) }
+        let urls = urls.filter { !highlights.contains($0) }
+        guard !urls.isEmpty else { return }
         guard let store, let target = space ?? defaultSpace() else { return }
         var saved = 0
         var skipped = 0
@@ -2114,7 +2155,7 @@ final class AppModel {
     /// Apple's words.
     nonisolated static func message(for error: Error, otherwise: String) -> String {
         switch error as? LibraryError {
-        case .spaceExists, .folderExists, .invalidName, .diskFull, .spaceNotFound, .fileTooBig, .textTooLong, .changedElsewhere, .missingText:
+        case .spaceExists, .folderExists, .invalidName, .diskFull, .spaceNotFound, .fileTooBig, .textTooLong, .changedElsewhere, .missingText, .notOnThisMac:
             error.localizedDescription
         default: otherwise
         }
@@ -2220,6 +2261,9 @@ struct LaunchOptions {
     /// synced folder with no library yet, for the folder `--library` names.
     var setupAsk: String?
     var newNote: String?
+    var newBook: String?
+    var importHighlights: String?
+    var importConfirm = false
     var expand: [String] = []
 
     static var current: LaunchOptions {
@@ -2247,6 +2291,9 @@ struct LaunchOptions {
         options.expand = value("--expand")?.split(separator: ",").map(String.init) ?? []
         options.setupAsk = value("--setup-ask")
         options.newNote = value("--new-note")
+        options.newBook = value("--new-book")
+        options.importHighlights = value("--import-highlights")
+        options.importConfirm = args.contains("--import-confirm")
         #endif
         if let index = args.firstIndex(of: "--window-size"), index + 1 < args.count {
             let parts = args[index + 1].split(separator: "x").compactMap { Double($0) }

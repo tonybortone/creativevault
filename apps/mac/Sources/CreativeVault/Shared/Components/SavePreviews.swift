@@ -20,6 +20,8 @@ struct SaveArtboard: View {
     let item: SavedItem
     /// True while the card is hovered or focused: motion previews play.
     var playing = false
+    /// A grid card's book: its cover takes the open and close flight (`BookCardPreview.hero`).
+    var bookHero: Bool? = nil
 
     var body: some View {
         Group {
@@ -31,6 +33,7 @@ struct SaveArtboard: View {
             case .promptSheet?: PromptSheetPreview(item: item)
             case .codeExcerpt?: CodeExcerptPreview(item: item)
             case .collage?: BoardCollagePreview(item: item)
+            case .book?: BookCardPreview(item: item, hero: bookHero)
             case nil: CardPicture(url: item.previewURL, kind: item.kind, placeholder: item.savedColour)
             }
         }
@@ -40,7 +43,7 @@ struct SaveArtboard: View {
         .accessibilityHidden(true)
     }
 
-    private enum Drawn { case colours, font, motion, site, promptSheet, codeExcerpt, collage }
+    private enum Drawn { case colours, font, motion, site, promptSheet, codeExcerpt, collage, book }
 
     /// Saves drawn from their data rather than a picture.
     private var drawnKind: Drawn? {
@@ -53,6 +56,8 @@ struct SaveArtboard: View {
         case .prompt: item.previewURL == nil ? .promptSheet : nil
         case .code: .codeExcerpt
         case .board: .collage
+        // A book's cover stands in the picture at 2 by 3, so the card keeps every card's size.
+        case .book: .book
         default: nil
         }
     }
@@ -619,12 +624,28 @@ struct SaveCardMeta: View {
                 }
             }
             HStack(spacing: 6) {
-                Favicon(url: item.faviconURL, domain: item.domain, size: 14)
-                Text("\(item.domain) \u{00B7} \(item.kindName)")
+                if item.kind == .book {
+                    // A book: the first author, then the status. "James Clear · Reading 27%".
+                    // A long name gives way before the status does.
+                    let info = item.save.book ?? Save.BookInfo()
+                    AppIconImage(.bookOpen, size: 14)
+                        .foregroundStyle(Theme.textTertiary)
+                    HStack(spacing: 0) {
+                        Text(info.firstAuthorText).lineLimit(1)
+                        Text(verbatim: " \u{00B7} \(info.statusText)").lineLimit(1).fixedSize().layoutPriority(1)
+                    }
                     .font(.system(size: 12))
+                    .monospacedDigit()
                     .foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    .accessibilityElement(children: .combine)
+                } else {
+                    Favicon(url: item.faviconURL, domain: item.domain, size: 14)
+                    Text("\(item.domain) \u{00B7} \(item.kindName)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 if let reason {
                     Spacer(minLength: 6)
                     ReasonChip(reason: reason)

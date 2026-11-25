@@ -27,7 +27,9 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
     public var code: CodeInfo?
     /// Board saves.
     public var board: BoardInfo?
-    /// When a note's text last changed, written by the Mac app. Notes only.
+    /// Book saves: authors, where the reading is, pages and how it was found.
+    public var book: BookInfo?
+    /// When a note's text or a book's highlights last changed, written by the Mac app.
     public var editedAt: Date?
     /// Top level fields this app does not know.
     public var extras: [String: JSONValue] = [:]
@@ -49,6 +51,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         prompt: PromptInfo? = nil,
         code: CodeInfo? = nil,
         board: BoardInfo? = nil,
+        book: BookInfo? = nil,
         editedAt: Date? = nil
     ) {
         self.schemaVersion = Save.currentSchemaVersion
@@ -68,6 +71,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         self.prompt = prompt
         self.code = code
         self.board = board
+        self.book = book
         self.editedAt = editedAt
     }
 
@@ -640,7 +644,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
     // MARK: Codable
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case schemaVersion, id, kind, title, source, space, createdAt, starred, note, files, box, colours, fonts, motion, prompt, code, board, editedAt
+        case schemaVersion, id, kind, title, source, space, createdAt, starred, note, files, box, colours, fonts, motion, prompt, code, board, book, editedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -666,6 +670,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         prompt = try c.decodeIfPresent(PromptInfo.self, forKey: .prompt)
         code = try c.decodeIfPresent(CodeInfo.self, forKey: .code)
         board = try c.decodeIfPresent(BoardInfo.self, forKey: .board)
+        book = try c.decodeIfPresent(BookInfo.self, forKey: .book)
         if let edited = try c.decodeIfPresent(String.self, forKey: .editedAt) {
             guard let date = ISODate.parse(edited) else {
                 throw DecodingError.dataCorruptedError(forKey: .editedAt, in: c, debugDescription: "editedAt is not an ISO 8601 date: \(edited)")
@@ -695,6 +700,7 @@ public struct Save: Codable, Hashable, Sendable, Identifiable {
         try c.encodeIfPresent(prompt, forKey: .prompt)
         try c.encodeIfPresent(code, forKey: .code)
         try c.encodeIfPresent(board, forKey: .board)
+        try c.encodeIfPresent(book, forKey: .book)
         try c.encodeIfPresent(editedAt.map(ISODate.format), forKey: .editedAt)
     }
 }
@@ -723,6 +729,7 @@ public enum SaveValidationError: Error, Equatable, CustomStringConvertible {
     case tooManyResults
     case tooManyBoardItems
     case captionTooLong
+    case badBook(String)
 
     public var description: String {
         switch self {
@@ -742,6 +749,7 @@ public enum SaveValidationError: Error, Equatable, CustomStringConvertible {
         case .tooManyResults: "A prompt can have at most \(Save.Limits.results) results."
         case .tooManyBoardItems: "A board can have at most \(Save.Limits.boardItems) pictures."
         case .captionTooLong: "A caption is longer than \(Save.Limits.caption) characters."
+        case .badBook(let detail): "The book's \(detail)."
         }
     }
 }
@@ -787,6 +795,7 @@ extension Save {
                 throw SaveValidationError.captionTooLong
             }
         }
+        try book?.validate()
     }
 
     /// `^[a-z0-9]{1,24}$`
@@ -806,6 +815,9 @@ extension Save {
         public static let settingValue = 4000
         public static let variables = 40
         public static let caption = 500
+        public static let bookAuthors = 20
+        /// The most `highlights.md` holds, in UTF 8 bytes.
+        public static let highlightsText = 5_000_000
     }
 
     /// Title to show, falls back to the domain when empty.

@@ -153,8 +153,9 @@ extension LibraryStore {
     }
 }
 
-/// The shape of a card in the grid. A note is a square made only for notes; every other save
-/// shows its picture at 16 by 10, with its name under it.
+/// The shape of a card in the grid. A note is a square made only for notes; every other save,
+/// a book too, shows its picture at 16 by 10, with its name under it. A book's cover stands
+/// inside that picture (`BookCoverFit`), so a book never makes its row taller.
 public enum CardShape: Equatable, Sendable {
     case picture, square
 

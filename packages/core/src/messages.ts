@@ -5,7 +5,7 @@
 //   {"type":"ping","shortcut":"⌃⇧C"}
 //                          -> {"ok":true,"version":"1","freeSavesLeft":7,"kinds":["section",...,"prompt","code"]}
 //                             kinds is optional: the save kinds the app writes. Without it
-//                             only the ten kinds of LEGACY_KINDS; board and note are never listed.
+//                             only the ten kinds of LEGACY_KINDS; board, note and book are never listed.
 //                             freeSavesLeft is an optional integer, left out once
 //                             licensed. ping succeeds even before a library is chosen.
 //                             shortcut is optional: the picker shortcut set in Chrome,

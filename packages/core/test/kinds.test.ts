@@ -19,10 +19,12 @@ import {
   locateText,
   looksLikeCode,
   maskSecrets,
+  parseHighlights,
   parsePingReply,
   promptSkill,
   promptTitle,
   promptVariables,
+  renderHighlights,
   saveRequest,
   scrubUrl,
   secretSpans,
@@ -124,7 +126,7 @@ describe('the new kinds in a save', () => {
   });
 
   it('every kind is known, and the ten older kinds are the ones every app writes', () => {
-    expect([...SAVE_KINDS].slice(-4)).toEqual(['prompt', 'code', 'board', 'note']);
+    expect([...SAVE_KINDS].slice(-5)).toEqual(['prompt', 'code', 'board', 'note', 'book']);
     expect([...LEGACY_KINDS]).toEqual(SAVE_KINDS.slice(0, 10));
   });
 
@@ -312,5 +314,63 @@ describe('notes', () => {
     expect(copyForAI(note(), { text })).toBe('# Shopping list\n- [ ] milk\n- [x] bread\nkey [secret removed]\n');
     // An empty note still says what it is.
     expect(copyForAI(note(), { text: '' })).toBe('## Shopping list (note)\n');
+  });
+});
+
+describe('books', () => {
+  const book = (extra: Partial<Save> = {}): Save => ({
+    ...createSave({ ...base, kind: 'book', title: 'Atomic Habits', url: 'file:book', files: { text: 'highlights.md', preview: 'cover.jpg' } }),
+    book: { authors: ['James Clear'], status: 'reading', pages: 320, currentPage: 120, startedOn: '2026-11-01', isbn: '9780735211292', openLibrary: 'OL17930368W', year: 2018 },
+    editedAt: '2026-11-25T09:30:00.000Z',
+    ...extra,
+  });
+
+  it('is a kind of its own, added in the Mac app and never sent by the extension', () => {
+    expect(SAVE_KINDS).toContain('book');
+    expect(LEGACY_KINDS as readonly string[]).not.toContain('book');
+    expect(appAcceptsKind({}, 'book')).toBe(false);
+  });
+
+  it('keeps its highlights in highlights.md, and finds them there when files.text is missing', () => {
+    expect(textPath({ kind: 'book' })).toBe('highlights.md');
+    expect(locateText({}, (p) => p === 'highlights.md')).toBe('highlights.md');
+  });
+
+  it('is a valid save with its details, and refuses details that are not', () => {
+    expect(validateSave(book())).toEqual([]);
+    const paths = (b: Record<string, unknown>) => validateSave(book({ book: b as Save['book'] })).map((e) => e.path);
+    expect(paths({ status: 'abandoned' })).toEqual([]);
+    expect(paths({ status: 'to read' })).toEqual(['book.status']);
+    expect(paths({ status: '' })).toEqual(['book.status']);
+    expect(paths({ pages: 0 })).toEqual(['book.pages']);
+    expect(paths({ currentPage: -1 })).toEqual(['book.currentPage']);
+    expect(paths({ percent: 101 })).toEqual(['book.percent']);
+    expect(paths({ startedOn: '1 November' })).toEqual(['book.startedOn']);
+    expect(paths({ finishedOn: '2026-11-01T10:00:00Z' })).toEqual(['book.finishedOn']);
+    expect(paths({ isbn: '978-0735211292' })).toEqual(['book.isbn']);
+    expect(paths({ openLibrary: '/works/OL1W' })).toEqual(['book.openLibrary']);
+    expect(paths({ authors: ['', 'B'] })).toEqual(['book.authors']);
+    expect(paths({ year: 2018.5 })).toEqual(['book.year']);
+    expect(validateSave(book({ book: [] as unknown as Save['book'] })).map((e) => e.path)).toEqual(['book']);
+  });
+
+  type ParseCase = { name: string; markdown: string; highlights: unknown[] };
+  type RenderCase = { name: string; title: string; authors: string[]; highlights: Parameters<typeof renderHighlights>[2]; markdown: string };
+  const highlights = JSON.parse(readFileSync(new URL('../../../schema/fixtures/highlights-markdown.json', import.meta.url), 'utf8')) as { parse: ParseCase[]; render: RenderCase[] };
+
+  it.each(highlights.parse.map((c) => [c.name, c] as const))('highlights.md parse: %s', (_name, c) => {
+    expect(parseHighlights(c.markdown)).toEqual(c.highlights);
+  });
+
+  it.each(highlights.render.map((c) => [c.name, c] as const))('highlights.md render: %s', (_name, c) => {
+    const markdown = renderHighlights(c.title, c.authors, c.highlights);
+    expect(markdown).toBe(c.markdown);
+    // What it writes reads back the same, with the page's dot made a space.
+    expect(parseHighlights(markdown).map((h) => h.text)).toEqual(c.highlights.map((h) => h.text));
+  });
+
+  type CopyCase = { name: string; title: string; book: Save['book']; text: string; markdown: string };
+  it.each(fixture<CopyCase>('book-copy-for-ai.json').map((c) => [c.name, c] as const))('Copy for AI: %s', (_name, c) => {
+    expect(copyForAI(book({ title: c.title, book: c.book }), { text: c.text })).toBe(c.markdown);
   });
 });

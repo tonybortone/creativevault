@@ -48,6 +48,7 @@ struct LibraryPage: View {
                     if model.viewMode != .stack { SortMenu(filter: filter) }
                     ViewModeSwitch()
                     NewNoteButton()
+                    NewBookButton()
                     CaptureButton()
                 }
             }
@@ -185,6 +186,7 @@ struct LibraryPage: View {
         case .recent: "Recent"
         case .starred: "Starred"
         case .content: "Content"
+        case .reading: "Reading"
         case .space: space?.name ?? "Space"
         case .folder(_, let name): SpaceFolder(name: name, saveCount: 0).displayName
         case .website(let domain): domain
@@ -204,6 +206,8 @@ struct LibraryPage: View {
             return count == 0 ? "" : "\(Formatting.saves(count)) you starred"
         case .content:
             return Formatting.saves(count)
+        case .reading:
+            return Formatting.plural(count, "book")
         case .space:
             let folders = space?.folders.count ?? 0
             return folders == 0 ? Formatting.saves(count) : "\(Formatting.saves(count)) · \(Formatting.plural(folders, "folder"))"
@@ -317,7 +321,9 @@ struct PageMenuItems: View {
             Button("New Folder…") { model.requestNewFolder(in: space) }
         }
         Button("New Note") { model.newNote() }
+        Button("New Book\u{2026}") { model.newBook() }
         Button("Import Files…") { model.importWithPanel(into: space) }
+        Button("Import Highlights\u{2026}") { model.importHighlightsWithPanel(into: space) }
         Divider()
         if model.viewMode != .stack {
             Menu("Sort By") { SortMenuItems(filter: filter) }

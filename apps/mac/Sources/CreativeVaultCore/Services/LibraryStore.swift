@@ -16,6 +16,9 @@ public enum LibraryError: Error, Equatable, LocalizedError {
     case textTooLong(name: String, limitMB: Int)
     /// The text file changed while it was being edited (another app, another Mac).
     case changedElsewhere
+    /// A file still in iCloud or Dropbox, not on this Mac yet: it is asked for, and never
+    /// written over until it is here.
+    case notOnThisMac(String)
 
     public var errorDescription: String? {
         switch self {
@@ -32,6 +35,7 @@ public enum LibraryError: Error, Equatable, LocalizedError {
         case .textTooLong(let name, let limitMB):
             "\(name) is over \(limitMB) MB, too long for one save. Split it into smaller files, then import them."
         case .changedElsewhere: "This prompt changed in another app. Open it again to see the new version."
+        case .notOnThisMac(let name): "\u{201C}\(name)\u{201D} isn\u{2019}t on this Mac yet. It is downloading now; try again in a moment."
         }
     }
 }
@@ -91,11 +95,13 @@ public struct SaveFilesPayload: Sendable {
     public var results: [FileBlob]
     /// A board's pictures, written to `board/<n>.<ext>` in order.
     public var board: [BoardImage]
+    /// A book's cover, any picture, written to `cover.jpg` as a JPEG.
+    public var bookCover: Data?
 
     public init(
         preview: FileBlob? = nil, screenshot: FileBlob? = nil, html: String? = nil, css: String? = nil, video: FileBlob? = nil,
         favicon: FileBlob? = nil, fonts: [String: FileBlob] = [:], image: FileBlob? = nil,
-        text: String? = nil, results: [FileBlob] = [], board: [BoardImage] = []
+        text: String? = nil, results: [FileBlob] = [], board: [BoardImage] = [], bookCover: Data? = nil
     ) {
         self.preview = preview
         self.screenshot = screenshot
@@ -108,12 +114,14 @@ public struct SaveFilesPayload: Sendable {
         self.text = text
         self.results = results
         self.board = board
+        self.bookCover = bookCover
     }
 
     public var byteCount: Int {
         [preview?.byteCount, screenshot?.byteCount, video?.byteCount, favicon?.byteCount, image?.byteCount].compactMap { $0 }.reduce(0, +)
             + (html?.utf8.count ?? 0) + (css?.utf8.count ?? 0) + fonts.values.reduce(0) { $0 + $1.byteCount }
             + (text?.utf8.count ?? 0) + results.reduce(0) { $0 + $1.byteCount } + board.reduce(0) { $0 + $1.blob.byteCount }
+            + (bookCover?.count ?? 0)
     }
 }
 

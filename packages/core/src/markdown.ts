@@ -2,6 +2,7 @@
 // the extension produce the same text the Mac app does.
 
 import { languageName } from './code';
+import { highlightsBody, parseHighlights } from './highlights';
 import { maskSecrets } from './privacy';
 import { promptVariables, toolName } from './prompt';
 import type { Save } from './types';
@@ -17,7 +18,7 @@ export interface CopyForAIOptions {
    * save has a screenshot, a result or board pictures.
    */
   screenshot?: boolean;
-  /** The text of a prompt, a code save or a note, read from files.text. Secrets are masked. */
+  /** The text of a prompt, a code save, a note or a book's highlights, read from files.text. Secrets are masked. */
   text?: string;
   /** How many results a prompt has. Default: files.results. */
   results?: number;
@@ -109,8 +110,43 @@ function noteMarkdown(save: Save, options: CopyForAIOptions): string {
   return text ? `${text}\n` : `## ${save.title} (note)\n`;
 }
 
+const BOOK_STATUS_WORDS = { toRead: 'To read', reading: 'Reading', finished: 'Finished' } as const;
+
+/** Where the Open Library id leads: a work (OL…W) or an edition (OL…M). */
+export function openLibraryURL(id: string): string {
+  return `https://openlibrary.org/${id.endsWith('M') ? 'books' : 'works'}/${id}`;
+}
+
+/** A book: its details, then its highlights as highlights.md holds them, without the header. */
+function bookMarkdown(save: Save, options: CopyForAIOptions): string[] {
+  const book = save.book ?? {};
+  const lines = [`## ${save.title} (book)`];
+  const authors = book.authors ?? [];
+  if (authors.length) lines.push(`${authors.length === 1 ? 'Author' : 'Authors'}: ${authors.join(', ')}`);
+  const status = book.status ?? 'toRead';
+  if (status in BOOK_STATUS_WORDS) {
+    let line = `Status: ${BOOK_STATUS_WORDS[status as keyof typeof BOOK_STATUS_WORDS]}`;
+    if (status === 'reading' && book.pages && book.currentPage) line += `, page ${book.currentPage} of ${book.pages}`;
+    else if (status === 'reading' && book.percent !== undefined) line += `, ${Math.round(book.percent)}%`;
+    else if (status !== 'reading' && book.pages) line += `, ${book.pages} pages`;
+    lines.push(line);
+  }
+  if (book.startedOn) lines.push(`Started: ${book.startedOn}`);
+  if (book.finishedOn) lines.push(`Finished: ${book.finishedOn}`);
+  if (book.year !== undefined) lines.push(`Published: ${book.year}`);
+  if (book.isbn) lines.push(`ISBN: ${book.isbn}`);
+  if (book.openLibrary) lines.push(`Open Library: ${openLibraryURL(book.openLibrary)}`);
+  if (save.note) lines.push(`Note: ${save.note}`);
+  const text = maskSecrets(options.text ?? '');
+  const count = parseHighlights(text).length;
+  if (count === 0) lines.push('', 'No highlights yet.');
+  else lines.push('', `Highlights (${count}):`, '', highlightsBody(text));
+  return lines;
+}
+
 export function copyForAI(save: Save, options: CopyForAIOptions = {}): string {
   if (save.kind === 'note') return noteMarkdown(save, options);
+  if (save.kind === 'book') return `${bookMarkdown(save, options).join('\n')}\n`;
   if (save.kind === 'prompt') return `${promptMarkdown(save, options).join('\n')}\n`;
   if (save.kind === 'code') return `${codeMarkdown(save, options).join('\n')}\n`;
   if (save.kind === 'board') return `${boardMarkdown(save, options).join('\n')}\n`;

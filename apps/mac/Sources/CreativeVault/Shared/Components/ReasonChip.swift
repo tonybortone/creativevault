@@ -17,6 +17,8 @@ struct ReasonChip: View {
         case .inPrompt: .note
         case .inCaption: .squaresFour
         case .looksAlike: .copySimple
+        case .inHighlights: .quotes
+        case .author: .bookOpen
         }
     }
 

@@ -99,6 +99,19 @@ extension LibraryStore {
             let text = TextFiles.normaliseLineEnds(Self.withoutByteOrderMark(files.text ?? ""))
             try writeText(text, to: folder.appendingPathComponent(TextFiles.note))
             written.text = TextFiles.note
+        case .book:
+            // The highlights, never missing: a new book has at least its header.
+            let header = HighlightsMarkdown.render(title: save.displayTitle, authors: save.book?.authorList ?? [], highlights: [])
+            let text = TextFiles.normaliseLineEnds(Self.withoutByteOrderMark(files.text ?? header))
+            if TextFiles.tooLong(text, for: .book) {
+                throw LibraryError.textTooLong(name: save.displayTitle, limitMB: TextFiles.limit(for: .book) / 1_000_000)
+            }
+            try writeText(text, to: folder.appendingPathComponent(TextFiles.highlights))
+            written.text = TextFiles.highlights
+            if let cover = files.bookCover.flatMap(BookCover.jpeg(from:)) {
+                try cover.write(to: folder.appendingPathComponent(TextFiles.bookCover))
+                written.preview = TextFiles.bookCover
+            }
         default:
             return
         }
@@ -573,7 +586,7 @@ extension LibraryStore {
         try place(at: destination) { staged in try blob.write(to: staged) }
     }
 
-    private func place(at destination: URL, _ make: (URL) throws -> Void) throws {
+    func place(at destination: URL, _ make: (URL) throws -> Void) throws {
         let staging = makeStaging()
         defer { staging.cleanUp() }
         do {

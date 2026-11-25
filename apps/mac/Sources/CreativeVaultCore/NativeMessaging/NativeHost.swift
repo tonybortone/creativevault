@@ -135,7 +135,7 @@ public struct NativeHost: Sendable {
         }
         let status = ExtensionStatus(lastSeen: environment.now(), origin: environment.origin, shortcut: shortcut)
         try? JSONFiles.write(status, to: environment.extensionStatusURL)
-        // The kinds this app writes from a save request. Boards and notes are made in the app.
+        // The kinds this app writes from a save request. Boards, notes and books are made in the app.
         var reply: [String: Any] = ["ok": true, "version": Self.protocolVersion, "kinds": SaveKind.hostWritable.map(\.rawValue)]
         if let left = environment.licence.status.freeSavesLeft { reply["freeSavesLeft"] = left }
         return Self.json(reply)
@@ -230,6 +230,9 @@ public struct NativeHost: Sendable {
         }
         if save.kind == .note {
             return Self.error(.badRequest, "Notes are written in the CreativeVault app.")
+        }
+        if save.kind == .book {
+            return Self.error(.badRequest, "Books are added in the CreativeVault app.")
         }
 
         guard let store = openLibrary() else {

@@ -29,7 +29,8 @@ public struct SystemConflictVersions: ConflictVersions {
 /// files CreativeVault rewrites (`save.json`, `space.json`, `library.json`, a prompt's or code
 /// save's text, a board's cover), iCloud's conflict versions of the three JSON files, and a save
 /// folder left twice with the same id. The newest change wins and the older one goes to the Trash;
-/// nothing is deleted outright and nothing is shown. Runs in the app only, never in the Chrome
+/// nothing is deleted outright and nothing is shown. A book's `highlights.md` is the one file
+/// merged instead: its copies' highlights are taken in, then the copies go to the Trash. Runs in the app only, never in the Chrome
 /// host, on synced libraries only; the app runs it at most every 10 seconds, after a reload.
 public struct SyncRepair: Sendable {
     /// What a run did, for tests.
@@ -44,6 +45,8 @@ public struct SyncRepair: Sendable {
         public var versionsResolved = 0
         /// Duplicate save folders moved to the Trash.
         public var duplicatesTrashed = 0
+        /// Books whose `highlights.md` took in the highlights of another Mac's copy or version.
+        public var merged = 0
 
         public init() {}
     }
@@ -67,6 +70,13 @@ public struct SyncRepair: Sendable {
         }
         for item in snapshot.items + snapshot.duplicates {
             repair(item.folderURL.appendingPathComponent("save.json"), as: .save(item.id), report: &report)
+            if item.kind == .book {
+                if let text = item.textURL { mergeHighlights(text, of: item, report: &report) }
+                if item.save.files?.preview == TextFiles.bookCover {
+                    repair(item.folderURL.appendingPathComponent(TextFiles.bookCover), as: .jpeg, report: &report)
+                }
+                continue
+            }
             if let text = item.textURL { repair(text, as: .text, report: &report) }
             if item.kind == .board, item.save.files?.preview == TextFiles.cover {
                 repair(item.folderURL.appendingPathComponent(TextFiles.cover), as: .jpeg, report: &report)
@@ -186,6 +196,48 @@ public struct SyncRepair: Sendable {
         var data = Data()
         try FileCoordination.read(url) { target in data = try Data(contentsOf: target) }
         return data
+    }
+
+    // MARK: A book's highlights
+
+    /// Highlights only grow, so two Macs' copies of `highlights.md` are merged, never one
+    /// thrown away: the file keeps its own, then takes in each copy's and each iCloud version's
+    /// that it does not have (`HighlightMerge`), and the copies go to the Trash. A highlight
+    /// deleted on one Mac while the other still had it comes back; nothing is ever lost.
+    private func mergeHighlights(_ url: URL, of item: SavedItem, report: inout Report) {
+        guard probe.state(of: url) == .local else { return }
+        var others: [URL] = []
+        for copy in Self.conflictCopies(of: url) {
+            switch probe.state(of: copy) {
+            case .local:
+                if isValid(copy, as: .text) { others.append(copy) }
+            case .notDownloaded, .downloading:
+                probe.requestDownload(copy)
+                report.requested += 1
+            case .missing:
+                continue
+            }
+        }
+        let found = store.location.kind == .iCloudDrive ? versions.conflicts(of: url).map(\.url).filter { isValid($0, as: .text) } : []
+        guard !others.isEmpty || !found.isEmpty, let data = try? read(url), data.count <= TextFiles.limit(for: .book) else { return }
+        var highlights = HighlightsMarkdown.parse(String(decoding: data, as: UTF8.self))
+        var changed = false
+        for other in others + found {
+            guard let copy = try? read(other), copy.count <= TextFiles.limit(for: .book) else { return }
+            let merge = HighlightMerge.merge(HighlightsMarkdown.parse(String(decoding: copy, as: UTF8.self)), into: highlights)
+            if merge.changed { highlights = merge.highlights; changed = true }
+        }
+        if changed {
+            let markdown = HighlightsMarkdown.render(title: item.save.displayTitle, authors: item.save.book?.authorList ?? [], highlights: highlights)
+            guard (try? store.place(text: markdown, at: url)) != nil else { return }
+            report.merged += 1
+        }
+        for copy in others where (try? store.trashCoordinated(copy)) != nil {
+            report.trashed += 1
+        }
+        if !found.isEmpty, (try? versions.resolve(url, keeping: nil)) != nil {
+            report.versionsResolved += 1
+        }
     }
 
     // MARK: The same save id in two folders

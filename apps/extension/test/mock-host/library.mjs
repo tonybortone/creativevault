@@ -48,7 +48,7 @@ export const MAX_SAVE_BYTES = 50_000_000;
 export const MAX_IMAGE_BYTES = 20_000_000;
 export const MAX_FONT_BYTES = 5_000_000;
 export const MAX_FONTS = 10;
-/** The kinds this app writes from a save request: every kind but board and note. */
+/** The kinds this app writes from a save request: every kind but board, note and book. */
 export const HOST_KINDS = ['section', 'image', 'icon', 'font', 'colours', 'link', 'page', 'motion', 'post', 'video', 'prompt', 'code'];
 const PROMPT_TEXT_MAX = 1_000_000;
 const CODE_TEXT_MAX = 2_000_000;
@@ -355,6 +355,7 @@ export class MockLibrary {
     if (invalid) return invalid;
     if (save.kind === 'board') return error('bad_request', 'Boards are made in the CreativeVault app.');
     if (save.kind === 'note') return error('bad_request', 'Notes are written in the CreativeVault app.');
+    if (save.kind === 'book') return error('bad_request', 'Books are added in the CreativeVault app.');
     const textKind = !this.legacy && (save.kind === 'prompt' || save.kind === 'code');
     // CR LF and CR become LF, as the Swift host writes text.
     const text = textKind && typeof files.text === 'string' ? files.text.replace(/\r\n?/g, '\n') : '';

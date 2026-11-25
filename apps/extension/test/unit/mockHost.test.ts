@@ -276,8 +276,8 @@ describe('mock host save kinds', () => {
     createSave({ kind: 'prompt', title: 'Neon fox', url: 'https://www.midjourney.com/jobs/1', space: 'inspiration', prompt: { tool: 'midjourney', format: 'text' }, ...extra });
   const saved = (lib: MockLibrary, reply: { path: string }) => JSON.parse(readFileSync(join((lib as unknown as { root: string }).root, reply.path, 'save.json'), 'utf8'));
 
-  it('lists every kind but board and note in its ping, like the Swift host, and nothing as a 1.0 app', () => {
-    expect(HOST_KINDS).toEqual(SAVE_KINDS.filter((k) => k !== 'board' && k !== 'note'));
+  it('lists every kind but board, note and book in its ping, like the Swift host, and nothing as a 1.0 app', () => {
+    expect(HOST_KINDS).toEqual(SAVE_KINDS.filter((k) => k !== 'board' && k !== 'note' && k !== 'book'));
     expect(call(library({ legacy: true }), { type: 'ping' })).not.toHaveProperty('kinds');
     expect(LEGACY_KINDS.every((k) => HOST_KINDS.includes(k))).toBe(true);
   });
@@ -314,6 +314,9 @@ describe('mock host save kinds', () => {
     // Notes are written in the app, never sent by the extension.
     const note = createSave({ kind: 'note', title: 'Ideas', url: 'file:note', space: 'inspiration' });
     expect(call(lib, { type: 'save', save: note, files: { text: '# Ideas' } })).toMatchObject({ ok: false, error: { code: 'bad_request', message: 'Notes are written in the CreativeVault app.' } });
+    // Books are added in the app, never sent by the extension.
+    const book = createSave({ kind: 'book', title: 'Dune', url: 'file:book', space: 'inspiration' });
+    expect(call(lib, { type: 'save', save: book, files: { text: '# Dune' } })).toMatchObject({ ok: false, error: { code: 'bad_request', message: 'Books are added in the CreativeVault app.' } });
     expect(call(lib, { type: 'save', save: prompt(), files: {} })).toMatchObject({ ok: false, error: { code: 'bad_request' } });
     expect(call(lib, { type: 'save', save: prompt(), files: { text: 'x', results: ['data:text/html;base64,PGI+'] } })).toMatchObject({ ok: false, error: { code: 'bad_request' } });
   });
