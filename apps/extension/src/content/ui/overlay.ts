@@ -76,6 +76,15 @@ export class Overlay {
   }
 
   /**
+   * Which of our elements has the focus, if any. A listener on the window
+   * cannot see inside a closed root (an event's path stops at our host), so
+   * ask the root.
+   */
+  focused(): Element | null {
+    return this.root.activeElement;
+  }
+
+  /**
    * Is this event on the shield, so really meant for the page under it?
    * Listeners on the window cannot see inside a closed root, so ask the root
    * what is under the pointer.

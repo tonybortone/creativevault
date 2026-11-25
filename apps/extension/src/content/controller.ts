@@ -701,7 +701,8 @@ export class Controller {
       return;
     }
     // In Motion its own bar's buttons take R, T and Esc too; Return there presses the button.
-    const fromMotionBar = this.state === 'motion' && Boolean(this.motionBar?.el.isConnected) && e.composedPath().includes(this.motionBar!.el);
+    const focused = this.overlay.owns(e) ? this.overlay.focused() : null;
+    const fromMotionBar = this.state === 'motion' && Boolean(this.motionBar?.el.isConnected) && Boolean(focused && this.motionBar!.el.contains(focused));
     if (this.overlay.owns(e) && !(fromMotionBar && e.key !== 'Enter' && e.key !== ' ')) return;
     if (this.state === 'motion') {
       // Return or R records; T saves a part's timing; Esc goes back to picking. Letters never in a field.
@@ -1393,9 +1394,11 @@ export class Controller {
   private recordingKey(e: KeyboardEvent) {
     if (!e.isTrusted || !this.recording || e.metaKey || e.ctrlKey || e.altKey || inField(e)) return;
     if (e.key !== 'Escape') {
+      // The key is on our bar when one of its buttons has the focus: the event's path cannot say so, as the root is closed.
       const bar = this.motionBar?.el;
-      if (!bar?.isConnected || !e.composedPath().includes(bar)) return;
-      const item = (e.composedPath()[0] as Element | null)?.closest?.('[data-item]')?.getAttribute('data-item');
+      const focused = this.overlay.owns(e) ? this.overlay.focused() : null;
+      if (!bar?.isConnected || !focused || !bar.contains(focused)) return;
+      const item = focused.closest('[data-item]')?.getAttribute('data-item');
       if (e.key === 'Enter' ? item !== 'stop' : e.key.toLowerCase() !== 's') return;
     }
     e.preventDefault();

@@ -297,6 +297,48 @@ describe('with a Motion target chosen', () => {
   });
 });
 
+/**
+ * A key pressed on one of our buttons, as a listener on the window sees it in
+ * the release build: the root is closed there, so the event's path stops at
+ * our host and never shows the button.
+ */
+function pressClosed(key: string, target: Element): KeyboardEvent {
+  const host = document.querySelector('[data-creativevault]')!;
+  const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, composed: true });
+  Object.defineProperty(e, 'isTrusted', { value: true });
+  Object.defineProperty(e, 'composedPath', { value: () => [host, document.body, document.documentElement, document, window] });
+  target.dispatchEvent(e);
+  return e;
+}
+
+describe('the Motion bar keys with a closed root, as in the release build', () => {
+  it('R on Record records', async () => {
+    await chooseArea();
+    const record = motionBar()!.querySelector<HTMLElement>('[data-item="record"]')!;
+    record.focus();
+    pressClosed('r', record);
+    await vi.waitFor(() => expect(types()).toContain('rec:start'));
+  });
+
+  it('T on Record saves the part’s timing', async () => {
+    await choosePart();
+    const record = motionBar()!.querySelector<HTMLElement>('[data-item="record"]')!;
+    record.focus();
+    pressClosed('t', record);
+    await vi.waitFor(() => expect(picker()).not.toBeNull());
+    expect(types()).not.toContain('rec:start');
+  });
+
+  it('S on Stop and save stops and saves', async () => {
+    await recording();
+    const stop = motionBar()!.querySelector<HTMLElement>('[data-item="stop"]')!;
+    expect(root().activeElement).toBe(stop);
+    pressClosed('s', stop);
+    await vi.waitFor(() => expect(types()).toContain('rec:stop'));
+    expect(types()).not.toContain('rec:cancel');
+  });
+});
+
 describe('in Area, with an area drawn', () => {
   async function drawn() {
     await start('area');
