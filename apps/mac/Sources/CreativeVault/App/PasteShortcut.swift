@@ -35,6 +35,8 @@ final class PasteShortcut {
         guard model.config.setupComplete, model.dialog == nil, !model.isSearchOpen,
               let window = NSApp.keyWindow, window === NSApp.mainWindow, window.attachedSheet == nil,
               !(window.firstResponder is NSText) else { return false }
+        // In an open note ⌘V pastes into the note, never makes a save.
+        guard model.openNote == nil else { return false }
         switch model.route {
         case .library, .results, .websites: return true
         case .settings: return false

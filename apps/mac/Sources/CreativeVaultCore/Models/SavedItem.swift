@@ -122,7 +122,7 @@ public struct LibrarySnapshot: Sendable {
     public func items(in filter: LibraryFilter, now: Date = Date()) -> [SavedItem] {
         switch filter {
         case .all: items
-        case .recent: items.filter { now.timeIntervalSince($0.createdAt) <= recentWindow }
+        case .recent: items.filter { now.timeIntervalSince($0.lastChanged) <= recentWindow }
         case .starred: items.filter { $0.save.starred }
         case .content: items.filter { $0.kind.isContent }
         case .space(let folder): items.filter { $0.spaceFolder == folder }

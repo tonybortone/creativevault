@@ -276,8 +276,8 @@ describe('mock host save kinds', () => {
     createSave({ kind: 'prompt', title: 'Neon fox', url: 'https://www.midjourney.com/jobs/1', space: 'inspiration', prompt: { tool: 'midjourney', format: 'text' }, ...extra });
   const saved = (lib: MockLibrary, reply: { path: string }) => JSON.parse(readFileSync(join((lib as unknown as { root: string }).root, reply.path, 'save.json'), 'utf8'));
 
-  it('lists every kind but board in its ping, like the Swift host, and nothing as a 1.0 app', () => {
-    expect(HOST_KINDS).toEqual(SAVE_KINDS.filter((k) => k !== 'board'));
+  it('lists every kind but board and note in its ping, like the Swift host, and nothing as a 1.0 app', () => {
+    expect(HOST_KINDS).toEqual(SAVE_KINDS.filter((k) => k !== 'board' && k !== 'note'));
     expect(call(library({ legacy: true }), { type: 'ping' })).not.toHaveProperty('kinds');
     expect(LEGACY_KINDS.every((k) => HOST_KINDS.includes(k))).toBe(true);
   });
@@ -311,6 +311,9 @@ describe('mock host save kinds', () => {
     const lib = library();
     const board = createSave({ kind: 'board', title: 'Mira', url: 'file:board', space: 'inspiration', board: {} });
     expect(call(lib, { type: 'save', save: board, files: {} })).toMatchObject({ ok: false, error: { code: 'bad_request', message: 'Boards are made in the CreativeVault app.' } });
+    // Notes are written in the app, never sent by the extension.
+    const note = createSave({ kind: 'note', title: 'Ideas', url: 'file:note', space: 'inspiration' });
+    expect(call(lib, { type: 'save', save: note, files: { text: '# Ideas' } })).toMatchObject({ ok: false, error: { code: 'bad_request', message: 'Notes are written in the CreativeVault app.' } });
     expect(call(lib, { type: 'save', save: prompt(), files: {} })).toMatchObject({ ok: false, error: { code: 'bad_request' } });
     expect(call(lib, { type: 'save', save: prompt(), files: { text: 'x', results: ['data:text/html;base64,PGI+'] } })).toMatchObject({ ok: false, error: { code: 'bad_request' } });
   });

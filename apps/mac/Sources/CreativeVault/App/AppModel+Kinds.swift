@@ -98,7 +98,7 @@ extension AppModel {
         if !NSWorkspace.shared.open(url) { showError("Couldn\u{2019}t open the text file. Use Show in Finder to find it.") }
     }
 
-    /// Copy for AI on a prompt, code or board: the text, and with it one picture: a prompt's
+    /// Copy for AI on a prompt, code, board or note: the text, and with it one picture: a prompt's
     /// result, or several on one numbered sheet drawn off the main thread.
     func copyKindForAI(_ item: SavedItem, inline: Bool) {
         let options = settings.copyForAI

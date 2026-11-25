@@ -17,7 +17,7 @@ export interface CopyForAIOptions {
    * save has a screenshot, a result or board pictures.
    */
   screenshot?: boolean;
-  /** The text of a prompt or a code save, read from files.text. Secrets are masked. */
+  /** The text of a prompt, a code save or a note, read from files.text. Secrets are masked. */
   text?: string;
   /** How many results a prompt has. Default: files.results. */
   results?: number;
@@ -103,7 +103,14 @@ function boardMarkdown(save: Save, options: CopyForAIOptions): string[] {
   return lines;
 }
 
+/** A note is its own Markdown, as written: the first line is its title. */
+function noteMarkdown(save: Save, options: CopyForAIOptions): string {
+  const text = maskSecrets(options.text ?? '').trimEnd();
+  return text ? `${text}\n` : `## ${save.title} (note)\n`;
+}
+
 export function copyForAI(save: Save, options: CopyForAIOptions = {}): string {
+  if (save.kind === 'note') return noteMarkdown(save, options);
   if (save.kind === 'prompt') return `${promptMarkdown(save, options).join('\n')}\n`;
   if (save.kind === 'code') return `${codeMarkdown(save, options).join('\n')}\n`;
   if (save.kind === 'board') return `${boardMarkdown(save, options).join('\n')}\n`;

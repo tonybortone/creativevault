@@ -171,6 +171,16 @@ struct CaptureButton: View {
     }
 }
 
+/// New note, in the space or folder on screen.
+struct NewNoteButton: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        IconButton(icon: .note, label: "New note \u{2325}\u{2318}N") { model.newNote() }
+            .accessibilityLabel("New note")
+    }
+}
+
 /// List, Grid and Stack.
 struct ViewModeSwitch: View {
     @Environment(AppModel.self) private var model

@@ -3,7 +3,8 @@ import Foundation
 /// Every way the app adds a save goes through here, so each one is checked against the trial
 /// and counted the same way as a save from Chrome (docs/spec.md, section 7): imports, posts
 /// and duplicates. A save is counted only when it was written, and a save whose count could
-/// not be stored is moved to the Trash again.
+/// not be stored is moved to the Trash again. Notes are the person's own writing, not saves of
+/// what they found: they are never counted and never need a free save.
 public struct CountedWrites: Sendable {
     public let store: LibraryStore
     public let licence: LicenceStore
@@ -13,16 +14,27 @@ public struct CountedWrites: Sendable {
         self.licence = licence
     }
 
+    /// Whether a new save of this kind uses a free save. A note never does.
+    public static func countsAsSave(_ kind: SaveKind) -> Bool { kind != .note }
+
     /// Writes a new save and counts it.
     @discardableResult
     public func write(_ save: Save, files: SaveFilesPayload = SaveFilesPayload()) throws -> SavedItem {
         try licence.performSave(undo: undo) { try store.write(save, files: files) }
     }
 
-    /// Copies a save. A copy is a new save, so it counts and needs a free save.
+    /// Copies a save. A copy is a new save, so it counts and needs a free save; a copy of a
+    /// note is a note and counts nothing.
     @discardableResult
     public func duplicate(_ item: SavedItem, now: Date = Date()) throws -> SavedItem {
-        try licence.performSave(undo: undo) { try store.duplicate(item, now: now) }
+        if !Self.countsAsSave(item.kind) { return try store.duplicate(item, now: now) }
+        return try licence.performSave(undo: undo) { try store.duplicate(item, now: now) }
+    }
+
+    /// A new note, in a space or one of its folders. Not counted.
+    @discardableResult
+    public func createNote(inSpace space: String, subfolder: String? = nil, now: Date = Date()) throws -> SavedItem {
+        try store.createNote(inSpace: space, subfolder: subfolder, now: now)
     }
 
     /// Turns one file into a save. Returns nil, and counts nothing, when the file is not an

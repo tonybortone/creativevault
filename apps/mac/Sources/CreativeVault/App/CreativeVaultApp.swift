@@ -27,6 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // `swift run` starts a plain executable: make it a regular app with a Dock icon and menus.
         NSApp.setActivationPolicy(.regular)
+        // One window: no tab bar and no + that opens a second window on the same model, where
+        // one note could be open in two editors at once.
+        NSWindow.allowsAutomaticWindowTabbing = false
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -54,10 +57,17 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n", modifiers: .command)
             Button("New Folder…") { Task { @MainActor in model.requestNewFolder() } }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+            // ⌘N and ⇧⌘N are taken by New Space and New Folder: ⌥⌘N keeps the N of every
+            // New command, and nothing else in the app or in macOS uses it here.
+            Button("New Note") { Task { @MainActor in model.newNote() } }
+                .keyboardShortcut("n", modifiers: [.command, .option])
             Button("Import Files…") { Task { @MainActor in model.importWithPanel() } }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
             Button("Add a Post…") { Task { @MainActor in model.dialog = .addPost } }
             Button("New Save from Clipboard") { Task { @MainActor in model.pasteAsNewSave() } }
+        }
+        CommandMenu("Format") {
+            NoteFormatMenu(model: model)
         }
         CommandMenu("Library") {
             Button("Search") { Task { @MainActor in model.isSearchOpen = true } }
@@ -99,5 +109,39 @@ struct AppCommands: Commands {
                 .disabled(model.cardSize.smaller == nil || model.viewMode != .grid)
             Divider()
         }
+    }
+}
+
+/// The Format menu: the styles of the open note, with Notes' shortcuts where the app has them
+/// free. ⌘K is Search here, so a link is ⌥⌘K.
+struct NoteFormatMenu: View {
+    let model: AppModel
+
+    var body: some View {
+        let off = model.openNote == nil
+        Group {
+            Button("Title") { model.formatNote(.style(.title)) }.keyboardShortcut("t", modifiers: [.command, .shift])
+            Button("Heading") { model.formatNote(.style(.heading)) }.keyboardShortcut("h", modifiers: [.command, .shift])
+            Button("Subheading") { model.formatNote(.style(.subheading)) }.keyboardShortcut("j", modifiers: [.command, .shift])
+            Button("Body") { model.formatNote(.style(.body)) }.keyboardShortcut("b", modifiers: [.command, .shift])
+            Button("Monospaced") { model.formatNote(.style(.monospaced)) }.keyboardShortcut("m", modifiers: [.command, .shift])
+            Divider()
+            Button("Bold") { model.formatNote(.inline(.bold)) }.keyboardShortcut("b", modifiers: .command)
+            Button("Italic") { model.formatNote(.inline(.italic)) }.keyboardShortcut("i", modifiers: .command)
+            Button("Underline") { model.formatNote(.inline(.underline)) }.keyboardShortcut("u", modifiers: .command)
+            Button("Strikethrough") { model.formatNote(.inline(.strikethrough)) }.keyboardShortcut("x", modifiers: [.command, .shift])
+            Divider()
+            Button("Checklist") { model.formatNote(.list(.checklist(checked: false))) }.keyboardShortcut("l", modifiers: [.command, .shift])
+            Button("Mark as Checked") { model.formatNote(.toggleChecked) }.keyboardShortcut("u", modifiers: [.command, .shift])
+            Button("Bulleted List") { model.formatNote(.list(.bulleted)) }.keyboardShortcut("7", modifiers: [.command, .shift])
+            Button("Dashed List") { model.formatNote(.list(.dashed)) }.keyboardShortcut("8", modifiers: [.command, .shift])
+            Button("Numbered List") { model.formatNote(.list(.numbered)) }.keyboardShortcut("9", modifiers: [.command, .shift])
+            // Tab and Shift Tab in a list; ⌘[ is Back.
+            Button("Indent") { model.formatNote(.indent(1)) }
+            Button("Outdent") { model.formatNote(.indent(-1)) }
+            Divider()
+            Button("Add Link\u{2026}") { model.formatNote(.link) }.keyboardShortcut("k", modifiers: [.command, .option])
+        }
+        .disabled(off)
     }
 }

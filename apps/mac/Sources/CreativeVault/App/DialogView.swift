@@ -29,6 +29,7 @@ struct DialogView: View {
         case .fillVariables(let item): FillVariablesDialog(item: item)
         case .otherTool(let item): OtherToolDialog(item: item)
         case .editConflict(let item, let text, let save): EditConflictDialog(item: item, text: text, save: save)
+        case .newNoteWhere: NewNoteWhereDialog()
         }
     }
 

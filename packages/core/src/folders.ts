@@ -67,22 +67,24 @@ export const LIBRARY_FILES = {
   results: 'results',
   board: 'board',
   cover: 'preview.jpg',
+  note: 'note.md',
 } as const;
 
 /**
  * The name a new text gets when the store writes it or renames it (a format
- * or language change): prompt.txt, prompt.md, code/snippet.<ext>. Null for a
+ * or language change): prompt.txt, prompt.md, code/snippet.<ext>, note.md. Null for a
  * kind without text. Never used to read: readers open files.text (locateText).
  */
 export function textPath(save: Pick<Save, 'kind' | 'prompt' | 'code'>): string | null {
   if (save.kind === 'prompt') return save.prompt?.format === 'markdown' ? LIBRARY_FILES.promptMarkdown : LIBRARY_FILES.promptText;
   if (save.kind === 'code') return `${LIBRARY_FILES.snippet}.${extensionFor(save.code?.language)}`;
+  if (save.kind === 'note') return LIBRARY_FILES.note;
   return null;
 }
 
 /**
  * Where a save's text is: files.text when that file is there; else
- * prompt.md, then prompt.txt, then the snippet in code/ (its language's
+ * prompt.md, then prompt.txt, then note.md, then the snippet in code/ (its language's
  * extension first, then any in the language table), so a save stopped halfway
  * through a rename still opens. Null when none is there.
  */
@@ -90,6 +92,6 @@ export function locateText(save: Pick<Save, 'files' | 'code'>, exists: (path: st
   const named = save.files?.text;
   if (named && exists(named)) return named;
   const snippets = [extensionFor(save.code?.language), ...CODE_LANGUAGES.map((l) => l.ext)].map((ext) => `${LIBRARY_FILES.snippet}.${ext}`);
-  for (const path of new Set([LIBRARY_FILES.promptMarkdown, LIBRARY_FILES.promptText, ...snippets])) if (exists(path)) return path;
+  for (const path of new Set([LIBRARY_FILES.promptMarkdown, LIBRARY_FILES.promptText, LIBRARY_FILES.note, ...snippets])) if (exists(path)) return path;
   return null;
 }

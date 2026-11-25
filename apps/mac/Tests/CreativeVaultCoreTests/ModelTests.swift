@@ -377,7 +377,7 @@ struct KindModelTests {
         #expect(SaveKind.hostWritable.contains(.code))
         #expect(!SaveKind.hostWritable.contains(.board))
         #expect(KindFilter.allCases.map(\.title) == [
-            "All", "Sections", "Pages", "Animations", "Images", "Boards", "Icons", "Fonts", "Colours", "Prompts", "Code", "Links",
+            "All", "Notes", "Sections", "Pages", "Animations", "Images", "Boards", "Icons", "Fonts", "Colours", "Prompts", "Code", "Links",
         ])
         #expect(KindFilter.prompts.matches(.prompt) && KindFilter.code.matches(.code) && KindFilter.boards.matches(.board))
         let sorted = [SaveKind.link, .code, .board, .prompt, .section].sorted { SaveSort.kindRank($0) < SaveSort.kindRank($1) }

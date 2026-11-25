@@ -94,6 +94,11 @@ extension LibraryStore {
                 try cover.write(to: folder.appendingPathComponent(TextFiles.cover))
                 written.preview = TextFiles.cover
             }
+        case .note:
+            // A new note may be empty: its first words come once the person types.
+            let text = TextFiles.normaliseLineEnds(Self.withoutByteOrderMark(files.text ?? ""))
+            try writeText(text, to: folder.appendingPathComponent(TextFiles.note))
+            written.text = TextFiles.note
         default:
             return
         }
@@ -511,7 +516,7 @@ extension LibraryStore {
     }
 
     /// Validates and writes `save.json`.
-    private func rewrite(_ item: SavedItem, _ save: Save) throws -> SavedItem {
+    func rewrite(_ item: SavedItem, _ save: Save) throws -> SavedItem {
         var save = save
         save.space = item.spaceFolder
         try save.validate()
@@ -556,7 +561,7 @@ extension LibraryStore {
     }
 
     /// Writes text outside the library first, then moves it into place in one step.
-    private func place(text: String, at destination: URL) throws {
+    func place(text: String, at destination: URL) throws {
         try place(at: destination) { staged in try Data(text.utf8).write(to: staged) }
     }
 

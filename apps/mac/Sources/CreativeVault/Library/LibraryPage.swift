@@ -47,6 +47,7 @@ struct LibraryPage: View {
                 if !libraryEmpty {
                     if model.viewMode != .stack { SortMenu(filter: filter) }
                     ViewModeSwitch()
+                    NewNoteButton()
                     CaptureButton()
                 }
             }
@@ -282,7 +283,8 @@ struct KindsFilterBar: View {
 
     var body: some View {
         let counts = model.kindCounts(for: page)
-        HStack(spacing: 8) {
+        // The chips wrap onto a second line when a page has many kinds, never inside a word.
+        WrapRow(spacing: 8) {
             // Only the kinds this page has, each with its count, so no chip leads nowhere.
             ForEach(KindFilter.shown(counts: counts, chosen: model.kindFilter)) { filter in
                 Pill(title: filter.title, isSelected: model.kindFilter == filter, count: counts[filter] ?? 0) {
@@ -290,7 +292,7 @@ struct KindsFilterBar: View {
                 }
                 .accessibilityValue(Formatting.saves(counts[filter] ?? 0))
             }
-            if let site = model.siteFilter {
+            if let site = model.siteFilter.map(SitePile.title(of:)) {
                 Pill(title: site, isSelected: true, trailingIcon: .x) { model.closePile() }
                     .help("Show every website again")
                     .accessibilityLabel("\(site), filter")
@@ -303,7 +305,7 @@ struct KindsFilterBar: View {
     }
 }
 
-/// The right click menu of the page around the saves: New Folder in a space, Import Files,
+/// The right click menu of the page around the saves: New Folder in a space, New Note, Import Files,
 /// Sort By and View As.
 struct PageMenuItems: View {
     @Environment(AppModel.self) private var model
@@ -314,6 +316,7 @@ struct PageMenuItems: View {
         if let space {
             Button("New Folder…") { model.requestNewFolder(in: space) }
         }
+        Button("New Note") { model.newNote() }
         Button("Import Files…") { model.importWithPanel(into: space) }
         Divider()
         if model.viewMode != .stack {

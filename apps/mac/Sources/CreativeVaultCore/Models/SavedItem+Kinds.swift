@@ -6,7 +6,7 @@ extension SavedItem {
     /// `prompt.md`, `prompt.txt` or the only file in `code/` (`TextFiles.locate`), so a save
     /// stopped halfway through a rename still opens. Nil for other kinds.
     public var textURL: URL? {
-        guard kind == .prompt || kind == .code || save.files?.text != nil else { return nil }
+        guard kind == .prompt || kind == .code || kind == .note || save.files?.text != nil else { return nil }
         if let url = fileURL(save.files?.text), FileManager.default.fileExists(atPath: url.path) { return url }
         return fileURL(TextFiles.locate(in: folderURL, save: save))
     }
@@ -20,6 +20,12 @@ extension SavedItem {
     /// A board's pictures, in the order they were added.
     public var boardImageURLs: [URL] {
         (save.board?.items ?? []).compactMap { fileURL($0.file) }
+    }
+
+    /// When the save last changed: a note's last edit, else when it was saved.
+    public var lastChanged: Date {
+        guard let edited = save.editedAt else { return createdAt }
+        return max(edited, createdAt)
     }
 
     /// A prompt whose Markdown starts with skill front matter.

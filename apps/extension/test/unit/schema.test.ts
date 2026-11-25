@@ -72,6 +72,9 @@ const mutations: Mutation[] = [
   ['nextNumber of 0', (s) => (s.board = { nextNumber: 0 })],
   ['files.image as a number', (s) => ((s.files as Record<string, unknown>).image = 3)],
   ['files.text as a list', (s) => ((s.files as Record<string, unknown>).text = ['prompt.txt'])],
+  // Notes, written in the Mac app.
+  ['a note save', (s) => Object.assign(s, { kind: 'note', source: { url: 'file:note', domain: 'This Mac' }, files: { text: 'note.md' }, editedAt: '2026-11-16T09:30:00.000Z' })],
+  ['editedAt that is not a date', (s) => (s.editedAt = 'yesterday')],
   ['a skill name of 101 characters', (s) => (s.prompt = { skill: { name: 'n'.repeat(101) } })],
 ];
 

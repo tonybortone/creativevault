@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Kind colours from the Library kit: Section blue, Animation purple, Image green,
 /// Icon orange, Font indigo, Colour pink, Link teal, Post yellow. Prompt, Code and Board reuse
-/// Post's, Section's and Image's tones.
+/// Post's, Section's and Image's tones; a note is yellow too, like a note on paper.
 extension SaveKind {
     var tones: AccentTones {
         switch self {
@@ -20,6 +20,7 @@ extension SaveKind {
         case .prompt: .yellow
         case .code: .blue
         case .board: .green
+        case .note: .yellow
         case .unknown: .neutral
         }
     }
@@ -36,9 +37,11 @@ extension SaveKind {
         case .link: .link
         case .post: .chatText
         case .video: .videoCamera
-        case .prompt: .note
+        // A prompt is what is said to an AI chat; the note icon is the note's own.
+        case .prompt: .chatCenteredText
         case .code: .code
         case .board: .squaresFour
+        case .note: .note
         case .unknown: .square
         }
     }

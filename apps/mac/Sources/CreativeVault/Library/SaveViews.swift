@@ -169,13 +169,15 @@ extension SavedItem {
             default: break
             }
         }
-        let label = "\(title), \(kindText) from \(domain), saved \(Formatting.spokenAge(createdAt))"
+        let label = kind == .note
+            ? "\(title), Note, edited \(Formatting.spokenAge(lastChanged))"
+            : "\(title), \(kindText) from \(domain), saved \(Formatting.spokenAge(createdAt))"
         return save.starred ? label + ", starred" : label
     }
 }
 
 /// A save in the grid: the picture edge to edge on top (16:10), then only the name and where
-/// it came from. Radius 12, the card surface, a hairline, no shadow. Hover or keyboard focus
+/// it came from. A note is a square of its own (`NoteSquare`). Radius 12, the card surface, a hairline, no shadow. Hover or keyboard focus
 /// lifts it a little and shows Star, Copy for AI, Open website and …; selection draws the
 /// focus ring on its outline.
 struct SaveCard: View {
@@ -262,12 +264,21 @@ struct SaveCard: View {
         // Only the picture is clipped, to the card's top corners, and the hero sits outside
         // any clip of the card, so the open and close flight is never cut off by it.
         return VStack(alignment: .leading, spacing: 0) {
-            SaveArtboard(item: item, playing: active && !reduceMotion)
-                .aspectRatio(16.0 / 10.0, contentMode: .fit)
-                .clipShape(top)
-                .heroGeometry(item.id, isSource: model.openSaveID != item.id)
-                .overlay(alignment: .topTrailing) { hoverActions }
-            SaveCardMeta(item: item, reason: reason)
+            if CardShape.of(item.kind) == .square {
+                // A note is a square of its own, on the note paper, its words inside.
+                NoteSquare(item: item, lines: CardShape.noteExcerptLines(for: model.cardSize), reason: reason)
+                    .aspectRatio(CardShape.square.aspectRatio, contentMode: .fit)
+                    .clipShape(shape)
+                    .heroGeometry(item.id, isSource: model.openSaveID != item.id)
+                    .overlay(alignment: .bottomTrailing) { hoverActions }
+            } else {
+                SaveArtboard(item: item, playing: active && !reduceMotion)
+                    .aspectRatio(CardShape.picture.aspectRatio, contentMode: .fit)
+                    .clipShape(top)
+                    .heroGeometry(item.id, isSource: model.openSaveID != item.id)
+                    .overlay(alignment: .topTrailing) { hoverActions }
+                SaveCardMeta(item: item, reason: reason)
+            }
         }
         .background(Theme.surfaceCard, in: shape)
         .overlay(
@@ -507,7 +518,7 @@ private struct Pile: View {
     let action: () -> Void
     @ViewState private var hovering = false
 
-    private var title: String { pile.domain ?? LibraryStore.localDomain }
+    private var title: String { pile.title }
     private var caption: String { "\(Formatting.saves(pile.items.count)) · \(Formatting.age(pile.newest))" }
 
     var body: some View {
@@ -546,7 +557,13 @@ private struct Pile: View {
     /// The site's favicon on the front cover, or a laptop for files from this Mac.
     @ViewBuilder
     private var siteMark: some View {
-        Favicon(url: pile.faviconURL, domain: pile.domain ?? LibraryStore.localDomain)
+        Group {
+            if pile.isNotes {
+                AppIconImage(.note, size: 16).foregroundStyle(AccentTones.yellow.text)
+            } else {
+                Favicon(url: pile.faviconURL, domain: pile.domain ?? LibraryStore.localDomain)
+            }
+        }
         .padding(3)
         .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.lineHairline))
@@ -595,6 +612,10 @@ struct ItemMenuItems: View {
             case .board:
                 Button("Copy for AI") { model.copyForAI(item) }
                 Button("Copy Image") { model.copyBoardSheet(item) }
+            case .note:
+                Button("Copy Note") { model.copyNote(item) }
+                Button("Copy for AI") { model.copyForAI(item) }
+                Button("Open Text File") { model.openTextFile(item) }
             default:
                 Button("Copy for AI") { model.copyForAI(item) }
                 if AppModel.peekURL(item) != nil { Button("Copy Image") { model.copyImage(item) } }
@@ -605,10 +626,11 @@ struct ItemMenuItems: View {
         if many, AppModel.boardPictures(targets).count >= 2 {
             Button("Make Board from \(AppModel.boardPictures(targets).count) Saves") { model.makeBoard(from: targets) }
         }
-        if !many { Button("Find Similar") { model.findSimilar(item) } }
+        // A note's title is its first line, and it has no picture to look alike.
+        if !many, item.kind != .note { Button("Find Similar") { model.findSimilar(item) } }
         Divider()
         Button(targets.allSatisfy(\.save.starred) ? "Unstar" : "Star") { model.toggleStar(item) }
-        if !many { Button("Rename\u{2026}") { withCVAnimation { model.dialog = .renameSave(item) } } }
+        if !many, item.kind != .note { Button("Rename\u{2026}") { withCVAnimation { model.dialog = .renameSave(item) } } }
         Menu(many ? "Move \(targets.count) Saves To" : "Move To") {
             ForEach(model.snapshot.spaces) { space in
                 if space.folders.isEmpty {
