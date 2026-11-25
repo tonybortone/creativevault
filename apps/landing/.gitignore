@@ -5,3 +5,5 @@ next-env.d.ts
 *.tsbuildinfo
 .lighthouse/
 .claude/
+# node_modules may be a link to node_modules.nosync, so iCloud Drive does not sync it.
+*.nosync
