@@ -35,13 +35,18 @@ public enum DetailKeyAction: Equatable, Sendable {
     case trashSave
     case removeBoardImage(String)
     case removeResult(String)
+    /// The key event goes to the text view as it is, so an input method composing there gets it.
+    case passToText
     /// The detail does nothing; a focused field still gets the key.
     case nothing
 }
 
 public enum DetailKeys {
-    /// The action for a key, given what has focus and whether a prompt is being edited.
-    public static func action(for key: DetailKey, focus: DetailFocus, editing: Bool) -> DetailKeyAction {
+    /// The action for a key, given what has focus, whether a prompt is being edited and
+    /// whether an input method is composing in the focused text (Japanese, Chinese, Korean):
+    /// then every key belongs to that text, Esc included.
+    public static func action(for key: DetailKey, focus: DetailFocus, editing: Bool, composing: Bool = false) -> DetailKeyAction {
+        if composing, focus == .text, key != .delete { return .passToText }
         if editing {
             // Nothing may leave an unsaved edit: Esc cancels it first, and a second Esc (no
             // longer editing) closes the detail.

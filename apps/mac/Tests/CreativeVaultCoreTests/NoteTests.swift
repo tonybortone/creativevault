@@ -148,7 +148,7 @@ struct NoteStoreTests {
         let trashed = SyncSupport.trashNames(library)
         #expect(trashed.count == 1)
         let older = try #require(trashed.first)
-        #expect(older.hasPrefix("note (older).md"))
+        #expect(older.hasPrefix("Plan (older)"))
         #expect(try String(contentsOf: library.trash.appendingPathComponent(older), encoding: .utf8) == "# Plan\nfrom the other Mac\n")
     }
 
@@ -471,14 +471,6 @@ struct NoteFindingTests {
 @MainActor
 @Suite("Notes: typing in the editor")
 struct NoteTextViewTests {
-    /// The undo manager a window would give the text view.
-    final class Undo: NSObject, NSTextViewDelegate {
-        let manager = UndoManager()
-        func undoManager(for view: NSTextView) -> UndoManager? { manager }
-    }
-
-    let undo = Undo()
-
     func editor(_ markdown: String = "") -> NoteTextView {
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
@@ -543,19 +535,20 @@ struct NoteTextViewTests {
     @Test("a click on a checkbox, and Mark as Checked, tick and untick it, with undo")
     func ticking() {
         let view = editor("- [ ] milk\n- [ ] bread\n")
-        view.delegate = undo
-        undo.manager.groupsByEvent = false
+        // The note's own undo, never the window's.
+        let manager = view.undoManager!
+        manager.groupsByEvent = false
         let bread = (view.string as NSString).range(of: "bread")
-        undo.manager.beginUndoGrouping()
+        manager.beginUndoGrouping()
         view.toggleCheckbox(at: bread.location)
-        undo.manager.endUndoGrouping()
+        manager.endUndoGrouping()
         #expect(view.markdown == "- [ ] milk\n- [x] bread\n")
         view.setSelectedRange(NSRange(location: 1, length: 0))
-        undo.manager.beginUndoGrouping()
+        manager.beginUndoGrouping()
         view.perform(.toggleChecked)
-        undo.manager.endUndoGrouping()
+        manager.endUndoGrouping()
         #expect(view.markdown == "- [x] milk\n- [x] bread\n")
-        undo.manager.undo()
+        manager.undo()
         #expect(view.markdown == "- [ ] milk\n- [x] bread\n")
     }
 

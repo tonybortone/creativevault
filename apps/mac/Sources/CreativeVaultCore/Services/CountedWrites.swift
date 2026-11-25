@@ -14,6 +14,9 @@ public struct CountedWrites: Sendable {
         self.licence = licence
     }
 
+    /// Whether a new save of this kind uses a free save. A note never does.
+    public static func countsAsSave(_ kind: SaveKind) -> Bool { kind != .note }
+
     /// Writes a new save and counts it.
     @discardableResult
     public func write(_ save: Save, files: SaveFilesPayload = SaveFilesPayload()) throws -> SavedItem {
@@ -24,7 +27,7 @@ public struct CountedWrites: Sendable {
     /// note is a note and counts nothing.
     @discardableResult
     public func duplicate(_ item: SavedItem, now: Date = Date()) throws -> SavedItem {
-        if item.kind == .note { return try store.duplicate(item, now: now) }
+        if !Self.countsAsSave(item.kind) { return try store.duplicate(item, now: now) }
         return try licence.performSave(undo: undo) { try store.duplicate(item, now: now) }
     }
 

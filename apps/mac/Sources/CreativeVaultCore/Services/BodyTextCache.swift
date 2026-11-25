@@ -62,6 +62,8 @@ public final class BodyTextCache: @unchecked Sendable {
             return entry.text
         }
         lock.unlock()
+        // A note is searched whole: it is the person's own writing, at most 1 MB.
+        let limit = item.kind == .note ? max(limit, TextFiles.limit(for: .note)) : limit
         guard let text = store.readText(url, limit: limit) else { return nil }
         lock.lock()
         entries[key] = Entry(stamp: stamp, path: url.path, text: text)

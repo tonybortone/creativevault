@@ -1146,6 +1146,8 @@ final class AppModel {
 
     func trash(_ items: [SavedItem]) {
         guard let store, !items.isEmpty else { return }
+        // What was just typed in the open note is written before its folder goes.
+        noteEditor?.saveNow()
         var moved: [(original: URL, trashed: URL)] = []
         var gone: Set<String> = []
         for item in items {
@@ -1206,6 +1208,7 @@ final class AppModel {
     /// not counted. ⌘Z moves each back where it was.
     func move(_ items: [SavedItem], to space: Space, folder: String? = nil) {
         guard let store else { return }
+        noteEditor?.saveNow()
         var undo: [(id: String, space: String, folder: String?)] = []
         for item in items where !(item.spaceFolder == space.folder && item.subfolder == folder) {
             do {
@@ -1266,10 +1269,12 @@ final class AppModel {
         if !files.isEmpty { importFiles(files, into: space) }
     }
 
-    /// A copy is a new save: it needs a free save and counts like one.
+    /// A copy is a new save: it needs a free save and counts like one. A copy of a note is a
+    /// note, which never needs one.
     func duplicate(_ item: SavedItem) {
         guard let store else { return }
-        guard !licenceBlocksSaving() else { return }
+        guard !CountedWrites.countsAsSave(item.kind) || !licenceBlocksSaving() else { return }
+        if item.kind == .note { noteEditor?.saveNow() }
         do {
             let copy = try CountedWrites(store: store, licence: licenceStore).duplicate(item)
             duplicatedHere.insert(copy.id)
@@ -1617,6 +1622,7 @@ final class AppModel {
 
     func renameFolder(_ folder: SpaceFolder, in space: Space, to name: String) {
         guard let store else { return }
+        noteEditor?.saveNow()
         do {
             let renamed = try store.renameFolder(folder.name, inSpace: space.folder, to: name)
             if route == .library(.folder(space: space.folder, name: folder.name)) {
@@ -1634,6 +1640,7 @@ final class AppModel {
 
     func trashFolder(_ folder: SpaceFolder, in space: Space) {
         guard let store else { return }
+        noteEditor?.saveNow()
         do {
             try store.trashFolder(folder.name, inSpace: space.folder)
             if route == .library(.folder(space: space.folder, name: folder.name)) { route = .library(.space(space.folder)) }

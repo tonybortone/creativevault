@@ -127,6 +127,8 @@ final class NoteEditorCoordinator: NSObject, NSTextViewDelegate {
     private var saveTask: Task<Void, Never>?
     private var loading = false
     private var quitObserver: NSObjectProtocol?
+    /// A note larger than a note holds: shown, never written.
+    private var readOnly = false
 
     /// How long typing pauses before the note is written.
     static let pause: Duration = .milliseconds(700)
@@ -137,7 +139,7 @@ final class NoteEditorCoordinator: NSObject, NSTextViewDelegate {
         self.controller = controller
         super.init()
         quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.saveNow() }
+            MainActor.assumeIsolated { self?.finish() }
         }
     }
 
@@ -147,19 +149,15 @@ final class NoteEditorCoordinator: NSObject, NSTextViewDelegate {
         applyLooks(to: textView)
         textView.onFormatChange = { [weak self] state in self?.controller.state = state }
         textView.onEdit = { [weak self] in self?.edited() }
+        textView.textLimit = TextFiles.limit(for: .note)
+        textView.onRefuse = { [weak self] in self?.model?.noteIsFull() }
         controller.textView = textView
         controller.save = { [weak self] in self?.saveNow() }
         model?.noteEditor = controller
         load()
-        if model?.focusNoteID == item.id {
-            model?.focusNoteID = nil
-            Task { @MainActor [weak textView] in
-                try? await Task.sleep(for: .milliseconds(350))
-                guard let textView, let window = textView.window else { return }
-                window.makeFirstResponder(textView)
-                textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
-            }
-        }
+        // Every note opens ready to type, so the first keys and ⌘V go into it at once.
+        if model?.focusNoteID == item.id { model?.focusNoteID = nil }
+        textView.focusWhenShown = true
     }
 
     private func applyLooks(to textView: NoteTextView) {
@@ -176,34 +174,50 @@ final class NoteEditorCoordinator: NSObject, NSTextViewDelegate {
         ]
     }
 
-    /// The text from `note.md`. A note still downloading shows empty and loads when it arrives.
+    /// The text from `note.md`. A note still downloading is not shown here (`NoteDetail`
+    /// waits for it), and one over the limit never opens for editing, so neither is written over.
     private func load() {
         guard let textView, let store = model?.store else { return }
         loading = true
         defer { loading = false }
-        let markdown = store.readSaveText(item) ?? ""
+        readOnly = store.noteIsTooLong(item)
+        textView.isEditable = !readOnly
+        let markdown = TextFiles.normaliseLineEnds(store.readSaveText(item) ?? "")
         textView.load(markdown: markdown)
         savedMarkdown = markdown
         fileDate = store.textModificationDate(item)
         knownEdit = item.save.editedAt
+        pending = false
+    }
+
+    /// The note again from `note.md`, the caret kept where it was as far as the text allows.
+    private func reload() {
+        guard let textView else { return }
+        let selection = textView.selectedRange()
+        load()
+        let length = (textView.string as NSString).length
+        textView.setSelectedRange(NSRange(location: min(selection.location, length), length: 0))
+    }
+
+    private static func sameInstant(_ a: Date?, _ b: Date?) -> Bool {
+        guard let a, let b else { return a == nil && b == nil }
+        return abs(a.timeIntervalSince(b)) < 0.001
     }
 
     func update(item newItem: SavedItem, colorScheme: ColorScheme) {
         guard let textView else { return }
         if newItem.id != item.id {
-            saveNow()
+            finish()
             item = newItem
             load()
             return
         }
-        let changedElsewhere = newItem.save.editedAt != knownEdit
+        let changedElsewhere = !Self.sameInstant(newItem.save.editedAt, knownEdit)
         item = newItem
         // Written on another Mac or in another app while nothing waits to be saved here: show it.
-        if changedElsewhere, !pending, savedMarkdown != model?.store?.readSaveText(newItem) {
-            let selection = textView.selectedRange()
-            load()
-            let length = (textView.string as NSString).length
-            textView.setSelectedRange(NSRange(location: min(selection.location, length), length: 0))
+        if changedElsewhere {
+            knownEdit = newItem.save.editedAt
+            if !pending, savedMarkdown != model?.store?.readSaveText(newItem).map(TextFiles.normaliseLineEnds) { reload() }
         }
         textView.needsDisplay = true
     }
@@ -212,6 +226,27 @@ final class NoteEditorCoordinator: NSObject, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         edited()
+    }
+
+    /// The first key after a save looks at `note.md` first: when another Mac or another app
+    /// changed it since, that version shows before anything is typed over it, and this one
+    /// key is not taken.
+    func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        guard !pending, !loading, let store = model?.store, store.noteChangedOnDisk(item, since: fileDate) else { return true }
+        let disk = store.locate(item).flatMap { store.readSaveText($0) }.map(TextFiles.normaliseLineEnds)
+        if disk == nil || disk == savedMarkdown {
+            // Only its date moved: nothing to show.
+            if let located = store.locate(item) { fileDate = store.textModificationDate(located) }
+            return true
+        }
+        let title = item.title
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let store = self.model?.store else { return }
+            if let located = store.locate(self.item) { self.item = located }
+            self.reload()
+            self.model?.show(Toast(style: .info, message: "\u{201C}\(title)\u{201D} was changed on another Mac. This is that version; type again."))
+        }
+        return false
     }
 
     private func edited() {
@@ -232,8 +267,8 @@ final class NoteEditorCoordinator: NSObject, NSTextViewDelegate {
     /// Writes the note when it changed since it was last written.
     func saveNow() {
         saveTask?.cancel()
-        guard pending, let textView, let model else { return }
-        let markdown = textView.markdown
+        guard pending, !readOnly, let textView, let model else { return }
+        let markdown = TextFiles.normaliseLineEnds(textView.markdown)
         pending = false
         guard markdown != savedMarkdown else { return }
         guard let saved = model.saveNote(item, markdown: markdown, expected: fileDate) else {
@@ -246,8 +281,19 @@ final class NoteEditorCoordinator: NSObject, NSTextViewDelegate {
         knownEdit = saved.item.save.editedAt
     }
 
-    func close() {
+    /// The note being left: written, or kept in the Trash when it cannot be; then its folder
+    /// takes its title.
+    private func finish() {
         saveNow()
+        if pending, let textView, let model {
+            model.keepUnsavedNote(TextFiles.normaliseLineEnds(textView.markdown), title: item.title)
+            pending = false
+        }
+        model?.settleNoteFolder(item)
+    }
+
+    func close() {
+        finish()
         if let quitObserver { NotificationCenter.default.removeObserver(quitObserver) }
         if model?.noteEditor === controller { model?.noteEditor = nil }
     }

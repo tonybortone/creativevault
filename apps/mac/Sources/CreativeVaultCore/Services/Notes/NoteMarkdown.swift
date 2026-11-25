@@ -211,7 +211,10 @@ public enum NoteMarkdown {
 
     /// Three backticks, or one more than the longest run of backticks that starts a line.
     static func fenceLength(_ lines: [String]) -> Int {
-        let longest = lines.map { line in line.drop { $0 == " " }.prefix { $0 == "`" }.count }.max() ?? 0
+        let longest = lines.map { line in
+            let indent = line.prefix { $0 == " " }
+            return indent.count <= 3 ? line.dropFirst(indent.count).prefix { $0 == "`" }.count : 0
+        }.max() ?? 0
         return max(3, longest + 1)
     }
 
@@ -392,9 +395,15 @@ public enum NoteMarkdown {
         return (first, run.count)
     }
 
+    /// A closing fence: up to three spaces in, as an opening one, never a tab. A line that
+    /// starts with a tab is monospaced text.
     static func closes(_ fence: (character: Character, count: Int), _ line: String) -> Bool {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        return trimmed.count >= fence.count && trimmed.allSatisfy { $0 == fence.character }
+        let indent = line.prefix { $0 == " " }
+        guard indent.count <= 3 else { return false }
+        let rest = line.dropFirst(indent.count)
+        guard rest.first == fence.character else { return false }
+        let marks = rest.trimmingCharacters(in: .whitespaces)
+        return marks.count >= fence.count && marks.allSatisfy { $0 == fence.character }
     }
 
     static func block(from line: String) -> NoteBlock {
@@ -404,7 +413,8 @@ public enum NoteMarkdown {
             let rest = line.dropFirst(hashes.count)
             if rest.isEmpty || rest.first == " " || rest.first == "\t" {
                 let style: NoteBlock.Style = hashes.count == 1 ? .title : hashes.count == 2 ? .heading : .subheading
-                return NoteBlock(style, runs: inlineRuns(String(rest.drop { $0 == " " || $0 == "\t" })))
+                // The one space after the marks is the separator; more spaces or tabs are words.
+                return NoteBlock(style, runs: inlineRuns(String(rest.dropFirst())))
             }
         }
         if let item = listItem(line) { return item }

@@ -64,7 +64,7 @@ Notes the user writes in the Mac app, like Apple Notes, each one a square card o
 Mac app
 - New Note in the File menu (⌥⌘N), the toolbar, an empty space and ⌘K, in the space or folder on screen. It opens for writing at once.
 - An editor with Title, Heading, Subheading, Body and Monospaced, bold, italic, underline, strikethrough, bulleted, dashed and numbered lists, checklists with round checkboxes, and links. The first line is the title. It saves by itself, with undo.
-- The text is `note.md`, plain Markdown in the note's folder, written through the same sync safe paths as every save; a note changed on two Macs keeps the newest edit and puts the other in the Trash.
+- The text is `note.md`, plain Markdown in the note's folder, written through the same sync safe paths as every save; a note changed on two Macs keeps the newest edit and puts the other in the Trash as `<title> (older).md`, with a toast that says so. The editor looks at `note.md` before the first key after each save, so a version from another Mac shows before anything is typed over it. A `note.md` over 1 MB, written in another app, is shown as too long to edit and is never written over. Text that cannot be saved when a note closes goes to the Trash as `<title> (not saved).md`.
 - Square cards on the note paper in Grid, a Notes pile in Stack, the Notes chip, Recent, Starred, search by their words, Copy Note and Copy for AI with the Markdown, move, drag, delete with Undo.
 - Notes are not counted against the 20 free saves.
 

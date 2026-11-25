@@ -967,7 +967,7 @@ public final class LibraryStore: @unchecked Sendable {
 
     /// Visible sub folders, sorted by name. Symbolic links are refused, so a synced or shared
     /// folder cannot point the app outside the library.
-    private func directories(in url: URL) -> [URL] {
+    func directories(in url: URL) -> [URL] {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
         guard let children = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]) else { return [] }
         return children

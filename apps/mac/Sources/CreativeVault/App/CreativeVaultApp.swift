@@ -27,6 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // `swift run` starts a plain executable: make it a regular app with a Dock icon and menus.
         NSApp.setActivationPolicy(.regular)
+        // One window: no tab bar and no + that opens a second window on the same model, where
+        // one note could be open in two editors at once.
+        NSWindow.allowsAutomaticWindowTabbing = false
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

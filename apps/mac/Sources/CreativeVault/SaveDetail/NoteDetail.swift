@@ -44,6 +44,17 @@ struct NoteDetail: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .task { cloud.request(url) }
+        } else if model.store?.noteIsTooLong(item) == true {
+            // Written in another app past what a note holds: opening it here would cut it short.
+            VStack(spacing: 12) {
+                AppIconImage(.note, size: 28).foregroundStyle(Theme.textTertiary)
+                Text("This note is longer than CreativeVault can edit (1 MB).")
+                    .textStyle(.callout)
+                    .foregroundStyle(Theme.textSecondary)
+                Button("Show in Finder") { model.showInFinder(item) }
+                    .buttonStyle(PillButtonStyle(kind: .secondary))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             NoteEditorView(item: item, controller: controller)
                 .id("\(item.id)#\(item.textURL.map { cloud.token(for: $0) } ?? 0)")

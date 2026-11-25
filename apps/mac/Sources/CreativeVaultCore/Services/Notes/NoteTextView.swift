@@ -55,8 +55,26 @@ open class NoteTextView: NSTextView {
     public var boxColour = NSColor.tertiaryLabelColor
     public var doneColour = NSColor.systemYellow
 
+    /// The longest Markdown the note may hold, in UTF 8 bytes (1 MB for a note): an edit that
+    /// would go past it is refused, with `onRefuse`. Nil: no limit.
+    public var textLimit: Int?
+    public var onRefuse: (() -> Void)?
+
+    /// Take the keyboard as soon as the view is in a window, so the first keys typed (and ⌘V)
+    /// go into the note.
+    public var focusWhenShown = false
+
     /// Keeps every paragraph whole as text is typed, pasted or undone.
     private let normaliser = NoteStorageNormaliser()
+
+    /// The note's own undo, apart from the window's: typing in one note is never undone from
+    /// the library or from another note, and Move to Trash is never stuck behind it.
+    private let ownUndo = UndoManager()
+    private var rotorSearch: [NoteRotorSearch] = []
+
+    /// What a note copies and drags inside CreativeVault: its Markdown, so every style comes
+    /// along. Other apps get the rich and plain text AppKit writes.
+    public static let pasteboardType = NSPasteboard.PasteboardType("com.creativevault.note-markdown")
 
     public override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
         super.init(frame: frameRect, textContainer: container)
@@ -76,8 +94,7 @@ open class NoteTextView: NSTextView {
         let document = NoteMarkdown.parse(markdown)
         let text = NoteText.attributed(document, typography: typography, palette: palette)
         textStorage?.setAttributedString(text)
-        if let textStorage { undoManager?.removeAllActions(withTarget: textStorage) }
-        undoManager?.removeAllActions(withTarget: self)
+        ownUndo.removeAllActions()
         if document.blocks.isEmpty {
             setSelectedRange(NSRange(location: 0, length: 0))
             setTrailing((.title, nil, 0))
@@ -99,6 +116,15 @@ open class NoteTextView: NSTextView {
 
     /// What `note.md` holds for the note as it stands.
     public var markdown: String { NoteMarkdown.render(document) }
+
+    open override var undoManager: UndoManager? { ownUndo }
+
+    open override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard focusWhenShown, let window else { return }
+        focusWhenShown = false
+        window.makeFirstResponder(self)
+    }
 
     /// The typing attributes follow the line the caret moves to.
     open override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
@@ -385,9 +411,173 @@ open class NoteTextView: NSTextView {
         return ns.paragraphRange(for: NSRange(location: location - 1, length: 0)).location
     }
 
-    /// Text pasted from elsewhere comes in plain, in the style of the line it lands on.
+    // MARK: Copy, paste and drag
+
+    open override func shouldChangeText(in range: NSRange, replacementString: String?) -> Bool {
+        if let replacement = replacementString, exceedsLimit(replacing: range, with: replacement) {
+            NSSound.beep()
+            onRefuse?()
+            return false
+        }
+        return super.shouldChangeText(in: range, replacementString: replacementString)
+    }
+
+    /// Whether replacing `range` with `replacement` would take the note's Markdown past
+    /// `textLimit`. A change that makes the text shorter is always allowed.
+    public func exceedsLimit(replacing range: NSRange, with replacement: String) -> Bool {
+        guard let limit = textLimit else { return false }
+        let ns = string as NSString
+        let removed = ns.substring(with: NSIntersectionRange(range, NSRange(location: 0, length: ns.length))).utf8.count
+        let added = replacement.utf8.count
+        guard added > removed else { return false }
+        let words = string.utf8.count - removed + added
+        if words > limit { return true }
+        // Marks and escapes make the Markdown longer than the words: measured once the words
+        // come near the limit, with room for every new character to need an escape.
+        guard words * 4 >= limit else { return false }
+        return markdown.utf8.count - removed + added * 2 > limit
+    }
+
+    /// Paste reads the note's own Markdown first, then plain text: never rich text from
+    /// another app, whose looks a note cannot keep.
     open override func paste(_ sender: Any?) {
-        pasteAsPlainText(sender)
+        _ = readSelection(from: .general)
+    }
+
+    open override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        [Self.pasteboardType, .string]
+    }
+
+    open override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        [Self.pasteboardType, .string]
+    }
+
+    open override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        [Self.pasteboardType] + super.writablePasteboardTypes.filter { $0 != Self.pasteboardType }
+    }
+
+    open override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard type == Self.pasteboardType else { return super.writeSelection(to: pboard, type: type) }
+        let range = selectedRange()
+        guard let storage = textStorage, range.length > 0, NSMaxRange(range) <= storage.length else { return false }
+        let part = storage.attributedSubstring(from: range)
+        let copied: [String: Any] = [
+            "markdown": NoteMarkdown.render(NoteText.document(from: part)),
+            "wholeFirstLine": atParagraphStart(range.location),
+        ]
+        return pboard.setPropertyList(copied, forType: type)
+    }
+
+    open override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        if type == Self.pasteboardType,
+           let copied = pboard.propertyList(forType: type) as? [String: Any],
+           let markdown = copied["markdown"] as? String {
+            let text = NoteText.attributed(NoteMarkdown.parse(markdown), typography: typography, palette: palette)
+            return insertPasted(text, keepFirstLine: copied["wholeFirstLine"] as? Bool ?? true)
+        }
+        if type == .string, let plain = pboard.string(forType: .string) {
+            return insertPlain(TextFiles.normaliseLineEnds(plain))
+        }
+        return false
+    }
+
+    /// Lines from a note, with their styles. A first line copied in part takes the style of
+    /// the line it lands on; whole lines keep their own.
+    private func insertPasted(_ text: NSAttributedString, keepFirstLine: Bool) -> Bool {
+        let pasted = NSMutableAttributedString(attributedString: text)
+        guard pasted.length > 0 else { return false }
+        if !(keepFirstLine && pasted.string.contains("\n")) {
+            let target = formatAt(rangeForUserTextChange.location)
+            let first = (pasted.string as NSString).paragraphRange(for: NSRange(location: 0, length: 0))
+            for key in [NoteText.styleKey, NoteText.listKey, NoteText.checkedKey, NoteText.indentKey] { pasted.removeAttribute(key, range: first) }
+            pasted.addAttributes(NoteText.blockAttributes(target.style, list: target.list, indent: target.indent), range: first)
+            NoteText.normalise(pasted, range: first, typography: typography, palette: palette)
+        }
+        return insertWhole(pasted)
+    }
+
+    /// Plain text in the style of the line it lands on. After a title or a heading the lines
+    /// that follow are body text, as Return makes them.
+    private func insertPlain(_ plain: String) -> Bool {
+        guard !plain.isEmpty else { return false }
+        let target = formatAt(rangeForUserTextChange.location)
+        let text = NSMutableAttributedString(string: plain, attributes: NoteText.typingAttributes(style: target.style, list: target.list, indent: target.indent, inline: typingAttributes, typography: typography, palette: palette))
+        if target.style != .body, target.style != .monospaced {
+            let ns = plain as NSString
+            let firstEnd = ns.range(of: "\n").location
+            if firstEnd != NSNotFound, firstEnd + 1 < ns.length {
+                let rest = NSRange(location: firstEnd + 1, length: ns.length - firstEnd - 1)
+                text.setAttributes(NoteText.typingAttributes(style: .body, list: nil, indent: 0, typography: typography, palette: palette), range: rest)
+            }
+        }
+        return insertWhole(text)
+    }
+
+    /// Replaces the selection (or the drop point) with `text`, as one change Undo takes back.
+    private func insertWhole(_ text: NSAttributedString) -> Bool {
+        let range = rangeForUserTextChange
+        guard range.location != NSNotFound, let storage = textStorage else { return false }
+        let lastLine = lastLineFormat(of: text)
+        guard shouldChangeText(in: range, replacementString: text.string) else { return false }
+        storage.beginEditing()
+        storage.replaceCharacters(in: range, with: text)
+        storage.endEditing()
+        didChangeText()
+        setSelectedRange(NSRange(location: range.location + text.length, length: 0))
+        if text.string.hasSuffix("\n"), isTrailingCaret(selectedRange()), var next = lastLine {
+            // The empty line after the paste goes on as Return would make it.
+            if next.style != .body, next.style != .monospaced { next = (.body, nil, 0) }
+            if case .checklist? = next.list { next.list = .checklist(checked: false) }
+            setTrailing(next)
+        }
+        reportFormat()
+        return true
+    }
+
+    private func lastLineFormat(of text: NSAttributedString) -> (style: NoteBlock.Style, list: NoteBlock.List?, indent: Int)? {
+        let ns = text.string as NSString
+        guard ns.length > 0 else { return nil }
+        let end = ns.hasSuffix("\n") ? ns.length - 1 : ns.length
+        guard end > 0 else { return nil }
+        let paragraph = ns.paragraphRange(for: NSRange(location: end - 1, length: 0))
+        return NoteText.blockFormat(text.attributes(at: paragraph.location, effectiveRange: nil))
+    }
+
+    /// The format of the paragraph at a location, or of the empty last line.
+    private func formatAt(_ location: Int) -> (style: NoteBlock.Style, list: NoteBlock.List?, indent: Int) {
+        guard let storage = textStorage, !isTrailingCaret(NSRange(location: location, length: 0)), storage.length > 0 else { return trailingFormat }
+        let paragraph = (string as NSString).paragraphRange(for: NSRange(location: min(location, storage.length - 1), length: 0))
+        return NoteText.blockFormat(storage.attributes(at: paragraph.location, effectiveRange: nil))
+    }
+
+    // MARK: VoiceOver
+
+    /// The headings, and the checklist items with whether each is ticked, in order: what the
+    /// VoiceOver rotors list, since the marks are drawn and are not characters.
+    public func accessibilityEntries(_ rotor: NoteRotor) -> [(range: NSRange, label: String)] {
+        guard let storage = textStorage else { return [] }
+        let ns = storage.string as NSString
+        var entries: [(range: NSRange, label: String)] = []
+        for paragraph in NoteText.paragraphRanges(in: ns, covering: NSRange(location: 0, length: ns.length)) {
+            let format = NoteText.blockFormat(storage.attributes(at: paragraph.location, effectiveRange: nil))
+            let words = ns.substring(with: paragraph).trimmingCharacters(in: .newlines)
+            let range = NSRange(location: paragraph.location, length: (words as NSString).length)
+            switch rotor {
+            case .headings:
+                if [.title, .heading, .subheading].contains(format.style) { entries.append((range, "\(format.style.name), \(words)")) }
+            case .checklist:
+                if case .checklist(let checked)? = format.list { entries.append((range, "\(checked ? "Ticked" : "Not ticked"), \(words)")) }
+            }
+        }
+        return entries
+    }
+
+    open override func accessibilityCustomRotors() -> [NSAccessibilityCustomRotor] {
+        if rotorSearch.isEmpty { rotorSearch = [NoteRotorSearch(view: self, rotor: .headings), NoteRotorSearch(view: self, rotor: .checklist)] }
+        return [
+            NSAccessibilityCustomRotor(label: "Headings", itemSearchDelegate: rotorSearch[0]),
+            NSAccessibilityCustomRotor(label: "Checklist", itemSearchDelegate: rotorSearch[1]),
+        ]
     }
 
     // MARK: Marks in the margin
@@ -529,6 +719,42 @@ open class NoteTextView: NSTextView {
     }
 }
 
+
+/// The rotors VoiceOver offers in a note.
+public enum NoteRotor: Sendable {
+    case headings, checklist
+}
+
+/// Steps a VoiceOver rotor through a note's headings or checklist items.
+final class NoteRotorSearch: NSObject, NSAccessibilityCustomRotorItemSearchDelegate {
+    weak var view: NoteTextView?
+    let rotor: NoteRotor
+
+    init(view: NoteTextView, rotor: NoteRotor) {
+        self.view = view
+        self.rotor = rotor
+    }
+
+    func rotor(_ rotor: NSAccessibilityCustomRotor, resultFor searchParameters: NSAccessibilityCustomRotor.SearchParameters) -> NSAccessibilityCustomRotor.ItemResult? {
+        guard let view else { return nil }
+        let filter = searchParameters.filterString
+        let current = searchParameters.currentItem?.targetRange.location
+        let backwards = searchParameters.searchDirection == .previous
+        let kind = self.rotor
+        // VoiceOver asks on the main thread.
+        let found: (range: NSRange, label: String)? = MainActor.assumeIsolated {
+            var entries = view.accessibilityEntries(kind)
+            if !filter.isEmpty { entries = entries.filter { $0.label.localizedCaseInsensitiveContains(filter) } }
+            guard let current else { return backwards ? entries.last : entries.first }
+            return backwards ? entries.last { $0.range.location < current } : entries.first { $0.range.location > current }
+        }
+        guard let found else { return nil }
+        let result = NSAccessibilityCustomRotor.ItemResult(targetElement: view)
+        result.targetRange = found.range
+        result.customLabel = found.label
+        return result
+    }
+}
 
 /// Makes each paragraph whole again after its characters change.
 final class NoteStorageNormaliser: NSObject, NSTextStorageDelegate {

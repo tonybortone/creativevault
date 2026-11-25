@@ -118,11 +118,15 @@ struct SaveDetailView: View {
         case .result(let path) where !(item.save.files?.results ?? []).contains(path): focus = .none
         default: break
         }
-        switch DetailKeys.action(for: key, focus: focus, editing: editing) {
+        let composing = text?.hasMarkedText() == true
+        switch DetailKeys.action(for: key, focus: focus, editing: editing, composing: composing) {
         case .previousSave: model.showNeighbour(forward: false)
         case .nextSave: model.showNeighbour(forward: true)
-        case .moveCaretLeft: text?.moveLeft(nil)
-        case .moveCaretRight: text?.moveRight(nil)
+        // The key itself goes to the text, through its input method, as if no shortcut had
+        // caught it. Without a key event (VoiceOver pressing the hidden button) the caret moves.
+        case .moveCaretLeft: if !Self.forward(to: text) { text?.moveLeft(nil) }
+        case .moveCaretRight: if !Self.forward(to: text) { text?.moveRight(nil) }
+        case .passToText: _ = Self.forward(to: text)
         case .focusPrevious: model.detailFocusMove = DetailFocusMove(tick: model.detailFocusMove.tick + 1, forward: false)
         case .focusNext: model.detailFocusMove = DetailFocusMove(tick: model.detailFocusMove.tick + 1, forward: true)
         case .closeDetail: model.closeDetail()
@@ -132,6 +136,13 @@ struct SaveDetailView: View {
         case .removeResult(let path): model.removeResult(item, path: path)
         case .nothing: break
         }
+    }
+
+    /// Hands the key being handled to the text view. False when there is no key event.
+    private static func forward(to text: NSTextView?) -> Bool {
+        guard let text, let event = NSApp.currentEvent, event.type == .keyDown else { return false }
+        text.keyDown(with: event)
+        return true
     }
 
     /// The toolbar, inspector and source strip fade in and slide 12 pt from the trailing
