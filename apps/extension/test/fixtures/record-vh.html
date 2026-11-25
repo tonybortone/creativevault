@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Record below a hero as tall as the window</title>
+    <style>
+      body { margin: 0; background: #fff; }
+      /* As tall as the window: when the view shrinks, it does too, and what is below it moves up the page. */
+      #hero { height: 100vh; background: #e8e8e8; }
+      /* Scrolled to 900, the card is at (100, 120) in the window, 400 × 300. */
+      #after { padding-top: 220px; height: 3000px; }
+      #card { margin-left: 100px; width: 400px; height: 300px; background: linear-gradient(#0000ff 33%, #ffff00 33% 67%, #00ffff 67%); }
+      /* ?anchor=none: a page that turns the browser's scroll anchoring off. */
+      .no-anchor, .no-anchor body { overflow-anchor: none; }
+    </style>
+    <script>
+      if (location.search.includes('anchor=none')) document.documentElement.classList.add('no-anchor');
+    </script>
+  </head>
+  <body>
+    <div id="hero"></div>
+    <div id="after"><div id="card"></div></div>
+  </body>
+</html>

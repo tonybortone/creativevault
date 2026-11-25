@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Record on a page that scrolls smoothly</title>
+    <style>
+      /* The page's own smooth scrolling: a scroll that is not told to be instant glides. */
+      html { scroll-behavior: smooth; }
+      body { margin: 0; background: #fff; height: 4000px; position: relative; }
+      /* A 400 × 300 area 620 px down the page: scrolled to 500, it is at (100, 120) in the window. */
+      #box { position: absolute; left: 100px; top: 620px; width: 400px; height: 300px; background: linear-gradient(#0000ff 33%, #ffff00 33% 67%, #00ffff 67%); }
+      /* A part taller than the window, 1600 px down. */
+      #tall { position: absolute; left: 240px; top: 1600px; width: 800px; height: 2000px; background: linear-gradient(#e00000, #0000e0); }
+    </style>
+  </head>
+  <body>
+    <div id="box"></div>
+    <div id="tall"></div>
+  </body>
+</html>

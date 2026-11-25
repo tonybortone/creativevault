@@ -245,7 +245,10 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   display: inline-grid; place-items: center;
   background: var(--cv-toast-key); color: var(--cv-on-toast); font: var(--cv-text-micro);
 }
-.cv-bar-tip:has(kbd[hidden]) { padding-right: 12px; }
+.cv-bar-tip:has(kbd[hidden]), .cv-bar-tip[data-keyless] { padding-right: 12px; }
+/* In Motion the tip sits beside the bar, inside the bar's own band, so it is never in the video. */
+.cv-motion-bar .cv-bar-tip { left: calc(100% + 8px); bottom: auto; top: 50%; transform: translateY(-50%); transition: none; gap: 4px; }
+.cv-motion-bar .cv-bar-tip > span { margin-right: 4px; }
 /* Save to opens where the bar is; the bar steps back while it is open. */
 .cv-bar[data-away] { opacity: 0; transform: translateX(-50%) scale(0.96); pointer-events: none; }
 /* A card at the bottom right sits above the bar's band while the bar is there, so they never overlap. */
@@ -336,8 +339,9 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-folder[data-colour="yellow"] { color: var(--cv-accent-yellow-solid); }
 .cv-folder[data-colour="indigo"] { color: var(--cv-accent-indigo-solid); }
 .cv-folder[data-colour="neutral"] { color: var(--cv-text-secondary); }
+.cv-list-keys { margin-left: auto; white-space: nowrap; }
 .cv-list-footer {
-  display: flex; gap: 8px; padding: 8px 12px;
+  display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 8px 12px;
   border-top: 1px solid var(--cv-line-hairline);
   font: var(--cv-text-micro); color: var(--cv-text-tertiary);
 }
@@ -629,6 +633,26 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   font: var(--cv-text-micro); color: var(--cv-text-tertiary);
 }
 .cv-buttons { display: flex; gap: 8px; }
+
+/* Every shortcut: the ? sheet over the page, and the same list in How it works. */
+.cv-keys-scrim { background: color-mix(in srgb, var(--cv-scrim) 60%, transparent); }
+.cv-keys-sheet {
+  width: 640px; max-width: 100%; max-height: 100%; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 16px; padding: 24px;
+  border-radius: 20px; background: var(--cv-surface-page); box-shadow: var(--cv-shadow-panel);
+  animation: cv-rise var(--cv-move) var(--cv-ease);
+}
+.cv-keys-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.cv-keys-head h2 { margin: 0; font: var(--cv-text-callout); color: var(--cv-text-primary); }
+.cv-keys-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px 24px; text-align: left; width: 100%; }
+.cv-keys-title { margin: 0 0 8px; font: var(--cv-text-micro); color: var(--cv-text-tertiary); }
+.cv-keys-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.cv-keys-row { display: flex; align-items: center; gap: 8px; font: var(--cv-text-caption); color: var(--cv-text-secondary); }
+.cv-keys-caps { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.cv-keys-join { font: var(--cv-text-micro); color: var(--cv-text-tertiary); }
+.cv-how-keys { width: 100%; text-align: left; }
+.cv-how-keys > summary { cursor: pointer; font: var(--cv-text-caption); color: var(--cv-text-secondary); text-align: center; list-style-position: inside; }
+.cv-how-keys[open] > summary { margin-bottom: 16px; }
 .cv-fineprint { font: var(--cv-text-caption); color: var(--cv-text-tertiary); }
 
 /* Save to for a selection or a code block: the kind, the text, Save as, results. A card of its own, like the list. */
@@ -681,7 +705,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 
 /* Reduced motion: things fade, nothing moves or scales. */
 @media (prefers-reduced-motion: reduce) {
-  .cv-hl, .cv-label, .cv-hint, .cv-bar, .cv-picker, .cv-card, .cv-card[data-state="saved"], .cv-dialog, .cv-bar-menu, .cv-bar-tip, .cv-picker[data-stagger] .cv-option { animation-name: cv-fade !important; }
+  .cv-hl, .cv-label, .cv-hint, .cv-bar, .cv-picker, .cv-card, .cv-card[data-state="saved"], .cv-dialog, .cv-keys-sheet, .cv-bar-menu, .cv-bar-tip, .cv-picker[data-stagger] .cv-option { animation-name: cv-fade !important; }
   .cv-picker[data-stagger] .cv-option { animation-delay: 0ms !important; }
   .cv-card[data-instant] { animation: none !important; }
   .cv-hl, .cv-card, .cv-panel, .cv-part .cv-done, .cv-btn, .cv-swatch, .cv-meter-check, .cv-bar button, .cv-option, .cv-close, .cv-space-button, .cv-clear, .cv-layer > .cv-card { transition-property: opacity, background-color, border-color, color !important; }

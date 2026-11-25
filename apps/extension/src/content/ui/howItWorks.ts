@@ -1,7 +1,9 @@
-// First run: "Save anything you see on the web" in three steps.
+// First run: "Save anything you see on the web" in three steps, and under
+// them every keyboard shortcut, in a list that opens.
 
 import { appIconSvg, folderIcon, icon, illustrations } from '../../ui/icons';
 import { h, svg } from '../../ui/dom';
+import { shortcutList } from './shortcutSheet';
 
 /** `keys` is the picker shortcut as the user set it, or null when none is set. */
 export function howItWorks(keys: string | null, onTry: () => void, onSkip: () => void): HTMLDivElement {
@@ -48,6 +50,7 @@ export function howItWorks(keys: string | null, onTry: () => void, onSkip: () =>
   tryIt.addEventListener('click', (e) => e.isTrusted && onTry());
 
   const shortcut = (key: string, text: string) => h('div', { class: 'cv-shortcut' }, h('kbd', { class: 'cv-kbd' }, key), text);
+  const summary = h('summary', {}, 'Every keyboard shortcut');
 
   const dialog = h(
     'div',
@@ -62,7 +65,8 @@ export function howItWorks(keys: string | null, onTry: () => void, onSkip: () =>
       step(2, 'Click', 'Click it, then choose a space.', click),
       step(3, 'Use it', 'Open it in CreativeVault, or copy it for your AI.', use),
     ),
-    h('div', { class: 'cv-shortcuts' }, ...(keys ? [shortcut(keys, 'start')] : []), shortcut('↑', 'bigger part'), shortcut('↓', 'smaller part'), shortcut('Esc', 'stop')),
+    h('div', { class: 'cv-shortcuts' }, ...(keys ? [shortcut(keys, 'start')] : []), shortcut('↑', 'bigger part'), shortcut('↓', 'smaller part'), shortcut('Esc', 'stop'), shortcut('?', 'every shortcut')),
+    h('details', { class: 'cv-how-keys', 'data-testid': 'cv-how-keys' }, summary, shortcutList()),
     // The shortcut shown is the one set in Chrome; without one, the right click menu does it.
     h(
       'p',
@@ -84,7 +88,7 @@ export function howItWorks(keys: string | null, onTry: () => void, onSkip: () =>
     if (e.key === 'Tab') {
       // Keep focus inside the dialog.
       e.preventDefault();
-      const order = [skip, tryIt];
+      const order: HTMLElement[] = [skip, tryIt, summary];
       const i = order.indexOf(e.composedPath()[0] as HTMLButtonElement);
       order[(i + (e.shiftKey ? -1 : 1) + order.length) % order.length]!.focus();
     }

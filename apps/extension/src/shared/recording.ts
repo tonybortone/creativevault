@@ -87,6 +87,45 @@ export function recordedRect(area: Rect, view: Size, room = { label: 0, bar: 0 }
 }
 
 /**
+ * How far Record scrolls the window before it records, in CSS pixels (as
+ * window.scrollBy takes them), or null when the page stays where it is.
+ * `area` is in the window's coordinates now. The page never moves when the
+ * area, as it will be recorded (recordedRect: cut to the window, with room
+ * for the label and the bar), is in view already: all of it when it can
+ * fit, else as much as the window can show. Only when it is not does the
+ * page scroll, by the least that brings it in, each way on its own, so an
+ * area cut at one edge never moves the page the other way.
+ */
+export function scrollToRecord(area: Rect, view: Size, room = { label: 0, bar: 0 }): { dx: number; dy: number } | null {
+  // Across: all of it when it fits the window, else the window filled.
+  const fitsAcross = area.width <= view.width;
+  let dx = 0;
+  if (fitsAcross ? area.x < 0 : area.x > 0) dx = area.x;
+  else if (fitsAcross ? area.x + area.width > view.width : area.x + area.width < view.width) dx = area.x + area.width - view.width;
+  // Down: how much of it can be recorded with its top at `top`.
+  const tall = (top: number) => recordedRect({ x: 0, y: top, width: 1, height: area.height }, view, room)?.height ?? 0;
+  // All of it when some place in the window shows it whole, else as much as the window holds.
+  const whole = [room.label, 0, room.bar, view.height - room.bar - area.height, view.height - area.height].some((top) => top >= 0 && tall(top) >= area.height);
+  const want = whole ? area.height : Math.min(area.height, view.height - room.label - room.bar);
+  let dy = 0;
+  if (tall(area.y) < want) {
+    // The nearest place that does, a pixel at a time each way.
+    const reach = Math.ceil(Math.abs(area.y) + area.height + view.height);
+    for (let d = 1; d <= reach; d++) {
+      if (tall(area.y + d) >= want) {
+        dy = -d;
+        break;
+      }
+      if (tall(area.y - d) >= want) {
+        dy = d;
+        break;
+      }
+    }
+  }
+  return dx || dy ? { dx, dy } : null;
+}
+
+/**
  * How one frame of the tab is drawn on the video. `place` says where the
  * window is in the frame (window CSS pixels to frame pixels, see
  * shared/calibrate), and how many frame pixels to keep clear inside the
