@@ -174,7 +174,7 @@ extension SavedItem {
         case .note: label = "\(title), Note, edited \(Formatting.spokenAge(lastChanged))"
         case .book:
             let info = save.book ?? Save.BookInfo()
-            label = "\(title), Book\(info.authorLine.map { " by \($0)" } ?? ""), \(BookStatusChip.text(info))"
+            label = "\(title), Book\(info.authorLine.map { " by \($0)" } ?? ""), \(info.statusText)"
         default: label = "\(title), \(kindText) from \(domain), saved \(Formatting.spokenAge(createdAt))"
         }
         return save.starred ? label + ", starred" : label
@@ -269,15 +269,7 @@ struct SaveCard: View {
         // Only the picture is clipped, to the card's top corners, and the hero sits outside
         // any clip of the card, so the open and close flight is never cut off by it.
         return VStack(alignment: .leading, spacing: 0) {
-            if CardShape.of(item.kind) == .portrait {
-                // A book is its cover, standing up at 2 by 3, then its title, author and status.
-                BookCoverView(item: item)
-                    .aspectRatio(CardShape.portrait.aspectRatio, contentMode: .fit)
-                    .clipShape(top)
-                    .heroGeometry(item.id, isSource: model.openSaveID != item.id)
-                    .overlay(alignment: .topTrailing) { hoverActions }
-                BookCardMeta(item: item, reason: reason)
-            } else if CardShape.of(item.kind) == .square {
+            if CardShape.of(item.kind) == .square {
                 // A note is a square of its own, on the note paper, its words inside.
                 NoteSquare(item: item, lines: CardShape.noteExcerptLines(for: model.cardSize), reason: reason)
                     .aspectRatio(CardShape.square.aspectRatio, contentMode: .fit)
@@ -465,8 +457,14 @@ struct SaveRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title).textStyle(.label).foregroundStyle(Theme.textPrimary).lineLimit(1)
                     HStack(spacing: 8) {
-                        Favicon(url: item.faviconURL, domain: item.domain)
-                        Text(item.domain).textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                        if item.kind == .book {
+                            // A book says who wrote it and how far it is read, not where it is.
+                            AppIconImage(.bookOpen, size: 14).foregroundStyle(Theme.textTertiary).frame(width: 16, height: 16)
+                            Text((item.save.book ?? Save.BookInfo()).rowLine).textStyle(.caption).monospacedDigit().foregroundStyle(Theme.textTertiary).lineLimit(1)
+                        } else {
+                            Favicon(url: item.faviconURL, domain: item.domain)
+                            Text(item.domain).textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                        }
                     }
                 }
             }
@@ -539,7 +537,10 @@ private struct Pile: View {
             VStack(spacing: 16) {
                 ZStack {
                     ForEach(Array(pile.items.prefix(4).enumerated().reversed()), id: \.element.id) { index, item in
-                        SavePreview(item: item, iconSize: 22)
+                        Group {
+                            // A book stands in the card like it does in the grid, not edge to edge.
+                            if item.kind == .book { BookCardPreview(item: item, showsProgress: false) } else { SavePreview(item: item, iconSize: 22) }
+                        }
                             .frame(width: 180, height: 113)
                             .background(Theme.surfaceCard)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

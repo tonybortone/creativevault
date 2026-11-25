@@ -172,7 +172,8 @@ private struct ReviewCard: View {
     }
 }
 
-/// One shelf: its name and count, then the covers standing on a plank, scrolling sideways.
+/// One shelf: its name and count, then the covers in a row, scrolling sideways. Each book's
+/// cover, title and author line up on the same left edge, the edge of the shelf's name.
 private struct Shelf: View {
     @Environment(AppModel.self) private var model
     let status: BookStatus
@@ -191,18 +192,12 @@ private struct Shelf: View {
                         ShelfBook(item: book, highlights: shelf.first { $0.item.id == book.id }?.highlights.count)
                     }
                 }
-                .padding(.horizontal, 18)
+                // The covers line up with the shelf's name; their shadows and the hover lift
+                // may draw past the scroll edge.
                 .padding(.top, 6)
                 .padding(.bottom, 14)
-                .background(alignment: .bottom) {
-                    // The plank the covers stand on.
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(Theme.surfaceRaised)
-                        .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Theme.lineHairline))
-                        .frame(height: 10)
-                        .offset(y: -64)
-                }
             }
+            .scrollClipDisabled()
             .scrollIndicators(.never)
         }
     }

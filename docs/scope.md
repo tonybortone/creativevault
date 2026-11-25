@@ -76,7 +76,7 @@ Mac app
 - New Book (⌃⌘N, the toolbar, an empty space, ⌘K): search Open Library by title, author or ISBN and pick a result (cover, title, author and year), or add without searching. Offline, it says so and offers the manual way.
 - A book page: the cover, title, author, To read, Reading or Finished, progress in pages or percent, started and finished days, and the highlights: add, edit, delete, reorder by page, copy one, Copy for AI for the whole book.
 - Import Highlights from Kindle's My Clippings.txt or a Readwise CSV, by the File menu or a drop: grouped by book, new books made, no duplicates on a second import, a short summary. Open Library only when the person asks in the sheet.
-- Portrait cover cards, a Books pile in Stack, the Books chip, Recent, Starred, search by title, author and highlight text.
+- Cover cards the size of every other card, a Books pile in Stack, the Books chip, Recent, Starred, search by title, author and highlight text.
 - Library › Reading: shelves by status and a daily review of three highlights.
 - Books are not counted against the 20 free saves.
 

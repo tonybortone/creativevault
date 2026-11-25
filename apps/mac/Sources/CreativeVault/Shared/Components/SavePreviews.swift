@@ -31,6 +31,7 @@ struct SaveArtboard: View {
             case .promptSheet?: PromptSheetPreview(item: item)
             case .codeExcerpt?: CodeExcerptPreview(item: item)
             case .collage?: BoardCollagePreview(item: item)
+            case .book?: BookCardPreview(item: item)
             case nil: CardPicture(url: item.previewURL, kind: item.kind, placeholder: item.savedColour)
             }
         }
@@ -40,7 +41,7 @@ struct SaveArtboard: View {
         .accessibilityHidden(true)
     }
 
-    private enum Drawn { case colours, font, motion, site, promptSheet, codeExcerpt, collage }
+    private enum Drawn { case colours, font, motion, site, promptSheet, codeExcerpt, collage, book }
 
     /// Saves drawn from their data rather than a picture.
     private var drawnKind: Drawn? {
@@ -53,6 +54,8 @@ struct SaveArtboard: View {
         case .prompt: item.previewURL == nil ? .promptSheet : nil
         case .code: .codeExcerpt
         case .board: .collage
+        // A book's cover stands in the picture at 2 by 3, so the card keeps every card's size.
+        case .book: .book
         default: nil
         }
     }
@@ -619,12 +622,23 @@ struct SaveCardMeta: View {
                 }
             }
             HStack(spacing: 6) {
-                Favicon(url: item.faviconURL, domain: item.domain, size: 14)
-                Text("\(item.domain) \u{00B7} \(item.kindName)")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if item.kind == .book {
+                    // A book: the first author, then the status. "James Clear · Reading 27%".
+                    AppIconImage(.bookOpen, size: 14)
+                        .foregroundStyle(Theme.textTertiary)
+                    Text((item.save.book ?? Save.BookInfo()).cardLine)
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                } else {
+                    Favicon(url: item.faviconURL, domain: item.domain, size: 14)
+                    Text("\(item.domain) \u{00B7} \(item.kindName)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 if let reason {
                     Spacer(minLength: 6)
                     ReasonChip(reason: reason)

@@ -34,8 +34,7 @@ struct BookKindTests {
         #expect(KindFilter.allCases.contains(.books))
         #expect(SaveSort.kindRank(.book) < SaveSort.kindRank(.link), "books sort with the kinds that have a chip")
         #expect(!CountedWrites.countsAsSave(.book))
-        #expect(CardShape.of(.book) == .portrait)
-        #expect(CardShape.portrait.aspectRatio == 2.0 / 3.0)
+        #expect(CardShape.of(.book) == .picture, "a book card is the same size as every other card")
     }
 
     @Test("highlights.md is its text: the name for a write, and where a reader looks")

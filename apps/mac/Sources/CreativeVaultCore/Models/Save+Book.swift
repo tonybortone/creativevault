@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Where a book is in its reading. `save.json` holds the raw value; a missing one reads as
@@ -86,6 +87,38 @@ extension Save {
             if let pages, pages > 0, let currentPage { return min(1, max(0, Double(currentPage) / Double(pages))) }
             if let percent { return min(1, max(0, percent / 100)) }
             return nil
+        }
+
+        /// "To read", "Reading 27%" (or "Reading" while how far is not known), "Finished".
+        public var statusText: String {
+            let status = readingStatus
+            guard status == .reading, let progress else { return status.title }
+            return "\(status.title) \(Int((progress * 100).rounded()))%"
+        }
+
+        /// The first two authors, then how many more: "David Thomas, Andrew Hunt",
+        /// "A, B and 2 more". Nil when there are none.
+        public var shortAuthorLine: String? {
+            let list = authorList
+            guard !list.isEmpty else { return nil }
+            let shown = list.prefix(2).joined(separator: ", ")
+            return list.count > 2 ? "\(shown) and \(list.count - 2) more" : shown
+        }
+
+        /// A grid card's line under the title, like "linear.app · Link" for a link: the first
+        /// author, then the status. "James Clear · Reading 27%".
+        public var cardLine: String {
+            "\(authorList.first ?? "Unknown author") \u{00B7} \(statusText)"
+        }
+
+        /// A List row's subtitle: the authors, then the status. "James Clear · Reading 27%".
+        public var rowLine: String {
+            "\(shortAuthorLine ?? "Unknown author") \u{00B7} \(statusText)"
+        }
+
+        /// What search says after the title: "by David Thomas, Andrew Hunt". Nil with no author.
+        public var byLine: String? {
+            shortAuthorLine.map { "by \($0)" }
         }
 
         /// Where the book is on Open Library, for its Open Library id.
@@ -183,5 +216,61 @@ extension Save {
             try c.encodeIfPresent(openLibrary, forKey: .openLibrary)
             try c.encodeIfPresent(year, forKey: .year)
         }
+    }
+}
+
+/// Where a book's cover stands inside a card's picture: its true 2 by 3 shape, centred, as tall
+/// as the picture less a calm margin, so a book card is the same size as every other card.
+public enum BookCoverFit {
+    /// The margin above and below the cover, by the picture's height.
+    public static func margin(forHeight height: CGFloat) -> CGFloat {
+        max(10, (height * 0.1).rounded())
+    }
+
+    /// The cover's size in a picture of `size`. A picture too narrow for the height fits the
+    /// width instead; the shape stays 2 by 3.
+    public static func size(in size: CGSize) -> CGSize {
+        let margin = margin(forHeight: size.height)
+        let height = max(0, size.height - 2 * margin)
+        let width = max(0, size.width - 2 * margin)
+        guard height > 0, width > 0 else { return .zero }
+        if height * 2 / 3 <= width { return CGSize(width: height * 2 / 3, height: height) }
+        return CGSize(width: width, height: width * 3 / 2)
+    }
+}
+
+/// The lines of a small typeset cover: whole words only, so a title never breaks inside a
+/// word. A word wider than a line is cut with an ellipsis; words left over after the last line
+/// end it with an ellipsis. `measure` gives a string's width in the cover's font.
+public enum CoverText {
+    public static func lines(_ text: String, maxLines: Int, width: CGFloat, measure: (String) -> CGFloat) -> [String] {
+        let words = text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !words.isEmpty, maxLines > 0 else { return [] }
+        var lines: [String] = []
+        var current = ""
+        for word in words {
+            let candidate = current.isEmpty ? word : current + " " + word
+            if current.isEmpty || measure(candidate) <= width {
+                current = candidate
+            } else {
+                lines.append(current)
+                current = word
+            }
+        }
+        lines.append(current)
+        let overflow = lines.count > maxLines
+        lines = Array(lines.prefix(maxLines))
+        return lines.indices.map { index in
+            fit(lines[index], ellipsis: overflow && index == lines.count - 1, width: width, measure: measure)
+        }
+    }
+
+    /// The line as it is when it fits, else cut to fit with an ellipsis.
+    private static func fit(_ line: String, ellipsis: Bool, width: CGFloat, measure: (String) -> CGFloat) -> String {
+        if !ellipsis, measure(line) <= width { return line }
+        var characters = Array(line)
+        while !characters.isEmpty, measure(String(characters) + "\u{2026}") > width { characters.removeLast() }
+        while let last = characters.last, last.isWhitespace || last == "," { characters.removeLast() }
+        return String(characters) + "\u{2026}"
     }
 }
