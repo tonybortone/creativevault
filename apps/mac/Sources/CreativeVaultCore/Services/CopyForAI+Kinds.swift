@@ -17,6 +17,7 @@ extension CopyForAI {
         case .code: codeMarkdown(input, settings: settings)
         case .board: boardMarkdown(input, settings: settings)
         case .note: [noteMarkdown(input)]
+        case .book: bookMarkdown(input)
         default: nil
         }
     }
@@ -26,6 +27,42 @@ extension CopyForAI {
     static func noteMarkdown(_ input: Input) -> String {
         let text = SecretText.mask(input.text ?? "").replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
         return text.isEmpty ? "## \(input.save.displayTitle) (note)" : text
+    }
+
+    /// A book: its details, then its highlights as `highlights.md` holds them, without the
+    /// header (`packages/core/src/markdown.ts`, `schema/fixtures/book-copy-for-ai.json`).
+    static func bookMarkdown(_ input: Input) -> [String] {
+        let save = input.save
+        let book = save.book ?? Save.BookInfo()
+        var lines = ["## \(save.displayTitle) (book)"]
+        let authors = book.authorList
+        if !authors.isEmpty { lines.append("\(authors.count == 1 ? "Author" : "Authors"): \(authors.joined(separator: ", "))") }
+        if book.status == nil || BookStatus(rawValue: book.status ?? "") != nil {
+            let status = book.readingStatus
+            var line = "Status: \(status.title)"
+            if status == .reading, let pages = book.pages, let page = book.currentPage, page > 0 {
+                line += ", page \(page) of \(pages)"
+            } else if status == .reading, let percent = book.percent {
+                line += ", \(Int(percent.rounded()))%"
+            } else if status != .reading, let pages = book.pages {
+                line += ", \(pages) pages"
+            }
+            lines.append(line)
+        }
+        if let day = book.startedOn { lines.append("Started: \(day)") }
+        if let day = book.finishedOn { lines.append("Finished: \(day)") }
+        if let year = book.year { lines.append("Published: \(year)") }
+        if let isbn = book.isbn { lines.append("ISBN: \(isbn)") }
+        if let url = book.openLibraryURL { lines.append("Open Library: \(url.absoluteString)") }
+        if let note = nonEmpty(save.note) { lines.append("Note: \(note)") }
+        let text = SecretText.mask(input.text ?? "")
+        let count = HighlightsMarkdown.parse(text).count
+        if count == 0 {
+            lines += ["", "No highlights yet."]
+        } else {
+            lines += ["", "Highlights (\(count)):", "", HighlightsMarkdown.body(text)]
+        }
+        return lines
     }
 
     /// A prompt save with a named skill. A code save changed from a skill keeps the skill's
@@ -174,6 +211,26 @@ extension CopyForAI {
             object["code"] = code
         case .note:
             object["text"] = SecretText.mask(input.text ?? "")
+        case .book:
+            let book = save.book ?? Save.BookInfo()
+            object["authors"] = book.authorList
+            object["status"] = book.readingStatus.rawValue
+            if let pages = book.pages { object["pages"] = pages }
+            if let page = book.currentPage { object["currentPage"] = page }
+            if let percent = book.percent { object["percent"] = percent }
+            if let day = book.startedOn { object["startedOn"] = day }
+            if let day = book.finishedOn { object["finishedOn"] = day }
+            if let year = book.year { object["year"] = year }
+            if let isbn = book.isbn { object["isbn"] = isbn }
+            if let url = book.openLibraryURL { object["openLibrary"] = url.absoluteString }
+            object["highlights"] = HighlightsMarkdown.parse(SecretText.mask(input.text ?? "")).map { highlight -> [String: Any] in
+                var entry: [String: Any] = ["text": highlight.text]
+                if let note = highlight.note { entry["note"] = note }
+                if let page = highlight.page { entry["page"] = page }
+                if let location = highlight.location { entry["location"] = location }
+                if let added = highlight.added { entry["added"] = added }
+                return entry
+            }
         case .board:
             let attached = picturesAttached(input, settings: settings)
             let items = save.board?.items ?? []
@@ -207,6 +264,9 @@ extension CopyForAI {
             return "Copied for AI: the code"
         case .note:
             return "Copied for AI: the note"
+        case .book:
+            let count = HighlightsMarkdown.parse(input.text ?? "").count
+            return count == 0 ? "Copied for AI: the book" : "Copied for AI: the book and \(count == 1 ? "1 highlight" : "\(count) highlights")"
         case .board:
             let count = boardLines(input).count
             guard attached, count > 0 else { return "Copied for AI: the board" }

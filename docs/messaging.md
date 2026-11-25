@@ -65,7 +65,7 @@ The app ignores a shortcut over 32 characters or holding a control character, an
 
 `freeSavesLeft` is optional: an integer, the number of free saves left while there is no licence. The app leaves it out once a licence is active. The extension's popup shows it when five or fewer are left.
 
-`kinds` is optional: the save kinds this app writes from a `save` request. An app that leaves it out writes only `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, `motion`, `post` and `video`. The extension never sends a save whose kind the app does not list, and shows Update CreativeVault to save this instead. `board` and `note` are never listed: boards and notes are made in the app.
+`kinds` is optional: the save kinds this app writes from a `save` request. An app that leaves it out writes only `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, `motion`, `post` and `video`. The extension never sends a save whose kind the app does not list, and shows Update CreativeVault to save this instead. `board`, `note` and `book` are never listed: boards, notes and books are made in the app.
 
 `ping` always succeeds when the app is installed, even before a library is chosen.
 
@@ -180,6 +180,7 @@ Rules
 - The app sets `files.text`, `files.results` and `prompt.nextResult`. For a prompt with an image result it also sets `files.preview` to the first image result, without a copy.
 - A `board` save is `bad_request` ("Boards are made in the CreativeVault app."). Boards are made in the app.
 - A `note` save is `bad_request` ("Notes are written in the CreativeVault app."). The extension never sends one.
+- A `book` save is `bad_request` ("Books are added in the CreativeVault app."). The extension never sends one.
 - `too_big` also covers: a prompt text over 1 MB, code over 2 MB, a result over 20 MB, more than 12 results.
 - `fitFiles` never drops `text`. It drops a result that is not an image data URL of the `image` types or is over 20 MB, and every result past the twelfth. Then, over 50 MB in all, it drops the screenshot first, then the largest results, then the largest fonts, then the original image.
 
@@ -254,7 +255,7 @@ These come from Chrome, not from the app, as `chrome.runtime.lastError`:
 ## Versioning
 
 - `ping` returns the contract version as a string.
-- Adding an optional field keeps version `1`. Both sides ignore fields they do not know. `kinds` in the ping reply, `files.text`, `files.results` the kinds `prompt`, `code` and `board`, and the kind `note` with `editedAt`, were added this way.
+- Adding an optional field keeps version `1`. Both sides ignore fields they do not know. `kinds` in the ping reply, `files.text`, `files.results` the kinds `prompt`, `code` and `board`, the kind `note` with `editedAt`, and the kind `book` with `book`, were added this way.
 - Adding a request type keeps version `1` too. An app that does not know a type replies `bad_request` ("Unknown message type …"), and the extension falls back. `createSpace`, `open` and the ping `shortcut` were added this way.
 - Removing or renaming a field, or changing what one means, bumps the version. The extension compares the version from `ping` and asks the user to update whichever side is older.
 

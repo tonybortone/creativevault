@@ -46,6 +46,9 @@ final class ImageCache: @unchecked Sendable {
     }
 
     func removeAll() { cache.removeAllObjects() }
+
+    /// Forgets one picture, so a file written again in place (a new cover) is read again.
+    func forget(_ url: URL) { cache.removeObject(forKey: url as NSURL) }
 }
 
 /// Card, row and stack previews: downsampled copies (`Thumbnail`), never full size decodes,
@@ -335,6 +338,8 @@ struct SavePreview: View {
             switch item.kind {
             case .note:
                 NoteThumbnail(item: item, iconSize: iconSize)
+            case .book:
+                BookThumbnail(item: item)
             case .colours where !(item.save.colours ?? []).isEmpty && item.previewURL == nil:
                 SwatchesPreview(colours: item.save.colours ?? [], showsHex: false)
             case .font where item.previewURL == nil:

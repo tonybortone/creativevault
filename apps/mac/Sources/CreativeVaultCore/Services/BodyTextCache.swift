@@ -1,6 +1,6 @@
 import Foundation
 
-/// The searchable text of prompts, code, boards and notes, kept between reloads. Its own entries,
+/// The searchable text of prompts, code, boards, notes and books, kept between reloads. Its own entries,
 /// keyed by save folder and stamped by the text file's modification date, so it never shares
 /// `CodeTextCache`'s entries, which are stamped by other files. A text that is not on this
 /// Mac yet is skipped until it arrives, so indexing never downloads the library.
@@ -47,6 +47,8 @@ public final class BodyTextCache: @unchecked Sendable {
             return text(for: item, store: store)
         case .note:
             return text(for: item, store: store).map(NoteMarkdown.plainText)
+        case .book:
+            return text(for: item, store: store).map(HighlightsMarkdown.plainText)
         default:
             return nil
         }
@@ -63,7 +65,8 @@ public final class BodyTextCache: @unchecked Sendable {
         }
         lock.unlock()
         // A note is searched whole: it is the person's own writing, at most 1 MB.
-        let limit = item.kind == .note ? max(limit, TextFiles.limit(for: .note)) : limit
+        // So are a book's highlights, up to 5 MB.
+        let limit = item.kind == .note || item.kind == .book ? max(limit, TextFiles.limit(for: item.kind)) : limit
         guard let text = store.readText(url, limit: limit) else { return nil }
         lock.lock()
         entries[key] = Entry(stamp: stamp, path: url.path, text: text)

@@ -153,13 +153,17 @@ extension LibraryStore {
     }
 }
 
-/// The shape of a card in the grid. A note is a square made only for notes; every other save
-/// shows its picture at 16 by 10, with its name under it.
+/// The shape of a card in the grid. A note is a square made only for notes, a book a portrait
+/// cover at 2 by 3; every other save shows its picture at 16 by 10, with its name under it.
 public enum CardShape: Equatable, Sendable {
-    case picture, square
+    case picture, square, portrait
 
     public static func of(_ kind: SaveKind) -> CardShape {
-        kind == .note ? .square : .picture
+        switch kind {
+        case .note: .square
+        case .book: .portrait
+        default: .picture
+        }
     }
 
     /// Width over height: of the whole card for a square, of the picture for the others.
@@ -167,6 +171,7 @@ public enum CardShape: Equatable, Sendable {
         switch self {
         case .picture: 16.0 / 10.0
         case .square: 1
+        case .portrait: 2.0 / 3.0
         }
     }
 

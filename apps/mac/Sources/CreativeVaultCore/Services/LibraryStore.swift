@@ -91,11 +91,13 @@ public struct SaveFilesPayload: Sendable {
     public var results: [FileBlob]
     /// A board's pictures, written to `board/<n>.<ext>` in order.
     public var board: [BoardImage]
+    /// A book's cover, any picture, written to `cover.jpg` as a JPEG.
+    public var bookCover: Data?
 
     public init(
         preview: FileBlob? = nil, screenshot: FileBlob? = nil, html: String? = nil, css: String? = nil, video: FileBlob? = nil,
         favicon: FileBlob? = nil, fonts: [String: FileBlob] = [:], image: FileBlob? = nil,
-        text: String? = nil, results: [FileBlob] = [], board: [BoardImage] = []
+        text: String? = nil, results: [FileBlob] = [], board: [BoardImage] = [], bookCover: Data? = nil
     ) {
         self.preview = preview
         self.screenshot = screenshot
@@ -108,12 +110,14 @@ public struct SaveFilesPayload: Sendable {
         self.text = text
         self.results = results
         self.board = board
+        self.bookCover = bookCover
     }
 
     public var byteCount: Int {
         [preview?.byteCount, screenshot?.byteCount, video?.byteCount, favicon?.byteCount, image?.byteCount].compactMap { $0 }.reduce(0, +)
             + (html?.utf8.count ?? 0) + (css?.utf8.count ?? 0) + fonts.values.reduce(0) { $0 + $1.byteCount }
             + (text?.utf8.count ?? 0) + results.reduce(0) { $0 + $1.byteCount } + board.reduce(0) { $0 + $1.blob.byteCount }
+            + (bookCover?.count ?? 0)
     }
 }
 

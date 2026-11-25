@@ -32,6 +32,12 @@ enum Formatting {
         count == 1 ? "1 save" : "\(count) saves"
     }
 
+    /// "25 Nov 2026" for a day kept as YYYY-MM-DD, or the text as it is when it is no day.
+    static func day(_ day: String) -> String {
+        guard let date = DayField.date(of: day) else { return day }
+        return date.formatted(.dateTime.day().month(.abbreviated).year())
+    }
+
     static func plural(_ count: Int, _ word: String) -> String {
         count == 1 ? "1 \(word)" : "\(count) \(word)s"
     }

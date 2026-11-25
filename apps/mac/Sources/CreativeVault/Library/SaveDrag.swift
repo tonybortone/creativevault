@@ -29,7 +29,7 @@ struct SaveDrag: Codable, Transferable {
         // A note has no picture: it drops as its Markdown.
         imageURL = items.first.flatMap { $0.kind == .note ? nil : AppModel.peekURL($0) }
         folderURL = items.first?.folderURL ?? URL(fileURLWithPath: "/")
-        textURL = items.first.flatMap { [.prompt, .code, .note].contains($0.kind) ? $0.textURL : nil }
+        textURL = items.first.flatMap { [.prompt, .code, .note, .book].contains($0.kind) ? $0.textURL : nil }
     }
 
     static var transferRepresentation: some TransferRepresentation {
@@ -41,7 +41,7 @@ struct SaveDrag: Codable, Transferable {
             // A drag often lands in an AI chat: secret keys stay behind.
             return Data(SecretText.mask(String(decoding: data, as: UTF8.self)).utf8)
         }
-        // Only a prompt, code save or note offers text; any other card goes straight to its picture.
+        // Only a prompt, code save, note or book offers text; any other card goes straight to its picture.
         .exportingCondition { $0.textURL != nil }
         DataRepresentation(exportedContentType: .png) { drag in
             guard let url = drag.imageURL, let png = AppModel.pastePNG(url) else { throw CocoaError(.fileReadNoSuchFile) }

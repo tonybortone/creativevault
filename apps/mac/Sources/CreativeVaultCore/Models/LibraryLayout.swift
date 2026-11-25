@@ -150,7 +150,7 @@ public struct SaveSort: Codable, Hashable, Sendable {
 
     /// Kinds in the order of the kinds chips, then links, posts, videos and unknown kinds.
     static func kindRank(_ kind: SaveKind) -> Int {
-        let order: [SaveKind] = [.note, .section, .page, .motion, .image, .board, .icon, .font, .colours, .prompt, .code, .link, .post, .video]
+        let order: [SaveKind] = [.note, .book, .section, .page, .motion, .image, .board, .icon, .font, .colours, .prompt, .code, .link, .post, .video]
         return order.firstIndex(of: kind) ?? order.count
     }
 
@@ -161,6 +161,7 @@ public struct SaveSort: Codable, Hashable, Sendable {
         case .recent: "recent"
         case .starred: "starred"
         case .content: "content"
+        case .reading: "reading"
         case .space(let folder): "space/\(folder)"
         case .folder(let space, let name): "folder/\(space)/\(name)"
         case .website(let domain): "website/\(domain)"
@@ -177,6 +178,7 @@ extension LibraryFilter {
         case ("recent", 1): self = .recent
         case ("starred", 1): self = .starred
         case ("content", 1): self = .content
+        case ("reading", 1): self = .reading
         case ("space", 2): self = .space(parts[1])
         case ("folder", 3): self = .folder(space: parts[1], name: parts[2])
         case ("website", 2): self = .website(parts[1])
@@ -194,22 +196,32 @@ public struct SitePile: Identifiable, Hashable, Sendable {
     public var items: [SavedItem]
     /// The person's own notes, in a pile of their own rather than with files from this Mac.
     public var isNotes: Bool
+    /// The books, in a pile of their own too.
+    public var isBooks: Bool
 
-    public init(domain: String?, items: [SavedItem], isNotes: Bool = false) {
+    public init(domain: String?, items: [SavedItem], isNotes: Bool = false, isBooks: Bool = false) {
         self.domain = domain
         self.items = items
         self.isNotes = isNotes
+        self.isBooks = isBooks
     }
 
-    /// The key of the notes pile. A website's domain never holds a space.
+    /// The keys of the notes and books piles. A website's domain never holds a space.
     public static let notesKey = "notes pile"
+    public static let booksKey = "books pile"
 
     /// What a pile is called, by its `id`.
-    public static func title(of id: String) -> String { id == notesKey ? "Notes" : id }
+    public static func title(of id: String) -> String {
+        switch id {
+        case notesKey: "Notes"
+        case booksKey: "Books"
+        default: id
+        }
+    }
 
-    public var id: String { isNotes ? Self.notesKey : (domain ?? LibraryStore.localDomain) }
-    /// What the pile is called: the site, This Mac, or Notes.
-    public var title: String { isNotes ? "Notes" : (domain ?? LibraryStore.localDomain) }
+    public var id: String { isNotes ? Self.notesKey : isBooks ? Self.booksKey : (domain ?? LibraryStore.localDomain) }
+    /// What the pile is called: the site, This Mac, Notes or Books.
+    public var title: String { Self.title(of: id) }
     public var newest: Date { items.first?.createdAt ?? .distantPast }
     public var faviconURL: URL? { items.lazy.compactMap(\.faviconURL).first }
 
@@ -219,9 +231,13 @@ public struct SitePile: Identifiable, Hashable, Sendable {
         return domain.isEmpty || domain == LibraryStore.localDomain || SourceLink.isLocal(item.save) ? nil : domain
     }
 
-    /// The pile a save goes in: its website, This Mac, or the notes.
+    /// The pile a save goes in: its website, This Mac, the notes or the books.
     static func key(of item: SavedItem) -> String {
-        item.kind == .note ? notesKey : (site(of: item) ?? LibraryStore.localDomain)
+        switch item.kind {
+        case .note: notesKey
+        case .book: booksKey
+        default: site(of: item) ?? LibraryStore.localDomain
+        }
     }
 
     /// Groups saves by website, the site with the newest save first. Notes have their own pile.
@@ -234,7 +250,10 @@ public struct SitePile: Identifiable, Hashable, Sendable {
             groups[key, default: []].append(item)
         }
         return order.map { key in
-            SitePile(domain: key == LibraryStore.localDomain || key == notesKey ? nil : key, items: groups[key] ?? [], isNotes: key == notesKey)
+            SitePile(
+                domain: [LibraryStore.localDomain, notesKey, booksKey].contains(key) ? nil : key,
+                items: groups[key] ?? [], isNotes: key == notesKey, isBooks: key == booksKey
+            )
         }
     }
 

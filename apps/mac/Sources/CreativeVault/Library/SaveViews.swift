@@ -169,9 +169,14 @@ extension SavedItem {
             default: break
             }
         }
-        let label = kind == .note
-            ? "\(title), Note, edited \(Formatting.spokenAge(lastChanged))"
-            : "\(title), \(kindText) from \(domain), saved \(Formatting.spokenAge(createdAt))"
+        let label: String
+        switch kind {
+        case .note: label = "\(title), Note, edited \(Formatting.spokenAge(lastChanged))"
+        case .book:
+            let info = save.book ?? Save.BookInfo()
+            label = "\(title), Book\(info.authorLine.map { " by \($0)" } ?? ""), \(BookStatusChip.text(info))"
+        default: label = "\(title), \(kindText) from \(domain), saved \(Formatting.spokenAge(createdAt))"
+        }
         return save.starred ? label + ", starred" : label
     }
 }
@@ -264,7 +269,15 @@ struct SaveCard: View {
         // Only the picture is clipped, to the card's top corners, and the hero sits outside
         // any clip of the card, so the open and close flight is never cut off by it.
         return VStack(alignment: .leading, spacing: 0) {
-            if CardShape.of(item.kind) == .square {
+            if CardShape.of(item.kind) == .portrait {
+                // A book is its cover, standing up at 2 by 3, then its title, author and status.
+                BookCoverView(item: item)
+                    .aspectRatio(CardShape.portrait.aspectRatio, contentMode: .fit)
+                    .clipShape(top)
+                    .heroGeometry(item.id, isSource: model.openSaveID != item.id)
+                    .overlay(alignment: .topTrailing) { hoverActions }
+                BookCardMeta(item: item, reason: reason)
+            } else if CardShape.of(item.kind) == .square {
                 // A note is a square of its own, on the note paper, its words inside.
                 NoteSquare(item: item, lines: CardShape.noteExcerptLines(for: model.cardSize), reason: reason)
                     .aspectRatio(CardShape.square.aspectRatio, contentMode: .fit)
@@ -560,6 +573,8 @@ private struct Pile: View {
         Group {
             if pile.isNotes {
                 AppIconImage(.note, size: 16).foregroundStyle(AccentTones.yellow.text)
+            } else if pile.isBooks {
+                AppIconImage(.bookOpen, size: 16).foregroundStyle(SaveKind.book.tones.text)
             } else {
                 Favicon(url: pile.faviconURL, domain: pile.domain ?? LibraryStore.localDomain)
             }
@@ -616,6 +631,9 @@ struct ItemMenuItems: View {
                 Button("Copy Note") { model.copyNote(item) }
                 Button("Copy for AI") { model.copyForAI(item) }
                 Button("Open Text File") { model.openTextFile(item) }
+            case .book:
+                Button("Copy for AI") { model.copyForAI(item) }
+                Button("Open Highlights File") { model.openTextFile(item) }
             default:
                 Button("Copy for AI") { model.copyForAI(item) }
                 if AppModel.peekURL(item) != nil { Button("Copy Image") { model.copyImage(item) } }
@@ -627,10 +645,11 @@ struct ItemMenuItems: View {
             Button("Make Board from \(AppModel.boardPictures(targets).count) Saves") { model.makeBoard(from: targets) }
         }
         // A note's title is its first line, and it has no picture to look alike.
-        if !many, item.kind != .note { Button("Find Similar") { model.findSimilar(item) } }
+        if !many, item.kind != .note, item.kind != .book { Button("Find Similar") { model.findSimilar(item) } }
         Divider()
         Button(targets.allSatisfy(\.save.starred) ? "Unstar" : "Star") { model.toggleStar(item) }
-        if !many, item.kind != .note { Button("Rename\u{2026}") { withCVAnimation { model.dialog = .renameSave(item) } } }
+        // A note's title is its first line; a book's is changed on its page.
+        if !many, item.kind != .note, item.kind != .book { Button("Rename\u{2026}") { withCVAnimation { model.dialog = .renameSave(item) } } }
         Menu(many ? "Move \(targets.count) Saves To" : "Move To") {
             ForEach(model.snapshot.spaces) { space in
                 if space.folders.isEmpty {

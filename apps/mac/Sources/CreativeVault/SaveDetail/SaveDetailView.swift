@@ -45,7 +45,14 @@ struct SaveDetailView: View {
             }
             .modifier(Chrome(appeared: appeared))
             HStack(alignment: .top, spacing: 0) {
-                if item.kind == .note {
+                if item.kind == .book {
+                    // A book is its own page: the cover, its details and its highlights.
+                    BookDetail(item: item)
+                        .geometryGroup()
+                        .id(item.id)
+                        .transition(Motion.slide(forward: model.detailForward, reduceMotion))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else if item.kind == .note {
                     // A note is the page it is written on: no inspector, no source.
                     NoteDetail(item: item)
                         .geometryGroup()

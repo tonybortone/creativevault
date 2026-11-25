@@ -18,6 +18,7 @@ export const SAVE_KINDS = [
   'code',
   'board',
   'note',
+  'book',
 ] as const;
 
 export type SaveKind = (typeof SAVE_KINDS)[number];
@@ -42,7 +43,7 @@ export interface SaveFiles {
   /** The original image, image.<ext>. */
   image?: string;
   fonts?: string[];
-  /** The text of a prompt (prompt.txt or prompt.md), a code save (code/snippet.<ext>) or a note (note.md). Readers open this path. */
+  /** The text of a prompt (prompt.txt or prompt.md), a code save (code/snippet.<ext>), a note (note.md) or a book's highlights (highlights.md). Readers open this path. */
   text?: string;
   /** What a prompt made, results/<n>.<ext>, in order, at most 12. */
   results?: string[];
@@ -172,8 +173,46 @@ export interface Save {
   prompt?: SavePrompt;
   code?: SaveCode;
   board?: SaveBoard;
-  /** ISO 8601 date and time the text of a note was last changed. Notes only, written by the Mac app. */
+  book?: SaveBook;
+  /** ISO 8601 date and time the text of a note or the highlights of a book last changed. Written by the Mac app. */
   editedAt?: string;
+}
+
+/** Where a book is: on the list, being read, or read. */
+export const BOOK_STATUSES = ['toRead', 'reading', 'finished'] as const;
+export type BookStatus = (typeof BOOK_STATUSES)[number];
+
+/** A book, added in the Mac app. Its highlights are in files.text (highlights.md), its cover in files.preview (cover.jpg). */
+export interface SaveBook {
+  /** In the order the book gives them, at most 20. */
+  authors?: string[];
+  /** Missing reads as toRead. */
+  status?: BookStatus;
+  /** Calendar dates, YYYY-MM-DD. */
+  startedOn?: string;
+  finishedOn?: string;
+  pages?: number;
+  currentPage?: number;
+  /** 0 to 100, for a book read by percent (an ebook with no pages). */
+  percent?: number;
+  /** ISBN 10 or 13, digits only (an ISBN 10 may end with X). */
+  isbn?: string;
+  /** The Open Library work (OL…W) or edition (OL…M) it was found as. */
+  openLibrary?: string;
+  /** The year it was first published. */
+  year?: number;
+}
+
+/** One passage worth keeping, as highlights.md holds it (docs/spec.md). */
+export interface Highlight {
+  /** The passage. Empty for a note on its own. */
+  text: string;
+  /** The reader's own note on it. */
+  note?: string;
+  page?: string;
+  location?: string;
+  /** YYYY-MM-DD. */
+  added?: string;
 }
 
 /** Space colours, the same names as the accent tokens. */

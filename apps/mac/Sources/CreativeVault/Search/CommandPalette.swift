@@ -25,6 +25,9 @@ struct CommandPalette: View {
         case showAll(count: Int)
         case newSpace
         case newNote
+        case newBook
+        case importHighlights
+        case reading
         case capture
 
         var id: String {
@@ -35,6 +38,9 @@ struct CommandPalette: View {
             case .showAll: "show-all"
             case .newSpace: "new-space"
             case .newNote: "new-note"
+            case .newBook: "new-book"
+            case .importHighlights: "import-highlights"
+            case .reading: "reading"
             case .capture: "capture"
             }
         }
@@ -67,7 +73,7 @@ struct CommandPalette: View {
     private var sections: [(String, [Row])] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else {
             let recent = model.snapshot.items.prefix(5).map { Row.save(SearchHit(item: $0, score: 0, field: .title)) }
-            return [("Recent", Array(recent)), ("Actions", [.capture, .newNote, .newSpace])].filter { !$0.1.isEmpty }
+            return [("Recent", Array(recent)), ("Actions", [.capture, .newNote, .newBook, .newSpace])].filter { !$0.1.isEmpty }
         }
         var result: [(String, [Row])] = []
         if !websites.isEmpty { result.append(("Websites", websites.map(Row.website))) }
@@ -78,6 +84,10 @@ struct CommandPalette: View {
         // Typing "new note", or "note", offers to write one.
         let typed = query.lowercased().trimmingCharacters(in: .whitespaces)
         if "new note".hasPrefix(typed) || typed.contains("note") { actions.append(.newNote) }
+        // "book", "new book", "read" or "highlight" offer the books.
+        if "new book".hasPrefix(typed) || typed.contains("book") { actions.append(.newBook) }
+        if typed.contains("read") || typed.contains("book") { actions.append(.reading) }
+        if typed.contains("highlight") || typed.contains("kindle") || typed.contains("readwise") { actions.append(.importHighlights) }
         if !actions.isEmpty { result.append(("Actions", actions)) }
         return result
     }
@@ -253,6 +263,19 @@ struct CommandPalette: View {
                 Text("New note").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
                 Spacer()
                 Kbd(keys: "⌥⌘N")
+            case .newBook:
+                AppIconImage(.bookOpen, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
+                Text("New book").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
+                Spacer()
+                Kbd(keys: "⌃⌘N")
+            case .importHighlights:
+                AppIconImage(.downloadSimple, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
+                Text("Import highlights from Kindle or Readwise").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
+                Spacer()
+            case .reading:
+                AppIconImage(.quotes, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
+                Text("Show Reading").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
+                Spacer()
             case .capture:
                 AppIconImage(.crosshairSimple, size: 18).frame(width: 24).foregroundStyle(Theme.textSecondary)
                 Text("Open \(model.browserName) to capture").textStyle(.labelRegular).foregroundStyle(Theme.textPrimary)
@@ -308,6 +331,12 @@ struct CommandPalette: View {
             model.dialog = .newSpace
         case .newNote:
             model.newNote()
+        case .newBook:
+            model.newBook()
+        case .importHighlights:
+            model.importHighlightsWithPanel()
+        case .reading:
+            model.route = .library(.reading)
         case .capture:
             model.startCapture()
         }

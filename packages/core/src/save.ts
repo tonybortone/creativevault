@@ -4,6 +4,7 @@
 // check it agrees with a real JSON Schema validator.
 
 import {
+  BOOK_STATUSES,
   SAVE_KINDS,
   SCHEMA_VERSION,
   type Save,
@@ -215,6 +216,7 @@ const TOP_KEYS = new Set([
   'prompt',
   'code',
   'board',
+  'book',
   'editedAt',
 ]);
 const REQUIRED = ['schemaVersion', 'id', 'kind', 'title', 'source', 'space', 'createdAt'];
@@ -337,6 +339,7 @@ export function validateSave(value: unknown): ValidationError[] {
   if ('prompt' in value) validatePrompt(value.prompt, err);
   if ('code' in value) validateCode(value.code, err);
   if ('board' in value) validateBoard(value.board, err);
+  if ('book' in value) validateBook(value.book, err);
 
   return errors;
 }
@@ -403,6 +406,34 @@ function validateBoard(b: unknown, err: Report) {
       });
   }
   if ('nextNumber' in b && !isWhole(b.nextNumber, 1)) err('board.nextNumber', 'must be a whole number from 1');
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ISBN = /^([0-9]{9}[0-9X]|[0-9]{13})$/;
+const OPEN_LIBRARY = /^OL[0-9]+[A-Z]$/;
+export const MAX_BOOK_AUTHORS = 20;
+
+/** A calendar date as JSON Schema "date" reads it: YYYY-MM-DD, and a real day. */
+function isDay(v: unknown): boolean {
+  if (!isString(v) || !DATE.test(v)) return false;
+  const [y = 0, m = 0, d = 0] = v.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
+function validateBook(b: unknown, err: Report) {
+  if (!isObject(b)) return err('book', 'must be an object');
+  if ('authors' in b && !(Array.isArray(b.authors) && b.authors.length <= MAX_BOOK_AUTHORS && b.authors.every((a) => within(a, 1, TITLE_MAX)))) {
+    err('book.authors', `must be a list of at most ${MAX_BOOK_AUTHORS} names`);
+  }
+  if ('status' in b && !(BOOK_STATUSES as readonly unknown[]).includes(b.status)) err('book.status', 'must be toRead, reading or finished');
+  for (const k of ['startedOn', 'finishedOn'] as const) if (k in b && !isDay(b[k])) err(`book.${k}`, 'must be a date, YYYY-MM-DD');
+  if ('pages' in b && !isWhole(b.pages, 1)) err('book.pages', 'must be a whole number from 1');
+  if ('currentPage' in b && !isWhole(b.currentPage, 0)) err('book.currentPage', 'must be a whole number from 0');
+  if ('percent' in b && !(isNumber(b.percent) && b.percent >= 0 && b.percent <= 100)) err('book.percent', 'must be 0 to 100');
+  if ('isbn' in b && !(isString(b.isbn) && ISBN.test(b.isbn))) err('book.isbn', 'must be an ISBN 10 or 13, digits only');
+  if ('openLibrary' in b && !(isString(b.openLibrary) && OPEN_LIBRARY.test(b.openLibrary))) err('book.openLibrary', 'must be an Open Library id such as OL1W');
+  if ('year' in b && !Number.isInteger(b.year)) err('book.year', 'must be a whole number');
 }
 
 export function isValidSave(value: unknown): value is Save {

@@ -30,6 +30,8 @@ struct DialogView: View {
         case .otherTool(let item): OtherToolDialog(item: item)
         case .editConflict(let item, let text, let save): EditConflictDialog(item: item, text: text, save: save)
         case .newNoteWhere: NewNoteWhereDialog()
+        case .newBook: NewBookDialog()
+        case .importHighlights: ImportHighlightsDialog()
         }
     }
 

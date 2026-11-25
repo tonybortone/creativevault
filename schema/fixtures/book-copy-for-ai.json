@@ -1,0 +1,63 @@
+{
+  "about": "Copy for AI on a book (packages/core/src/markdown.ts, CopyForAI+Books.swift): its details, then its highlights.md without the header, secrets masked. None of these are real keys.",
+  "cases": [
+    {
+      "name": "a book being read, with highlights",
+      "title": "Atomic Habits",
+      "book": {
+        "authors": [
+          "James Clear"
+        ],
+        "status": "reading",
+        "pages": 320,
+        "currentPage": 120,
+        "startedOn": "2026-11-01",
+        "year": 2018,
+        "isbn": "9780735211292",
+        "openLibrary": "OL17930368W"
+      },
+      "text": "# Atomic Habits\nJames Clear\n\n> You do not rise to the level of your goals.\nPage 27 · Added 2026-11-25\nNote: key sk-test-not-a-real-key-0000000000\n\n> Habits are the compound interest of self improvement.\nAdded 2026-11-24\n",
+      "markdown": "## Atomic Habits (book)\nAuthor: James Clear\nStatus: Reading, page 120 of 320\nStarted: 2026-11-01\nPublished: 2018\nISBN: 9780735211292\nOpen Library: https://openlibrary.org/works/OL17930368W\n\nHighlights (2):\n\n> You do not rise to the level of your goals.\nPage 27 · Added 2026-11-25\nNote: key [secret removed]\n\n> Habits are the compound interest of self improvement.\nAdded 2026-11-24\n"
+    },
+    {
+      "name": "a finished book by two authors, in percent, with no highlights yet",
+      "title": "Freakonomics",
+      "book": {
+        "authors": [
+          "Steven D. Levitt",
+          "Stephen J. Dubner"
+        ],
+        "status": "finished",
+        "percent": 100,
+        "pages": 268,
+        "startedOn": "2026-10-01",
+        "finishedOn": "2026-10-20",
+        "openLibrary": "OL7353617M"
+      },
+      "text": "# Freakonomics\nSteven D. Levitt, Stephen J. Dubner\n",
+      "markdown": "## Freakonomics (book)\nAuthors: Steven D. Levitt, Stephen J. Dubner\nStatus: Finished, 268 pages\nStarted: 2026-10-01\nFinished: 2026-10-20\nOpen Library: https://openlibrary.org/books/OL7353617M\n\nNo highlights yet.\n"
+    },
+    {
+      "name": "to read, with nothing else",
+      "title": "Dune",
+      "book": {
+        "status": "toRead"
+      },
+      "text": "",
+      "markdown": "## Dune (book)\nStatus: To read\n\nNo highlights yet.\n"
+    },
+    {
+      "name": "reading by percent",
+      "title": "Middlemarch",
+      "book": {
+        "authors": [
+          "George Eliot"
+        ],
+        "status": "reading",
+        "percent": 42.4
+      },
+      "text": "# Middlemarch\nGeorge Eliot\n\n> A quote.\n",
+      "markdown": "## Middlemarch (book)\nAuthor: George Eliot\nStatus: Reading, 42%\n\nHighlights (1):\n\n> A quote.\n"
+    }
+  ]
+}

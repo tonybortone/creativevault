@@ -125,6 +125,7 @@ public struct LibrarySnapshot: Sendable {
         case .recent: items.filter { now.timeIntervalSince($0.lastChanged) <= recentWindow }
         case .starred: items.filter { $0.save.starred }
         case .content: items.filter { $0.kind.isContent }
+        case .reading: items.filter { $0.kind == .book }
         case .space(let folder): items.filter { $0.spaceFolder == folder }
         case .folder(let space, let name): items.filter { $0.spaceFolder == space && $0.subfolder == name }
         case .website(let domain): items.filter { $0.domain == domain }
@@ -168,6 +169,8 @@ public struct LibrarySnapshot: Sendable {
 /// Which saves a page shows.
 public enum LibraryFilter: Hashable, Sendable {
     case all, recent, starred, content
+    /// Every book, by where it is in its reading: the Reading place in the sidebar.
+    case reading
     case space(String)
     case folder(space: String, name: String)
     case website(String)

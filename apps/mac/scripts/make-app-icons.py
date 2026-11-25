@@ -79,6 +79,8 @@ ICONS = {
     "square": "regular/square",
     "scan": "regular/scan",
     "note": "regular/note",
+    "bookOpen": "regular/book-open",
+    "quotes": "regular/quotes",
 }
 
 PATH = re.compile(r'<path d="([^"]+)"\s*/>')

@@ -13,6 +13,10 @@ public enum TextFiles {
     public static let cover = "preview.jpg"
     /// A note's Markdown, the single truth of its text.
     public static let note = "note.md"
+    /// A book's highlights, the single truth of them (`HighlightsMarkdown`).
+    public static let highlights = "highlights.md"
+    /// A book's cover, always a JPEG.
+    public static let bookCover = "cover.jpg"
 
     /// The name for a new text, used only when the store writes a text or renames one (a
     /// format or language change), never to read: `prompt.txt` or `prompt.md`, or
@@ -26,16 +30,18 @@ public enum TextFiles {
             return "\(snippet).\(CodeLanguage.extensionFor(save.code?.language ?? CodeLanguage.plainText))"
         case .note:
             return note
+        case .book:
+            return highlights
         default:
             return nil
         }
     }
 
     /// The read rule: `files.text` when that file exists, else `prompt.md`, then `prompt.txt`,
-    /// then `note.md`, then the only file in `code/`. A relative path, or nil when there is no text.
+    /// then `note.md`, then `highlights.md`, then the only file in `code/`. A relative path, or nil when there is no text.
     public static func locate(save: Save, exists: (String) -> Bool, codeFiles: () -> [String]) -> String? {
         if let text = save.files?.text, !text.isEmpty, exists(text) { return text }
-        for name in [promptMarkdown, promptText, note] where exists(name) { return name }
+        for name in [promptMarkdown, promptText, note, highlights] where exists(name) { return name }
         let files = codeFiles()
         return files.count == 1 ? "\(codeFolder)/\(files[0])" : nil
     }
@@ -66,9 +72,13 @@ public enum TextFiles {
     }
 
     /// The longest text a save of this kind holds, in UTF 8 bytes: 2 000 000 for code,
-    /// 1 000 000 for a prompt and anything else.
+    /// 5 000 000 for the highlights of a book, 1 000 000 for a prompt and anything else.
     public static func limit(for kind: SaveKind) -> Int {
-        kind == .code ? Save.Limits.codeText : Save.Limits.promptText
+        switch kind {
+        case .code: Save.Limits.codeText
+        case .book: Save.Limits.highlightsText
+        default: Save.Limits.promptText
+        }
     }
 
     /// Whether a text is over its kind's limit.

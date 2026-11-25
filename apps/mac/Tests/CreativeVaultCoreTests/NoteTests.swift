@@ -12,7 +12,7 @@ struct NoteKindTests {
         #expect(SaveKind(rawValue: "note") == .note)
         #expect(SaveKind.note.rawValue == "note")
         #expect(SaveKind.note.displayName == "Note")
-        #expect(SaveKind.allCases.last == .note)
+        #expect(SaveKind.allCases.contains(.note))
         #expect(!SaveKind.hostWritable.contains(.note))
         #expect(!SaveKind.hostWritable.contains(.board))
         #expect(!SaveKind.note.isContent)

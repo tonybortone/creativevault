@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Kind colours from the Library kit: Section blue, Animation purple, Image green,
 /// Icon orange, Font indigo, Colour pink, Link teal, Post yellow. Prompt, Code and Board reuse
-/// Post's, Section's and Image's tones; a note is yellow too, like a note on paper.
+/// Post's, Section's and Image's tones; a note is yellow too, like a note on paper, and a book
+/// orange, like Icon.
 extension SaveKind {
     var tones: AccentTones {
         switch self {
@@ -21,6 +22,7 @@ extension SaveKind {
         case .code: .blue
         case .board: .green
         case .note: .yellow
+        case .book: .orange
         case .unknown: .neutral
         }
     }
@@ -42,6 +44,7 @@ extension SaveKind {
         case .code: .code
         case .board: .squaresFour
         case .note: .note
+        case .book: .bookOpen
         case .unknown: .square
         }
     }

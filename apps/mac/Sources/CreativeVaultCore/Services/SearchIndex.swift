@@ -5,11 +5,13 @@ import Foundation
 /// its fonts and the text in its pictures, from the derived index (`DerivedRecord`). Built
 /// from a snapshot; rebuilt when the folder changes, and refreshed as the derived index fills.
 public struct SearchIndex: Sendable {
-    public enum Field: String, Sendable { case title, domain, kind, space, note, body, code, colour, font, text, look }
+    public enum Field: String, Sendable { case title, author, domain, kind, space, note, body, code, colour, font, text, look }
 
     struct Entry: Sendable {
         var item: SavedItem
         var title: String
+        /// A book's authors.
+        var author: String
         var domain: String
         var kind: String
         var space: String
@@ -133,6 +135,7 @@ public struct SearchIndex: Sendable {
             return Entry(
                 item: item,
                 title: SearchText.normalise(item.title),
+                author: SearchText.normalise(item.save.book?.authorList.joined(separator: " ") ?? ""),
                 domain: SearchText.normalise(item.domain),
                 kind: SearchText.normalise(Self.kindWords(item)),
                 space: SearchText.normalise("\(spaceName) \(item.subfolder ?? "")"),
@@ -163,6 +166,8 @@ public struct SearchIndex: Sendable {
                 words.append(language)
                 words.append(CodeLanguage.languageName(language))
             }
+        case .book:
+            if let status = item.save.book?.readingStatus { words.append(status.title) }
         default:
             break
         }
@@ -306,6 +311,10 @@ public struct SearchIndex: Sendable {
     private static func textScore(_ word: String, in entry: Entry) -> Score {
         if SearchText.hasWordPrefix(entry.title, word) { return Score(field: .title, value: 100) }
         if entry.title.contains(word) { return Score(field: .title, value: 60) }
+        if !entry.author.isEmpty {
+            if SearchText.hasWordPrefix(entry.author, word) { return Score(field: .author, value: 58, reason: .author) }
+            if word.count >= 3, entry.author.contains(word) { return Score(field: .author, value: 40, reason: .author) }
+        }
         if entry.domain.hasPrefix(word) { return Score(field: .domain, value: 55) }
         if entry.domain.contains(word) { return Score(field: .domain, value: 45) }
         if entry.kind.contains(word) { return Score(field: .kind, value: 30) }
@@ -325,13 +334,15 @@ public struct SearchIndex: Sendable {
         return Score(field: .code, value: 0)
     }
 
-    /// The reason chip for words in a save's body: in prompt, in code, in caption, in note.
+    /// The reason chip for words in a save's body: in prompt, in code, in caption, in note, in
+    /// highlights.
     private static func bodyReason(_ kind: SaveKind) -> SearchReason? {
         switch kind {
         case .prompt: .inPrompt
         case .code: .code
         case .board: .inCaption
         case .note: .note
+        case .book: .inHighlights
         default: nil
         }
     }
@@ -421,6 +432,10 @@ public enum SearchReason: Hashable, Sendable {
     case inCaption
     /// Words in its note.
     case note
+    /// Words in a book's highlights or the notes on them.
+    case inHighlights
+    /// A book's author.
+    case author
     /// It looks like another save: "nearly the same", "looks alike" or "a bit alike".
     case looksAlike(percent: Int)
 
@@ -433,6 +448,8 @@ public enum SearchReason: Hashable, Sendable {
         case .inPrompt: "in prompt"
         case .inCaption: "in caption"
         case .note: "in note"
+        case .inHighlights: "in highlights"
+        case .author: "by author"
         case .looksAlike(let percent): percent >= 90 ? "nearly the same" : percent >= 45 ? "looks alike" : "a bit alike"
         }
     }
