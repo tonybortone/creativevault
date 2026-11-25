@@ -277,10 +277,12 @@ struct SaveCard: View {
                     .heroGeometry(item.id, isSource: model.openSaveID != item.id)
                     .overlay(alignment: .bottomTrailing) { hoverActions }
             } else {
-                SaveArtboard(item: item, playing: active && !reduceMotion)
+                // A book's flight starts from its cover, not the whole picture, so it keeps
+                // its 2 by 3 shape all the way to the book's page.
+                SaveArtboard(item: item, playing: active && !reduceMotion, bookHero: item.kind == .book ? model.openSaveID != item.id : nil)
                     .aspectRatio(CardShape.picture.aspectRatio, contentMode: .fit)
                     .clipShape(top)
-                    .heroGeometry(item.id, isSource: model.openSaveID != item.id)
+                    .heroGeometry(item.id, isSource: model.openSaveID != item.id, enabled: item.kind != .book)
                     .overlay(alignment: .topTrailing) { hoverActions }
                 SaveCardMeta(item: item, reason: reason)
             }
@@ -459,8 +461,15 @@ struct SaveRow: View {
                     HStack(spacing: 8) {
                         if item.kind == .book {
                             // A book says who wrote it and how far it is read, not where it is.
+                            let info = item.save.book ?? Save.BookInfo()
                             AppIconImage(.bookOpen, size: 14).foregroundStyle(Theme.textTertiary).frame(width: 16, height: 16)
-                            Text((item.save.book ?? Save.BookInfo()).rowLine).textStyle(.caption).monospacedDigit().foregroundStyle(Theme.textTertiary).lineLimit(1)
+                            // The authors give way before the status does.
+                            HStack(spacing: 0) {
+                                Text(info.authorsText).lineLimit(1)
+                                Text(verbatim: " \u{00B7} \(info.statusText)").lineLimit(1).fixedSize().layoutPriority(1)
+                            }
+                            .textStyle(.caption).monospacedDigit().foregroundStyle(Theme.textTertiary)
+                            .accessibilityElement(children: .combine)
                         } else {
                             Favicon(url: item.faviconURL, domain: item.domain)
                             Text(item.domain).textStyle(.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)

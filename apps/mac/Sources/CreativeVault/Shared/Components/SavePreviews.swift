@@ -20,6 +20,8 @@ struct SaveArtboard: View {
     let item: SavedItem
     /// True while the card is hovered or focused: motion previews play.
     var playing = false
+    /// A grid card's book: its cover takes the open and close flight (`BookCardPreview.hero`).
+    var bookHero: Bool? = nil
 
     var body: some View {
         Group {
@@ -31,7 +33,7 @@ struct SaveArtboard: View {
             case .promptSheet?: PromptSheetPreview(item: item)
             case .codeExcerpt?: CodeExcerptPreview(item: item)
             case .collage?: BoardCollagePreview(item: item)
-            case .book?: BookCardPreview(item: item)
+            case .book?: BookCardPreview(item: item, hero: bookHero)
             case nil: CardPicture(url: item.previewURL, kind: item.kind, placeholder: item.savedColour)
             }
         }
@@ -624,13 +626,18 @@ struct SaveCardMeta: View {
             HStack(spacing: 6) {
                 if item.kind == .book {
                     // A book: the first author, then the status. "James Clear · Reading 27%".
+                    // A long name gives way before the status does.
+                    let info = item.save.book ?? Save.BookInfo()
                     AppIconImage(.bookOpen, size: 14)
                         .foregroundStyle(Theme.textTertiary)
-                    Text((item.save.book ?? Save.BookInfo()).cardLine)
-                        .font(.system(size: 12))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textTertiary)
-                        .lineLimit(1)
+                    HStack(spacing: 0) {
+                        Text(info.firstAuthorText).lineLimit(1)
+                        Text(verbatim: " \u{00B7} \(info.statusText)").lineLimit(1).fixedSize().layoutPriority(1)
+                    }
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textTertiary)
+                    .accessibilityElement(children: .combine)
                 } else {
                     Favicon(url: item.faviconURL, domain: item.domain, size: 14)
                     Text("\(item.domain) \u{00B7} \(item.kindName)")

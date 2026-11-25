@@ -105,15 +105,22 @@ extension Save {
             return list.count > 2 ? "\(shown) and \(list.count - 2) more" : shown
         }
 
+        /// The first author, or "Unknown author": what a grid card names.
+        public var firstAuthorText: String { authorList.first ?? "Unknown author" }
+
+        /// The first two authors and how many more, or "Unknown author": what a List row names.
+        public var authorsText: String { shortAuthorLine ?? "Unknown author" }
+
         /// A grid card's line under the title, like "linear.app · Link" for a link: the first
-        /// author, then the status. "James Clear · Reading 27%".
+        /// author, then the status. "James Clear · Reading 27%". The card draws the two parts
+        /// apart, so a long name gives way before the status does.
         public var cardLine: String {
-            "\(authorList.first ?? "Unknown author") \u{00B7} \(statusText)"
+            "\(firstAuthorText) \u{00B7} \(statusText)"
         }
 
         /// A List row's subtitle: the authors, then the status. "James Clear · Reading 27%".
         public var rowLine: String {
-            "\(shortAuthorLine ?? "Unknown author") \u{00B7} \(statusText)"
+            "\(authorsText) \u{00B7} \(statusText)"
         }
 
         /// What search says after the title: "by David Thomas, Andrew Hunt". Nil with no author.
@@ -241,20 +248,29 @@ public enum BookCoverFit {
 
 /// The lines of a small typeset cover: whole words only, so a title never breaks inside a
 /// word. A word wider than a line is cut with an ellipsis; words left over after the last line
-/// end it with an ellipsis. `measure` gives a string's width in the cover's font.
+/// end it with an ellipsis. Chinese, Japanese and Korean, written without spaces, break between
+/// characters, never before closing punctuation. `measure` gives a string's width in the
+/// cover's font.
 public enum CoverText {
+    /// What a small cover sets: the title's lines, then the author's (none when there is no
+    /// room for them).
+    public struct Layout: Equatable, Sendable {
+        public var title: [String]
+        public var author: [String]
+    }
+
     public static func lines(_ text: String, maxLines: Int, width: CGFloat, measure: (String) -> CGFloat) -> [String] {
-        let words = text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        guard !words.isEmpty, maxLines > 0 else { return [] }
+        let pieces = self.pieces(of: text)
+        guard !pieces.isEmpty, maxLines > 0 else { return [] }
         var lines: [String] = []
         var current = ""
-        for word in words {
-            let candidate = current.isEmpty ? word : current + " " + word
+        for piece in pieces {
+            let candidate = current.isEmpty ? piece.text : current + (piece.spaced ? " " : "") + piece.text
             if current.isEmpty || measure(candidate) <= width {
                 current = candidate
             } else {
                 lines.append(current)
-                current = word
+                current = piece.text
             }
         }
         lines.append(current)
@@ -265,10 +281,85 @@ public enum CoverText {
         }
     }
 
-    /// The line as it is when it fits, else cut to fit with an ellipsis.
+    /// The title and the author within `height`: the title on up to `titleLines` lines, then,
+    /// `gap` below it, the author on up to `authorLines`. Short of room the title gives up
+    /// lines (never fewer than two) so the author still shows; shorter still, the author is
+    /// left out. What is set never runs past `height`.
+    public static func layout(
+        title: String, author: String?, width: CGFloat, height: CGFloat,
+        titleLines: Int, authorLines: Int, titleLineHeight: CGFloat, authorLineHeight: CGFloat, gap: CGFloat,
+        measureTitle: (String) -> CGFloat, measureAuthor: (String) -> CGFloat
+    ) -> Layout {
+        let fitting = titleLineHeight > 0 ? Int((height / titleLineHeight).rounded(.down)) : 0
+        var titleCount = max(0, min(titleLines, fitting))
+        var titleSet = lines(title, maxLines: titleCount, width: width, measure: measureTitle)
+        let hasAuthor = !(author ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && authorLines > 0
+        guard hasAuthor, let author else { return Layout(title: titleSet, author: []) }
+        func room(_ titleUsed: Int) -> Int {
+            let left = height - CGFloat(titleUsed) * titleLineHeight - gap
+            return authorLineHeight > 0 && left > 0 ? Int((left / authorLineHeight).rounded(.down)) : 0
+        }
+        let fullTitle = titleSet
+        while room(titleSet.count) < 1, titleCount > 2 {
+            titleCount = min(titleCount, titleSet.count) - 1
+            titleSet = lines(title, maxLines: titleCount, width: width, measure: measureTitle)
+        }
+        // No room for the author even so: the title keeps every line it had.
+        if room(titleSet.count) < 1 { return Layout(title: fullTitle, author: []) }
+        let authorCount = min(authorLines, room(titleSet.count))
+        return Layout(title: titleSet, author: lines(author, maxLines: authorCount, width: width, measure: measureAuthor))
+    }
+
+    /// The pieces a line may break between: each word, and each character of a run of
+    /// Chinese, Japanese or Korean, closing punctuation kept with the character before it.
+    private static func pieces(of text: String) -> [(text: String, spaced: Bool)] {
+        var pieces: [(text: String, spaced: Bool)] = []
+        for word in text.split(whereSeparator: { $0.isWhitespace }) {
+            var first = true
+            var latin = ""
+            func flushLatin() {
+                guard !latin.isEmpty else { return }
+                pieces.append((latin, first))
+                first = false
+                latin = ""
+            }
+            for character in word {
+                if isClosing(character), latin.isEmpty, !first, let last = pieces.indices.last {
+                    pieces[last].text.append(character)
+                } else if isCJK(character) {
+                    flushLatin()
+                    pieces.append((String(character), first))
+                    first = false
+                } else {
+                    latin.append(character)
+                }
+            }
+            flushLatin()
+        }
+        return pieces
+    }
+
+    private static func isCJK(_ character: Character) -> Bool {
+        guard let scalar = character.unicodeScalars.first else { return false }
+        if scalar.properties.isIdeographic { return true }
+        switch scalar.value {
+        case 0x3040...0x30FF, 0x31F0...0x31FF, 0xAC00...0xD7AF, 0x1100...0x11FF, 0x3000...0x303F, 0xFF00...0xFFEF: return true
+        default: return false
+        }
+    }
+
+    /// Punctuation a line never starts with.
+    private static func isClosing(_ character: Character) -> Bool {
+        "、。，．：；！？）」』】〉》〕ー・ゃゅょっャュョッ".contains(character)
+    }
+
+    /// The line as it is when it fits, else cut to fit with an ellipsis: after its last whole
+    /// word that fits, or, for a single word, after as many letters as fit.
     private static func fit(_ line: String, ellipsis: Bool, width: CGFloat, measure: (String) -> CGFloat) -> String {
         if !ellipsis, measure(line) <= width { return line }
-        var characters = Array(line)
+        var words = line.split(separator: " ").map(String.init)
+        while words.count > 1, measure(words.joined(separator: " ") + "\u{2026}") > width { words.removeLast() }
+        var characters = Array(words.joined(separator: " "))
         while !characters.isEmpty, measure(String(characters) + "\u{2026}") > width { characters.removeLast() }
         while let last = characters.last, last.isWhitespace || last == "," { characters.removeLast() }
         return String(characters) + "\u{2026}"

@@ -101,6 +101,82 @@ struct BookDisplayTests {
         #expect(PaletteAction.matching("   ").isEmpty)
     }
 
+    @Test("a card's line keeps the author and the status apart, so the status is never cut")
+    func lineParts() {
+        let reading = info(["Steven D. Levitt", "Stephen J. Dubner"], status: .reading, pages: 100, page: 62)
+        #expect(reading.firstAuthorText == "Steven D. Levitt")
+        #expect(reading.authorsText == "Steven D. Levitt, Stephen J. Dubner")
+        #expect(reading.cardLine == "\(reading.firstAuthorText) \u{00B7} \(reading.statusText)")
+        #expect(reading.rowLine == "\(reading.authorsText) \u{00B7} \(reading.statusText)")
+        #expect(info(nil).firstAuthorText == "Unknown author")
+        #expect(info([]).authorsText == "Unknown author")
+    }
+
+    @Test("a CJK title with no spaces still breaks onto several lines, never before closing punctuation")
+    func coverLinesCJK() {
+        let measure: (String) -> CGFloat = { CGFloat($0.count) }
+        #expect(CoverText.lines("三体：黑暗森林", maxLines: 4, width: 4, measure: measure) == ["三体：黑", "暗森林"])
+        #expect(CoverText.lines("ノルウェイの森", maxLines: 4, width: 5, measure: measure) == ["ノルウェイ", "の森"])
+        #expect(CoverText.lines("Hello 世界", maxLines: 4, width: 7, measure: measure) == ["Hello 世", "界"])
+        // Latin words are still never broken.
+        #expect(CoverText.lines("Freakonomics", maxLines: 4, width: 10, measure: measure) == ["Freakonom\u{2026}"])
+    }
+
+    @Test("a small typeset cover fits its title and author in its height, never past the foot")
+    func coverLayout() {
+        let measure: (String) -> CGFloat = { CGFloat($0.count) }
+        func layout(_ title: String, _ author: String?, height: CGFloat) -> CoverText.Layout {
+            CoverText.layout(title: title, author: author, width: 10, height: height,
+                             titleLines: 4, authorLines: 2, titleLineHeight: 16, authorLineHeight: 15, gap: 6,
+                             measureTitle: measure, measureAuthor: measure)
+        }
+        func used(_ result: CoverText.Layout) -> CGFloat {
+            CGFloat(result.title.count) * 16 + (result.author.isEmpty ? 0 : 6 + CGFloat(result.author.count) * 15)
+        }
+        // Plenty of room: four title lines and both author lines.
+        let roomy = layout("Sapiens A Brief History of Humankind", "Yuval Noah Harari", height: 200)
+        #expect(roomy.title.count == 4)
+        #expect(roomy.author == ["Yuval Noah", "Harari"])
+        // The Sapiens card at Small size: the author never runs past the foot.
+        for height in stride(from: CGFloat(20), through: 140, by: 1) {
+            let result = layout("Sapiens A Brief History of Humankind", "Yuval Noah Harari", height: height)
+            #expect(used(result) <= height, "\(result) overflows \(height)")
+        }
+        // Short of room, the title gives up a line so the author still shows.
+        let tight = layout("Sapiens A Brief History of Humankind", "Yuval Noah Harari", height: 75)
+        #expect(!tight.author.isEmpty)
+        #expect(tight.title.count >= 2)
+        #expect(tight.title.last?.hasSuffix("\u{2026}") == true)
+        // Too short for both: the title alone, the author left out.
+        let tiny = layout("Sapiens A Brief History of Humankind", "Yuval Noah Harari", height: 40)
+        #expect(tiny.author.isEmpty)
+        #expect(tiny.title.count == 2)
+        // No author: the title takes the room.
+        #expect(layout("Sapiens A Brief History of Humankind", nil, height: 70).title.count == 4)
+    }
+
+    @Test("one or two letters do not pull actions into every search")
+    func paletteShortQueries() {
+        #expect(PaletteAction.matching("b").isEmpty)
+        #expect(PaletteAction.matching("s").isEmpty)
+        #expect(PaletteAction.matching("a").isEmpty)
+        #expect(PaletteAction.matching("re").isEmpty)
+        #expect(PaletteAction.matching("n").isEmpty)
+        // The start of an action's name still finds it.
+        #expect(PaletteAction.matching("new") == [.newNote, .newBook, .newSpace])
+        #expect(PaletteAction.matching("new b") == [.newBook])
+        #expect(PaletteAction.matching("imp") == [.importHighlights])
+        #expect(PaletteAction.matching("show r") == [.reading])
+    }
+
+    @Test("a thing named among other words still finds its action, a vague word does not")
+    func paletteSubjects() {
+        #expect(PaletteAction.matching("meeting notes") == [.newNote])
+        #expect(PaletteAction.matching("design books").contains(.newBook))
+        #expect(PaletteAction.matching("new york").isEmpty)
+        #expect(PaletteAction.matching("open sans").isEmpty)
+    }
+
     @Test("the empty ⌘K offers New note and New book first, and few enough to fit")
     func paletteSuggestions() {
         #expect(Array(PaletteAction.suggested.prefix(2)) == [.newNote, .newBook])

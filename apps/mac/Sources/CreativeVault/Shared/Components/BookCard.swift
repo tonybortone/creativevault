@@ -24,9 +24,10 @@ struct BookCoverView: View {
 
 /// The cover of a book with no picture: an accent tone, a short rule, the title large and the
 /// author at the foot, sized to the cover. A small cover (a card in the grid) sets the title in
-/// SF Pro condensed at 12 or 13 points on up to four lines of whole words (`CoverText`), and
-/// the first author at 12 when there is room; below 56 points wide it shows the book icon only,
-/// so no text is ever smaller than 12 points and no word is ever broken.
+/// SF Pro condensed at 12 or 13 points on up to four lines and the first author under it,
+/// both on whole words (`CoverText`) and both inside the cover's height: short of room the
+/// title gives up a line, then the author is left out. Below 56 points wide it shows the book
+/// icon only, so no text is ever smaller than 12 points and none runs past the foot.
 struct TypesetCover: View {
     let title: String
     let author: String?
@@ -48,6 +49,9 @@ struct TypesetCover: View {
         return NSFont(descriptor: base.fontDescriptor.addingAttributes([.traits: traits]), size: size) ?? base
     }
 
+    /// The gap between a small cover's lines of one block.
+    private static let lineGap: CGFloat = 1
+
     var body: some View {
         let tones = Self.tones(for: title)
         GeometryReader { proxy in
@@ -57,29 +61,35 @@ struct TypesetCover: View {
             let spine = max(3, width * 0.035)
             let leading = small ? spine + max(6, width * 0.07) : max(10, width * 0.12)
             let trailing = small ? max(5, width * 0.06) : max(6, width * 0.08)
+            let vertical = max(9, width * 0.1)
             let titleSize: CGFloat = width < 90 ? 12 : max(13, width * 0.1)
             ZStack(alignment: .topLeading) {
                 tones.soft
                 // The spine.
                 Rectangle().fill(tones.solid).frame(width: spine)
-                if width >= 56 {
-                    VStack(alignment: .leading, spacing: small ? 6 : width * 0.05) {
-                        Rectangle().fill(tones.solid).frame(width: max(12, width * 0.16), height: small ? 1.5 : 2)
-                        if small {
-                            lines(title, font: Self.font(size: titleSize, weight: .bold, condensed: true), maxLines: 4, width: width - leading - trailing)
-                        } else {
-                            Text(title)
-                                .font(.system(size: titleSize, weight: .bold))
-                                .tracking(-0.2)
-                                .lineLimit(5)
-                                // Never below 12 points.
-                                .minimumScaleFactor(min(1, 12 / titleSize))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                if width < 56 {
+                    AppIconImage(.bookOpen, size: max(12, min(width, height) * 0.45))
+                        .foregroundStyle(tones.text)
+                        .frame(width: width, height: height)
+                } else if small {
+                    smallText(width: width - leading - trailing, height: height - 2 * vertical, titleSize: titleSize, rule: max(12, width * 0.16))
+                        .foregroundStyle(tones.text)
+                        .padding(.leading, leading)
+                        .padding(.trailing, trailing)
+                        .padding(.vertical, vertical)
+                        .frame(width: width, height: height, alignment: .topLeading)
+                } else {
+                    VStack(alignment: .leading, spacing: width * 0.05) {
+                        Rectangle().fill(tones.solid).frame(width: max(12, width * 0.16), height: 2)
+                        Text(title)
+                            .font(.system(size: titleSize, weight: .bold))
+                            .tracking(-0.2)
+                            .lineLimit(5)
+                            // Never below 12 points.
+                            .minimumScaleFactor(min(1, 12 / titleSize))
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
-                        if small, let author = firstAuthor ?? author, height >= 110 {
-                            lines(author, font: Self.font(size: 12, weight: .medium, condensed: false), maxLines: 2, width: width - leading - trailing)
-                        } else if !small, let author {
+                        if let author {
                             Text(author)
                                 .font(.system(size: max(12, width * 0.062), weight: .medium))
                                 .lineLimit(2)
@@ -88,24 +98,50 @@ struct TypesetCover: View {
                     .foregroundStyle(tones.text)
                     .padding(.leading, leading)
                     .padding(.trailing, trailing)
-                    .padding(.vertical, max(9, width * 0.1))
-                } else {
-                    AppIconImage(.bookOpen, size: max(12, min(width, height) * 0.45))
-                        .foregroundStyle(tones.text)
-                        .frame(width: width, height: height)
+                    .padding(.vertical, vertical)
                 }
             }
         }
         .accessibilityHidden(true)
     }
 
-    /// Whole words on lines no wider than `width`, each line drawn as it was measured.
-    private func lines(_ text: String, font: NSFont, maxLines: Int, width: CGFloat) -> some View {
-        let measure: (String) -> CGFloat = { ($0 as NSString).size(withAttributes: [.font: font]).width }
-        let lines = CoverText.lines(text, maxLines: maxLines, width: max(0, width - 1), measure: measure)
-        return VStack(alignment: .leading, spacing: 1) {
+    /// A small cover's rule, title and first author, laid out to fit `height`.
+    private func smallText(width: CGFloat, height: CGFloat, titleSize: CGFloat, rule: CGFloat) -> some View {
+        let tones = Self.tones(for: title)
+        let titleFont = Self.font(size: titleSize, weight: .bold, condensed: true)
+        let authorFont = Self.font(size: 12, weight: .medium, condensed: true)
+        let ruleHeight: CGFloat = 1.5
+        let gap: CGFloat = 6
+        let layout = CoverText.layout(
+            title: title, author: firstAuthor ?? author, width: max(0, width - 1), height: height - ruleHeight - gap,
+            titleLines: 4, authorLines: 2,
+            titleLineHeight: Self.lineHeight(titleFont) + Self.lineGap, authorLineHeight: Self.lineHeight(authorFont) + Self.lineGap, gap: gap,
+            measureTitle: Self.measure(titleFont), measureAuthor: Self.measure(authorFont)
+        )
+        return VStack(alignment: .leading, spacing: 0) {
+            Rectangle().fill(tones.solid).frame(width: rule, height: ruleHeight)
+                .padding(.bottom, gap)
+            lines(layout.title, font: titleFont)
+            Spacer(minLength: gap)
+            if !layout.author.isEmpty { lines(layout.author, font: authorFont) }
+        }
+    }
+
+    /// How tall one line of `font` stands.
+    private static func lineHeight(_ font: NSFont) -> CGFloat {
+        (font.ascender - font.descender + font.leading).rounded(.up)
+    }
+
+    private static func measure(_ font: NSFont) -> (String) -> CGFloat {
+        { ($0 as NSString).size(withAttributes: [.font: font]).width }
+    }
+
+    /// Lines already measured and broken, each drawn as it was measured.
+    private func lines(_ lines: [String], font: NSFont) -> some View {
+        VStack(alignment: .leading, spacing: Self.lineGap) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 Text(verbatim: line).font(Font(font as CTFont)).lineLimit(1).fixedSize()
+                    .frame(height: Self.lineHeight(font), alignment: .leading)
             }
         }
     }
@@ -118,6 +154,9 @@ struct TypesetCover: View {
 struct BookCardPreview: View {
     let item: SavedItem
     var showsProgress = true
+    /// In a grid card: the cover itself is where the open and close flight starts and lands,
+    /// as a source while the book is closed (`isSource`), so the flight keeps the 2 by 3 shape.
+    var hero: Bool? = nil
 
     var body: some View {
         let info = item.save.book ?? Save.BookInfo()
@@ -134,6 +173,7 @@ struct BookCardPreview: View {
                     .clipShape(shape)
                     .overlay(shape.strokeBorder(Theme.lineHairline))
                     .shadow(color: Shadows.floatColor, radius: 6, y: 3)
+                    .heroGeometry(item.id, isSource: hero ?? true, enabled: hero != nil)
                     .frame(width: proxy.size.width, height: proxy.size.height)
                 if showsProgress, info.readingStatus == .reading, let progress = info.progress {
                     BookProgressLine(progress: progress, height: 3, rounded: false)

@@ -180,6 +180,10 @@ private struct Shelf: View {
     let books: [SavedItem]
     let shelf: [LibraryBook]
 
+    /// How far the shelf's scroll view reaches into the page's gutters: enough for a cover's
+    /// shadow, well short of the gutter's 32 points.
+    private static let bleed: CGFloat = 12
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
@@ -192,12 +196,14 @@ private struct Shelf: View {
                         ShelfBook(item: book, highlights: shelf.first { $0.item.id == book.id }?.highlights.count)
                     }
                 }
-                // The covers line up with the shelf's name; their shadows and the hover lift
-                // may draw past the scroll edge.
-                .padding(.top, 6)
+                // Room for the shadows and the hover lift inside the scroll view's clip...
+                .padding(.horizontal, Self.bleed)
+                .padding(.top, 10)
                 .padding(.bottom, 14)
             }
-            .scrollClipDisabled()
+            // ...which reaches that far into the page's gutters, so at rest the covers still
+            // line up with the shelf's name, and a long shelf is cut well inside the pane.
+            .padding(.horizontal, -Self.bleed)
             .scrollIndicators(.never)
         }
     }

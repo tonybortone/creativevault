@@ -244,11 +244,21 @@ struct CommandPalette: View {
                     .frame(width: 40, height: 26)
                     .clipShape(RoundedRectangle(cornerRadius: 5))
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.lineHairline))
-                if hit.item.kind == .book, let byLine = (hit.item.save.book ?? Save.BookInfo()).byLine {
+                if hit.item.kind == .book, let authors = (hit.item.save.book ?? Save.BookInfo()).shortAuthorLine {
                     // A book says who wrote it, never where it is: "by David Thomas, Andrew Hunt".
-                    (highlightedText(hit.item.title) + Text(" ") + highlightedText(byLine))
-                        .textStyle(.labelRegular)
-                        .lineLimit(1)
+                    // Found by its author, the title gives way first, so the match stays in view.
+                    let byAuthor = hit.field == .author
+                    HStack(spacing: 4) {
+                        highlighted(hit.item.title)
+                            .frame(minWidth: byAuthor ? 72 : nil, alignment: .leading)
+                            .layoutPriority(byAuthor ? 0 : 1)
+                        // Only the names are matched, never the word "by".
+                        (Text("by ").foregroundStyle(Theme.textSecondary) + highlightedText(authors))
+                            .textStyle(.labelRegular)
+                            .lineLimit(1)
+                            .layoutPriority(byAuthor ? 1 : 0)
+                    }
+                    .accessibilityElement(children: .combine)
                 } else if hit.field == .title || query.isEmpty || hit.item.kind == .book {
                     highlighted(hit.item.title)
                 } else {
