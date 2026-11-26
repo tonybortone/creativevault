@@ -136,7 +136,8 @@ public struct SearchIndex: Sendable {
                 item: item,
                 title: SearchText.normalise(item.title),
                 author: SearchText.normalise(item.save.book?.authorList.joined(separator: " ") ?? ""),
-                domain: SearchText.normalise(item.domain),
+                // The full host, then the main site when it reads differently (`twitter.com x.com`).
+                domain: SearchText.normalise(item.site == item.domain ? item.domain : "\(item.domain) \(item.site)"),
                 kind: SearchText.normalise(Self.kindWords(item)),
                 space: SearchText.normalise("\(spaceName) \(item.subfolder ?? "")"),
                 note: SearchText.normalise(item.save.note ?? ""),
@@ -196,12 +197,13 @@ public struct SearchIndex: Sendable {
         let words = SearchText.words(query)
         guard !words.isEmpty else { return [] }
         let parsed = words.map(QueryWord.init)
+        let site = site.map(MainSite.of)
         let weights = parsed.compactMap(\.weight)
         var ranked: [(hit: SearchHit, rank: Double)] = []
         for entry in entries {
             guard kind.matches(entry.item.kind) else { continue }
             if let space, entry.item.spaceFolder != space { continue }
-            if let site, entry.item.domain != site { continue }
+            if let site, entry.item.site != site { continue }
             var total = 0.0
             var best = Score(field: .code, value: 0, reason: nil)
             // The strongest reason any word gives, so "started free" on a save titled
@@ -267,14 +269,12 @@ public struct SearchIndex: Sendable {
         positions[id].map { entries[$0].visual.hasRecord } ?? false
     }
 
-    /// Websites whose domain contains the query.
+    /// Websites whose main site or one of whose hosts contains the query, so a writer's
+    /// name finds the Substack website.
     public func websites(matching query: String) -> [Website] {
         let words = SearchText.words(query)
         guard !words.isEmpty else { return [] }
-        return websites.filter { site in
-            let domain = SearchText.normalise(site.domain)
-            return words.allSatisfy { domain.contains($0) }
-        }
+        return websites.filter { $0.matches(words) }
     }
 
     // MARK: Scoring

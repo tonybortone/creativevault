@@ -237,6 +237,12 @@ struct CommandPalette: View {
             case .website(let site):
                 Favicon(url: site.faviconURL, domain: site.domain, size: 24)
                 highlighted(site.domain)
+                // Found by a writer's host: say which, so "designnotes" shows why Substack is here.
+                if let host = site.matchedHost(SearchText.words(query)) {
+                    highlighted(host)
+                        .truncationMode(.head)
+                        .accessibilityLabel("found by \(host)")
+                }
                 Spacer()
                 Text(Formatting.saves(site.saveCount)).textStyle(.caption).foregroundStyle(selected ? Theme.textSecondary : Theme.textTertiary)
             case .save(let hit):

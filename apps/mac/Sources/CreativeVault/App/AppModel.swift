@@ -363,7 +363,7 @@ final class AppModel {
             openLibrary(at: url)
             if let page = launch.page { route = .library(page) }
             if let settings = launch.settings { route = .settings(settings) }
-            siteFilter = launch.site
+            siteFilter = launch.site.map(SitePile.mainID)
             selection = Set(launch.selection)
             if let id = launch.open { pendingLinkID = id; heroID = id }
             expandedSpaces = Set(launch.expand)
@@ -954,12 +954,11 @@ final class AppModel {
 
     /// A page's sort, newest first unless it was changed.
     func sort(for filter: LibraryFilter) -> SaveSort {
-        config.sorts[SaveSort.pageKey(filter)] ?? .newest
+        SaveSort.stored(in: config.sorts, for: filter) ?? .newest
     }
 
     func setSort(_ sort: SaveSort, for filter: LibraryFilter) {
-        let key = SaveSort.pageKey(filter)
-        updateConfig { $0.sorts[key] = sort == .newest ? nil : sort }
+        updateConfig { $0.sorts = SaveSort.storing(sort, for: filter, in: $0.sorts) }
     }
 
     /// ⌘+ and ⌘−, the View menu and a pinch.

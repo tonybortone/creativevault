@@ -13,7 +13,11 @@ public struct SavedItem: Hashable, Sendable, Identifiable {
     public var id: String { save.id }
     public var kind: SaveKind { save.kind }
     public var title: String { save.displayTitle }
+    /// The full host the save came from, as save.json says: `designnotes.substack.com`.
+    /// Its source line, Open on… and Copy for AI show this.
     public var domain: String { save.source.domain }
+    /// The website it is grouped, filtered and opened under: `substack.com` (`MainSite`).
+    public var site: String { MainSite.of(save.source.domain) }
     public var createdAt: Date { save.createdAt }
 
     public init(save: Save, folderURL: URL, spaceFolder: String, subfolder: String? = nil) {
@@ -71,16 +75,51 @@ public struct SavedItem: Hashable, Sendable, Identifiable {
     }
 }
 
-/// A website the user saved from, built from the saves.
+/// A website the user saved from, built from the saves: one per main site, so every writer
+/// on Substack is in the one `substack.com` website.
 public struct Website: Hashable, Sendable, Identifiable {
+    /// The main site (`MainSite`), what the card and the page are called.
     public var domain: String
     public var saveCount: Int
     public var lastSaved: Date
     /// Newest saves first, used for the three thumbnails on the card.
     public var recent: [SavedItem]
     public var faviconURL: URL?
+    /// Every full host its saves came from, newest first, so searching a writer's name finds
+    /// the website: `designnotes.substack.com`, `substack.com`.
+    public var hosts: [String] = []
 
     public var id: String { domain }
+
+    /// The icon of a website or a pile: a save from the main site's own host when there is
+    /// one, else the newest save's. `items` are newest first.
+    public static func favicon(of items: [SavedItem], site: String) -> URL? {
+        items.lazy.filter { Self.isOwnHost($0.domain, of: site) }.compactMap(\.faviconURL).first
+            ?? items.lazy.compactMap(\.faviconURL).first
+    }
+
+    /// True when every query word (`SearchText.words`) is in its main site or one of its hosts.
+    public func matches(_ words: [String]) -> Bool {
+        let names = ([domain] + hosts).map(SearchText.normalise).joined(separator: " ")
+        return words.allSatisfy { names.contains($0) }
+    }
+
+    /// The host a search found the website by, when its main site alone does not match:
+    /// `designnotes.substack.com` for "designnotes". Nil when the main site matches.
+    public func matchedHost(_ words: [String]) -> String? {
+        let site = SearchText.normalise(domain)
+        guard !words.isEmpty, !words.allSatisfy({ site.contains($0) }) else { return nil }
+        return hosts.first { host in
+            let name = SearchText.normalise(host)
+            return words.allSatisfy { name.contains($0) }
+        }
+    }
+
+    static func isOwnHost(_ host: String, of site: String) -> Bool {
+        var host = host.lowercased()
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return host == site
+    }
 }
 
 /// Everything read from the library folder at one moment.
@@ -128,7 +167,8 @@ public struct LibrarySnapshot: Sendable {
         case .reading: items.filter { $0.kind == .book }
         case .space(let folder): items.filter { $0.spaceFolder == folder }
         case .folder(let space, let name): items.filter { $0.spaceFolder == space && $0.subfolder == name }
-        case .website(let domain): items.filter { $0.domain == domain }
+        // An old route may name a writer's host: the page shows its whole main site.
+        case .website(let host): items.filter { [site = MainSite.of(host)] in $0.site == site }
         }
     }
 
@@ -136,20 +176,23 @@ public struct LibrarySnapshot: Sendable {
         items(in: filter, now: now).count
     }
 
-    /// Every site saved from, most saves first.
+    /// Every site saved from, one per main site, most saves first.
     public var websites: [Website] {
         var groups: [String: [SavedItem]] = [:]
         for item in items where !item.domain.isEmpty && item.domain != LibraryStore.localDomain {
-            groups[item.domain, default: []].append(item)
+            groups[item.site, default: []].append(item)
         }
-        return groups.map { domain, saves in
-            let sorted = saves.sorted { $0.createdAt > $1.createdAt }
+        return groups.map { site, saves in
+            let sorted = saves.sorted(by: SaveSort.newerFirst)
+            var hosts: [String] = []
+            for host in sorted.map(\.domain) where !hosts.contains(host) { hosts.append(host) }
             return Website(
-                domain: domain,
+                domain: site,
                 saveCount: saves.count,
                 lastSaved: sorted.first?.createdAt ?? .distantPast,
                 recent: Array(sorted.prefix(3)),
-                faviconURL: sorted.lazy.compactMap(\.faviconURL).first
+                faviconURL: Website.favicon(of: sorted, site: site),
+                hosts: hosts
             )
         }
         .sorted { ($0.saveCount, $0.lastSaved) > ($1.saveCount, $1.lastSaved) }
