@@ -364,6 +364,8 @@ struct SortMenu: View {
             .opacity(sort.isEnabled ? 1 : 0.45)
             .contentShape(Capsule())
             .contentShape(.focusEffect, Capsule())
+            // One element for the icon, the word and the caret, so VoiceOver stops on Sort once.
+            .accessibilityElement(children: .ignore)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
