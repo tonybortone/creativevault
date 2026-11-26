@@ -14,24 +14,30 @@ struct PanelToolbar<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        HStack(spacing: 12) {
+        // No spacing of its own: a hidden title takes no room, and leaves no gap either.
+        HStack(spacing: 0) {
             if let onBack, titleIsBack {
                 BackButton(title: title, action: onBack)
             } else {
                 if let onBack {
                     IconButton(icon: .caretLeft, label: "Back", size: 28, bordered: false, tint: Theme.textSecondary, action: onBack)
                         .keyboardShortcut("[", modifiers: .command)
+                        .padding(.trailing, 12)
                 }
                 Text(title)
                     .textStyle(.callout)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .opacity(titleVisible ? 1 : 0)
+                    // A hidden title takes no room, so the buttons keep their words; once
+                    // it shows, it is placed first and the buttons fold to fit beside it.
+                    .frame(maxWidth: titleVisible ? nil : 0, alignment: .leading)
+                    .layoutPriority(1)
                     .accessibilityHidden(!titleVisible)
                     .accessibilityAddTraits(.isHeader)
             }
-            Spacer(minLength: 12)
-            HStack(spacing: 12) { trailing }
+            Spacer(minLength: LibraryToolbar.groupGap)
+            HStack(spacing: LibraryToolbar.itemGap) { trailing }
         }
         // The same left edge as the page's heading, chips and cards.
         .padding(.horizontal, 32)
@@ -164,30 +170,54 @@ struct CaptureButton: View {
                 Text("Open \(model.browserName)")
             }
         }
-        .buttonStyle(PillButtonStyle(kind: .primary))
+        .buttonStyle(PillButtonStyle(kind: .primary, height: LibraryToolbar.controlHeight))
+        .fixedSize()
         .help("Open \(model.browserName), then press \(model.pickerShortcut) on any page to capture")
         .accessibilityLabel("Open \(model.browserName)")
         .accessibilityHint("Then press Control Shift C on any page to capture")
     }
 }
 
+/// A toolbar button that says what it does, its icon and its words, or its icon alone when
+/// the window is narrow. The words stay in the tooltip and for VoiceOver either way.
+struct ToolbarActionButton: View {
+    let action: LibraryToolbar.Action
+    var showsTitle = true
+    var kind: PillButtonStyle.Kind = .secondary
+    let perform: () -> Void
+
+    var body: some View {
+        Button(action: perform) {
+            if showsTitle {
+                AppLabel(action.title, icon: action.icon, iconSize: 16)
+            } else {
+                AppIconImage(action.icon, size: 16)
+            }
+        }
+        .buttonStyle(PillButtonStyle(kind: kind, height: LibraryToolbar.controlHeight, square: !showsTitle))
+        .fixedSize()
+        .help(action.help)
+        .accessibilityLabel(action.accessibilityLabel)
+    }
+}
+
 /// New note, in the space or folder on screen.
 struct NewNoteButton: View {
     @Environment(AppModel.self) private var model
+    var showsTitle = true
 
     var body: some View {
-        IconButton(icon: .note, label: "New note \u{2325}\u{2318}N") { model.newNote() }
-            .accessibilityLabel("New note")
+        ToolbarActionButton(action: LibraryToolbar.newNote, showsTitle: showsTitle) { model.newNote() }
     }
 }
 
 /// New book, in the space or folder on screen.
 struct NewBookButton: View {
     @Environment(AppModel.self) private var model
+    var showsTitle = true
 
     var body: some View {
-        IconButton(icon: .bookOpen, label: "New book \u{2303}\u{2318}N") { model.newBook() }
-            .accessibilityLabel("New book")
+        ToolbarActionButton(action: LibraryToolbar.newBook, showsTitle: showsTitle) { model.newBook() }
     }
 }
 
@@ -204,38 +234,93 @@ struct ViewModeSwitch: View {
                 .init(value: ViewMode.stack, title: "Stack", icon: .stack),
             ],
             selection: $model.viewMode,
-            label: "View"
+            label: "View",
+            height: LibraryToolbar.controlHeight
         )
+        .fixedSize()
+    }
+}
+
+/// The library page's toolbar: how the page is shown (Sort, then List, Grid and Stack), a
+/// wider gap, then what can be made here (New note, New book, then Open Chrome). On a narrow
+/// window the Sort word folds first, then the words of New note and New book.
+struct LibraryToolbarControls: View {
+    let filter: LibraryFilter
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(.full)
+            row(.sortIcon)
+            row(.icons)
+        }
+    }
+
+    private func row(_ fold: ToolbarFold) -> some View {
+        HStack(spacing: LibraryToolbar.groupGap) {
+            HStack(spacing: LibraryToolbar.itemGap) {
+                SortMenu(filter: filter, showsTitle: fold.showsSortWord)
+                ViewModeSwitch()
+            }
+            HStack(spacing: LibraryToolbar.itemGap) {
+                NewNoteButton(showsTitle: fold.showsMakeWords)
+                NewBookButton(showsTitle: fold.showsMakeWords)
+                CaptureButton()
+            }
+        }
+        .fixedSize()
     }
 }
 
 /// The toolbar's Sort menu: Newest, Oldest, Name, Website, Kind. One sort per page, shared by
-/// Grid and List and remembered.
+/// Grid and List and remembered. It says the current order; in Stack, which is grouped by
+/// website, it stays in its place, disabled, so the row never moves.
 struct SortMenu: View {
     @Environment(AppModel.self) private var model
     let filter: LibraryFilter
+    var showsTitle = true
     @ViewState private var hovering = false
 
     var body: some View {
-        let sort = model.sort(for: filter)
+        let sort = LibraryToolbar.sort(model.sort(for: filter), viewMode: model.viewMode)
         Menu {
             SortMenuItems(filter: filter)
         } label: {
-            AppIconImage(.arrowsDownUp, size: 16)
-                .foregroundStyle(Theme.textPrimary)
-                .frame(width: 32, height: 32)
-                .background(hovering ? Theme.surfaceControl : Theme.surfacePage, in: Circle())
-                .overlay(Circle().strokeBorder(Theme.lineHairline))
-                .contentShape(Circle())
+            HStack(spacing: 6) {
+                AppIconImage(sort.icon, size: 16)
+                if showsTitle {
+                    // As wide as the longest order, so a new sort never shifts the row.
+                    ZStack(alignment: .leading) {
+                        ForEach(LibraryToolbar.sortWords, id: \.self) { Text($0).hidden() }
+                        Text(sort.title)
+                    }
+                    .accessibilityHidden(true)
+                    AppIconImage(.caretDown, size: 12)
+                        .foregroundStyle(Theme.textTertiary)
+                }
+            }
+            .font(.system(size: 14, weight: .medium))
+            .tracking(-0.28)
+            .lineLimit(1)
+            .foregroundStyle(Theme.textPrimary)
+            .padding(.horizontal, showsTitle ? 14 : 0)
+            .frame(width: showsTitle ? nil : LibraryToolbar.controlHeight, height: LibraryToolbar.controlHeight)
+            .background(hovering && sort.isEnabled ? Theme.surfaceRaised : Theme.surfacePage, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.lineHairline))
+            .shadow(color: Shadows.hairlineColor, radius: 1, y: 1)
+            .opacity(sort.isEnabled ? 1 : 0.45)
+            .contentShape(Capsule())
+            .contentShape(.focusEffect, Capsule())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        .disabled(!sort.isEnabled)
         .onHover { hovering = $0 }
-        .help("Sort: \(sort.title)")
-        .accessibilityLabel("Sort")
-        .accessibilityValue(sort.title)
+        .animation(Motion.fade, value: hovering)
+        .help(sort.help)
+        .accessibilityLabel(sort.accessibilityLabel)
+        .accessibilityValue(sort.accessibilityValue)
     }
 }
 

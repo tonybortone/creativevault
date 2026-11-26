@@ -13,35 +13,45 @@ struct SaveDetailView: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelToolbar(title: model.pageTitle, onBack: { model.closeDetail() }, titleIsBack: true) {
-                // Previous and next save on the page, like Mail.
-                HStack(spacing: 4) {
-                    // While a prompt is edited nothing leaves the unsaved edit.
-                    IconButton(icon: .caretUp, label: "Previous save", size: 28, bordered: false, tint: Theme.textSecondary) {
-                        model.showNeighbour(forward: false)
+                HStack(spacing: LibraryToolbar.groupGap) {
+                    // Previous and next save on the page, like Mail.
+                    HStack(spacing: 4) {
+                        // While a prompt is edited nothing leaves the unsaved edit.
+                        IconButton(icon: .caretUp, label: "Previous save", size: LibraryToolbar.controlHeight, bordered: false, tint: Theme.textSecondary) {
+                            model.showNeighbour(forward: false)
+                        }
+                        .disabled(model.neighbour(forward: false) == nil || editing)
+                        IconButton(icon: .caretDown, label: "Next save", size: LibraryToolbar.controlHeight, bordered: false, tint: Theme.textSecondary) {
+                            model.showNeighbour(forward: true)
+                        }
+                        .disabled(model.neighbour(forward: true) == nil || editing)
                     }
-                    .disabled(model.neighbour(forward: false) == nil || editing)
-                    IconButton(icon: .caretDown, label: "Next save", size: 28, bordered: false, tint: Theme.textSecondary) {
-                        model.showNeighbour(forward: true)
+                    HStack(spacing: LibraryToolbar.itemGap) {
+                        if item.isLocal || item.webURL != nil {
+                            // Says where it goes: the website, or Finder for a file from this Mac.
+                            Button { model.openSource(item) } label: {
+                                AppLabel(item.isLocal ? "Show in Finder" : "Open website", icon: item.isLocal ? .folderSimple : .arrowUpRight, iconSize: 16)
+                            }
+                            .buttonStyle(PillButtonStyle(kind: .secondary, height: LibraryToolbar.controlHeight))
+                            .fixedSize()
+                            .keyboardShortcut("o", modifiers: [.command, .shift])
+                            .help(item.isLocal ? "Show in Finder \u{21E7}\u{2318}O" : "Open \(item.domain) in your browser \u{21E7}\u{2318}O")
+                            .accessibilityLabel(item.isLocal ? "Show in Finder" : "Open \(item.domain) in your browser")
+                        }
+                        // Yellow only when starred, so an unstarred save never looks starred.
+                        IconButton(
+                            icon: item.save.starred ? .starFill : .star,
+                            label: item.save.starred ? "Unstar" : "Star",
+                            size: LibraryToolbar.controlHeight,
+                            tint: item.save.starred ? Theme.accentYellowSolid : Theme.textPrimary
+                        ) { model.toggleStar(item) }
+                        .keyboardShortcut("d", modifiers: .command)
+                        MoreMenuButton(item: item, floating: false, highlighted: false)
+                            .overlay(Circle().strokeBorder(Theme.lineHairline).frame(width: LibraryToolbar.controlHeight, height: LibraryToolbar.controlHeight))
+                            .frame(width: LibraryToolbar.controlHeight, height: LibraryToolbar.controlHeight)
+                            .help("More actions")
                     }
-                    .disabled(model.neighbour(forward: true) == nil || editing)
                 }
-                if item.isLocal || item.webURL != nil {
-                    IconButton(
-                        icon: item.isLocal ? .folderSimple : .arrowUpRight,
-                        label: item.isLocal ? "Reveal in Finder" : "Open \(item.domain) in your browser"
-                    ) { model.openSource(item) }
-                    .keyboardShortcut("o", modifiers: [.command, .shift])
-                }
-                // Yellow only when starred, so an unstarred save never looks starred.
-                IconButton(
-                    icon: item.save.starred ? .starFill : .star,
-                    label: item.save.starred ? "Unstar" : "Star",
-                    tint: item.save.starred ? Theme.accentYellowSolid : Theme.textPrimary
-                ) { model.toggleStar(item) }
-                .keyboardShortcut("d", modifiers: .command)
-                MoreMenuButton(item: item, floating: false, highlighted: false)
-                    .overlay(Circle().strokeBorder(Theme.lineHairline).frame(width: 32, height: 32))
-                    .frame(width: 32, height: 32)
             }
             .modifier(Chrome(appeared: appeared))
             HStack(alignment: .top, spacing: 0) {
