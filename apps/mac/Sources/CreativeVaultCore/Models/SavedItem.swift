@@ -185,7 +185,8 @@ public struct LibrarySnapshot: Sendable {
         return groups.map { site, saves in
             let sorted = saves.sorted(by: SaveSort.newerFirst)
             var hosts: [String] = []
-            for host in sorted.map(\.domain) where !hosts.contains(host) { hosts.append(host) }
+            var seen: Set<String> = []
+            for item in sorted where seen.insert(item.domain).inserted { hosts.append(item.domain) }
             return Website(
                 domain: site,
                 saveCount: saves.count,

@@ -14,34 +14,85 @@ struct PanelToolbar<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        // No spacing of its own: a hidden title takes no room, and leaves no gap either.
-        HStack(spacing: 0) {
+        // The buttons are laid out first, in the room the title cannot take from them; the
+        // title gets what they leave. It is always laid out, shown or not, so scrolling the
+        // page's heading under the toolbar never folds or moves a button.
+        PanelToolbarLayout {
+            if let onBack, !titleIsBack {
+                IconButton(icon: .caretLeft, label: "Back", size: 28, bordered: false, tint: Theme.textSecondary, action: onBack)
+                    .keyboardShortcut("[", modifiers: .command)
+                    .padding(.trailing, 12)
+            } else {
+                Color.clear.frame(width: 0, height: 0)
+            }
             if let onBack, titleIsBack {
                 BackButton(title: title, action: onBack)
             } else {
-                if let onBack {
-                    IconButton(icon: .caretLeft, label: "Back", size: 28, bordered: false, tint: Theme.textSecondary, action: onBack)
-                        .keyboardShortcut("[", modifiers: .command)
-                        .padding(.trailing, 12)
-                }
-                Text(title)
-                    .textStyle(.callout)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
+                ToolbarTitle(title: title)
                     .opacity(titleVisible ? 1 : 0)
-                    // A hidden title takes no room, so the buttons keep their words; once
-                    // it shows, it is placed first and the buttons fold to fit beside it.
-                    .frame(maxWidth: titleVisible ? nil : 0, alignment: .leading)
-                    .layoutPriority(1)
                     .accessibilityHidden(!titleVisible)
-                    .accessibilityAddTraits(.isHeader)
             }
-            Spacer(minLength: LibraryToolbar.groupGap)
             HStack(spacing: LibraryToolbar.itemGap) { trailing }
         }
         // The same left edge as the page's heading, chips and cards.
         .padding(.horizontal, 32)
         .frame(height: 60)
+    }
+}
+
+/// The page's name in the toolbar: whole when it fits, cut short when only part of it does,
+/// and not at all when less than `LibraryToolbar.minimumTitleWidth` is left (the rule
+/// `LibraryToolbar.titleFit` states).
+private struct ToolbarTitle: View {
+    let title: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            text
+            text.frame(idealWidth: LibraryToolbar.minimumTitleWidth, maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(width: 0, height: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var text: some View {
+        Text(title)
+            .textStyle(.callout)
+            .foregroundStyle(Theme.textPrimary)
+            .lineLimit(1)
+    }
+}
+
+/// Places the toolbar's three parts: what sits before the title (Back, or nothing), the
+/// title, and the buttons on the right. The buttons get `LibraryToolbar.controlsRoom`, which
+/// leaves out the title, so their words fold only when the window itself is too narrow; the
+/// title takes `LibraryToolbar.titleRoom`, what they leave.
+private struct PanelToolbarLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let width = proposal.width ?? (sizes.map(\.width).reduce(0, +) + LibraryToolbar.groupGap)
+        return CGSize(width: width, height: proposal.height ?? sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let (before, title, controls) = (subviews[0], subviews[1], subviews[2])
+        let beforeWidth = before.sizeThatFits(.unspecified).width
+        // The Back button with the page's name (a save's toolbar) cannot go, so its narrowest
+        // is kept for it; a plain title can, so it keeps nothing.
+        let titleMinimum = title.sizeThatFits(ProposedViewSize(width: 0, height: bounds.height)).width
+        let room = LibraryToolbar.controlsRoom(row: bounds.width, leading: beforeWidth + titleMinimum)
+        let controlsProposal = ProposedViewSize(width: room, height: bounds.height)
+        let controlsWidth = controls.sizeThatFits(controlsProposal).width
+        let titleRoom = LibraryToolbar.titleRoom(row: bounds.width, leading: beforeWidth, controls: controlsWidth)
+
+        before.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+        title.place(
+            at: CGPoint(x: bounds.minX + beforeWidth, y: bounds.midY), anchor: .leading,
+            proposal: ProposedViewSize(width: titleRoom, height: bounds.height)
+        )
+        controls.place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: controlsProposal)
     }
 }
 
@@ -198,6 +249,7 @@ struct ToolbarActionButton: View {
         .fixedSize()
         .help(action.help)
         .accessibilityLabel(action.accessibilityLabel)
+        .accessibilityHint(action.accessibilityHint ?? "")
     }
 }
 
@@ -279,9 +331,11 @@ struct SortMenu: View {
     let filter: LibraryFilter
     var showsTitle = true
     @ViewState private var hovering = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         let sort = LibraryToolbar.sort(model.sort(for: filter), viewMode: model.viewMode)
+        let lit = LibraryToolbar.isHighlighted(hovering: hovering, focused: focused, enabled: sort.isEnabled)
         Menu {
             SortMenuItems(filter: filter)
         } label: {
@@ -304,7 +358,7 @@ struct SortMenu: View {
             .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, showsTitle ? 14 : 0)
             .frame(width: showsTitle ? nil : LibraryToolbar.controlHeight, height: LibraryToolbar.controlHeight)
-            .background(hovering && sort.isEnabled ? Theme.surfaceRaised : Theme.surfacePage, in: Capsule())
+            .background(lit ? Theme.surfaceRaised : Theme.surfacePage, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.lineHairline))
             .shadow(color: Shadows.hairlineColor, radius: 1, y: 1)
             .opacity(sort.isEnabled ? 1 : 0.45)
@@ -316,11 +370,12 @@ struct SortMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .disabled(!sort.isEnabled)
+        .focused($focused)
         .onHover { hovering = $0 }
-        .animation(Motion.fade, value: hovering)
+        .animation(Motion.fade, value: lit)
         .help(sort.help)
         .accessibilityLabel(sort.accessibilityLabel)
-        .accessibilityValue(sort.accessibilityValue)
+        .accessibilityHint(sort.accessibilityHint)
     }
 }
 

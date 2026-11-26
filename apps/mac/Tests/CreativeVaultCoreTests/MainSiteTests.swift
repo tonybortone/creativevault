@@ -43,8 +43,19 @@ struct MainSiteTests {
         ("www.example.com.my", "example.com.my"),
         ("www.example.com.ph", "example.com.ph"),
         ("www.example.com.vn", "example.com.vn"),
+        // Canada's government and provinces, and Austria's, have suffixes of their own.
+        ("www.statcan.gc.ca", "statcan.gc.ca"),
+        ("www.cbsa-asfc.gc.ca", "cbsa-asfc.gc.ca"),
+        ("www.example.qc.ca", "example.qc.ca"),
+        ("www.example.on.ca", "example.on.ca"),
+        ("www.example.bc.ca", "example.bc.ca"),
+        ("www.bmf.gv.at", "bmf.gv.at"),
+        ("www.example.or.at", "example.or.at"),
+        ("www.example.co.at", "example.co.at"),
+        ("www.cbc.ca", "cbc.ca"),
         // A country suffix on its own is not a site to fold.
         ("co.uk", "co.uk"),
+        ("gc.ca", "gc.ca"),
         // A short label that is also a site name stays a site.
         ("www.ad.nl", "ad.nl"),
         ("www.elcomercio.com.pe", "elcomercio.com.pe"),
@@ -165,8 +176,6 @@ struct MainSiteGroupingTests {
     @Test("an old page key or route for a writer opens the main site")
     func oldRoute() {
         #expect(LibraryFilter(pageKey: "website/designnotes.substack.com") == .website("substack.com"))
-        #expect(LibraryFilter.website("designnotes.substack.com").mainSite == .website("substack.com"))
-        #expect(LibraryFilter.space("designnotes.substack.com").mainSite == .space("designnotes.substack.com"))
         #expect(SaveSort.pageKey(.website("twitter.com")) == "website/x.com")
         // A sort the previous version kept for a writer's page still applies to the main site.
         #expect(SaveSort.stored(in: ["website/designnotes.substack.com": .name], for: .website("substack.com")) == .name)

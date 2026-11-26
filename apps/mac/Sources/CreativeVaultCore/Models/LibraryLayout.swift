@@ -216,18 +216,23 @@ extension LibraryFilter {
 public struct SitePile: Identifiable, Hashable, Sendable {
     /// The website, or nil for files from this Mac and for notes.
     public var domain: String?
-    /// Newest first.
-    public var items: [SavedItem]
+    /// Newest first. Set once, so the icon worked out from it stays right.
+    public private(set) var items: [SavedItem]
     /// The person's own notes, in a pile of their own rather than with files from this Mac.
     public var isNotes: Bool
     /// The books, in a pile of their own too.
     public var isBooks: Bool
+
+    /// The pile's icon: a save from the main site's own host, else the newest save's. Worked
+    /// out once, when the pile is made, not on every redraw of Stack.
+    public let faviconURL: URL?
 
     public init(domain: String?, items: [SavedItem], isNotes: Bool = false, isBooks: Bool = false) {
         self.domain = domain
         self.items = items
         self.isNotes = isNotes
         self.isBooks = isBooks
+        faviconURL = domain.map { Website.favicon(of: items, site: $0) } ?? items.lazy.compactMap(\.faviconURL).first
     }
 
     /// The keys of the notes and books piles. A website's domain never holds a space.
@@ -247,7 +252,6 @@ public struct SitePile: Identifiable, Hashable, Sendable {
     /// What the pile is called: the site, This Mac, Notes or Books.
     public var title: String { Self.title(of: id) }
     public var newest: Date { items.first?.createdAt ?? .distantPast }
-    public var faviconURL: URL? { domain.map { Website.favicon(of: items, site: $0) } ?? items.lazy.compactMap(\.faviconURL).first }
 
     /// The website a save came from, by its main site, or nil for a file from this Mac.
     public static func site(of item: SavedItem) -> String? {

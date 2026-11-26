@@ -29,14 +29,10 @@ struct SaveDetailView: View {
                     HStack(spacing: LibraryToolbar.itemGap) {
                         if item.isLocal || item.webURL != nil {
                             // Says where it goes: the website, or Finder for a file from this Mac.
-                            Button { model.openSource(item) } label: {
-                                AppLabel(item.isLocal ? "Show in Finder" : "Open website", icon: item.isLocal ? .folderSimple : .arrowUpRight, iconSize: 16)
+                            ToolbarActionButton(action: LibraryToolbar.openSource(isLocal: item.isLocal, host: item.domain)) {
+                                model.openSource(item)
                             }
-                            .buttonStyle(PillButtonStyle(kind: .secondary, height: LibraryToolbar.controlHeight))
-                            .fixedSize()
                             .keyboardShortcut("o", modifiers: [.command, .shift])
-                            .help(item.isLocal ? "Show in Finder \u{21E7}\u{2318}O" : "Open \(item.domain) in your browser \u{21E7}\u{2318}O")
-                            .accessibilityLabel(item.isLocal ? "Show in Finder" : "Open \(item.domain) in your browser")
                         }
                         // Yellow only when starred, so an unstarred save never looks starred.
                         IconButton(
@@ -46,9 +42,9 @@ struct SaveDetailView: View {
                             tint: item.save.starred ? Theme.accentYellowSolid : Theme.textPrimary
                         ) { model.toggleStar(item) }
                         .keyboardShortcut("d", modifiers: .command)
-                        MoreMenuButton(item: item, floating: false, highlighted: false)
-                            .overlay(Circle().strokeBorder(Theme.lineHairline).frame(width: LibraryToolbar.controlHeight, height: LibraryToolbar.controlHeight))
-                            .frame(width: LibraryToolbar.controlHeight, height: LibraryToolbar.controlHeight)
+                        // As big as Star beside it, ring and all, and lit the same way on hover
+                        // and on keyboard focus.
+                        MoreMenuButton(item: item, size: LibraryToolbar.controlHeight, bordered: true)
                             .help("More actions")
                     }
                 }

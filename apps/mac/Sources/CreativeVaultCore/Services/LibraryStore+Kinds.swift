@@ -389,7 +389,9 @@ extension LibraryStore {
     /// A new board from the pictures of saves: each one's original image, else its preview,
     /// copied into `board/` with `from` its id. Boards and saves without a picture are left
     /// out, and the saves it came from stay as they are. A board whose pictures all come from
-    /// one website takes it as its source; otherwise it is from this Mac.
+    /// one host takes that host and the first picture's page as its source; from one main
+    /// site under several hosts (two Substack writers), it takes the main site, so it sits on
+    /// that website's page. Otherwise it is from this Mac.
     @discardableResult
     public func createBoard(from items: [SavedItem], inSpace space: String, subfolder: String? = nil, title: String, now: Date = Date()) throws -> SavedItem {
         var images: [BoardImage] = []
@@ -407,8 +409,12 @@ extension LibraryStore {
             sources.append(item.save.source)
         }
         let domains = Set(sources.map { $0.domain.lowercased() })
-        let oneSite = sources.first.flatMap { first in
-            domains.count == 1 && sources.allSatisfy({ Self.webAddress($0.url) != nil }) ? Save.Source(url: first.url, domain: first.domain) : nil
+        let sites = Set(sources.map { MainSite.of($0.domain) })
+        let oneSite = sources.first.flatMap { first -> Save.Source? in
+            guard sources.allSatisfy({ Self.webAddress($0.url) != nil }) else { return nil }
+            if domains.count == 1 { return Save.Source(url: first.url, domain: first.domain) }
+            guard sites.count == 1, let site = sites.first else { return nil }
+            return Save.Source(url: "https://\(site)/", domain: site)
         }
         let save = Save(
             id: ULID.make(date: now),

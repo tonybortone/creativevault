@@ -86,19 +86,22 @@ struct IconButton: View {
     var tint: Color = Theme.textPrimary
     let action: () -> Void
     @ViewState private var hovering = false
+    @FocusState private var focused: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button(action: action) {
             AppIconImage(icon, size: 16)
                 .foregroundStyle(tint)
                 .frame(width: size, height: size)
-                .background(hovering ? Theme.surfaceControl : (floating || bordered ? Theme.surfacePage : .clear), in: Circle())
+                .background(LibraryToolbar.isHighlighted(hovering: hovering, focused: focused, enabled: isEnabled) ? Theme.surfaceControl : (floating || bordered ? Theme.surfacePage : .clear), in: Circle())
                 .overlay { if bordered { Circle().strokeBorder(Theme.lineHairline) } }
                 .shadow(color: floating ? Shadows.floatColor : .clear, radius: 4, y: 2)
                 .contentShape(Circle())
                 .contentShape(.focusEffect, Circle())
         }
         .buttonStyle(.plain)
+        .focused($focused)
         .onHover { hovering = $0 }
         .help(label)
         .accessibilityLabel(label)

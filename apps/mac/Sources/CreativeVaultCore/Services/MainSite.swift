@@ -50,6 +50,9 @@ public enum MainSite {
         "com.ph", "gov.ph", "org.ph", "com.vn", "gov.vn", "edu.vn", "net.vn",
         "co.id", "or.id", "go.id", "ac.id", "web.id", "co.th", "or.th", "go.th", "ac.th", "in.th",
         "com.pk", "com.eg", "com.sa", "com.ng", "com.co", "com.pe", "com.ve", "com.ua", "co.ke",
+        // Canada's federal government and its provinces and territories, and Austria's.
+        "gc.ca", "ab.ca", "bc.ca", "mb.ca", "nb.ca", "nf.ca", "nl.ca", "ns.ca", "nt.ca", "nu.ca",
+        "on.ca", "pe.ca", "qc.ca", "sk.ca", "yk.ca", "yt.ca", "gv.at", "or.at", "ac.at", "co.at",
     ]
 
     private static let cache = Cache()
@@ -108,14 +111,5 @@ public enum MainSite {
             if sites.count > 50_000 { sites.removeAll(keepingCapacity: true) }
             sites[host] = site
         }
-    }
-}
-
-extension LibraryFilter {
-    /// The same page with a website named by its main site, so an old route or page key
-    /// for a writer (`website/designnotes.substack.com`) opens `substack.com`.
-    public var mainSite: LibraryFilter {
-        if case .website(let host) = self { return .website(MainSite.of(host)) }
-        return self
     }
 }

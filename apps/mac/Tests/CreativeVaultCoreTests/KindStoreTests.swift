@@ -368,6 +368,36 @@ struct KindStoreTests {
         }
     }
 
+    @Test("a board of pictures from one main site takes that site, even from two writers")
+    func createBoardOneSite() throws {
+        let kinds = try Kinds()
+        let imported = try kinds.store.importFiles(kinds.pictures(3), into: "inspiration", now: Sample.date).saved
+        func from(_ item: SavedItem, _ url: String, _ host: String) throws -> SavedItem {
+            var save = item.save
+            save.source = Save.Source(url: url, domain: host)
+            return try kinds.store.rewrite(item, save)
+        }
+        let andrea = try from(imported[0], "https://designnotes.substack.com/p/one", "designnotes.substack.com")
+        let andreaAgain = try from(imported[1], "https://designnotes.substack.com/p/two", "designnotes.substack.com")
+        let jules = try from(imported[2], "https://otherwriter.substack.com/p/three", "otherwriter.substack.com")
+
+        // Two writers on one site: the board is from that site, so it sits on its website page.
+        let both = try kinds.store.createBoard(from: [andrea, jules], inSpace: "inspiration", title: "Two writers", now: Sample.date)
+        #expect(both.save.source.domain == "substack.com")
+        #expect(both.save.source.url == "https://substack.com/")
+        #expect(both.site == "substack.com")
+
+        // One writer only: the board keeps that writer's host and page, as before.
+        let one = try kinds.store.createBoard(from: [andrea, andreaAgain], inSpace: "inspiration", title: "One writer", now: Sample.date)
+        #expect(one.save.source.domain == "designnotes.substack.com")
+        #expect(one.save.source.url == "https://designnotes.substack.com/p/one")
+
+        // Pictures from two sites, or from this Mac too, make a board from this Mac.
+        let x = try from(andreaAgain, "https://x.com/someone/status/1", "x.com")
+        let mixed = try kinds.store.createBoard(from: [andrea, x], inSpace: "inspiration", title: "Mixed", now: Sample.date)
+        #expect(mixed.save.source.domain == LibraryStore.localDomain)
+    }
+
     // MARK: Change to Code and back
 
     @Test("convertText to code and back keeps the tool, settings, variables and results")
