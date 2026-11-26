@@ -164,8 +164,32 @@ public struct SaveSort: Codable, Hashable, Sendable {
         case .reading: "reading"
         case .space(let folder): "space/\(folder)"
         case .folder(let space, let name): "folder/\(space)/\(name)"
-        case .website(let domain): "website/\(domain)"
+        case .website(let host): "website/\(MainSite.of(host))"
         }
+    }
+
+    /// A page's remembered sort. A website page also finds a sort the previous version kept
+    /// for one of its hosts (`website/designnotes.substack.com` for `substack.com`); the
+    /// main site's own key wins.
+    /// The sorts with `sort` kept for `filter`; Newest, the default, is left out. A website page
+    /// also drops what the previous version kept for its hosts, so it never comes back.
+    public static func storing(_ sort: SaveSort, for filter: LibraryFilter, in sorts: [String: SaveSort]) -> [String: SaveSort] {
+        let key = pageKey(filter)
+        var sorts = sorts
+        if case .website = filter {
+            sorts = sorts.filter { LibraryFilter(pageKey: $0.key).map(pageKey) != key }
+        }
+        sorts[key] = sort == .newest ? nil : sort
+        return sorts
+    }
+
+    public static func stored(in sorts: [String: SaveSort], for filter: LibraryFilter) -> SaveSort? {
+        let key = pageKey(filter)
+        if let sort = sorts[key] { return sort }
+        guard case .website = filter else { return nil }
+        return sorts.keys.sorted().lazy
+            .filter { LibraryFilter(pageKey: $0).map(pageKey) == key }
+            .compactMap { sorts[$0] }.first
     }
 }
 
@@ -181,7 +205,7 @@ extension LibraryFilter {
         case ("reading", 1): self = .reading
         case ("space", 2): self = .space(parts[1])
         case ("folder", 3): self = .folder(space: parts[1], name: parts[2])
-        case ("website", 2): self = .website(parts[1])
+        case ("website", 2): self = .website(MainSite.of(parts[1]))
         default: return nil
         }
     }
@@ -192,18 +216,23 @@ extension LibraryFilter {
 public struct SitePile: Identifiable, Hashable, Sendable {
     /// The website, or nil for files from this Mac and for notes.
     public var domain: String?
-    /// Newest first.
-    public var items: [SavedItem]
+    /// Newest first. Set once, so the icon worked out from it stays right.
+    public private(set) var items: [SavedItem]
     /// The person's own notes, in a pile of their own rather than with files from this Mac.
     public var isNotes: Bool
     /// The books, in a pile of their own too.
     public var isBooks: Bool
+
+    /// The pile's icon: a save from the main site's own host, else the newest save's. Worked
+    /// out once, when the pile is made, not on every redraw of Stack.
+    public let faviconURL: URL?
 
     public init(domain: String?, items: [SavedItem], isNotes: Bool = false, isBooks: Bool = false) {
         self.domain = domain
         self.items = items
         self.isNotes = isNotes
         self.isBooks = isBooks
+        faviconURL = domain.map { Website.favicon(of: items, site: $0) } ?? items.lazy.compactMap(\.faviconURL).first
     }
 
     /// The keys of the notes and books piles. A website's domain never holds a space.
@@ -223,12 +252,11 @@ public struct SitePile: Identifiable, Hashable, Sendable {
     /// What the pile is called: the site, This Mac, Notes or Books.
     public var title: String { Self.title(of: id) }
     public var newest: Date { items.first?.createdAt ?? .distantPast }
-    public var faviconURL: URL? { items.lazy.compactMap(\.faviconURL).first }
 
-    /// The website a save came from, or nil for a file from this Mac.
+    /// The website a save came from, by its main site, or nil for a file from this Mac.
     public static func site(of item: SavedItem) -> String? {
         let domain = item.domain
-        return domain.isEmpty || domain == LibraryStore.localDomain || SourceLink.isLocal(item.save) ? nil : domain
+        return domain.isEmpty || domain == LibraryStore.localDomain || SourceLink.isLocal(item.save) ? nil : item.site
     }
 
     /// The pile a save goes in: its website, This Mac, the notes or the books.
@@ -257,8 +285,15 @@ public struct SitePile: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// The saves of one pile, by its `id`, for the Grid a pile opens to.
+    /// The saves of one pile, by its `id`, for the Grid a pile opens to. An id naming one of a
+    /// site's hosts (`--site designnotes.substack.com`) opens the main site's pile.
     public static func filter(_ items: [SavedItem], pile id: String) -> [SavedItem] {
-        items.filter { key(of: $0) == id }
+        let id = mainID(id)
+        return items.filter { key(of: $0) == id }
+    }
+
+    /// A pile id with a website named by its main site. Notes, Books and This Mac stay.
+    public static func mainID(_ id: String) -> String {
+        [notesKey, booksKey, LibraryStore.localDomain].contains(id) ? id : MainSite.of(id)
     }
 }

@@ -44,13 +44,7 @@ struct LibraryPage: View {
         VStack(spacing: 0) {
             PanelToolbar(title: title, onBack: backAction, titleVisible: !headingVisible || isEmptySpace) {
                 // An empty library keeps one way to start: the empty state's own button.
-                if !libraryEmpty {
-                    if model.viewMode != .stack { SortMenu(filter: filter) }
-                    ViewModeSwitch()
-                    NewNoteButton()
-                    NewBookButton()
-                    CaptureButton()
-                }
+                if !libraryEmpty { LibraryToolbarControls(filter: filter) }
             }
             if model.hasLoadedOnce, isEmptySpace, let space {
                 EmptySpaceView(space: space)
@@ -112,6 +106,13 @@ struct LibraryPage: View {
                         if let id = model.openSaveID { proxy.scrollTo("save-\(id)", anchor: .center) }
                     }
                     .onChange(of: model.arrivalTick) { noteArrivals() }
+                    // Debug builds: `--scroll-to <id>`, once the saves are on screen.
+                    .task(id: model.hasLoadedOnce) {
+                        guard model.hasLoadedOnce, let id = model.launchScrollTo else { return }
+                        try? await Task.sleep(for: .milliseconds(600))
+                        model.launchScrollTo = nil
+                        proxy.scrollTo("save-\(id)", anchor: .top)
+                    }
                     .onChange(of: topEntry) { _, top in
                         if top == firstEntryID { withCVAnimation { newAbove = 0 } }
                     }

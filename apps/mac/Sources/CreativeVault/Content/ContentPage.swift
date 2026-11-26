@@ -28,8 +28,10 @@ struct ContentPage: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelToolbar(title: "Content", titleVisible: !headingVisible) {
-                Button { model.dialog = .addPost } label: { AppLabel("Add a post", icon: .link) }
-                    .buttonStyle(PillButtonStyle(kind: .primary))
+                Button { model.dialog = .addPost } label: { AppLabel("Add a post", icon: .link, iconSize: 16) }
+                    .buttonStyle(PillButtonStyle(kind: .primary, height: LibraryToolbar.controlHeight))
+                    .fixedSize()
+                    .help("Add a post from X, Substack, LinkedIn, Threads, Instagram, YouTube or TikTok by its link")
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {

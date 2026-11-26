@@ -21,11 +21,12 @@ struct ReadingPage: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelToolbar(title: "Reading", titleVisible: !headingVisible) {
-                Button { model.importHighlightsWithPanel() } label: { AppLabel("Import highlights", icon: .downloadSimple) }
-                    .buttonStyle(PillButtonStyle(kind: .secondary))
-                Button { model.newBook() } label: { AppLabel("New book", icon: .bookOpen) }
-                    .buttonStyle(PillButtonStyle(kind: .primary))
-                    .help("New book \u{2303}\u{2318}N")
+                Button { model.importHighlightsWithPanel() } label: { AppLabel("Import highlights", icon: .downloadSimple, iconSize: 16) }
+                    .buttonStyle(PillButtonStyle(kind: .secondary, height: LibraryToolbar.controlHeight))
+                    .fixedSize()
+                    .help("Import highlights from Kindle or Readwise")
+                // The page's own action, so it is the black one, last on the right.
+                ToolbarActionButton(action: LibraryToolbar.newBook, kind: .primary) { model.newBook() }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 36) {

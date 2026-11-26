@@ -689,21 +689,34 @@ struct MoreMenuButton: View {
     let item: SavedItem
     var floating = false
     var highlighted = false
+    /// The whole circle is the button: 28 on a card, `LibraryToolbar.controlHeight` in a toolbar.
+    var size: CGFloat = 28
+    /// A hairline ring, as a toolbar's round buttons have.
+    var bordered = false
+    @ViewState private var hovering = false
+    @FocusState private var focused: Bool
 
     var body: some View {
+        let lit = highlighted || (bordered && LibraryToolbar.isHighlighted(hovering: hovering, focused: focused, enabled: true))
         Menu {
             ItemMenuItems(item: item)
         } label: {
             AppIconImage(.dotsThree, size: 16)
                 .foregroundStyle(Theme.textPrimary)
-                .frame(width: 28, height: 28)
-                .background(floating ? Theme.surfacePage : (highlighted ? Theme.surfaceControl : .clear), in: Circle())
+                .frame(width: size, height: size)
+                .background(floating ? Theme.surfacePage : (lit ? Theme.surfaceControl : (bordered ? Theme.surfacePage : .clear)), in: Circle())
+                .overlay { if bordered { Circle().strokeBorder(Theme.lineHairline) } }
                 .shadow(color: floating ? Shadows.floatColor : .clear, radius: 4, y: 2)
+                .contentShape(Circle())
+                .contentShape(.focusEffect, Circle())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        .focused($focused)
+        .onHover { hovering = $0 }
+        .animation(Motion.fade, value: lit)
         .accessibilityLabel("More actions for \(item.title)")
     }
 }

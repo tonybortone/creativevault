@@ -97,6 +97,8 @@ struct SegmentedSwitch<Value: Hashable>: View {
     @Binding var selection: Value
     var label: String
     var large = false
+    /// A fixed height for the whole switch, so it lines up with a toolbar's buttons.
+    var height: CGFloat? = nil
     @Namespace private var pill
     @Environment(\.cvReduceMotion) private var reduceMotion
 
@@ -121,8 +123,9 @@ struct SegmentedSwitch<Value: Hashable>: View {
                         }
                     }
                     .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
-                    .padding(.horizontal, large ? 14 : 12)
-                    .padding(.vertical, large ? 8 : 6)
+                    .padding(.horizontal, large ? 14 : (height != nil ? 10 : 12))
+                    .padding(.vertical, height != nil ? 0 : (large ? 8 : 6))
+                    .frame(height: height.map { $0 - 8 })
                     .background {
                         if selected {
                             // Slides between segments; crossfades under Reduce motion.

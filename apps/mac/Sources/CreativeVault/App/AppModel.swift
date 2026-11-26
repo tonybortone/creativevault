@@ -321,6 +321,9 @@ final class AppModel {
     let launchCompare: Bool
     /// Debug builds: `--search <query>` opens ⌘K with this query once the library is read.
     var launchSearch: String?
+    /// Debug builds: `--scroll-to <id>` scrolls the page to that save once, so the toolbar
+    /// shows the page title, for checking it.
+    var launchScrollTo: String?
     /// Debug builds: `--results <query>` opens the results grid for this query.
     @ObservationIgnored private var launchResults: String?
     /// Debug builds: `--setup-ask` shows setup's first Mac question or its waiting state.
@@ -349,6 +352,7 @@ final class AppModel {
         self.launchLiveWidth = launch.liveWidth
         self.launchCompare = launch.compare
         self.launchSearch = launch.search
+        self.launchScrollTo = launch.scrollTo
         self.launchResults = launch.results
         self.launchSetupAsk = launch.setupAsk
         self.launchNewNote = launch.newNote
@@ -362,8 +366,9 @@ final class AppModel {
         if config.setupComplete, let url = config.libraryURL {
             openLibrary(at: url)
             if let page = launch.page { route = .library(page) }
+            if launch.websites { route = .websites }
             if let settings = launch.settings { route = .settings(settings) }
-            siteFilter = launch.site
+            siteFilter = launch.site.map(SitePile.mainID)
             selection = Set(launch.selection)
             if let id = launch.open { pendingLinkID = id; heroID = id }
             expandedSpaces = Set(launch.expand)
@@ -954,12 +959,11 @@ final class AppModel {
 
     /// A page's sort, newest first unless it was changed.
     func sort(for filter: LibraryFilter) -> SaveSort {
-        config.sorts[SaveSort.pageKey(filter)] ?? .newest
+        SaveSort.stored(in: config.sorts, for: filter) ?? .newest
     }
 
     func setSort(_ sort: SaveSort, for filter: LibraryFilter) {
-        let key = SaveSort.pageKey(filter)
-        updateConfig { $0.sorts[key] = sort == .newest ? nil : sort }
+        updateConfig { $0.sorts = SaveSort.storing(sort, for: filter, in: $0.sorts) }
     }
 
     /// ⌘+ and ⌘−, the View menu and a pinch.
@@ -2257,6 +2261,10 @@ struct LaunchOptions {
     /// spaces' folders in the sidebar.
     var search: String?
     var results: String?
+    /// Debug builds only: `--websites` opens the Websites page, `--scroll-to <id>` scrolls the
+    /// page to that save.
+    var websites = false
+    var scrollTo: String?
     /// Debug builds only: `--setup-ask first-mac` (or `waiting`) shows setup's question for a
     /// synced folder with no library yet, for the folder `--library` names.
     var setupAsk: String?
@@ -2288,6 +2296,8 @@ struct LaunchOptions {
         #if DEBUG
         options.search = value("--search")
         options.results = value("--results")
+        options.websites = args.contains("--websites")
+        options.scrollTo = value("--scroll-to")
         options.expand = value("--expand")?.split(separator: ",").map(String.init) ?? []
         options.setupAsk = value("--setup-ask")
         options.newNote = value("--new-note")

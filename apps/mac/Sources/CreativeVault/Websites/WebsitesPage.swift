@@ -12,7 +12,7 @@ struct WebsitesPage: View {
         let all = model.websites
         let words = SearchText.words(query)
         guard !words.isEmpty else { return all }
-        return all.filter { site in words.allSatisfy { SearchText.normalise(site.domain).contains($0) } }
+        return all.filter { $0.matches(words) }
     }
 
     var body: some View {
