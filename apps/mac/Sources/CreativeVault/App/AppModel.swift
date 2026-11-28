@@ -124,7 +124,11 @@ final class AppModel {
     private(set) var store: LibraryStore?
     private(set) var manifest = LibraryManifest()
     private(set) var snapshot = LibrarySnapshot.empty {
-        didSet { snapshotGeneration += 1 }
+        didSet {
+            snapshotGeneration += 1
+            // A fresh capture gets its layers made before its first drag.
+            warmNewCaptures(after: oldValue)
+        }
     }
     /// The library folder has been read at least once since it was opened. Until then the
     /// pages show no empty state and the sidebar no zero counts.
@@ -168,6 +172,11 @@ final class AppModel {
     private var watcher: FolderWatcher?
     private var reloadGeneration = 0
     @ObservationIgnored private var codeCache = CodeTextCache()
+    /// The layers and other files that Copy for Figma, Copy for Webflow and drags use, made
+    /// ahead of time, in Application Support (`AppModel+DesignExport`).
+    @ObservationIgnored let designExportCache = DesignExportCache()
+    /// The jobs that make them, created on first use.
+    @ObservationIgnored var designExportQueue: DesignExportQueue?
     /// The text of prompts, code and boards, for search.
     @ObservationIgnored private var bodyTextCache = BodyTextCache()
     /// What has keyboard focus inside the detail, set by the prompt, code and board views.
@@ -244,7 +253,9 @@ final class AppModel {
 
     // Selection: one click opens a save (`SaveClick`), ⌘ click toggles, ⇧ click extends from
     // the anchor, ⌘A selects all, Escape clears. Actions on a selected save apply to them all.
-    var selection: Set<String> = []
+    var selection: Set<String> = [] {
+        didSet { selectionChanged(from: oldValue) }
+    }
     @ObservationIgnored var selectionAnchor: String?
     /// Quick Look's current file and the files it can step through.
     var quickLookURL: URL?
@@ -1160,6 +1171,7 @@ final class AppModel {
             }
         }
         guard !gone.isEmpty else { return }
+        removeDesignExports(gone)
         if let open = openSaveID, gone.contains(open) { openSaveID = nil }
         selection.subtract(gone)
         withCVAnimation { snapshot.items.removeAll { gone.contains($0.id) } }
@@ -1429,7 +1441,7 @@ final class AppModel {
 
     /// True when every file an action reads is on this Mac. Otherwise nothing happens, the
     /// files are asked for, and a toast says to try again in a moment.
-    private func filesHere(_ urls: [URL], then action: String) -> Bool {
+    func filesHere(_ urls: [URL], then action: String) -> Bool {
         guard !cloud.notLocal(urls).isEmpty else { return true }
         show(Toast(style: .info, message: "This save is still downloading from \(cloud.provider). Click \(action) again in a moment."))
         return false

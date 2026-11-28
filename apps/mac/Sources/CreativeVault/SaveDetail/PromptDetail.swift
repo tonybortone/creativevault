@@ -346,10 +346,11 @@ struct ResultsRow: View {
             }
         }
         .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Theme.lineFocus, lineWidth: 2).opacity(targeted ? 1 : 0))
-        .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-            Task { @MainActor in model.addResults(item, from: await providers.fileURLs()) }
-            return true
-        }
+        // Files from the Finder only: a card dragged from the grid carries the save type and
+        // its layers file, which is never added here as a picture.
+        .onDrop(of: [.fileURL], delegate: FileDropDelegate(targeted: $targeted, count: .constant(0)) { urls in
+            model.addResults(item, from: urls)
+        })
         .onChange(of: focus) { _, path in
             if let path { model.detailFocus = .result(path) } else if case .result = model.detailFocus { model.detailFocus = .none }
         }
@@ -391,19 +392,5 @@ struct ResultsRow: View {
         panel.prompt = "Add"
         guard panel.runModal() == .OK else { return }
         model.addResults(item, from: panel.urls)
-    }
-}
-
-extension Array where Element == NSItemProvider {
-    /// The file URLs a drop carries.
-    func fileURLs() async -> [URL] {
-        var urls: [URL] = []
-        for provider in self where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            let url: URL? = await withCheckedContinuation { continuation in
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
-            }
-            if let url { urls.append(url) }
-        }
-        return urls
     }
 }

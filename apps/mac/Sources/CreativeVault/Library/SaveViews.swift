@@ -140,6 +140,9 @@ private struct SaveInteraction: ViewModifier {
                     Button(AppModel.primaryCopyTitle(item)) { model.copyPrimary(item) }
                 }
                 Button("Copy for AI") { model.copyForAI(item) }
+                let offer = DesignExport.offer(for: item)
+                if offer.contains(.figma) { Button("Copy for Figma") { model.copyForFigma(item) } }
+                if offer.contains(.webflow) { Button("Copy for Webflow") { model.copyForWebflow(item) } }
                 if item.webURL != nil { Button("Open website") { model.openSource(item) } }
                 Button("Move to Trash") { model.requestDelete(item) }
             }
@@ -221,6 +224,7 @@ struct SaveCard: View {
         )
         .onHover { hovering = $0 }
         .onChange(of: focused.wrappedValue == item.id) { _, now in keyboardFocus = now && isKeyboardFocusChange() }
+        .modifier(DesignExportWarm(item: item, active: active))
         .animation(Motion.animation(reduceMotion), value: active)
         .animation(Motion.animation(reduceMotion), value: pressed)
         .animation(Motion.animation(reduceMotion), value: selected)
@@ -508,6 +512,24 @@ struct SaveRow: View {
         .modifier(SaveInteraction(item: item, items: items, focused: focused, move: move, label: item.spokenSummary))
         .onHover { hovering = $0 }
         .onChange(of: focused.wrappedValue == item.id) { _, now in keyboardFocus = now && isKeyboardFocusChange() }
+        .modifier(DesignExportWarm(item: item, active: active))
+    }
+}
+
+/// A card or row hovered or keyboard focused for 300 ms has its layers made, so a drag that
+/// follows hands them over (`AppModel.warmDesignExport`). Leaving before then cancels it.
+private struct DesignExportWarm: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let item: SavedItem
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content.task(id: active) {
+            guard active else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            model.warmDesignExport(item, reason: .hover)
+        }
     }
 }
 
@@ -647,6 +669,10 @@ struct ItemMenuItems: View {
             default:
                 Button("Copy for AI") { model.copyForAI(item) }
                 if AppModel.peekURL(item) != nil { Button("Copy Image") { model.copyImage(item) } }
+                // Editable layers for design apps, never on a plain copy (`DesignExport`).
+                let offer = DesignExport.offer(for: item)
+                if offer.contains(.figma) { Button("Copy for Figma") { model.copyForFigma(item) } }
+                if offer.contains(.webflow) { Button("Copy for Webflow") { model.copyForWebflow(item) } }
                 if item.kind == .section, item.htmlURL != nil { Button("Copy Code") { model.copyCode(item) } }
                 if item.webURL != nil { Button("Copy Link") { model.copyLink(item) } }
             }

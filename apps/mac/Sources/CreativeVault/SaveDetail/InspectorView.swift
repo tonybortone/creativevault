@@ -300,6 +300,21 @@ struct InspectorView: View {
                 Button { model.showFontFiles(item) } label: { AppLabel("Show font files in Finder", icon: .folderSimple) }
                     .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
             }
+            let offer = DesignExport.offer(for: item)
+            if offer.contains(.figma) {
+                // Editable layers for design apps, the same as in the menus and the Edit menu.
+                Menu {
+                    Button("Copy for Figma") { model.copyForFigma(item) }
+                    if offer.contains(.webflow) { Button("Copy for Webflow") { model.copyForWebflow(item) } }
+                } label: {
+                    AppLabel("Copy as layers", icon: .stack)
+                        .frame(maxWidth: .infinity)
+                }
+                .menuStyle(.button)
+                .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
+                .menuIndicator(.hidden)
+                .help("Editable layers to paste into Figma or Webflow (Copy for Figma ⌃⌘C). Dragging the card into Figma gives the same layers once they are made. Hold Option before you start dragging to get the save folder.")
+            }
             if item.kind == .prompt || item.kind == .code {
                 // Copy prompt (with an ellipsis when a dialog asks for the variables) or Copy
                 // code first; Copy for AI second.

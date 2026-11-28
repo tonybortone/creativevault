@@ -113,8 +113,12 @@ struct SaveDetailView: View {
         .onAppear {
             withAnimation(reduceMotion ? Motion.fade : Motion.spring.delay(0.06)) { appeared = true }
         }
-        // An open save downloads whole: its pictures, code, text, fonts and video.
-        .task(id: item.id) { CloudDownloads.shared.requestAll(item.downloadableFiles) }
+        // An open save downloads whole: its pictures, code, text, fonts and video. Its layers
+        // are made too, once its files are here, so a drag of it hands them over.
+        .task(id: item.id) {
+            CloudDownloads.shared.requestAll(item.downloadableFiles)
+            model.warmDesignExport(item, reason: .open)
+        }
     }
 
     private var editing: Bool { model.editingPromptID == item.id }

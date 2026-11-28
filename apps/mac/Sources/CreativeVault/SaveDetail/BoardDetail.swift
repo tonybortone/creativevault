@@ -42,10 +42,11 @@ struct BoardDetail: View {
         }
         .scrollIndicators(.never)
         .overlay(RoundedRectangle(cornerRadius: Radius.panel).strokeBorder(Theme.lineFocus, lineWidth: 2).opacity(targeted ? 1 : 0).allowsHitTesting(false))
-        .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-            Task { @MainActor in model.addBoardImages(item, from: await providers.fileURLs()) }
-            return true
-        }
+        // Files from the Finder only: a card dragged from the grid carries the save type and
+        // its layers file, which is never added here as a picture.
+        .onDrop(of: [.fileURL], delegate: FileDropDelegate(targeted: $targeted, count: .constant(0)) { urls in
+            model.addBoardImages(item, from: urls)
+        })
         .onKeyPress(.space) {
             guard focus != nil || model.detailFocus == .none else { return .ignored }
             model.quickLook(urls, from: focus.flatMap { item.fileURL($0) })

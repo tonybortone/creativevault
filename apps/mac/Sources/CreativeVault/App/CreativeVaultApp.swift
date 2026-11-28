@@ -70,6 +70,9 @@ struct AppCommands: Commands {
             Button("Add a Post…") { Task { @MainActor in model.dialog = .addPost } }
             Button("New Save from Clipboard") { Task { @MainActor in model.pasteAsNewSave() } }
         }
+        CommandGroup(after: .pasteboard) {
+            DesignCopyMenuItems(model: model)
+        }
         CommandMenu("Format") {
             NoteFormatMenu(model: model)
         }
@@ -114,6 +117,27 @@ struct AppCommands: Commands {
                 .disabled(model.cardSize.smaller == nil || model.viewMode != .grid)
             Divider()
         }
+    }
+}
+
+/// Edit › Copy for Figma and Copy for Webflow, on the open save or the one selected save.
+/// ⇧⌘C is Copy for AI and ⌥⌘C opens the browser to capture, so Copy for Figma takes ⌃⌘C,
+/// which nothing else in the app or in macOS uses.
+struct DesignCopyMenuItems: View {
+    let model: AppModel
+
+    var body: some View {
+        let offer = model.designExportTarget.map { DesignExport.offer(for: $0) } ?? []
+        Divider()
+        Button("Copy for Figma") {
+            Task { @MainActor in if let item = model.designExportTarget { model.copyForFigma(item) } }
+        }
+        .keyboardShortcut("c", modifiers: [.command, .control])
+        .disabled(!offer.contains(.figma))
+        Button("Copy for Webflow") {
+            Task { @MainActor in if let item = model.designExportTarget { model.copyForWebflow(item) } }
+        }
+        .disabled(!offer.contains(.webflow))
     }
 }
 
