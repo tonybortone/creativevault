@@ -1,0 +1,219 @@
+{
+  "backdrop" : "rgb(255, 255, 255)",
+  "origin" : [
+    0,
+    0
+  ],
+  "root" : {
+    "a" : {
+
+    },
+    "cls" : [
+      "story"
+    ],
+    "id" : "",
+    "k" : [
+      {
+        "a" : {
+          "alt" : "Story",
+          "height" : "220",
+          "src" : "https://example.com/story.jpg",
+          "width" : "400"
+        },
+        "cls" : [
+          "story__image"
+        ],
+        "id" : "",
+        "k" : [
+
+        ],
+        "r" : [
+          24,
+          24,
+          400,
+          220
+        ],
+        "s" : {
+          "-webkit-text-fill-color" : "rgb(0, 0, 0)",
+          "color" : "rgb(0, 0, 0)",
+          "display" : "block",
+          "font-family" : "Helvetica",
+          "font-size" : "16px",
+          "font-style" : "normal",
+          "font-weight" : "400",
+          "letter-spacing" : "normal",
+          "line-height" : "normal",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "img"
+      },
+      {
+        "a" : {
+
+        },
+        "cls" : [
+          "story__title"
+        ],
+        "id" : "",
+        "k" : [
+          {
+            "l" : [
+              {
+                "b" : 284,
+                "r" : [
+                  24,
+                  260,
+                  344.33999999999997,
+                  30
+                ],
+                "s" : "A larger element around the"
+              },
+              {
+                "b" : 314,
+                "r" : [
+                  24,
+                  290,
+                  53.5,
+                  30
+                ],
+                "s" : "area"
+              }
+            ],
+            "lead" : false,
+            "t" : "x",
+            "trail" : false
+          }
+        ],
+        "r" : [
+          24,
+          260,
+          400,
+          60
+        ],
+        "s" : {
+          "-webkit-text-fill-color" : "rgb(0, 0, 0)",
+          "color" : "rgb(0, 0, 0)",
+          "display" : "block",
+          "font-family" : "Helvetica",
+          "font-size" : "26px",
+          "font-style" : "normal",
+          "font-weight" : "700",
+          "letter-spacing" : "normal",
+          "line-height" : "normal",
+          "margin-bottom" : "8px",
+          "margin-top" : "16px",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "h2"
+      },
+      {
+        "a" : {
+
+        },
+        "cls" : [
+          "story__text"
+        ],
+        "id" : "",
+        "k" : [
+          {
+            "l" : [
+              {
+                "b" : 345,
+                "r" : [
+                  24,
+                  331,
+                  394.05000000000001,
+                  18
+                ],
+                "s" : "An area save keeps the code of the element around the"
+              },
+              {
+                "b" : 369,
+                "r" : [
+                  24,
+                  355,
+                  343.30000000000001,
+                  18
+                ],
+                "s" : "rectangle, so the render is taller than the picture."
+              }
+            ],
+            "lead" : false,
+            "t" : "x",
+            "trail" : false
+          }
+        ],
+        "r" : [
+          24,
+          328,
+          400,
+          48
+        ],
+        "s" : {
+          "-webkit-text-fill-color" : "rgb(0, 0, 0)",
+          "color" : "rgb(0, 0, 0)",
+          "display" : "block",
+          "font-family" : "Helvetica",
+          "font-size" : "16px",
+          "font-style" : "normal",
+          "font-weight" : "400",
+          "letter-spacing" : "normal",
+          "line-height" : "24px",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "p"
+      }
+    ],
+    "r" : [
+      0,
+      0,
+      448,
+      400
+    ],
+    "s" : {
+      "-webkit-text-fill-color" : "rgb(0, 0, 0)",
+      "background-color" : "rgb(250, 250, 249)",
+      "box-sizing" : "border-box",
+      "color" : "rgb(0, 0, 0)",
+      "display" : "block",
+      "font-family" : "Helvetica",
+      "font-size" : "16px",
+      "font-style" : "normal",
+      "font-weight" : "400",
+      "letter-spacing" : "normal",
+      "line-height" : "normal",
+      "padding-bottom" : "24px",
+      "padding-left" : "24px",
+      "padding-right" : "24px",
+      "padding-top" : "24px",
+      "text-align" : "start",
+      "text-transform" : "none",
+      "visibility" : "visible",
+      "white-space" : "normal"
+    },
+    "t" : "e",
+    "tag" : "section"
+  },
+  "size" : [
+    448,
+    400
+  ],
+  "truncated" : false,
+  "v" : 1,
+  "viewport" : [
+    1280,
+    900
+  ]
+}

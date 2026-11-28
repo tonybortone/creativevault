@@ -1,4 +1,5 @@
 import CreativeVaultCore
+import CreativeVaultRender
 import SwiftUI
 import WebKit
 
@@ -225,7 +226,8 @@ struct LiveView: View {
 
 /// A WKWebView that renders one document with no JavaScript, no stored data and no network:
 /// every load but `about:` and `data:` is blocked by a content rule list before the document
-/// loads, and every navigation away is cancelled. It reports the document's height.
+/// loads, and every navigation away is cancelled (`LockedWebConfiguration`, the same lock as
+/// Copy for Figma). It reports the document's height.
 struct LockedWebView: NSViewRepresentable {
     let document: String
     let zoom: Double
@@ -234,13 +236,7 @@ struct LockedWebView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(onHeight: onHeight) }
 
     func makeNSView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
-        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        configuration.mediaTypesRequiringUserActionForPlayback = .all
-        configuration.suppressesIncrementalRendering = true
-        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webView = WKWebView(frame: .zero, configuration: LockedWebConfiguration.make())
         webView.navigationDelegate = context.coordinator
         webView.allowsMagnification = false
         webView.allowsBackForwardNavigationGestures = false
@@ -276,16 +272,13 @@ struct LockedWebView: NSViewRepresentable {
             loaded = document
             Task { @MainActor in
                 guard let rules = await LiveRules.shared.list() else { return } // never load unguarded
-                let controller = webView.configuration.userContentController
-                controller.removeAllContentRuleLists()
-                controller.add(rules)
+                LockedWebConfiguration.install(rules, in: webView)
                 webView.loadHTMLString(document, baseURL: nil)
             }
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-            let scheme = action.request.url?.scheme?.lowercased()
-            decisionHandler(scheme == nil || scheme == "about" || scheme == "data" ? .allow : .cancel)
+            decisionHandler(LockedWebConfiguration.allows(action.request.url) ? .allow : .cancel)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -295,22 +288,5 @@ struct LockedWebView: NSViewRepresentable {
                 else if let height = value as? Int { self?.onHeight(Double(height)) }
             }
         }
-    }
-}
-
-/// The compiled `LiveDocument.contentRules`, shared by every Live tab.
-@MainActor
-final class LiveRules {
-    static let shared = LiveRules()
-    private var compiled: WKContentRuleList?
-
-    func list() async -> WKContentRuleList? {
-        if let compiled { return compiled }
-        let list = try? await WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "creativevault-live-offline",
-            encodedContentRuleList: LiveDocument.contentRules
-        )
-        compiled = list
-        return list
     }
 }

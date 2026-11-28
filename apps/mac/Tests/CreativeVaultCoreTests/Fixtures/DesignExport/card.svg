@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="322" height="303" viewBox="0 0 322 303">
+<defs><filter id="cv-s1" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.12"/></filter><clipPath id="cv-c1"><rect x="1" y="1" width="320" height="301" rx="15" ry="15"/></clipPath></defs>
+<g id="Test card"><g id="Field notes"><rect id="Field notes background" width="322" height="303" rx="16" fill="#FFFFFF" filter="url(#cv-s1)"/>
+<rect id="Field notes border" x="0.5" y="0.5" width="321" height="302" rx="15.5" fill="none" stroke="#E4E4E7" stroke-width="1"/>
+<g id="Field notes content" clip-path="url(#cv-c1)"><rect id="Image placeholder" x="1" y="1" width="320" height="160" fill="#D9D9D9"/>
+<g id="Card body"><text id="Northwind field notes" xml:space="preserve" font-family="Helvetica" font-size="20" font-weight="700" letter-spacing="-0.2" fill="#0A0A0A"><tspan x="21" y="195">Northwind field notes</tspan></text>
+<text id="Short notes from the field team, written…" xml:space="preserve" font-family="Helvetica" font-size="15" fill="#0A0A0A" fill-opacity="0.7"><tspan x="21" y="224.5">Short notes from the field team, written</tspan><tspan x="21" y="246.5">every Friday &amp; shared with everyone.</tspan></text>
+<text id="Read the notes" xml:space="preserve" font-family="Helvetica" font-size="15" fill="#4F46E5"><tspan x="21" y="278.77">Read the notes</tspan></text>
+</g>
+</g>
+</g>
+</g>
+</svg>

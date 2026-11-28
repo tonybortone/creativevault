@@ -1,0 +1,29 @@
+{
+  "box": {
+    "height": 180,
+    "scrollX": 0,
+    "scrollY": 0,
+    "viewportHeight": 800,
+    "viewportWidth": 1280,
+    "width": 448,
+    "x": 120,
+    "y": 200
+  },
+  "createdAt": "2026-11-20T10:20:00.000Z",
+  "files": {
+    "css": "code/styles.css",
+    "html": "code/index.html",
+    "preview": "preview.png",
+    "screenshot": "screenshot.png"
+  },
+  "id": "01M7DJ8FSSZ5AWSH8VHTPRE95B",
+  "kind": "section",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "example.com",
+    "url": "https://example.com/northwind"
+  },
+  "space": "design",
+  "starred": false,
+  "title": "Story area"
+}

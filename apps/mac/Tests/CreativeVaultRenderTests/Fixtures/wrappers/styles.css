@@ -1,0 +1,6 @@
+body { margin: 0; background-color: rgb(250, 250, 250); }
+.page { color: rgb(34, 34, 34); }
+.layout { font-family: Helvetica; }
+.feature { padding: 32px; background: #FFFFFF; border-radius: 12px; }
+.feature__title { margin: 0 0 8px; font-size: 28px; }
+.feature__text { margin: 0; font-size: 16px; }

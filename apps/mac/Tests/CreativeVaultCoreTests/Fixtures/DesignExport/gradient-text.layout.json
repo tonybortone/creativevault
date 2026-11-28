@@ -1,0 +1,229 @@
+{
+  "backdrop" : "rgb(9, 9, 11)",
+  "origin" : [
+    0,
+    0
+  ],
+  "root" : {
+    "a" : {
+
+    },
+    "cls" : [
+      "banner"
+    ],
+    "id" : "",
+    "k" : [
+      {
+        "a" : {
+
+        },
+        "cls" : [
+          "banner__title"
+        ],
+        "id" : "",
+        "k" : [
+          {
+            "l" : [
+              {
+                "b" : 92,
+                "r" : [
+                  48,
+                  48,
+                  405.42000000000002,
+                  55
+                ],
+                "s" : "Gradient headline"
+              }
+            ],
+            "lead" : false,
+            "t" : "x",
+            "trail" : false
+          }
+        ],
+        "r" : [
+          48,
+          48,
+          624,
+          55
+        ],
+        "s" : {
+          "-webkit-background-clip" : "text",
+          "-webkit-text-fill-color" : "rgba(0, 0, 0, 0)",
+          "background-clip" : "text",
+          "background-image" : "linear-gradient(90deg, rgb(79, 70, 229), rgb(236, 72, 153))",
+          "border-bottom-color" : "rgb(250, 250, 250)",
+          "border-left-color" : "rgb(250, 250, 250)",
+          "border-right-color" : "rgb(250, 250, 250)",
+          "border-top-color" : "rgb(250, 250, 250)",
+          "color" : "rgb(250, 250, 250)",
+          "display" : "block",
+          "font-family" : "Helvetica",
+          "font-size" : "48px",
+          "font-style" : "normal",
+          "font-weight" : "700",
+          "letter-spacing" : "normal",
+          "line-height" : "normal",
+          "margin-bottom" : "12px",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "h1"
+      },
+      {
+        "a" : {
+
+        },
+        "cls" : [
+          "banner__text"
+        ],
+        "id" : "",
+        "k" : [
+          {
+            "l" : [
+              {
+                "b" : 132,
+                "r" : [
+                  48,
+                  115,
+                  298.16000000000003,
+                  21
+                ],
+                "s" : "A soft radial glow sits behind this line."
+              }
+            ],
+            "lead" : false,
+            "t" : "x",
+            "trail" : false
+          }
+        ],
+        "r" : [
+          48,
+          115,
+          624,
+          21
+        ],
+        "s" : {
+          "-webkit-text-fill-color" : "rgba(250, 250, 250, 0.8)",
+          "border-bottom-color" : "rgba(250, 250, 250, 0.8)",
+          "border-left-color" : "rgba(250, 250, 250, 0.8)",
+          "border-right-color" : "rgba(250, 250, 250, 0.8)",
+          "border-top-color" : "rgba(250, 250, 250, 0.8)",
+          "color" : "rgba(250, 250, 250, 0.8)",
+          "display" : "block",
+          "font-family" : "Helvetica",
+          "font-size" : "18px",
+          "font-style" : "normal",
+          "font-weight" : "400",
+          "letter-spacing" : "normal",
+          "line-height" : "normal",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "p"
+      },
+      {
+        "a" : {
+
+        },
+        "cls" : [
+          "glow"
+        ],
+        "id" : "",
+        "k" : [
+
+        ],
+        "r" : [
+          576,
+          24,
+          120,
+          80
+        ],
+        "s" : {
+          "-webkit-text-fill-color" : "rgb(250, 250, 250)",
+          "background-image" : "radial-gradient(circle at 30% 40%, rgba(236, 72, 153, 0.9), rgba(236, 72, 153, 0) 70%)",
+          "border-bottom-color" : "rgb(250, 250, 250)",
+          "border-bottom-left-radius" : "40px",
+          "border-bottom-right-radius" : "40px",
+          "border-left-color" : "rgb(250, 250, 250)",
+          "border-right-color" : "rgb(250, 250, 250)",
+          "border-top-color" : "rgb(250, 250, 250)",
+          "border-top-left-radius" : "40px",
+          "border-top-right-radius" : "40px",
+          "bottom" : "80px",
+          "color" : "rgb(250, 250, 250)",
+          "display" : "block",
+          "font-family" : "Helvetica",
+          "font-size" : "16px",
+          "font-style" : "normal",
+          "font-weight" : "400",
+          "left" : "576px",
+          "letter-spacing" : "normal",
+          "line-height" : "normal",
+          "position" : "absolute",
+          "right" : "24px",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "top" : "24px",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "div"
+      }
+    ],
+    "r" : [
+      0,
+      0,
+      720,
+      184
+    ],
+    "s" : {
+      "-webkit-text-fill-color" : "rgb(250, 250, 250)",
+      "background-image" : "linear-gradient(to right top, rgb(24, 24, 27), rgb(39, 39, 42) 60%, rgb(63, 63, 70))",
+      "border-bottom-color" : "rgb(250, 250, 250)",
+      "border-left-color" : "rgb(250, 250, 250)",
+      "border-right-color" : "rgb(250, 250, 250)",
+      "border-top-color" : "rgb(250, 250, 250)",
+      "bottom" : "0px",
+      "box-sizing" : "border-box",
+      "color" : "rgb(250, 250, 250)",
+      "display" : "block",
+      "font-family" : "Helvetica",
+      "font-size" : "16px",
+      "font-style" : "normal",
+      "font-weight" : "400",
+      "left" : "0px",
+      "letter-spacing" : "normal",
+      "line-height" : "normal",
+      "padding-bottom" : "48px",
+      "padding-left" : "48px",
+      "padding-right" : "48px",
+      "padding-top" : "48px",
+      "position" : "relative",
+      "right" : "0px",
+      "text-align" : "start",
+      "text-transform" : "none",
+      "top" : "0px",
+      "visibility" : "visible",
+      "white-space" : "normal"
+    },
+    "t" : "e",
+    "tag" : "section"
+  },
+  "size" : [
+    720,
+    184
+  ],
+  "truncated" : false,
+  "v" : 1,
+  "viewport" : [
+    1280,
+    900
+  ]
+}

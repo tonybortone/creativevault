@@ -1,0 +1,1115 @@
+{
+  "backdrop" : "rgb(255, 255, 255)",
+  "origin" : [
+    0,
+    0
+  ],
+  "root" : {
+    "a" : {
+
+    },
+    "cls" : [
+
+    ],
+    "id" : "",
+    "k" : [
+      {
+        "a" : {
+
+        },
+        "cls" : [
+          "top"
+        ],
+        "id" : "",
+        "k" : [
+          {
+            "a" : {
+
+            },
+            "cls" : [
+              "brand"
+            ],
+            "id" : "",
+            "k" : [
+              {
+                "l" : [
+                  {
+                    "b" : 33,
+                    "r" : [
+                      32,
+                      16,
+                      88.980000000000004,
+                      21
+                    ],
+                    "s" : "Northwind"
+                  }
+                ],
+                "lead" : false,
+                "t" : "x",
+                "trail" : false
+              }
+            ],
+            "r" : [
+              32,
+              16,
+              88.980000000000004,
+              21
+            ],
+            "s" : {
+              "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+              "border-bottom-color" : "rgb(24, 24, 27)",
+              "border-left-color" : "rgb(24, 24, 27)",
+              "border-right-color" : "rgb(24, 24, 27)",
+              "border-top-color" : "rgb(24, 24, 27)",
+              "color" : "rgb(24, 24, 27)",
+              "display" : "block",
+              "font-family" : "Helvetica",
+              "font-size" : "18px",
+              "font-style" : "normal",
+              "font-weight" : "700",
+              "letter-spacing" : "normal",
+              "line-height" : "normal",
+              "min-height" : "auto",
+              "min-width" : "auto",
+              "text-align" : "start",
+              "text-transform" : "none",
+              "visibility" : "visible",
+              "white-space" : "normal"
+            },
+            "t" : "e",
+            "tag" : "span"
+          },
+          {
+            "a" : {
+
+            },
+            "cls" : [
+              "links"
+            ],
+            "id" : "",
+            "k" : [
+              {
+                "a" : {
+                  "href" : "#plans"
+                },
+                "cls" : [
+
+                ],
+                "id" : "",
+                "k" : [
+                  {
+                    "l" : [
+                      {
+                        "b" : 31.5,
+                        "r" : [
+                          892.84000000000003,
+                          17.5,
+                          40.020000000000003,
+                          18
+                        ],
+                        "s" : "Plans"
+                      }
+                    ],
+                    "lead" : false,
+                    "t" : "x",
+                    "trail" : false
+                  }
+                ],
+                "r" : [
+                  892.84000000000003,
+                  17.5,
+                  40.030000000000001,
+                  18
+                ],
+                "s" : {
+                  "-webkit-text-fill-color" : "rgb(82, 82, 91)",
+                  "border-bottom-color" : "rgb(82, 82, 91)",
+                  "border-left-color" : "rgb(82, 82, 91)",
+                  "border-right-color" : "rgb(82, 82, 91)",
+                  "border-top-color" : "rgb(82, 82, 91)",
+                  "color" : "rgb(82, 82, 91)",
+                  "display" : "block",
+                  "font-family" : "Helvetica",
+                  "font-size" : "16px",
+                  "font-style" : "normal",
+                  "font-weight" : "400",
+                  "letter-spacing" : "normal",
+                  "line-height" : "normal",
+                  "min-height" : "auto",
+                  "min-width" : "auto",
+                  "text-align" : "start",
+                  "text-transform" : "none",
+                  "visibility" : "visible",
+                  "white-space" : "normal"
+                },
+                "t" : "e",
+                "tag" : "a"
+              },
+              {
+                "a" : {
+                  "href" : "#team"
+                },
+                "cls" : [
+
+                ],
+                "id" : "",
+                "k" : [
+                  {
+                    "l" : [
+                      {
+                        "b" : 31.5,
+                        "r" : [
+                          952.88,
+                          17.5,
+                          39.130000000000003,
+                          18
+                        ],
+                        "s" : "Team"
+                      }
+                    ],
+                    "lead" : false,
+                    "t" : "x",
+                    "trail" : false
+                  }
+                ],
+                "r" : [
+                  952.88,
+                  17.5,
+                  39.130000000000003,
+                  18
+                ],
+                "s" : {
+                  "-webkit-text-fill-color" : "rgb(82, 82, 91)",
+                  "border-bottom-color" : "rgb(82, 82, 91)",
+                  "border-left-color" : "rgb(82, 82, 91)",
+                  "border-right-color" : "rgb(82, 82, 91)",
+                  "border-top-color" : "rgb(82, 82, 91)",
+                  "color" : "rgb(82, 82, 91)",
+                  "display" : "block",
+                  "font-family" : "Helvetica",
+                  "font-size" : "16px",
+                  "font-style" : "normal",
+                  "font-weight" : "400",
+                  "letter-spacing" : "normal",
+                  "line-height" : "normal",
+                  "min-height" : "auto",
+                  "min-width" : "auto",
+                  "text-align" : "start",
+                  "text-transform" : "none",
+                  "visibility" : "visible",
+                  "white-space" : "normal"
+                },
+                "t" : "e",
+                "tag" : "a"
+              }
+            ],
+            "r" : [
+              892.84000000000003,
+              17.5,
+              99.159999999999997,
+              18
+            ],
+            "s" : {
+              "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+              "border-bottom-color" : "rgb(24, 24, 27)",
+              "border-left-color" : "rgb(24, 24, 27)",
+              "border-right-color" : "rgb(24, 24, 27)",
+              "border-top-color" : "rgb(24, 24, 27)",
+              "color" : "rgb(24, 24, 27)",
+              "column-gap" : "20px",
+              "display" : "flex",
+              "font-family" : "Helvetica",
+              "font-size" : "16px",
+              "font-style" : "normal",
+              "font-weight" : "400",
+              "letter-spacing" : "normal",
+              "line-height" : "normal",
+              "min-height" : "auto",
+              "min-width" : "auto",
+              "row-gap" : "20px",
+              "text-align" : "start",
+              "text-transform" : "none",
+              "visibility" : "visible",
+              "white-space" : "normal"
+            },
+            "t" : "e",
+            "tag" : "nav"
+          }
+        ],
+        "r" : [
+          0,
+          0,
+          1024,
+          54
+        ],
+        "s" : {
+          "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+          "align-items" : "center",
+          "border-bottom-color" : "rgb(228, 228, 231)",
+          "border-bottom-style" : "solid",
+          "border-bottom-width" : "1px",
+          "border-left-color" : "rgb(24, 24, 27)",
+          "border-right-color" : "rgb(24, 24, 27)",
+          "border-top-color" : "rgb(24, 24, 27)",
+          "color" : "rgb(24, 24, 27)",
+          "display" : "flex",
+          "font-family" : "Helvetica",
+          "font-size" : "16px",
+          "font-style" : "normal",
+          "font-weight" : "400",
+          "justify-content" : "space-between",
+          "letter-spacing" : "normal",
+          "line-height" : "normal",
+          "padding-bottom" : "16px",
+          "padding-left" : "32px",
+          "padding-right" : "32px",
+          "padding-top" : "16px",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "header"
+      },
+      {
+        "a" : {
+
+        },
+        "cls" : [
+
+        ],
+        "id" : "",
+        "k" : [
+          {
+            "a" : {
+
+            },
+            "cls" : [
+              "hero"
+            ],
+            "id" : "plans",
+            "k" : [
+              {
+                "a" : {
+
+                },
+                "cls" : [
+
+                ],
+                "id" : "",
+                "k" : [
+                  {
+                    "l" : [
+                      {
+                        "b" : 175,
+                        "r" : [
+                          32,
+                          134,
+                          430.44,
+                          51
+                        ],
+                        "s" : "Plans for every team"
+                      }
+                    ],
+                    "lead" : false,
+                    "t" : "x",
+                    "trail" : false
+                  }
+                ],
+                "r" : [
+                  32,
+                  134,
+                  960,
+                  51
+                ],
+                "s" : {
+                  "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+                  "border-bottom-color" : "rgb(24, 24, 27)",
+                  "border-left-color" : "rgb(24, 24, 27)",
+                  "border-right-color" : "rgb(24, 24, 27)",
+                  "border-top-color" : "rgb(24, 24, 27)",
+                  "color" : "rgb(24, 24, 27)",
+                  "display" : "block",
+                  "font-family" : "Helvetica",
+                  "font-size" : "44px",
+                  "font-style" : "normal",
+                  "font-weight" : "700",
+                  "letter-spacing" : "normal",
+                  "line-height" : "normal",
+                  "margin-bottom" : "12px",
+                  "text-align" : "start",
+                  "text-transform" : "none",
+                  "visibility" : "visible",
+                  "white-space" : "normal"
+                },
+                "t" : "e",
+                "tag" : "h1"
+              },
+              {
+                "a" : {
+
+                },
+                "cls" : [
+
+                ],
+                "id" : "",
+                "k" : [
+                  {
+                    "l" : [
+                      {
+                        "b" : 214,
+                        "r" : [
+                          32,
+                          197,
+                          363.22000000000003,
+                          21
+                        ],
+                        "s" : "Start free, then grow with the people you add."
+                      }
+                    ],
+                    "lead" : false,
+                    "t" : "x",
+                    "trail" : false
+                  }
+                ],
+                "r" : [
+                  32,
+                  197,
+                  960,
+                  21
+                ],
+                "s" : {
+                  "-webkit-text-fill-color" : "rgb(82, 82, 91)",
+                  "border-bottom-color" : "rgb(82, 82, 91)",
+                  "border-left-color" : "rgb(82, 82, 91)",
+                  "border-right-color" : "rgb(82, 82, 91)",
+                  "border-top-color" : "rgb(82, 82, 91)",
+                  "color" : "rgb(82, 82, 91)",
+                  "display" : "block",
+                  "font-family" : "Helvetica",
+                  "font-size" : "18px",
+                  "font-style" : "normal",
+                  "font-weight" : "400",
+                  "letter-spacing" : "normal",
+                  "line-height" : "normal",
+                  "text-align" : "start",
+                  "text-transform" : "none",
+                  "visibility" : "visible",
+                  "white-space" : "normal"
+                },
+                "t" : "e",
+                "tag" : "p"
+              }
+            ],
+            "r" : [
+              0,
+              54,
+              1024,
+              244
+            ],
+            "s" : {
+              "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+              "background-color" : "rgb(244, 244, 245)",
+              "border-bottom-color" : "rgb(24, 24, 27)",
+              "border-left-color" : "rgb(24, 24, 27)",
+              "border-right-color" : "rgb(24, 24, 27)",
+              "border-top-color" : "rgb(24, 24, 27)",
+              "color" : "rgb(24, 24, 27)",
+              "display" : "block",
+              "font-family" : "Helvetica",
+              "font-size" : "16px",
+              "font-style" : "normal",
+              "font-weight" : "400",
+              "letter-spacing" : "normal",
+              "line-height" : "normal",
+              "padding-bottom" : "80px",
+              "padding-left" : "32px",
+              "padding-right" : "32px",
+              "padding-top" : "80px",
+              "text-align" : "start",
+              "text-transform" : "none",
+              "visibility" : "visible",
+              "white-space" : "normal"
+            },
+            "t" : "e",
+            "tag" : "section"
+          },
+          {
+            "a" : {
+
+            },
+            "cls" : [
+              "rows"
+            ],
+            "id" : "team",
+            "k" : [
+              {
+                "a" : {
+
+                },
+                "cls" : [
+                  "row"
+                ],
+                "id" : "",
+                "k" : [
+                  {
+                    "a" : {
+
+                    },
+                    "cls" : [
+
+                    ],
+                    "id" : "",
+                    "k" : [
+                      {
+                        "l" : [
+                          {
+                            "b" : 368,
+                            "r" : [
+                              53,
+                              351,
+                              58.030000000000001,
+                              21
+                            ],
+                            "s" : "Starter"
+                          }
+                        ],
+                        "lead" : false,
+                        "t" : "x",
+                        "trail" : false
+                      }
+                    ],
+                    "r" : [
+                      53,
+                      351,
+                      267.32999999999998,
+                      21
+                    ],
+                    "s" : {
+                      "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+                      "border-bottom-color" : "rgb(24, 24, 27)",
+                      "border-left-color" : "rgb(24, 24, 27)",
+                      "border-right-color" : "rgb(24, 24, 27)",
+                      "border-top-color" : "rgb(24, 24, 27)",
+                      "color" : "rgb(24, 24, 27)",
+                      "display" : "block",
+                      "font-family" : "Helvetica",
+                      "font-size" : "18px",
+                      "font-style" : "normal",
+                      "font-weight" : "700",
+                      "letter-spacing" : "normal",
+                      "line-height" : "normal",
+                      "margin-bottom" : "6px",
+                      "text-align" : "start",
+                      "text-transform" : "none",
+                      "visibility" : "visible",
+                      "white-space" : "normal"
+                    },
+                    "t" : "e",
+                    "tag" : "h3"
+                  },
+                  {
+                    "a" : {
+
+                    },
+                    "cls" : [
+
+                    ],
+                    "id" : "",
+                    "k" : [
+                      {
+                        "l" : [
+                          {
+                            "b" : 392,
+                            "r" : [
+                              53,
+                              378,
+                              105.89,
+                              17
+                            ],
+                            "s" : "For one person."
+                          }
+                        ],
+                        "lead" : false,
+                        "t" : "x",
+                        "trail" : false
+                      }
+                    ],
+                    "r" : [
+                      53,
+                      378,
+                      267.32999999999998,
+                      17
+                    ],
+                    "s" : {
+                      "-webkit-text-fill-color" : "rgb(82, 82, 91)",
+                      "border-bottom-color" : "rgb(82, 82, 91)",
+                      "border-left-color" : "rgb(82, 82, 91)",
+                      "border-right-color" : "rgb(82, 82, 91)",
+                      "border-top-color" : "rgb(82, 82, 91)",
+                      "color" : "rgb(82, 82, 91)",
+                      "display" : "block",
+                      "font-family" : "Helvetica",
+                      "font-size" : "15px",
+                      "font-style" : "normal",
+                      "font-weight" : "400",
+                      "letter-spacing" : "normal",
+                      "line-height" : "normal",
+                      "text-align" : "start",
+                      "text-transform" : "none",
+                      "visibility" : "visible",
+                      "white-space" : "normal"
+                    },
+                    "t" : "e",
+                    "tag" : "p"
+                  }
+                ],
+                "r" : [
+                  32,
+                  330,
+                  309.32999999999998,
+                  86
+                ],
+                "s" : {
+                  "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+                  "border-bottom-color" : "rgb(228, 228, 231)",
+                  "border-bottom-left-radius" : "12px",
+                  "border-bottom-right-radius" : "12px",
+                  "border-bottom-style" : "solid",
+                  "border-bottom-width" : "1px",
+                  "border-left-color" : "rgb(228, 228, 231)",
+                  "border-left-style" : "solid",
+                  "border-left-width" : "1px",
+                  "border-right-color" : "rgb(228, 228, 231)",
+                  "border-right-style" : "solid",
+                  "border-right-width" : "1px",
+                  "border-top-color" : "rgb(228, 228, 231)",
+                  "border-top-left-radius" : "12px",
+                  "border-top-right-radius" : "12px",
+                  "border-top-style" : "solid",
+                  "border-top-width" : "1px",
+                  "color" : "rgb(24, 24, 27)",
+                  "display" : "block",
+                  "font-family" : "Helvetica",
+                  "font-size" : "16px",
+                  "font-style" : "normal",
+                  "font-weight" : "400",
+                  "letter-spacing" : "normal",
+                  "line-height" : "normal",
+                  "min-height" : "auto",
+                  "min-width" : "auto",
+                  "padding-bottom" : "20px",
+                  "padding-left" : "20px",
+                  "padding-right" : "20px",
+                  "padding-top" : "20px",
+                  "text-align" : "start",
+                  "text-transform" : "none",
+                  "visibility" : "visible",
+                  "white-space" : "normal"
+                },
+                "t" : "e",
+                "tag" : "div"
+              },
+              {
+                "a" : {
+
+                },
+                "cls" : [
+                  "row"
+                ],
+                "id" : "",
+                "k" : [
+                  {
+                    "a" : {
+
+                    },
+                    "cls" : [
+
+                    ],
+                    "id" : "",
+                    "k" : [
+                      {
+                        "l" : [
+                          {
+                            "b" : 368,
+                            "r" : [
+                              378.32999999999998,
+                              351,
+                              45.689999999999998,
+                              21
+                            ],
+                            "s" : "Team"
+                          }
+                        ],
+                        "lead" : false,
+                        "t" : "x",
+                        "trail" : false
+                      }
+                    ],
+                    "r" : [
+                      378.32999999999998,
+                      351,
+                      267.32999999999998,
+                      21
+                    ],
+                    "s" : {
+                      "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+                      "border-bottom-color" : "rgb(24, 24, 27)",
+                      "border-left-color" : "rgb(24, 24, 27)",
+                      "border-right-color" : "rgb(24, 24, 27)",
+                      "border-top-color" : "rgb(24, 24, 27)",
+                      "color" : "rgb(24, 24, 27)",
+                      "display" : "block",
+                      "font-family" : "Helvetica",
+                      "font-size" : "18px",
+                      "font-style" : "normal",
+                      "font-weight" : "700",
+                      "letter-spacing" : "normal",
+                      "line-height" : "normal",
+                      "margin-bottom" : "6px",
+                      "text-align" : "start",
+                      "text-transform" : "none",
+                      "visibility" : "visible",
+                      "white-space" : "normal"
+                    },
+                    "t" : "e",
+                    "tag" : "h3"
+                  },
+                  {
+                    "a" : {
+
+                    },
+                    "cls" : [
+
+                    ],
+                    "id" : "",
+                    "k" : [
+                      {
+                        "l" : [
+                          {
+                            "b" : 392,
+                            "r" : [
+                              378.32999999999998,
+                              378,
+                              208.47,
+                              17
+                            ],
+                            "s" : "For a group that ships together."
+                          }
+                        ],
+                        "lead" : false,
+                        "t" : "x",
+                        "trail" : false
+                      }
+                    ],
+                    "r" : [
+                      378.32999999999998,
+                      378,
+                      267.32999999999998,
+                      17
+                    ],
+                    "s" : {
+                      "-webkit-text-fill-color" : "rgb(82, 82, 91)",
+                      "border-bottom-color" : "rgb(82, 82, 91)",
+                      "border-left-color" : "rgb(82, 82, 91)",
+                      "border-right-color" : "rgb(82, 82, 91)",
+                      "border-top-color" : "rgb(82, 82, 91)",
+                      "color" : "rgb(82, 82, 91)",
+                      "display" : "block",
+                      "font-family" : "Helvetica",
+                      "font-size" : "15px",
+                      "font-style" : "normal",
+                      "font-weight" : "400",
+                      "letter-spacing" : "normal",
+                      "line-height" : "normal",
+                      "text-align" : "start",
+                      "text-transform" : "none",
+                      "visibility" : "visible",
+                      "white-space" : "normal"
+                    },
+                    "t" : "e",
+                    "tag" : "p"
+                  }
+                ],
+                "r" : [
+                  357.32999999999998,
+                  330,
+                  309.32999999999998,
+                  86
+                ],
+                "s" : {
+                  "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+                  "border-bottom-color" : "rgb(228, 228, 231)",
+                  "border-bottom-left-radius" : "12px",
+                  "border-bottom-right-radius" : "12px",
+                  "border-bottom-style" : "solid",
+                  "border-bottom-width" : "1px",
+                  "border-left-color" : "rgb(228, 228, 231)",
+                  "border-left-style" : "solid",
+                  "border-left-width" : "1px",
+                  "border-right-color" : "rgb(228, 228, 231)",
+                  "border-right-style" : "solid",
+                  "border-right-width" : "1px",
+                  "border-top-color" : "rgb(228, 228, 231)",
+                  "border-top-left-radius" : "12px",
+                  "border-top-right-radius" : "12px",
+                  "border-top-style" : "solid",
+                  "border-top-width" : "1px",
+                  "color" : "rgb(24, 24, 27)",
+                  "display" : "block",
+                  "font-family" : "Helvetica",
+                  "font-size" : "16px",
+                  "font-style" : "normal",
+                  "font-weight" : "400",
+                  "letter-spacing" : "normal",
+                  "line-height" : "normal",
+                  "min-height" : "auto",
+                  "min-width" : "auto",
+                  "padding-bottom" : "20px",
+                  "padding-left" : "20px",
+                  "padding-right" : "20px",
+                  "padding-top" : "20px",
+                  "text-align" : "start",
+                  "text-transform" : "none",
+                  "visibility" : "visible",
+                  "white-space" : "normal"
+                },
+                "t" : "e",
+                "tag" : "div"
+              },
+              {
+                "a" : {
+
+                },
+                "cls" : [
+                  "row"
+                ],
+                "id" : "",
+                "k" : [
+                  {
+                    "a" : {
+
+                    },
+                    "cls" : [
+
+                    ],
+                    "id" : "",
+                    "k" : [
+                      {
+                        "l" : [
+                          {
+                            "b" : 368,
+                            "r" : [
+                              703.65999999999997,
+                              351,
+                              55.990000000000002,
+                              21
+                            ],
+                            "s" : "Studio"
+                          }
+                        ],
+                        "lead" : false,
+                        "t" : "x",
+                        "trail" : false
+                      }
+                    ],
+                    "r" : [
+                      703.65999999999997,
+                      351,
+                      267.32999999999998,
+                      21
+                    ],
+                    "s" : {
+                      "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+                      "border-bottom-color" : "rgb(24, 24, 27)",
+                      "border-left-color" : "rgb(24, 24, 27)",
+                      "border-right-color" : "rgb(24, 24, 27)",
+                      "border-top-color" : "rgb(24, 24, 27)",
+                      "color" : "rgb(24, 24, 27)",
+                      "display" : "block",
+                      "font-family" : "Helvetica",
+                      "font-size" : "18px",
+                      "font-style" : "normal",
+                      "font-weight" : "700",
+                      "letter-spacing" : "normal",
+                      "line-height" : "normal",
+                      "margin-bottom" : "6px",
+                      "text-align" : "start",
+                      "text-transform" : "none",
+                      "visibility" : "visible",
+                      "white-space" : "normal"
+                    },
+                    "t" : "e",
+                    "tag" : "h3"
+                  },
+                  {
+                    "a" : {
+
+                    },
+                    "cls" : [
+
+                    ],
+                    "id" : "",
+                    "k" : [
+                      {
+                        "l" : [
+                          {
+                            "b" : 392,
+                            "r" : [
+                              703.65999999999997,
+                              378,
+                              214.27000000000001,
+                              17
+                            ],
+                            "s" : "For many teams under one roof."
+                          }
+                        ],
+                        "lead" : false,
+                        "t" : "x",
+                        "trail" : false
+                      }
+                    ],
+                    "r" : [
+                      703.65999999999997,
+                      378,
+                      267.32999999999998,
+                      17
+                    ],
+                    "s" : {
+                      "-webkit-text-fill-color" : "rgb(82, 82, 91)",
+                      "border-bottom-color" : "rgb(82, 82, 91)",
+                      "border-left-color" : "rgb(82, 82, 91)",
+                      "border-right-color" : "rgb(82, 82, 91)",
+                      "border-top-color" : "rgb(82, 82, 91)",
+                      "color" : "rgb(82, 82, 91)",
+                      "display" : "block",
+                      "font-family" : "Helvetica",
+                      "font-size" : "15px",
+                      "font-style" : "normal",
+                      "font-weight" : "400",
+                      "letter-spacing" : "normal",
+                      "line-height" : "normal",
+                      "text-align" : "start",
+                      "text-transform" : "none",
+                      "visibility" : "visible",
+                      "white-space" : "normal"
+                    },
+                    "t" : "e",
+                    "tag" : "p"
+                  }
+                ],
+                "r" : [
+                  682.65999999999997,
+                  330,
+                  309.32999999999998,
+                  86
+                ],
+                "s" : {
+                  "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+                  "border-bottom-color" : "rgb(228, 228, 231)",
+                  "border-bottom-left-radius" : "12px",
+                  "border-bottom-right-radius" : "12px",
+                  "border-bottom-style" : "solid",
+                  "border-bottom-width" : "1px",
+                  "border-left-color" : "rgb(228, 228, 231)",
+                  "border-left-style" : "solid",
+                  "border-left-width" : "1px",
+                  "border-right-color" : "rgb(228, 228, 231)",
+                  "border-right-style" : "solid",
+                  "border-right-width" : "1px",
+                  "border-top-color" : "rgb(228, 228, 231)",
+                  "border-top-left-radius" : "12px",
+                  "border-top-right-radius" : "12px",
+                  "border-top-style" : "solid",
+                  "border-top-width" : "1px",
+                  "color" : "rgb(24, 24, 27)",
+                  "display" : "block",
+                  "font-family" : "Helvetica",
+                  "font-size" : "16px",
+                  "font-style" : "normal",
+                  "font-weight" : "400",
+                  "letter-spacing" : "normal",
+                  "line-height" : "normal",
+                  "min-height" : "auto",
+                  "min-width" : "auto",
+                  "padding-bottom" : "20px",
+                  "padding-left" : "20px",
+                  "padding-right" : "20px",
+                  "padding-top" : "20px",
+                  "text-align" : "start",
+                  "text-transform" : "none",
+                  "visibility" : "visible",
+                  "white-space" : "normal"
+                },
+                "t" : "e",
+                "tag" : "div"
+              }
+            ],
+            "r" : [
+              0,
+              298,
+              1024,
+              150
+            ],
+            "s" : {
+              "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+              "border-bottom-color" : "rgb(24, 24, 27)",
+              "border-left-color" : "rgb(24, 24, 27)",
+              "border-right-color" : "rgb(24, 24, 27)",
+              "border-top-color" : "rgb(24, 24, 27)",
+              "color" : "rgb(24, 24, 27)",
+              "column-gap" : "16px",
+              "display" : "grid",
+              "font-family" : "Helvetica",
+              "font-size" : "16px",
+              "font-style" : "normal",
+              "font-weight" : "400",
+              "grid-auto-flow" : "row",
+              "grid-template-columns" : "309.328125px 309.328125px 309.328125px",
+              "letter-spacing" : "normal",
+              "line-height" : "normal",
+              "padding-bottom" : "32px",
+              "padding-left" : "32px",
+              "padding-right" : "32px",
+              "padding-top" : "32px",
+              "row-gap" : "16px",
+              "text-align" : "start",
+              "text-transform" : "none",
+              "visibility" : "visible",
+              "white-space" : "normal"
+            },
+            "t" : "e",
+            "tag" : "section"
+          }
+        ],
+        "r" : [
+          0,
+          54,
+          1024,
+          394
+        ],
+        "s" : {
+          "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+          "border-bottom-color" : "rgb(24, 24, 27)",
+          "border-left-color" : "rgb(24, 24, 27)",
+          "border-right-color" : "rgb(24, 24, 27)",
+          "border-top-color" : "rgb(24, 24, 27)",
+          "color" : "rgb(24, 24, 27)",
+          "display" : "block",
+          "font-family" : "Helvetica",
+          "font-size" : "16px",
+          "font-style" : "normal",
+          "font-weight" : "400",
+          "letter-spacing" : "normal",
+          "line-height" : "normal",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "main"
+      },
+      {
+        "a" : {
+
+        },
+        "cls" : [
+          "bottom"
+        ],
+        "id" : "",
+        "k" : [
+          {
+            "l" : [
+              {
+                "b" : 486,
+                "r" : [
+                  32,
+                  473,
+                  117.5,
+                  16
+                ],
+                "s" : "Made at Northwind"
+              }
+            ],
+            "lead" : false,
+            "t" : "x",
+            "trail" : false
+          }
+        ],
+        "r" : [
+          0,
+          448,
+          1024,
+          65
+        ],
+        "s" : {
+          "-webkit-text-fill-color" : "rgb(113, 113, 122)",
+          "border-bottom-color" : "rgb(113, 113, 122)",
+          "border-left-color" : "rgb(113, 113, 122)",
+          "border-right-color" : "rgb(113, 113, 122)",
+          "border-top-color" : "rgb(228, 228, 231)",
+          "border-top-style" : "solid",
+          "border-top-width" : "1px",
+          "color" : "rgb(113, 113, 122)",
+          "display" : "block",
+          "font-family" : "Helvetica",
+          "font-size" : "14px",
+          "font-style" : "normal",
+          "font-weight" : "400",
+          "letter-spacing" : "normal",
+          "line-height" : "normal",
+          "padding-bottom" : "24px",
+          "padding-left" : "32px",
+          "padding-right" : "32px",
+          "padding-top" : "24px",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "footer"
+      }
+    ],
+    "r" : [
+      0,
+      0,
+      1024,
+      513
+    ],
+    "s" : {
+      "-webkit-text-fill-color" : "rgb(24, 24, 27)",
+      "background-color" : "rgb(255, 255, 255)",
+      "border-bottom-color" : "rgb(24, 24, 27)",
+      "border-left-color" : "rgb(24, 24, 27)",
+      "border-right-color" : "rgb(24, 24, 27)",
+      "border-top-color" : "rgb(24, 24, 27)",
+      "color" : "rgb(24, 24, 27)",
+      "display" : "block",
+      "font-family" : "Helvetica",
+      "font-size" : "16px",
+      "font-style" : "normal",
+      "font-weight" : "400",
+      "letter-spacing" : "normal",
+      "line-height" : "normal",
+      "text-align" : "start",
+      "text-transform" : "none",
+      "visibility" : "visible",
+      "white-space" : "normal"
+    },
+    "t" : "e",
+    "tag" : "body"
+  },
+  "size" : [
+    1024,
+    513
+  ],
+  "truncated" : false,
+  "v" : 1,
+  "viewport" : [
+    1024,
+    900
+  ]
+}

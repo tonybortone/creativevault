@@ -1,0 +1,4 @@
+@font-face { font-family: "Northwind Sans"; src: url("https://example.com/northwind.woff2") format("woff2"); }
+body { margin: 0; background-color: rgb(255, 255, 255); background-image: url("https://example.com/paper.png"); }
+.remote { padding: 16px; font-family: Helvetica; }
+.title { font-family: "Northwind Sans", Helvetica; }

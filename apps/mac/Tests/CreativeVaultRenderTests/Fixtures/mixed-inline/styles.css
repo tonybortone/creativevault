@@ -1,0 +1,4 @@
+body { margin: 0; background-color: rgb(255, 255, 255); }
+.intro { padding: 24px; width: 360px; font-family: Helvetica; }
+.lead { margin: 0; font-size: 18px; line-height: 28px; color: rgb(17, 24, 39); }
+.lead a { color: rgb(37, 99, 235); text-decoration: none; }

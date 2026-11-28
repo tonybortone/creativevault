@@ -1,0 +1,21 @@
+{
+  "box": {
+    "height": 24,
+    "width": 24
+  },
+  "createdAt": "2026-11-20T10:05:00.000Z",
+  "files": {
+    "html": "code/index.html",
+    "preview": "preview.png"
+  },
+  "id": "01M73E28JT97KB6CQ643DZVMXX",
+  "kind": "icon",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "example.com",
+    "url": "https://example.com/northwind"
+  },
+  "space": "design",
+  "starred": false,
+  "title": "Plus icon"
+}

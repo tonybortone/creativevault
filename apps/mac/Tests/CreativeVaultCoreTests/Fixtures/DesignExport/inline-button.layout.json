@@ -1,0 +1,192 @@
+{
+  "backdrop" : "rgb(255, 255, 255)",
+  "origin" : [
+    0,
+    0
+  ],
+  "root" : {
+    "a" : {
+
+    },
+    "cls" : [
+      "actions"
+    ],
+    "id" : "",
+    "k" : [
+      {
+        "a" : {
+          "href" : "https://example.com/start"
+        },
+        "cls" : [
+          "button",
+          "button--primary"
+        ],
+        "fr" : [
+          [
+            24,
+            15,
+            129.38999999999999,
+            38
+          ]
+        ],
+        "id" : "",
+        "k" : [
+          {
+            "l" : [
+              {
+                "b" : 39,
+                "r" : [
+                  42,
+                  25,
+                  93.390000000000001,
+                  18
+                ],
+                "s" : "Start building"
+              }
+            ],
+            "lead" : false,
+            "t" : "x",
+            "trail" : false
+          }
+        ],
+        "r" : [
+          24,
+          15,
+          129.38999999999999,
+          38
+        ],
+        "s" : {
+          "-webkit-text-fill-color" : "rgb(255, 255, 255)",
+          "background-color" : "rgb(79, 70, 229)",
+          "border-bottom-color" : "rgb(255, 255, 255)",
+          "border-bottom-left-radius" : "999px",
+          "border-bottom-right-radius" : "999px",
+          "border-left-color" : "rgb(255, 255, 255)",
+          "border-right-color" : "rgb(255, 255, 255)",
+          "border-top-color" : "rgb(255, 255, 255)",
+          "border-top-left-radius" : "999px",
+          "border-top-right-radius" : "999px",
+          "color" : "rgb(255, 255, 255)",
+          "display" : "inline",
+          "font-family" : "Helvetica",
+          "font-size" : "16px",
+          "font-style" : "normal",
+          "font-weight" : "400",
+          "letter-spacing" : "normal",
+          "line-height" : "20px",
+          "padding-bottom" : "10px",
+          "padding-left" : "18px",
+          "padding-right" : "18px",
+          "padding-top" : "10px",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "a"
+      },
+      {
+        "a" : {
+          "href" : "https://example.com/method"
+        },
+        "cls" : [
+          "button"
+        ],
+        "id" : "",
+        "k" : [
+          {
+            "l" : [
+              {
+                "b" : 39,
+                "r" : [
+                  175,
+                  25,
+                  123.58,
+                  18
+                ],
+                "s" : "Read the method"
+              }
+            ],
+            "lead" : false,
+            "t" : "x",
+            "trail" : false
+          }
+        ],
+        "r" : [
+          157.84,
+          15,
+          158.75,
+          38
+        ],
+        "s" : {
+          "-webkit-text-fill-color" : "rgb(10, 10, 10)",
+          "border-bottom-color" : "rgb(10, 10, 10)",
+          "border-bottom-left-radius" : "999px",
+          "border-bottom-right-radius" : "999px",
+          "border-left-color" : "rgb(10, 10, 10)",
+          "border-right-color" : "rgb(10, 10, 10)",
+          "border-top-color" : "rgb(10, 10, 10)",
+          "border-top-left-radius" : "999px",
+          "border-top-right-radius" : "999px",
+          "color" : "rgb(10, 10, 10)",
+          "display" : "inline",
+          "font-family" : "Helvetica",
+          "font-size" : "16px",
+          "font-style" : "normal",
+          "font-weight" : "400",
+          "letter-spacing" : "normal",
+          "line-height" : "20px",
+          "padding-bottom" : "10px",
+          "padding-left" : "18px",
+          "padding-right" : "18px",
+          "padding-top" : "10px",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "a"
+      }
+    ],
+    "r" : [
+      0,
+      0,
+      480,
+      68
+    ],
+    "s" : {
+      "-webkit-text-fill-color" : "rgb(0, 0, 0)",
+      "box-sizing" : "border-box",
+      "color" : "rgb(0, 0, 0)",
+      "display" : "block",
+      "font-family" : "Helvetica",
+      "font-size" : "16px",
+      "font-style" : "normal",
+      "font-weight" : "400",
+      "letter-spacing" : "normal",
+      "line-height" : "20px",
+      "padding-bottom" : "24px",
+      "padding-left" : "24px",
+      "padding-right" : "24px",
+      "padding-top" : "24px",
+      "text-align" : "start",
+      "text-transform" : "none",
+      "visibility" : "visible",
+      "white-space" : "normal"
+    },
+    "t" : "e",
+    "tag" : "div"
+  },
+  "size" : [
+    480,
+    68
+  ],
+  "truncated" : false,
+  "v" : 1,
+  "viewport" : [
+    1280,
+    900
+  ]
+}

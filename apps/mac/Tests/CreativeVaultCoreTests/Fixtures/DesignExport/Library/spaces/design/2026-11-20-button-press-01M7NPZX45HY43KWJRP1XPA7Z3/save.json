@@ -1,0 +1,37 @@
+{
+  "box": {
+    "height": 68,
+    "scrollX": 0,
+    "scrollY": 0,
+    "viewportHeight": 68,
+    "viewportWidth": 480,
+    "width": 480,
+    "x": 0,
+    "y": 0
+  },
+  "createdAt": "2026-11-20T10:15:00.000Z",
+  "files": {
+    "css": "code/styles.css",
+    "html": "code/index.html",
+    "preview": "preview.png",
+    "screenshot": "screenshot.png"
+  },
+  "id": "01M7NPZX45HY43KWJRP1XPA7Z3",
+  "kind": "motion",
+  "motion": {
+    "duration": 200,
+    "easing": "ease-out",
+    "properties": [
+      "transform"
+    ],
+    "trigger": "hover"
+  },
+  "schemaVersion": 1,
+  "source": {
+    "domain": "example.com",
+    "url": "https://example.com/northwind"
+  },
+  "space": "design",
+  "starred": false,
+  "title": "Button press"
+}

@@ -1,0 +1,325 @@
+{
+  "backdrop" : "rgb(244, 244, 245)",
+  "origin" : [
+    0,
+    0
+  ],
+  "root" : {
+    "a" : {
+
+    },
+    "cls" : [
+      "card"
+    ],
+    "id" : "field-notes",
+    "k" : [
+      {
+        "a" : {
+          "alt" : "Northwind field team",
+          "height" : "160",
+          "src" : "https://example.com/field.jpg",
+          "width" : "320"
+        },
+        "cls" : [
+          "card__image"
+        ],
+        "id" : "",
+        "k" : [
+
+        ],
+        "r" : [
+          1,
+          1,
+          320,
+          160
+        ],
+        "s" : {
+          "-webkit-text-fill-color" : "rgb(0, 0, 0)",
+          "color" : "rgb(0, 0, 0)",
+          "display" : "block",
+          "font-family" : "Helvetica",
+          "font-size" : "16px",
+          "font-style" : "normal",
+          "font-weight" : "400",
+          "letter-spacing" : "normal",
+          "line-height" : "normal",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "img"
+      },
+      {
+        "a" : {
+
+        },
+        "cls" : [
+          "card__body"
+        ],
+        "id" : "",
+        "k" : [
+          {
+            "a" : {
+
+            },
+            "cls" : [
+              "card__title"
+            ],
+            "id" : "",
+            "k" : [
+              {
+                "l" : [
+                  {
+                    "b" : 195,
+                    "r" : [
+                      21,
+                      177,
+                      200.22,
+                      23
+                    ],
+                    "s" : "Northwind field notes"
+                  }
+                ],
+                "lead" : false,
+                "t" : "x",
+                "trail" : false
+              }
+            ],
+            "r" : [
+              21,
+              177,
+              280,
+              23
+            ],
+            "s" : {
+              "-webkit-text-fill-color" : "rgb(10, 10, 10)",
+              "border-bottom-color" : "rgb(10, 10, 10)",
+              "border-left-color" : "rgb(10, 10, 10)",
+              "border-right-color" : "rgb(10, 10, 10)",
+              "border-top-color" : "rgb(10, 10, 10)",
+              "color" : "rgb(10, 10, 10)",
+              "display" : "block",
+              "font-family" : "Helvetica",
+              "font-size" : "20px",
+              "font-style" : "normal",
+              "font-weight" : "700",
+              "letter-spacing" : "-0.2px",
+              "line-height" : "normal",
+              "margin-bottom" : "8px",
+              "text-align" : "start",
+              "text-transform" : "none",
+              "visibility" : "visible",
+              "white-space" : "normal"
+            },
+            "t" : "e",
+            "tag" : "h3"
+          },
+          {
+            "a" : {
+
+            },
+            "cls" : [
+              "card__text"
+            ],
+            "id" : "",
+            "k" : [
+              {
+                "l" : [
+                  {
+                    "b" : 224.5,
+                    "r" : [
+                      21,
+                      210.5,
+                      257.61000000000001,
+                      17
+                    ],
+                    "s" : "Short notes from the field team, written"
+                  },
+                  {
+                    "b" : 246.5,
+                    "r" : [
+                      21,
+                      232.5,
+                      247.61000000000001,
+                      17
+                    ],
+                    "s" : "every Friday & shared with everyone."
+                  }
+                ],
+                "lead" : false,
+                "t" : "x",
+                "trail" : false
+              }
+            ],
+            "r" : [
+              21,
+              208,
+              280,
+              44
+            ],
+            "s" : {
+              "-webkit-text-fill-color" : "rgba(10, 10, 10, 0.7)",
+              "border-bottom-color" : "rgba(10, 10, 10, 0.7)",
+              "border-left-color" : "rgba(10, 10, 10, 0.7)",
+              "border-right-color" : "rgba(10, 10, 10, 0.7)",
+              "border-top-color" : "rgba(10, 10, 10, 0.7)",
+              "color" : "rgba(10, 10, 10, 0.7)",
+              "display" : "block",
+              "font-family" : "Helvetica",
+              "font-size" : "15px",
+              "font-style" : "normal",
+              "font-weight" : "400",
+              "letter-spacing" : "normal",
+              "line-height" : "22px",
+              "margin-bottom" : "12px",
+              "text-align" : "start",
+              "text-transform" : "none",
+              "visibility" : "visible",
+              "white-space" : "normal"
+            },
+            "t" : "e",
+            "tag" : "p"
+          },
+          {
+            "a" : {
+              "href" : "https://example.com/notes"
+            },
+            "cls" : [
+              "card__link"
+            ],
+            "id" : "",
+            "k" : [
+              {
+                "l" : [
+                  {
+                    "b" : 278.76999999999998,
+                    "r" : [
+                      21,
+                      264.76999999999998,
+                      101.73,
+                      17
+                    ],
+                    "s" : "Read the notes"
+                  }
+                ],
+                "lead" : false,
+                "t" : "x",
+                "trail" : false
+              }
+            ],
+            "r" : [
+              21,
+              264.76999999999998,
+              101.73999999999999,
+              17
+            ],
+            "s" : {
+              "-webkit-text-fill-color" : "rgb(79, 70, 229)",
+              "border-bottom-color" : "rgb(79, 70, 229)",
+              "border-left-color" : "rgb(79, 70, 229)",
+              "border-right-color" : "rgb(79, 70, 229)",
+              "border-top-color" : "rgb(79, 70, 229)",
+              "color" : "rgb(79, 70, 229)",
+              "display" : "inline",
+              "font-family" : "Helvetica",
+              "font-size" : "15px",
+              "font-style" : "normal",
+              "font-weight" : "400",
+              "letter-spacing" : "normal",
+              "line-height" : "normal",
+              "text-align" : "start",
+              "text-transform" : "none",
+              "visibility" : "visible",
+              "white-space" : "normal"
+            },
+            "t" : "e",
+            "tag" : "a"
+          }
+        ],
+        "r" : [
+          1,
+          161,
+          320,
+          141
+        ],
+        "s" : {
+          "-webkit-text-fill-color" : "rgb(0, 0, 0)",
+          "color" : "rgb(0, 0, 0)",
+          "display" : "block",
+          "font-family" : "Helvetica",
+          "font-size" : "16px",
+          "font-style" : "normal",
+          "font-weight" : "400",
+          "letter-spacing" : "normal",
+          "line-height" : "normal",
+          "padding-bottom" : "20px",
+          "padding-left" : "20px",
+          "padding-right" : "20px",
+          "padding-top" : "16px",
+          "text-align" : "start",
+          "text-transform" : "none",
+          "visibility" : "visible",
+          "white-space" : "normal"
+        },
+        "t" : "e",
+        "tag" : "div"
+      }
+    ],
+    "r" : [
+      0,
+      0,
+      322,
+      303
+    ],
+    "s" : {
+      "-webkit-text-fill-color" : "rgb(0, 0, 0)",
+      "background-color" : "rgb(255, 255, 255)",
+      "border-bottom-color" : "rgb(228, 228, 231)",
+      "border-bottom-left-radius" : "16px",
+      "border-bottom-right-radius" : "16px",
+      "border-bottom-style" : "solid",
+      "border-bottom-width" : "1px",
+      "border-left-color" : "rgb(228, 228, 231)",
+      "border-left-style" : "solid",
+      "border-left-width" : "1px",
+      "border-right-color" : "rgb(228, 228, 231)",
+      "border-right-style" : "solid",
+      "border-right-width" : "1px",
+      "border-top-color" : "rgb(228, 228, 231)",
+      "border-top-left-radius" : "16px",
+      "border-top-right-radius" : "16px",
+      "border-top-style" : "solid",
+      "border-top-width" : "1px",
+      "box-shadow" : "rgba(0, 0, 0, 0.12) 0px 4px 12px 0px",
+      "box-sizing" : "border-box",
+      "color" : "rgb(0, 0, 0)",
+      "display" : "block",
+      "font-family" : "Helvetica",
+      "font-size" : "16px",
+      "font-style" : "normal",
+      "font-weight" : "400",
+      "letter-spacing" : "normal",
+      "line-height" : "normal",
+      "overflow-x" : "hidden",
+      "overflow-y" : "hidden",
+      "text-align" : "start",
+      "text-transform" : "none",
+      "visibility" : "visible",
+      "white-space" : "normal"
+    },
+    "t" : "e",
+    "tag" : "article"
+  },
+  "size" : [
+    322,
+    303
+  ],
+  "truncated" : false,
+  "v" : 1,
+  "viewport" : [
+    1280,
+    900
+  ]
+}

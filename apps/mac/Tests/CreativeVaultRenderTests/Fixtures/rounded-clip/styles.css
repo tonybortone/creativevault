@@ -1,0 +1,7 @@
+body { margin: 0; background-color: rgb(255, 255, 255); }
+.grid { display: flex; gap: 24px; padding: 24px; font-family: Helvetica; }
+.frame { width: 280px; border-radius: 24px; overflow: hidden; background-color: rgb(243, 244, 246); }
+.frame__image { display: block; width: 280px; height: 140px; }
+.frame__band { padding: 12px 16px; background-color: rgb(17, 24, 39); color: rgb(255, 255, 255); font-size: 16px; }
+.square { width: 200px; height: 120px; overflow: hidden; background-color: rgb(254, 243, 199); }
+.square__wide { width: 400px; padding: 12px; background-color: rgb(251, 191, 36); font-size: 16px; }

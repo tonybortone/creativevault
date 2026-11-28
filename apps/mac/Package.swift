@@ -33,10 +33,18 @@ let package = Package(
             name: "CreativeVaultCore",
             path: "Sources/CreativeVaultCore"
         ),
+        // WebKit renders of saved website code: the locked web view setup the Live tab uses,
+        // and the offscreen walk behind Copy for Figma. Apart from Core, so the native
+        // messaging host never links WebKit.
+        .target(
+            name: "CreativeVaultRender",
+            dependencies: ["CreativeVaultCore"],
+            path: "Sources/CreativeVaultRender"
+        ),
         // The SwiftUI app, one folder per feature.
         .executableTarget(
             name: "CreativeVault",
-            dependencies: ["CreativeVaultCore"],
+            dependencies: ["CreativeVaultCore", "CreativeVaultRender"],
             path: "Sources/CreativeVault"
         ),
         // Chrome native messaging host: com.designcheer.creativevault.
@@ -49,6 +57,14 @@ let package = Package(
             name: "CreativeVaultCoreTests",
             dependencies: ["CreativeVaultCore"],
             path: "Tests/CreativeVaultCoreTests",
+            exclude: ["Fixtures"],
+            swiftSettings: testingSettings
+        ),
+        // Real WebKit renders, without a window. Serialized, each with a time limit.
+        .testTarget(
+            name: "CreativeVaultRenderTests",
+            dependencies: ["CreativeVaultRender", "CreativeVaultCore"],
+            path: "Tests/CreativeVaultRenderTests",
             exclude: ["Fixtures"],
             swiftSettings: testingSettings
         ),

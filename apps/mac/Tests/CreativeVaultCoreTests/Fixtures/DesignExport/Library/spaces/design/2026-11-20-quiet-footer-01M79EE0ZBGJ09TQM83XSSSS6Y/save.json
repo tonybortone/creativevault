@@ -1,0 +1,21 @@
+{
+  "box": {
+    "height": 200,
+    "width": 1280
+  },
+  "createdAt": "2026-11-20T10:25:00.000Z",
+  "files": {
+    "preview": "preview.png",
+    "screenshot": "screenshot.png"
+  },
+  "id": "01M79EE0ZBGJ09TQM83XSSSS6Y",
+  "kind": "section",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "example.com",
+    "url": "https://example.com/northwind"
+  },
+  "space": "design",
+  "starred": false,
+  "title": "Quiet footer"
+}

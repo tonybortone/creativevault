@@ -1,0 +1,21 @@
+{
+  "box": {
+    "height": 60,
+    "width": 120
+  },
+  "createdAt": "2026-11-20T10:10:00.000Z",
+  "files": {
+    "image": "image.svg",
+    "preview": "preview.png"
+  },
+  "id": "01M7QKFBF5KZNWJ47TAN9ZT24M",
+  "kind": "image",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "example.com",
+    "url": "https://example.com/northwind"
+  },
+  "space": "design",
+  "starred": false,
+  "title": "Northwind badge"
+}

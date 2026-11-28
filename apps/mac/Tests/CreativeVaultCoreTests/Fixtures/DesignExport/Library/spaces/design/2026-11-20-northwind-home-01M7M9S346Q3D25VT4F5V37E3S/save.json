@@ -1,0 +1,23 @@
+{
+  "box": {
+    "height": 760,
+    "width": 1024
+  },
+  "createdAt": "2026-11-20T10:00:00.000Z",
+  "files": {
+    "css": "code/styles.css",
+    "html": "code/index.html",
+    "preview": "preview.png",
+    "screenshot": "screenshot.png"
+  },
+  "id": "01M7M9S346Q3D25VT4F5V37E3S",
+  "kind": "page",
+  "schemaVersion": 1,
+  "source": {
+    "domain": "example.com",
+    "url": "https://example.com/northwind"
+  },
+  "space": "design",
+  "starred": false,
+  "title": "Northwind home"
+}
