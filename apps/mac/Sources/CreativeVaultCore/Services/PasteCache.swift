@@ -17,14 +17,14 @@ public struct PasteCache: Sendable {
     }
 
     /// A file name made from a title: letters, numbers, spaces and a little punctuation, at most
-    /// 100 characters, "Animation" when nothing is left. The extension is kept as it is (.mp4,
-    /// .webm).
-    public static func fileName(_ title: String, extension ext: String) -> String {
+    /// 100 characters, `fallback` when nothing is left. The extension is kept as it is (.mp4,
+    /// .webm, .svg).
+    public static func fileName(_ title: String, extension ext: String, fallback: String = "Animation") -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " _-()&,'"))
         var name = String(String.UnicodeScalarView(title.unicodeScalars.map { allowed.contains($0) ? $0 : " " }))
         name = name.split(separator: " ").joined(separator: " ")
         if name.count > 100 { name = String(name.prefix(100)).trimmingCharacters(in: .whitespaces) }
-        if name.isEmpty { name = "Animation" }
+        if name.isEmpty { name = fallback }
         let suffix = ext.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
         return suffix.isEmpty ? name : "\(name).\(suffix)"
     }
