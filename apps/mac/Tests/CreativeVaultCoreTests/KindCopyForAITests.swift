@@ -185,8 +185,12 @@ struct KindCopyForAITests {
         #expect(!CopyForAI.markdown(.init(save: imported), settings: settings).contains("Source:"))
         #expect(try object(.init(save: imported))["source"] == nil)
 
-        imported.source = .init(url: "file:///Users/me/page.html", domain: "This Mac")
-        #expect(CopyForAI.markdown(.init(save: imported), settings: settings).contains("Source: file:///Users/me/page.html"))
+        // An image is its content: its title, and no stand in link.
+        #expect(CopyForAI.markdown(.init(save: imported), settings: settings) == "Moodboard")
+
+        var page = Sample.save(kind: .page, title: "Saved page")
+        page.source = .init(url: "file:///Users/me/page.html", domain: "This Mac")
+        #expect(CopyForAI.markdown(.init(save: page), settings: settings).contains("Source: file:///Users/me/page.html"))
     }
 
     @Test("1.5 MB of code goes into Copy for AI whole")

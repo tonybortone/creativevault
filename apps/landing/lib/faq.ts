@@ -49,7 +49,7 @@ const QUESTIONS: Array<{ q: string; a: string; shown: boolean }> = [
   {
     q: "Which AI apps does it work with?",
     a: join(
-      "Any of them. Copy for AI puts a save on your clipboard with its code, fonts, colours and a screenshot, ready to paste into Claude, ChatGPT, Gemini or Cursor.",
+      "Any of them. Copy for AI puts a save on your clipboard as what it is, ready to paste into Claude, ChatGPT, Gemini or Cursor. A section comes with its code, fonts, colours and a screenshot. An animation comes as its video and link, and a post or an article as its title, link and picture.",
       AI_APPS_SHIPPED,
     ),
     shown: true,

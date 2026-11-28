@@ -12,8 +12,10 @@ import Foundation
 /// ```
 /// Screenshot: attached
 /// ```
-/// An image save attaches its original image instead ("Image: attached, the original file").
-/// What is included follows Settings › Copy for AI.
+/// That is a save with code inside: a section, a page, an icon, and the fonts and colours
+/// saves. An image save attaches its original image instead ("Image: attached, the original
+/// file"). What is included follows Settings › Copy for AI. Animations, links, posts, videos
+/// and images paste their content instead, never code (`CopyForAI+Content.swift`).
 public enum CopyForAI {
     public struct Input: Sendable {
         public var save: Save
@@ -22,6 +24,8 @@ public enum CopyForAI {
         public var hasScreenshot: Bool
         /// The save has its original image (an image save), attached in place of a screenshot.
         public var hasImage: Bool
+        /// An animation's video goes on the clipboard as a file.
+        public var hasVideo: Bool
         /// The whole text of a prompt or a code save (`LibraryStore.readSaveText`).
         public var text: String?
         /// How many pictures a prompt made.
@@ -37,6 +41,8 @@ public enum CopyForAI {
             case none, screenshot, image
             /// Several pictures on one numbered sheet (`ContactSheet`).
             case contactSheet
+            /// An animation's video file.
+            case video
         }
 
         public init(
@@ -45,6 +51,7 @@ public enum CopyForAI {
             css: String? = nil,
             hasScreenshot: Bool = false,
             hasImage: Bool = false,
+            hasVideo: Bool = false,
             text: String? = nil,
             results: Int = 0,
             captions: [String] = [],
@@ -55,10 +62,11 @@ public enum CopyForAI {
             self.css = css
             self.hasScreenshot = hasScreenshot
             self.hasImage = hasImage
+            self.hasVideo = hasVideo
             self.text = text
             self.results = results
             self.captions = captions
-            self.attachment = attachment ?? (hasImage ? .image : hasScreenshot ? .screenshot : .none)
+            self.attachment = attachment ?? (hasVideo ? .video : hasImage ? .image : hasScreenshot ? .screenshot : .none)
         }
     }
 
@@ -90,9 +98,6 @@ public enum CopyForAI {
             if let colours = save.colours, !colours.isEmpty {
                 lines.append("Colours: \(colours.map { $0.hex.uppercased() }.joined(separator: ", "))")
             }
-        }
-        if settings.motion, let motion = motionLine(save.motion) {
-            lines.append("Motion: \(motion)")
         }
         if settings.code {
             if let html = nonEmpty(input.html) { lines.append(contentsOf: codeBlock(html, language: "html")) }
@@ -131,15 +136,6 @@ public enum CopyForAI {
                 }
             }
         }
-        if settings.motion, let motion = save.motion {
-            var entry: [String: Any] = [:]
-            if let duration = motion.duration { entry["durationMs"] = duration }
-            if let easing = motion.easing { entry["easing"] = easing }
-            if let delay = motion.delay { entry["delay"] = delay }
-            if let properties = motion.properties { entry["properties"] = properties }
-            if let trigger = motion.trigger { entry["trigger"] = trigger }
-            if !entry.isEmpty { object["motion"] = entry }
-        }
         if settings.code {
             var code: [String: Any] = [:]
             if let html = nonEmpty(input.html) { code["html"] = html }
@@ -173,18 +169,6 @@ public enum CopyForAI {
         return parts.joined(separator: ", ")
     }
 
-    /// "600 ms, ease-out, delay 100ms, on hover, animates transform, opacity".
-    static func motionLine(_ motion: Save.Motion?) -> String? {
-        guard let motion else { return nil }
-        var parts: [String] = []
-        if let duration = motion.duration { parts.append("\(formatNumber(duration)) ms") }
-        if let easing = motion.easing, !easing.isEmpty { parts.append(easing) }
-        if let delay = motion.delay, !delay.isEmpty { parts.append("delay \(delay)") }
-        if let trigger = motion.trigger, !trigger.isEmpty { parts.append("on \(trigger)") }
-        if let properties = motion.properties, !properties.isEmpty { parts.append("animates \(properties.joined(separator: ", "))") }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
-    }
-
     /// A fenced block. The fence grows when the code itself contains backticks.
     static func codeBlock(_ code: String, language: String) -> [String] {
         var fence = "```"
@@ -208,7 +192,6 @@ public enum CopyForAI {
             if colours > 0 { parts.append(colours == 1 ? "1 colour" : "\(colours) colours") }
             if fonts > 0 { parts.append(fonts == 1 ? "1 font" : "\(fonts) fonts") }
         }
-        if settings.motion, input.save.motion != nil { parts.append("the motion") }
         if attached { parts.append(input.hasImage ? "the image" : "a screenshot") }
         guard let last = parts.popLast() else { return "Copied for AI" }
         return "Copied for AI: " + (parts.isEmpty ? last : parts.joined(separator: ", ") + " and " + last)

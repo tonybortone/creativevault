@@ -1,0 +1,147 @@
+{
+  "about": "Copy for AI by what a save is (docs/spec.md section 5; packages/core/src/markdown.ts and CopyForAI+Content.swift). Saves with code inside paste the code. An animation pastes only its link as text, with its video attached as a file by the Mac app. Links, posts, videos and images paste their title and link as plain lines, with their picture attached. `attached` says whether the picture or the video made it onto the clipboard. `markdown` is checked in Swift and TypeScript, `json` and `summary` (the toast) in Swift.",
+  "cases": [
+    {
+      "name": "an animation: the link only, never its code",
+      "save": {
+        "schemaVersion": 1,
+        "id": "01M8GW7KTN2A88SGPJ52DW7X9K",
+        "kind": "motion",
+        "title": "Mara Pod marked.dev",
+        "source": { "url": "https://x.com/marapod/status/1861234567890", "domain": "x.com" },
+        "space": "inspiration",
+        "createdAt": "2026-11-28T10:46:50.452Z",
+        "note": "The easing on the cards",
+        "files": { "html": "code/index.html", "css": "code/styles.css", "preview": "preview.webp", "screenshot": "screenshot.png", "video": "motion.mp4" },
+        "colours": [{ "hex": "#0F1419" }],
+        "fonts": [{ "family": "Chirp", "weights": [400] }],
+        "motion": { "duration": 300, "easing": "ease-out", "trigger": "hover" }
+      },
+      "html": "<div data-testid=\"videoPlayer\">…</div>",
+      "css": ".r-1oszu61 { align-items: stretch }",
+      "attached": true,
+      "markdown": "https://x.com/marapod/status/1861234567890\n",
+      "json": { "title": "Mara Pod marked.dev", "kind": "motion", "link": "https://x.com/marapod/status/1861234567890", "video": "attached" },
+      "summary": "Copied for AI: the video and its link"
+    },
+    {
+      "name": "an animation without a video file: the link, and the toast says so",
+      "save": {
+        "schemaVersion": 1,
+        "id": "01M7A1JWP0AWSH8VHTPRE95B9E",
+        "kind": "motion",
+        "title": "Card lift",
+        "source": { "url": "https://stripe.com/payments", "domain": "stripe.com" },
+        "space": "motion",
+        "createdAt": "2026-11-13T10:00:00.000Z",
+        "files": { "html": "code/index.html", "preview": "preview.webp" },
+        "motion": { "duration": 300, "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)", "trigger": "hover" }
+      },
+      "html": "<div class=\"card\">…</div>",
+      "attached": false,
+      "markdown": "https://stripe.com/payments\n",
+      "json": { "title": "Card lift", "kind": "motion", "link": "https://stripe.com/payments" },
+      "summary": "Copied for AI: the link. This animation has no video file"
+    },
+    {
+      "name": "a post: its title, link and note, with its picture",
+      "save": {
+        "schemaVersion": 1,
+        "id": "01M8GVCGWH972KPX9M844Y2HTF",
+        "kind": "post",
+        "title": "Northwind on X",
+        "source": { "url": "https://x.com/northwindhq/status/1861111111111", "domain": "x.com" },
+        "space": "inspiration",
+        "createdAt": "2026-11-28T10:40:00.000Z",
+        "note": "Ask how the cards are timed",
+        "files": { "preview": "preview.webp", "html": "code/index.html" },
+        "colours": [{ "hex": "#0F1419" }]
+      },
+      "html": "<article>…</article>",
+      "attached": true,
+      "markdown": "Northwind on X\nhttps://x.com/northwindhq/status/1861111111111\nNote: Ask how the cards are timed\n",
+      "json": { "title": "Northwind on X", "kind": "post", "link": "https://x.com/northwindhq/status/1861111111111", "note": "Ask how the cards are timed", "picture": "attached" },
+      "summary": "Copied for AI: the link and its picture"
+    },
+    {
+      "name": "a Substack article without a picture: two plain lines",
+      "save": {
+        "schemaVersion": 1,
+        "id": "01M6S74NG0E0ZBGJ09TQM83XSS",
+        "kind": "link",
+        "title": "Springs, not curves",
+        "source": { "url": "https://designnotes.substack.com/p/springs-not-curves", "domain": "designnotes.substack.com" },
+        "space": "reading",
+        "createdAt": "2026-11-06T09:00:00.000Z"
+      },
+      "attached": false,
+      "markdown": "Springs, not curves\nhttps://designnotes.substack.com/p/springs-not-curves\n",
+      "json": { "title": "Springs, not curves", "kind": "link", "link": "https://designnotes.substack.com/p/springs-not-curves" },
+      "summary": "Copied for AI: the link"
+    },
+    {
+      "name": "a YouTube video: its title and link, with its cover",
+      "save": {
+        "schemaVersion": 1,
+        "id": "01M6S74NG0E0ZBGJ09TQM83XST",
+        "kind": "video",
+        "title": "Designing with springs",
+        "source": { "url": "https://www.youtube.com/watch?v=abc123", "domain": "youtube.com" },
+        "space": "motion",
+        "createdAt": "2026-11-06T09:00:00.000Z",
+        "files": { "preview": "preview.webp" }
+      },
+      "attached": true,
+      "markdown": "Designing with springs\nhttps://www.youtube.com/watch?v=abc123\n",
+      "json": { "title": "Designing with springs", "kind": "video", "link": "https://www.youtube.com/watch?v=abc123", "picture": "attached" },
+      "summary": "Copied for AI: the link and its picture"
+    },
+    {
+      "name": "an image: the image itself and its link, no colours",
+      "save": {
+        "schemaVersion": 1,
+        "id": "01M6S74NG0E0ZBGJ09TQM83XSV",
+        "kind": "image",
+        "title": "Arc poster",
+        "source": { "url": "https://arc.net/brand", "domain": "arc.net" },
+        "space": "inspiration",
+        "createdAt": "2026-11-06T09:00:00.000Z",
+        "files": { "image": "image.jpg", "preview": "preview.webp" },
+        "colours": [{ "hex": "#FF5F57" }, { "hex": "#2D2D2D" }]
+      },
+      "attached": true,
+      "markdown": "Arc poster\nhttps://arc.net/brand\n",
+      "json": { "title": "Arc poster", "kind": "image", "link": "https://arc.net/brand", "image": "attached" },
+      "summary": "Copied for AI: the image and its link"
+    },
+    {
+      "name": "a section keeps its code, fonts, colours and screenshot",
+      "save": {
+        "schemaVersion": 1,
+        "id": "01JD8Y3ZQK7V4W2N6P8R0S1T2V",
+        "kind": "section",
+        "title": "Linear hero",
+        "source": { "url": "https://linear.app", "domain": "linear.app" },
+        "space": "inspiration",
+        "createdAt": "2026-11-13T10:00:00.000Z",
+        "files": { "html": "code/index.html", "css": "code/styles.css", "preview": "preview.webp", "screenshot": "screenshot.png" },
+        "fonts": [{ "family": "Inter", "weights": [600, 400] }],
+        "colours": [{ "hex": "#0A0A0A" }, { "hex": "#5E6AD2" }]
+      },
+      "html": "<section class=\"hero\">…</section>",
+      "css": ".hero { display: grid }",
+      "attached": true,
+      "markdown": "## Linear hero (section)\nSource: https://linear.app\nFonts: Inter 600, Inter 400\nColours: #0A0A0A, #5E6AD2\n```html\n<section class=\"hero\">…</section>\n```\n```css\n.hero { display: grid }\n```\nScreenshot: attached\n",
+      "json": {
+        "title": "Linear hero",
+        "kind": "section",
+        "source": "https://linear.app",
+        "fonts": [{ "family": "Inter", "weights": [600, 400] }],
+        "colours": [{ "hex": "#0A0A0A" }, { "hex": "#5E6AD2" }],
+        "code": { "html": "<section class=\"hero\">…</section>", "css": ".hero { display: grid }" },
+        "screenshot": "attached"
+      },
+      "summary": "Copied for AI: code, 2 colours, 1 font and a screenshot"
+    }
+  ]
+}

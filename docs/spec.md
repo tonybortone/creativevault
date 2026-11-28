@@ -111,7 +111,7 @@ Pages Chrome does not allow (chrome:// pages, the Web Store, some protected vide
 - Library › Reading: every book on shelves (Reading, To read, Finished) and the daily review on top: three highlights picked for the day from different books, the same all day and new ones tomorrow, each with Copy and Open book. Nothing about it is stored.
 - A book card is the same size as every other card: its cover stands at 2 by 3, centred in the picture with a calm margin and a soft shadow (a cover typeset from the tokens when there is no picture, on a quiet wash of its tone), then the title and one line with the first author and the status ("James Clear · Reading 27%"), and a thin progress line along the foot of the picture while reading. The List says the authors and the status instead of "This Mac", and ⌘K says "by" the first two authors. ⌘K finds New book, Show Reading and Import highlights by words such as "books", "reading", "import", "kindle" and "highlights"; one or two letters alone offer no actions. A small typeset cover fits its title and first author inside its height: short of room the title gives up a line, then the author is left out. Stack has a Books pile. Search finds books by title, author ("by author") and the words of their highlights and notes ("in highlights").
 - Makes boards from selected saves or dropped images. ⌘V with copied text makes a prompt or a code save; dragging a `.md`, `.txt`, skill or code file in imports it as one.
-- Copy for AI builds Markdown (format below) and puts it on the clipboard with the screenshot.
+- Copy for AI copies a save by what it is (format below), the same from the card, the menus, the inspector, ⇧⌘C and the book page, always as one clipboard item: saves with code inside give their Markdown with the screenshot, an animation gives its video file and its link, links, posts, videos and images give their title, link and picture.
 - Exports: colours as CSS variables, Tailwind theme, JSON tokens, Adobe swatches (.ase); fonts as CSS.
 
 ## 5. Copy for AI format
@@ -127,7 +127,20 @@ Colours: #0A0A0A, #5E6AD2, #F7F8F8
 Screenshot: attached
 ```
 
-What is included follows Settings › Copy for AI.
+That is a save with code inside: a section, a page, an icon (its SVG code), and the fonts and colours saves. What is included follows Settings › Copy for AI: Code, Screenshot, Fonts and colours, Source link, Markdown or JSON.
+
+Every other save pastes its content, never code and never wrapper lines (`schema/fixtures/copy-for-ai-kinds.json`, checked by the Mac app and by `packages/core`):
+
+- An animation (`motion`) pastes only the animation: its video (`files.video` or `motion.video`, `.mp4` or `.webm` as saved) as a file, and its link as the text. No HTML, CSS, motion recipe, fonts, colours, screenshot or heading. The clipboard item holds `public.file-url` and the link as plain text, so one paste in a browser chat or the ChatGPT and Claude apps attaches the video. The file is a copy named after the save's title (`Mara Pod marked dev.mp4`), an APFS clone where the volume allows it, in `Clipboard/<save id>/` in the app's Application Support folder, never in the library; the same video is reused and only the 3 newest copies are kept. A video still downloading waits like every other file. Without a video file it copies the link and the toast says so. An animation imported from a file has no link, so it pastes the video alone.
+- A link, post or video (a Substack article, an X or Instagram post, YouTube) pastes its title and its link as two plain lines, then `Note:` when it has one, with its picture (`preview.webp`) on the same item as PNG when Screenshot is on.
+- An image pastes the image itself (the original file as PNG, else the preview) with its title and link as text.
+- The link is part of what these saves are, so they keep it whatever the Source link setting. A stand in source (`file:clipboard`, `file:<name>`) is never pasted.
+- JSON follows the same rules: `{ "title", "kind", "link", "video": "attached" }` for an animation, `"note"` and `"picture": "attached"` for links, posts and videos, `"image": "attached"` for an image, and no code keys.
+- The toast says what went, true in every case: "Copied for AI: the video and its link", "the link and its picture", "the image and its link", "the link. This animation has no video file".
+
+Settings › Copy for AI has no Motion recipe row: only animations carry their timing, and they paste their video instead. `copyForAI.motion` stays in `library.json` so older settings still read.
+
+The extension's receipt (its Copy for AI button and the C key) copies the same text with `packages/core`. A browser clipboard cannot hold a file, so for an animation it copies the link and says "Link copied. Open it in CreativeVault to copy the video."
 
 A prompt adds its tool, settings, the variable names and the text in a fence, then `Results:` with the number of pictures attached (one, or several on one sheet). A skill reads `(skill)` with a `Description:` line. Code adds `Language:`, `File:` and the code in a fence of its language, always. A board lists its pictures numbered, with their captions and sites, the first 12 attached as one sheet. A note is its own Markdown, as written. A book gives its authors, status and progress, dates, year, ISBN and Open Library link, then `Highlights (n):` and its `highlights.md` without the header (`schema/fixtures/book-copy-for-ai.json`). Keys and passwords in prompt, code, note and highlights text are masked (`[secret removed]`); the file on disk keeps the text as written.
 

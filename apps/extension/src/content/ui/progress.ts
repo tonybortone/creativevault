@@ -139,6 +139,8 @@ export interface Receipt {
   open?: () => Promise<boolean>;
   /** Copies the save as Markdown for an AI. False when the clipboard refused. */
   copy?: () => Promise<boolean>;
+  /** Said in the sub text after a copy that could not take everything, such as an animation's video. */
+  copied?: string | null;
   /** The preview will fly into the thumbnail: it stays empty until it lands. */
   landing?: boolean;
 }
@@ -541,6 +543,7 @@ export class ProgressCard {
       const run = () =>
         void input.copy!().then((ok) => {
           copy.textContent = ok ? 'Copied' : 'Couldn’t copy';
+          if (ok && input.copied) this.sub.textContent = input.copied;
           window.setTimeout(() => (copy.textContent = 'Copy for AI'), 1600);
         });
       copy.addEventListener('click', (e) => e.isTrusted && run());

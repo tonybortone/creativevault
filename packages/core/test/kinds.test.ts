@@ -41,6 +41,13 @@ import {
 const fixture = <T>(name: string): T[] => JSON.parse(readFileSync(new URL(`../../../schema/fixtures/${name}`, import.meta.url), 'utf8')).cases;
 
 describe('shared fixtures', () => {
+  // Copy for AI by what a save is: code for saves with code inside, the link
+  // alone for an animation, the title and link for links, posts, videos and images.
+  type KindCase = { name: string; save: Save; html?: string; css?: string; attached: boolean; markdown: string };
+  it.each(fixture<KindCase>('copy-for-ai-kinds.json').map((c) => [c.name, c] as const))('Copy for AI by kind: %s', (_name, c) => {
+    expect(copyForAI(c.save, { html: c.html, css: c.css, screenshot: c.attached })).toBe(c.markdown);
+  });
+
   type VariableCase = { name: string; text: string; format: 'text' | 'markdown'; variables: { key: string; name: string; count: number }[]; fill?: { values: Record<string, string>; text: string } };
   it.each(fixture<VariableCase>('prompt-variables.json').map((c) => [c.name, c] as const))('prompt variables: %s', (_name, c) => {
     expect(promptVariables(c.text, c.format)).toEqual(c.variables);

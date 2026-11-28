@@ -54,12 +54,11 @@ struct CopyForAITests {
         #expect(!CopyForAI.markdown(.init(save: save), settings: .init()).contains("Screenshot"))
     }
 
-    @Test("motion recipe and fences that survive backticks")
+    @Test("an animation gives its link, never its recipe or code; fences survive backticks")
     func motionAndFences() {
         let motion = Sample.save(kind: .motion, title: "Card lift", motion: .init(duration: 300, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", delay: "0ms", properties: ["transform", "box-shadow"], trigger: "hover"))
-        let text = CopyForAI.markdown(.init(save: motion, html: "<p>```</p>"), settings: .init())
-        #expect(text.contains("## Card lift (motion)"))
-        #expect(text.contains("Motion: 300 ms, cubic-bezier(0.2, 0.8, 0.2, 1), delay 0ms, on hover, animates transform, box-shadow"))
+        #expect(CopyForAI.markdown(.init(save: motion, html: "<p>```</p>", hasScreenshot: true, hasVideo: true), settings: .init()) == "https://linear.app")
+        let text = CopyForAI.markdown(.init(save: save, html: "<p>```</p>"), settings: .init())
         #expect(text.contains("````html\n<p>```</p>\n````"))
     }
 
