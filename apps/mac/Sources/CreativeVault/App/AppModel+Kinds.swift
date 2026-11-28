@@ -116,17 +116,14 @@ extension AppModel {
                 png = await Task.detached { urls.first.flatMap(AppModel.pastePNG) }.value
             case .contactSheet:
                 png = await ContactSheet.render(images: urls, numbered: true, maxSide: ContactSheet.defaultMaxSide)
-            case .none, .screenshot:
+            case .none, .screenshot, .video:
                 png = nil
             }
             guard let self else { return }
             if png == nil { input.attachment = .none }
-            let entry = NSPasteboardItem()
-            entry.setString(CopyForAI.build(input, settings: options), forType: .string)
-            if let png { entry.setData(png, forType: .png) }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects([entry])
-            self.show(Toast(style: .success, message: CopyForAI.summary(input, settings: options, attached: png != nil)))
+            let made = CopyForAI.clipboard(input, settings: options, png: png, video: nil)
+            made.entry.write(to: NSPasteboard.general)
+            self.show(Toast(style: .success, message: made.summary))
             guard inline else { return }
             withAnimation(Motion.fade) { self.copiedID = id }
             try? await Task.sleep(for: .seconds(1.5))

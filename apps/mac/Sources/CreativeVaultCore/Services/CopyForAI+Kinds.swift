@@ -12,7 +12,8 @@ extension CopyForAI {
     // MARK: Markdown
 
     static func kindMarkdown(_ input: Input, settings: CopyForAISettings) -> [String]? {
-        switch input.save.kind {
+        if isContent(input.save.kind) { return contentMarkdown(input) }
+        return switch input.save.kind {
         case .prompt: promptMarkdown(input, settings: settings)
         case .code: codeMarkdown(input, settings: settings)
         case .board: boardMarkdown(input, settings: settings)
@@ -185,6 +186,7 @@ extension CopyForAI {
     // MARK: JSON
 
     static func kindJSON(_ input: Input, settings: CopyForAISettings) -> [String: Any]? {
+        if isContent(input.save.kind) { return contentJSON(input) }
         let save = input.save
         var object: [String: Any] = ["title": save.displayTitle, "kind": isSkill(save) ? "skill" : save.kind.rawValue]
         if settings.sourceLink { object["source"] = sourceURL(save) }
@@ -253,6 +255,7 @@ extension CopyForAI {
     /// "Copied for AI: the prompt and 2 results", "the skill", "the code", "6 images on one
     /// sheet", "12 of 20 images on one sheet".
     static func kindSummary(_ input: Input, attached: Bool) -> String? {
+        if isContent(input.save.kind) { return contentSummary(input, attached: attached) }
         let save = input.save
         switch save.kind {
         case .prompt:

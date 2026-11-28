@@ -1380,6 +1380,9 @@ final class AppModel {
                 captions: (item.save.board?.items ?? []).map { $0.caption ?? "" },
                 attachment: attachment
             )
+        case _ where CopyForAI.isContent(item.kind):
+            // Animations, links, posts, videos and images: their content, never their code.
+            return CopyForAI.Input(save: item.save, attachment: CopyForAI.attachment(for: item, settings: settings))
         default:
             let html = settings.code ? store?.readText(item.htmlURL) : nil
             let css = settings.code ? store?.readText(item.cssURL) : nil
@@ -1387,11 +1390,15 @@ final class AppModel {
         }
     }
 
-    /// Puts the Markdown (or JSON) on the clipboard, plus the original image of an image save
-    /// (or else the screenshot) as a second item.
     /// The save whose Copy for AI button reads "Copied" for a moment.
     var copiedID: String?
 
+    /// Copy for AI, the same from every place it runs (the card's capsule, menus, the
+    /// inspector, ⇧⌘C, the book page), by what the save is (docs/spec.md section 5): saves
+    /// with code inside paste the code with their screenshot; an animation pastes its video
+    /// file and its link; links, posts, videos and images paste their title, link and picture.
+    /// Always one clipboard item, so a single paste in a chat carries all of it.
+    ///
     /// `inline`: from a Copy for AI button, which also confirms in place ("Copied" with a
     /// check for 1.5 s). The short toast always shows, since Copy for AI often runs from a
     /// menu or the keyboard.
@@ -1400,27 +1407,32 @@ final class AppModel {
         if [.prompt, .code, .board, .note, .book].contains(item.kind) { return copyKindForAI(item, inline: inline) }
         let options = settings.copyForAI
         let input = copyForAIInput(item, settings: options)
-        // One clipboard item with both the text and the image, so a single paste in a
-        // browser chat carries both (chats read only the first item).
-        let entry = NSPasteboardItem()
-        entry.setString(CopyForAI.build(input, settings: options), forType: .string)
-        // The part alone (or the original image), never the whole page.
-        var attached = false
-        if options.screenshot, let url = item.previewURL, let png = Self.pastePNG(url) {
-            entry.setData(png, forType: .png)
-            attached = true
-        }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.writeObjects([entry])
-        show(Toast(style: .success, message: CopyForAI.summary(input, settings: options, attached: attached)))
-        guard inline else { return }
-        withAnimation(Motion.fade) { copiedID = item.id }
+        let support = AppPaths.supportDirectory
+        let video = input.attachment == .video ? item.videoURL : nil
+        // The part alone, the post's picture or the original image, never the whole page.
+        let picture = item.kind == .motion || input.attachment == CopyForAI.Input.Attachment.none
+            ? nil : (CopyForAI.isContent(item.kind) || options.screenshot ? item.previewURL : nil)
         let id = item.id
+        let title = item.title
         Task { @MainActor [weak self] in
+            // Off the main thread: a video on another volume is a real copy, not a clone.
+            let (png, file) = await Task.detached { () -> (Data?, URL?) in
+                let png = picture.flatMap(AppModel.pastePNG)
+                let file = video.map { url in (try? PasteCache(support: support).copy(of: url, id: id, title: title)) ?? url }
+                return (png, file.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil })
+            }.value
+            guard let self else { return }
+            let made = CopyForAI.clipboard(input, settings: options, png: png, video: file)
+            guard !made.entry.isEmpty else {
+                self.show(Toast(style: .info, message: "\u{201C}\(title)\u{201D} has no video or link to copy"))
+                return
+            }
+            made.entry.write(to: NSPasteboard.general)
+            self.show(Toast(style: .success, message: made.summary))
+            guard inline else { return }
+            withAnimation(Motion.fade) { self.copiedID = id }
             try? await Task.sleep(for: .seconds(1.5))
-            guard let self, self.copiedID == id else { return }
-            withAnimation(Motion.fade) { self.copiedID = nil }
+            if self.copiedID == id { withAnimation(Motion.fade) { self.copiedID = nil } }
         }
     }
 
@@ -1462,17 +1474,7 @@ final class AppModel {
 
     /// The files Copy for AI reads for a save, with the settings it uses.
     private func copyForAIFiles(_ item: SavedItem) -> [URL] {
-        let options = settings.copyForAI
-        switch item.kind {
-        case .prompt, .code, .note, .book:
-            return [item.textURL].compactMap { $0 } + (options.screenshot && item.kind == .prompt ? item.resultURLs : [])
-        case .board:
-            return options.screenshot ? item.boardImageURLs : []
-        default:
-            let code = options.code ? [item.htmlURL, item.cssURL] : []
-            let picture = options.screenshot ? [item.previewURL] : []
-            return (code + picture).compactMap { $0 }
-        }
+        CopyForAI.files(for: item, settings: settings.copyForAI)
     }
 
     /// True when every file an action reads is on this Mac. Otherwise nothing happens, the

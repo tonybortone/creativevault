@@ -64,11 +64,21 @@ export function receiptNote(input: { results?: { asked: number; saved: number };
   return notes.length ? notes.join(' ') : null;
 }
 
-/** What the receipt's Copy for AI puts on the clipboard: every save, with its code, text and results. */
+/**
+ * What the receipt's Copy for AI puts on the clipboard, by what each save is
+ * (docs/spec.md section 5): code saves and sections with their code, prompts
+ * with their text and results, an animation by its link alone. A browser
+ * clipboard holds no files, so an animation's video is copied from the Mac app.
+ */
 export function receiptCopyText(items: ReceiptItem[]): string {
   return items
     .map(({ save, files }) => copyForAI(save, { html: files.html, css: files.css, screenshot: false, text: files.text, results: files.results?.length ?? 0 }))
     .join('\n');
+}
+
+/** What the receipt says after Copy for AI when the clipboard could not take everything: an animation's video. */
+export function receiptCopiedNote(items: ReceiptItem[]): string | null {
+  return items.some((i) => i.save.kind === 'motion') ? 'Link copied. Open it in CreativeVault to copy the video.' : null;
 }
 
 /** The free saves line, only when few are left (3 or fewer). */

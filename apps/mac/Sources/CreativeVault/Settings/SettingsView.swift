@@ -299,12 +299,13 @@ private struct CopyForAISettingsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // Motion recipe is gone: only animations carry their timing, and an animation copies
+            // its video instead. `CopyForAISettings.motion` stays so older settings still read.
             SettingsGroup(title: "Include by default") {
-                toggleRow("Code", "The HTML and CSS of the saved part. Code saves always include their code.", \.code)
-                toggleRow("Screenshot", "Attached as an image. Image saves attach their original file", \.screenshot)
+                toggleRow("Code", "The HTML and CSS of sections, pages and icons. Code saves always include their code", \.code)
+                toggleRow("Screenshot", "A picture of the part, page or post. Images and animations always attach their own file", \.screenshot)
                 toggleRow("Fonts and colours", "Names, weights and hex values", \.fontsAndColours)
-                toggleRow("Motion recipe", "Duration, easing and delays", \.motion)
-                toggleRow("Source link", "Where it came from", \.sourceLink, divider: false)
+                toggleRow("Source link", "Where it came from. Links, posts, images and animations always include theirs", \.sourceLink, divider: false)
             }
             SettingsGroup(title: "Format") {
                 SettingsRow(title: "Copy as", subtitle: "Markdown works in every AI chat", showsDivider: false) {
@@ -325,6 +326,10 @@ private struct CopyForAISettingsPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
                     .accessibilityLabel("Example of what gets copied")
+                Text("Animations copy their video and its link, never code. Links, posts, videos and images copy their title, link and picture.")
+                    .textStyle(.caption).fontWeight(.regular)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("Connections to Claude, ChatGPT, Gemini and Cursor arrive in 1.1.")
                     .textStyle(.caption).fontWeight(.regular)
                     .foregroundStyle(Theme.textTertiary)
@@ -342,10 +347,10 @@ private struct CopyForAISettingsPage: View {
         }
     }
 
-    /// The real output for the newest section, or the format with blanks while the library is empty.
+    /// The real output for the newest section or page, or the format with blanks when there is
+    /// none. Animations and links copy their content instead, which the line under it says.
     private var previewText: String {
-        let sample = model.snapshot.items.first { $0.kind == .section } ?? model.snapshot.items.first
-        if let sample {
+        if let sample = model.snapshot.items.first(where: { $0.kind == .section || $0.kind == .page }) {
             let text = model.copyForAIText(sample)
             let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
             return lines.count > 14 ? lines.prefix(14).joined(separator: "\n") + "\n…" : text

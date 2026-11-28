@@ -1,5 +1,7 @@
 // Copy for AI Markdown, docs/spec.md section 5. Shared so the MCP server and
-// the extension produce the same text the Mac app does.
+// the extension produce the same text the Mac app does. Saves with code inside
+// paste the code; animations, links, posts, videos and images paste their
+// content and never code (schema/fixtures/copy-for-ai-kinds.json).
 
 import { languageName } from './code';
 import { highlightsBody, parseHighlights } from './highlights';
@@ -144,7 +146,43 @@ function bookMarkdown(save: Save, options: CopyForAIOptions): string[] {
   return lines;
 }
 
+/** The kinds that paste their content instead of code. */
+export const CONTENT_KINDS = ['motion', 'link', 'post', 'video', 'image'] as const;
+
+export function isContentKind(kind: string): boolean {
+  return (CONTENT_KINDS as readonly string[]).includes(kind);
+}
+
+/**
+ * The link to paste, or null for the app's stand ins (file:clipboard, file:board,
+ * file:<name>), which say only "This Mac". A page opened from a file keeps its
+ * file:// address.
+ */
+function contentLink(save: Save): string | null {
+  const url = save.source.url;
+  if (!/^file:/i.test(url)) return url;
+  return /^file:\/\//i.test(url) ? url : null;
+}
+
+/**
+ * An animation: its link alone, since its video goes as a file where a file can
+ * go (the Mac app). Links, posts, videos and images: their title and link as two
+ * plain lines, the note after. Never code, fonts, colours or a heading.
+ */
+function contentMarkdown(save: Save): string[] {
+  const link = contentLink(save);
+  if (save.kind === 'motion') return link ? [link] : [];
+  const lines = [save.title];
+  if (link) lines.push(link);
+  if (save.note?.trim()) lines.push(`Note: ${save.note}`);
+  return lines;
+}
+
 export function copyForAI(save: Save, options: CopyForAIOptions = {}): string {
+  if (isContentKind(save.kind)) {
+    const lines = contentMarkdown(save);
+    return lines.length ? `${lines.join('\n')}\n` : '';
+  }
   if (save.kind === 'note') return noteMarkdown(save, options);
   if (save.kind === 'book') return `${bookMarkdown(save, options).join('\n')}\n`;
   if (save.kind === 'prompt') return `${promptMarkdown(save, options).join('\n')}\n`;
@@ -155,18 +193,7 @@ export function copyForAI(save: Save, options: CopyForAIOptions = {}): string {
     const fonts = save.fonts.flatMap((f) => (f.weights?.length ? f.weights.map((w) => `${f.family} ${w}`) : [f.family]));
     lines.push(`Fonts: ${fonts.join(', ')}`);
   }
-  if (save.colours?.length) lines.push(`Colours: ${save.colours.map((c) => c.hex).join(', ')}`);
-  if (save.motion) {
-    const m = save.motion;
-    const parts = [
-      m.duration !== undefined ? `${m.duration} ms` : '',
-      m.easing ?? '',
-      m.delay ? `delay ${m.delay}` : '',
-      m.properties?.length ? `on ${m.properties.join(', ')}` : '',
-      m.trigger ? `trigger ${m.trigger}` : '',
-    ].filter(Boolean);
-    if (parts.length) lines.push(`Motion: ${parts.join(', ')}`);
-  }
+  if (save.colours?.length) lines.push(`Colours: ${save.colours.map((c) => c.hex.toUpperCase()).join(', ')}`);
   if (save.note) lines.push(`Note: ${save.note}`);
   if (options.code !== false) {
     if (options.html) lines.push(fence('html', options.html));

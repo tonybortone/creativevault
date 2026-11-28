@@ -1,7 +1,7 @@
 // What the saved toast says, and the shape of the preview's flight into it.
 
 import { createSave } from '@creativevault/core';
-import { flightTransform, freeSavesNote, receiptCopyText, receiptNote, receiptParts, receiptSwatches } from '../../src/content/ui/receipt';
+import { flightTransform, freeSavesNote, receiptCopiedNote, receiptCopyText, receiptNote, receiptParts, receiptSwatches } from '../../src/content/ui/receipt';
 
 const base = { title: 'Hero', url: 'https://linear.app/', space: 'inspiration', now: new Date(0) };
 
@@ -73,5 +73,17 @@ describe('receipt for prompts and code', () => {
     expect(text).toContain('a fox [secret removed]');
     expect(text).toContain('Results: 1 image');
     expect(receiptCopyText([{ save: code, files: { text: 'export const x = 1;' } }])).toContain('```typescript\nexport const x = 1;\n```');
+  });
+
+  it('Copy for AI on an animation copies its link, never its code, and says how to get the video', () => {
+    const motion = createSave({ ...base, kind: 'motion', url: 'https://x.com/marapod/status/1', motion: { duration: 300, easing: 'ease-out' } });
+    const files = { html: '<div data-testid="videoPlayer">…</div>', css: '.r-1oszu61 { align-items: stretch }', video: 'data:video/mp4;base64,AA==' };
+    const text = receiptCopyText([{ save: motion, files }]);
+    expect(text).toBe('https://x.com/marapod/status/1\n');
+    expect(text).not.toContain('videoPlayer');
+    expect(receiptCopiedNote([{ save: motion, files }])).toBe('Link copied. Open it in CreativeVault to copy the video.');
+    // Every other save copies what it says it does.
+    const section = createSave({ ...base, kind: 'section' });
+    expect(receiptCopiedNote([{ save: section, files: { html: '<b></b>' } }])).toBeNull();
   });
 });

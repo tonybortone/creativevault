@@ -37,7 +37,7 @@ import { Highlight } from './ui/highlight';
 import { howItWorks } from './ui/howItWorks';
 import { Overlay } from './ui/overlay';
 import { ProgressCard, focusQuietly, lineCard, noticeCard, type Part, type SavedThumb } from './ui/progress';
-import { freeSavesNote, liftAndLand, receiptCopyText, receiptNote, receiptParts, receiptSwatches } from './ui/receipt';
+import { freeSavesNote, liftAndLand, receiptCopiedNote, receiptCopyText, receiptNote, receiptParts, receiptSwatches } from './ui/receipt';
 import { SpacePicker, type PickerHeader } from './ui/spacePicker';
 import { plural } from '../ui/dom';
 import { blockAround, motionHint, sectionTarget } from './picking';
@@ -1942,6 +1942,7 @@ export class Controller {
       thumb: savedThumb(builds),
       open: () => this.openSave(builds[0]!.save.id),
       copy: () => copyText(receiptCopyText(builds), this.overlay.layer),
+      copied: receiptCopiedNote(builds),
       landing: Boolean(preview && opts.from),
     });
     // Said once, as the save lands; the card stays quiet while its bar fills.
