@@ -645,7 +645,7 @@ public enum CSSFont {
     static let generic: Set<String> = [
         "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-sans-serif", "ui-serif",
         "ui-monospace", "ui-rounded", "-apple-system", "blinkmacsystemfont", "math", "emoji", "fangsong",
-        "-webkit-system-font", "-webkit-body", "inherit", "initial",
+        "-webkit-system-font", "-webkit-body", "-webkit-standard", "inherit", "initial",
     ]
 
     /// The first family that is not a generic or system name, unquoted, else "Inter".

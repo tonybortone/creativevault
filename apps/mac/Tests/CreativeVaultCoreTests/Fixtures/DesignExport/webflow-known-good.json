@@ -1,0 +1,122 @@
+{
+  "type": "@webflow/XscpData",
+  "payload": {
+    "nodes": [
+      {
+        "_id": "7d1f0c2a-31b4-4c1e-9a52-000000000001",
+        "type": "Block",
+        "tag": "section",
+        "classes": ["7d1f0c2a-31b4-4c1e-9a52-0000000000a1"],
+        "children": [
+          "7d1f0c2a-31b4-4c1e-9a52-000000000002",
+          "7d1f0c2a-31b4-4c1e-9a52-000000000004",
+          "7d1f0c2a-31b4-4c1e-9a52-000000000006",
+          "7d1f0c2a-31b4-4c1e-9a52-000000000008"
+        ],
+        "data": {
+          "tag": "section",
+          "text": false,
+          "attr": { "id": "" },
+          "xattr": [],
+          "displayName": "",
+          "devlink": { "runtimeProps": {}, "slot": "" },
+          "search": { "exclude": false },
+          "visibility": { "conditions": [] }
+        }
+      },
+      {
+        "_id": "7d1f0c2a-31b4-4c1e-9a52-000000000002",
+        "type": "Heading",
+        "tag": "h2",
+        "classes": [],
+        "children": ["7d1f0c2a-31b4-4c1e-9a52-000000000003"],
+        "data": {
+          "tag": "h2",
+          "attr": { "id": "" },
+          "xattr": [],
+          "displayName": "",
+          "devlink": { "runtimeProps": {}, "slot": "" },
+          "search": { "exclude": false },
+          "visibility": { "conditions": [] }
+        }
+      },
+      { "_id": "7d1f0c2a-31b4-4c1e-9a52-000000000003", "text": true, "v": "Northwind field notes" },
+      {
+        "_id": "7d1f0c2a-31b4-4c1e-9a52-000000000004",
+        "type": "Paragraph",
+        "tag": "p",
+        "classes": [],
+        "children": ["7d1f0c2a-31b4-4c1e-9a52-000000000005"],
+        "data": {
+          "attr": { "id": "" },
+          "xattr": [],
+          "displayName": "",
+          "devlink": { "runtimeProps": {}, "slot": "" },
+          "search": { "exclude": false },
+          "visibility": { "conditions": [] }
+        }
+      },
+      { "_id": "7d1f0c2a-31b4-4c1e-9a52-000000000005", "text": true, "v": "Short notes from the field team." },
+      {
+        "_id": "7d1f0c2a-31b4-4c1e-9a52-000000000006",
+        "type": "Link",
+        "tag": "a",
+        "classes": [],
+        "children": ["7d1f0c2a-31b4-4c1e-9a52-000000000007"],
+        "data": {
+          "button": true,
+          "block": "",
+          "link": { "mode": "external", "url": "https://example.com/notes" },
+          "eventIds": [],
+          "attr": { "id": "" },
+          "xattr": [],
+          "displayName": "",
+          "devlink": { "runtimeProps": {}, "slot": "" },
+          "search": { "exclude": false },
+          "visibility": { "conditions": [] }
+        }
+      },
+      { "_id": "7d1f0c2a-31b4-4c1e-9a52-000000000007", "text": true, "v": "Read the notes" },
+      {
+        "_id": "7d1f0c2a-31b4-4c1e-9a52-000000000008",
+        "type": "Image",
+        "tag": "img",
+        "classes": [],
+        "children": [],
+        "data": {
+          "attr": { "id": "", "src": "https://example.com/field.jpg", "alt": "Northwind field team" },
+          "xattr": [],
+          "displayName": "",
+          "devlink": { "runtimeProps": {}, "slot": "" },
+          "search": { "exclude": false },
+          "visibility": { "conditions": [] }
+        }
+      }
+    ],
+    "styles": [
+      {
+        "_id": "7d1f0c2a-31b4-4c1e-9a52-0000000000a1",
+        "fake": false,
+        "type": "class",
+        "name": "northwind-notes",
+        "namespace": "",
+        "comb": "",
+        "styleLess": "padding-top: 48px; padding-bottom: 48px; background-color: #f4f4f5;",
+        "variants": {},
+        "children": [],
+        "origin": null,
+        "selector": null
+      }
+    ],
+    "assets": [],
+    "ix1": [],
+    "ix2": { "interactions": [], "events": [], "actionLists": [] }
+  },
+  "meta": {
+    "unlinkedSymbolCount": 0,
+    "droppedLinks": 0,
+    "dynBindRemovedCount": 0,
+    "dynListBindRemovedCount": 0,
+    "paginationRemovedCount": 0
+  }
+}
