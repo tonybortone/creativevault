@@ -10,7 +10,7 @@ Dark landing page, version 2. Everything here matches the Figma file **Project o
 | Mobile page | Figma `76:8025` Landing / Mobile v2 (390 wide) |
 | Hero intro clip | Figma `88:9946` Motion / Hero intro (1440 x 1080, 8 s) |
 | Your AI clip | Figma `112:12117` Motion / Your AI (18 s, three steps) |
-| Videos | `hero-intro.mp4` and `your-ai.mp4` in this folder (30 fps) |
+| Videos | Rendered from the two clips above in Figma (30 fps). They are not kept in this repository. |
 | Landing kit | Figma `71:6802` (CTA, Section header, Feature, Save tile, Step, Check, FAQ item, Inline chip `95:10979`, Your AI `111:12620`, Video controls, Loop control, Hero word) |
 | Mobile menu | Figma `115:12167` Landing / Mobile menu (overlay) |
 | Notes | Figma `5:1098` Landing page, notes |
@@ -70,7 +70,7 @@ Rules:
 "Save [sections], [animations] and [colours] from any website, ready for [your AI]"
 
 * SF Pro Display Semibold 56 px, line height 118 percent, letter spacing minus 2 percent (30 px on mobile). Centered, 900 px wide, words wrap naturally.
-* Each word in brackets is an inline chip: a #232323 pill with a small real preview (section, animation, colour palette) or the stacked Claude, ChatGPT and Gemini icons. The preview is tilted a few degrees, with a 2 px white edge and a soft shadow, like a sticker.
+* Each word in brackets is an inline chip: a #232323 pill with a small real preview (section, animation, colour palette) or the names of the AI apps (Claude, ChatGPT, Gemini, Cursor) on a small tag. The page shows no third party logos. The preview is tilted a few degrees, with a 2 px white edge and a soft shadow, like a sticker.
 * Chips straighten and the pill brightens to #3A3A3A on hover, on the spring.
 * Build it as real text: each chip is an inline `span` with `display: inline-flex`, so the sentence stays one heading for screen readers. The pictures are `aria-hidden`.
 

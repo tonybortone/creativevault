@@ -123,7 +123,7 @@ struct ContentCopyForAITests {
     @Test("an animation is one item: the video file and its link")
     func motionClipboard() throws {
         let c = try #require(try SharedFixtureTests.cases("copy-for-ai-kinds.json", as: Case.self).first { $0.save.kind == .motion })
-        let video = URL(fileURLWithPath: "/private/tmp/cv/Mara Pod marked dev.mp4")
+        let video = URL(fileURLWithPath: "/private/tmp/cv/Mara Pod shapes dev.mp4")
         let made = CopyForAI.clipboard(Self.input(c), settings: .init(), png: Sample.png, video: video)
         #expect(made.entry.types == [.fileURL, .string])
         #expect(made.entry.file == video)
@@ -199,8 +199,8 @@ struct ContentCopyForAITests {
         try Data(repeating: 7, count: 4096).write(to: video)
         let cache = PasteCache(support: root.appendingPathComponent("Support"))
 
-        let copy = try cache.copy(of: video, id: "01M8GW7KTN2A88SGPJ52DW7X9K", title: "Mara Pod · marked.dev")
-        #expect(copy.lastPathComponent == "Mara Pod marked dev.mp4")
+        let copy = try cache.copy(of: video, id: "01M8GW7KTN2A88SGPJ52DW7X9K", title: "Mara Pod · shapes.dev")
+        #expect(copy.lastPathComponent == "Mara Pod shapes dev.mp4")
         #expect(copy.path.hasPrefix(root.appendingPathComponent("Support/Clipboard").path))
         #expect(try Data(contentsOf: copy) == Data(repeating: 7, count: 4096))
         // A .webm stays a .webm, and a title with nothing safe in it still names the file.

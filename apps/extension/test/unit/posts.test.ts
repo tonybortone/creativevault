@@ -18,10 +18,10 @@ const page = (html: string, url = 'https://x.com/home', title = 'Home / X') => {
 const xPost = (opts: { text?: string; poster?: string | null; status?: string } = {}) => `
   <article>
     <div class="head">
-      <a href="/maxpod"><span>Mara Pod</span></a>
-      <a href="/maxpod">@maxpod</a>
+      <a href="/marapod"><span>Mara Pod</span></a>
+      <a href="/marapod">@marapod</a>
       <span>·</span>
-      <a href="${opts.status ?? '/maxpod/status/1790000000000000001'}"><time datetime="2026-11-28T09:00:00Z">15h</time></a>
+      <a href="${opts.status ?? '/marapod/status/1790000000000000001'}"><time datetime="2026-11-28T09:00:00Z">15h</time></a>
     </div>
     <div lang="en" data-testid="tweetText">${opts.text ?? 'shapes.dev hit 418k views, +2200 accounts and +13k saved references in only 3 weeks.'}</div>
     <div class="player" id="player">
@@ -46,7 +46,7 @@ describe('the post around a part', () => {
     page(xPost());
     const post = postAround(document.getElementById('play')!)!;
     expect(post.author).toBe('Mara Pod');
-    expect(post.permalink).toBe('https://x.com/maxpod/status/1790000000000000001');
+    expect(post.permalink).toBe('https://x.com/marapod/status/1790000000000000001');
     expect(post.title).toBe('Mara Pod: shapes.dev hit 418k views');
   });
 
@@ -81,7 +81,7 @@ describe('the post around a part', () => {
   });
 
   it('never invents an address: a time stamp linking to another site is not the post’s', () => {
-    page(xPost({ status: 'https://elsewhere.example/maxpod/status/1' }));
+    page(xPost({ status: 'https://elsewhere.example/marapod/status/1' }));
     expect(postAround(document.getElementById('play')!)?.permalink ?? null).toBeNull();
   });
 
@@ -134,14 +134,14 @@ describe('a Motion save’s title', () => {
 
 describe('a post’s video cover, for a Link save', () => {
   it('is the video’s poster', () => {
-    page(xPost(), 'https://x.com/maxpod/status/1790000000000000001', 'Mara Pod on X: "shapes.dev hit 418k views" / X');
+    page(xPost(), 'https://x.com/marapod/status/1790000000000000001', 'Mara Pod on X: "shapes.dev hit 418k views" / X');
     expect(postCover(document, location.href)).toEqual(['https://pbs.example.com/thumb/cover.jpg']);
   });
 
   it('else the post’s first large picture, never the avatar', () => {
     page(
       xPost({ poster: null }).replace('<div class="player" id="player">', '<img src="/avatar.jpg" width="40" height="40"><div class="player" id="player"><img src="https://pbs.example.com/media/frame.jpg" width="518" height="292">'),
-      'https://x.com/maxpod/status/1790000000000000001',
+      'https://x.com/marapod/status/1790000000000000001',
     );
     expect(postCover(document, location.href)).toEqual(['https://pbs.example.com/media/frame.jpg']);
   });
@@ -149,7 +149,7 @@ describe('a post’s video cover, for a Link save', () => {
   it('on a post’s own page, takes that post, not a reply above or below it', () => {
     page(
       xPost({ status: '/someone/status/1', poster: 'https://pbs.example.com/reply.jpg' }) + xPost(),
-      'https://x.com/maxpod/status/1790000000000000001',
+      'https://x.com/marapod/status/1790000000000000001',
     );
     expect(postCover(document, location.href)).toEqual(['https://pbs.example.com/thumb/cover.jpg']);
   });
@@ -166,7 +166,7 @@ describe('a part saved from a post in a feed', () => {
   it('links to the post, and keeps the page’s title and the site', () => {
     page(xPost());
     const { save } = buildPartSave({ kind: 'motion', space: 'refs', capture, shot: null, part: document.getElementById('play') });
-    expect(save.source.url).toBe('https://x.com/maxpod/status/1790000000000000001');
+    expect(save.source.url).toBe('https://x.com/marapod/status/1790000000000000001');
     expect(save.source.pageTitle).toBe('Home / X');
     expect(save.source.domain).toBe('x.com');
   });
@@ -174,7 +174,7 @@ describe('a part saved from a post in a feed', () => {
   it('keeps the page’s address outside a post, or when the post links elsewhere', () => {
     page('<main><video id="v"></video></main>', 'https://studio.example/work', 'Work');
     expect(buildPartSave({ kind: 'motion', space: 'refs', capture, shot: null, part: document.getElementById('v') }).save.source.url).toBe('https://studio.example/work');
-    page(xPost({ status: 'https://elsewhere.example/maxpod/status/1' }));
+    page(xPost({ status: 'https://elsewhere.example/marapod/status/1' }));
     expect(buildPartSave({ kind: 'motion', space: 'refs', capture, shot: null, part: document.getElementById('play') }).save.source.url).toBe('https://x.com/home');
   });
 });

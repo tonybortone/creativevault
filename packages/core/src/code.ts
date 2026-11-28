@@ -104,7 +104,7 @@ function isJson(text: string): boolean {
 const RETURNS_MARKUP = /(\breturn\s*\(?\s*|=>\s*\(?\s*)<[A-Za-z]/;
 
 // The patterns of detectLanguage and codeTitle. CodeLanguage.swift holds the same
-// expressions; NOTES/reviews/x3-rules.md says which side decided each one.
+// expressions; change both together.
 const P = {
   closingTag: /<\/[A-Za-z][A-Za-z0-9:-]*\s*>/,
   yamlKey: /^[\p{L}\p{N}_.\-"']+:(\s.*)?$/u,

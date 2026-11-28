@@ -7,7 +7,7 @@
         "schemaVersion": 1,
         "id": "01M8GW7KTN2A88SGPJ52DW7X9K",
         "kind": "motion",
-        "title": "Mara Pod marked.dev",
+        "title": "Mara Pod shapes.dev",
         "source": { "url": "https://x.com/marapod/status/1861234567890", "domain": "x.com" },
         "space": "inspiration",
         "createdAt": "2026-11-28T10:46:50.452Z",
@@ -21,7 +21,7 @@
       "css": ".r-1oszu61 { align-items: stretch }",
       "attached": true,
       "markdown": "https://x.com/marapod/status/1861234567890\n",
-      "json": { "title": "Mara Pod marked.dev", "kind": "motion", "link": "https://x.com/marapod/status/1861234567890", "video": "attached" },
+      "json": { "title": "Mara Pod shapes.dev", "kind": "motion", "link": "https://x.com/marapod/status/1861234567890", "video": "attached" },
       "summary": "Copied for AI: the video and its link"
     },
     {

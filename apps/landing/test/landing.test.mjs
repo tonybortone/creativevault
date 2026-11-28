@@ -56,13 +56,10 @@ test("every image referenced from code exists in public", () => {
   assert.deepEqual(missing, []);
 });
 
-test("every favicon has a file", () => {
-  const source = readFileSync(path.join(root, "components/ui/favicon.tsx"), "utf8");
-  const union = source.slice(source.indexOf("export type FaviconName"), source.indexOf(";", source.indexOf("export type FaviconName")));
-  const names = [...union.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
-  assert.ok(names.length >= 1, `found ${names.length} names`);
-  const missing = names.filter((n) => !existsSync(path.join(root, "public/images/fav", `${n}.webp`)));
-  assert.deepEqual(missing, []);
+test("the page shows no third party logos", () => {
+  // The AI apps are named in text. Their logos are trademarks of their owners and are not ours to ship.
+  assert.ok(!existsSync(path.join(root, "public/images/fav")), "public/images/fav is gone");
+  assert.ok(!existsSync(path.join(root, "components/ui/favicon.tsx")), "components/ui/favicon.tsx is gone");
 });
 
 const page = path.join(root, "out/index.html");
@@ -105,10 +102,10 @@ test("hero pills loop on one clock, never pause for hover or focus, and have a P
   // The only thing that stops the clock on screen is the visitor's own Pause (WCAG 2.2.2).
   assert.match(state, /paused: userPaused \}\)/);
   assert.match(sentence, /aria-label=\{paused \? "Play the moving words" : "Pause the moving words"\}/);
-  // The still has no pointer picker, and the AI logos are drawn by Favicon, not by hand.
+  // The still has no pointer picker, and the AI apps are named in text, with no logo.
   assert.doesNotMatch(state, /setPointed/);
-  assert.doesNotMatch(sentence, /\/images\/fav\//);
-  assert.match(sentence, /<Favicon/);
+  assert.doesNotMatch(sentence, /\/images\/fav\/|<Favicon/);
+  assert.match(sentence, /const AI_APPS = \["Claude", "ChatGPT", "Gemini", "Cursor"\] as const;/);
 });
 
 test("one feature status list: versions come only from lib/features.ts, and every coming feature is tagged", () => {

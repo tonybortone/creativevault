@@ -1,6 +1,6 @@
 # Design
 
-All design is in one Figma file: [Project own library](https://www.figma.com/design/PRIVATE_FIGMA_FILE/Project-own-library).
+All design is in one Figma file, Project own library. The file is private. Contributors use the tokens in `packages/tokens` and the screens in the app itself.
 
 ## Where things are
 
@@ -13,8 +13,6 @@ All design is in one Figma file: [Project own library](https://www.figma.com/des
 | Components, light | Components | Interaction kit, Library kit |
 | Components, dark | Components | Components · Dark |
 | Motion references | Inspirations | Motion references |
-
-Motion notes and the original reference videos: `../creativevault-motion-refs` and `../2026-11-12-MOTION-REFERENCES.md` in the DesignCheer folder.
 
 ## Tokens
 

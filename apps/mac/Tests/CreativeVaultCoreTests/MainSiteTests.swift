@@ -95,7 +95,7 @@ struct MainSiteTests {
 
     @Test("uppercase, a trailing dot, spaces around and punycode are read sensibly")
     func normalised() {
-        #expect(MainSite.of("designnotes.Substack.COM") == "substack.com")
+        #expect(MainSite.of("DesignNotes.Substack.COM") == "substack.com")
         #expect(MainSite.of("news.bbc.co.uk.") == "bbc.co.uk")
         #expect(MainSite.of("  m.youtube.com ") == "youtube.com")
         #expect(MainSite.of("shop.xn--bcher-kva.de") == "xn--bcher-kva.de")

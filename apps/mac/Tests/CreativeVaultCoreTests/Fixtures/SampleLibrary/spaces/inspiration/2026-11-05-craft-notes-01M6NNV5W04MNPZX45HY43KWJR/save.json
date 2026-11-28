@@ -4,10 +4,10 @@
   "kind": "link",
   "schemaVersion": 1,
   "source": {
-    "domain": "rauno.me",
-    "url": "https://rauno.me/craft"
+    "domain": "craft.example.com",
+    "url": "https://craft.example.com/notes"
   },
   "space": "inspiration",
   "starred": false,
-  "title": "Rauno, craft notes"
+  "title": "Craft notes"
 }

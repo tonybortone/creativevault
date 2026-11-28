@@ -1,6 +1,6 @@
 # CreativeVault landing page
 
-The marketing page for CreativeVault. The 15 November 2026 redesign follows `specs/landing-bento.md` (in the shared notes folder): a marked.dev style bento with real content only. marked.dev gives structure, rhythm and motion; the brand stays CreativeVault's own (SF Pro, the tokens, the buttons and cards).
+The marketing page for CreativeVault. The 15 November 2026 redesign follows `specs/landing-bento.md` (private design notes, not in this repository; the `specs/` mentions in comments point there): a marked.dev style bento with real content only. marked.dev gives structure, rhythm and motion; the brand stays CreativeVault's own (SF Pro, the tokens, the buttons and cards).
 
 Next.js 16 with a static export, Tailwind CSS 4, Motion 14 and Lucide icons. The page is plain HTML, CSS and JavaScript in `out/`, so any static host can serve it.
 
@@ -44,11 +44,11 @@ Five sections, in this order (`app/page.tsx`):
 | `components/kinds` | The kinds browser |
 | `components/sections` | One file per section, in page order |
 | `components/motion` | Motion provider, scroll reveal, the loop engine (`use-loop.ts`) and its page wide Pause |
-| `components/ui` | Buttons, section header, kind chips, Coming tag, the capture placeholder, picture, video and favicon |
+| `components/ui` | Buttons, section header, kind chips, Coming tag, the capture placeholder, picture and video |
 | `lib/features.ts` | What ships in which version: the one list the tags, the FAQ and the description read |
 | `lib/captured.json`, `lib/captured.ts` | What the real capture recorded; the stub `{ "capturedAt": null }` until it runs |
 | `lib/kinds.ts`, `lib/faq.ts`, `lib/site.ts` | The kinds browser rows, the questions, site settings and links |
-| `public/images` | Real captures in `real/` (from the capture) and the favicons the page may show in `fav/` |
+| `public/images` | Real captures in `real/`, from the capture. The page shows no third party logos: the AI apps are named in text |
 
 ## Rules this page keeps
 

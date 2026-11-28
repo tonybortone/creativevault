@@ -1,7 +1,7 @@
 import Foundation
 
 /// Copies of animation videos for Copy for AI, named after the save, so a chat shows
-/// "Mara Pod marked dev.mp4" and never "motion.mp4". They live in Application Support
+/// "Mara Pod shapes dev.mp4" and never "motion.mp4". They live in Application Support
 /// (`Clipboard/<save id>/<title>.<ext>`, `CREATIVEVAULT_SUPPORT_DIR` in debug builds), never in
 /// the library. A copy is an APFS clone when the library is on the same volume, so it costs
 /// no space. The same video is reused, and only the newest few copies are kept, so the folder

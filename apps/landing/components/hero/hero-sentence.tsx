@@ -5,7 +5,6 @@ import * as m from "motion/react-m";
 import { Pause, Play } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type Key, type ReactNode } from "react";
 import { FlipGroup } from "@/components/motion/flip";
-import { Favicon } from "@/components/ui/favicon";
 import { CAPTURED } from "@/lib/captured";
 import { cn } from "@/lib/cn";
 import { springs, staggers } from "@/lib/motion";
@@ -160,35 +159,35 @@ const KINDS = [
   { label: "colours", tilt: 4, picture: CAPTURED ? <PaletteSticker colours={CAPTURED.palette} /> : null },
 ];
 
-const AI_APPS = ["claude", "chatgpt", "gemini", "cursor"] as const;
+/** The AI apps the sentence names, in the order of the clock (AI_APP_COUNT in hero-state). Names only, no logos. */
+const AI_APPS = ["Claude", "ChatGPT", "Gemini", "Cursor"] as const;
 
-function AiIcon({ name }: { name: (typeof AI_APPS)[number] }) {
-  return <Favicon name={name} className="block h-full w-full object-cover" />;
-}
-
-/** The three AI apps overlapping, used in the still sentence. */
-function AiStack() {
+/** One AI app's name, centred on its tag. */
+function AiName({ name }: { name: string }) {
   return (
-    <span className="flex items-center">
-      {AI_APPS.slice(0, 3).map((name, idx) => (
-        <span
-          key={name}
-          className="relative block size-6 overflow-hidden rounded-[5px] border-2 border-elevated bg-white md:size-8 md:rounded-[7px] md:border-[3px]"
-          style={{ marginRight: idx < 2 ? "var(--overlap)" : 0, zIndex: 3 - idx }}
-        >
-          <AiIcon name={name} />
-        </span>
-      ))}
+    <span className="flex h-full w-full items-center justify-center text-[12px] font-semibold leading-none tracking-normal text-on-inverse md:text-[15px] lg:text-[18px]">
+      {name}
     </span>
   );
 }
 
-/** The AI app logos as a vertical strip inside their small frame, scrolling up one app per step. */
+/** The still sentence names the first AI app on the same tag. */
+function AiStill() {
+  return (
+    <span className="relative block h-6 w-[60px] overflow-hidden rounded-[5px] bg-inverse md:h-8 md:w-[76px] md:rounded-[7px]">
+      <AiName name={AI_APPS[0]} />
+    </span>
+  );
+}
+
+/**
+ * The AI app names as a vertical strip inside their small tag, scrolling up one app per step. The tag keeps one
+ * width for every name, so the line and the Pause control never move.
+ */
 function AiScroller({ index }: { index: number }) {
   const name = AI_APPS[index];
   return (
-    // About 1.5 times the old size: a little taller than the capital letters.
-    <span className="relative block size-8 overflow-hidden rounded-[8px] bg-white shadow-[0_4px_10px_rgba(0,0,0,0.35)] md:size-[38px] md:rounded-[10px] lg:size-[46px] lg:rounded-[12px]">
+    <span className="relative block h-8 w-[68px] overflow-hidden rounded-[8px] bg-inverse shadow-[0_4px_10px_rgba(0,0,0,0.35)] md:h-[38px] md:w-[84px] md:rounded-[10px] lg:h-[46px] lg:w-[100px] lg:rounded-[12px]">
       <AnimatePresence initial={false}>
         <m.span
           key={name}
@@ -198,7 +197,7 @@ function AiScroller({ index }: { index: number }) {
           exit={{ y: "-100%" }}
           transition={springs.gentle}
         >
-          <AiIcon name={name} />
+          <AiName name={name} />
         </m.span>
       </AnimatePresence>
     </span>
@@ -272,7 +271,7 @@ export function HeroSentence() {
       <h1
         ref={titleRef}
         id="hero-title"
-        className="type-hero mx-auto overflow-x-clip text-center text-fg leading-[48px] [--overlap:-7px] md:leading-[76px] md:[--overlap:-12px] lg:leading-[86px]"
+        className="type-hero mx-auto overflow-x-clip text-center text-fg leading-[48px] md:leading-[76px] lg:leading-[86px]"
       >
         <span className="sr-only">Save sections, animations and colours from any website, ready for your AI.</span>
 
@@ -330,7 +329,7 @@ export function HeroSentence() {
           <Word i={10}>for</Word>{" "}
           <ChipSlot i={11}>
             <Pill>
-              <PillItem tilt={0} picture={<AiStack />} label="your AI" />
+              <PillItem tilt={0} picture={<AiStill />} label="your AI" />
             </Pill>
           </ChipSlot>
         </span>
