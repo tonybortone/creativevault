@@ -62,6 +62,9 @@ struct IconAndSwatchTests {
             #expect(tspan[attribute: "y"] == SVGNumber.format(Double(i / 6) * 160 + 116))
         }
         #expect(parsed.element(id: "paper")?.children?.first.flatMap { ($0 as? XMLElement)?[attribute: "fill"] } == "#FFFFFF")
+        // White gets a hairline so it shows on a white canvas; a dark colour does not.
+        #expect(parsed.element(id: "paper")?.children?.first.flatMap { ($0 as? XMLElement)?[attribute: "stroke"] } == "#0A0A0A")
+        #expect(parsed.element(id: names[1])?.children?.first.flatMap { ($0 as? XMLElement)?[attribute: "stroke"] } == nil)
         #expect(parsed.all("text").contains { $0.stringValue == "#5856D6" })
         #expect(SwatchSVG.make(colours: [], title: "None") == nil)
     }

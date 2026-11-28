@@ -109,6 +109,9 @@ struct WebflowXscpTests {
                                                                     "paginationRemovedCount", "universalBindingsRemovedCount", "codeComponentsRemovedCount"])
         #expect(copy.top["meta"]?.object?.values.allSatisfy { $0 == .int(0) } == true)
         #expect(!result.json.contains("\\/"))
+        // The Designer's own copies start like this, so ours do too.
+        #expect(result.json.hasPrefix("{\"type\":\"@webflow/XscpData\",\"payload\":{"))
+        #expect(result.json.contains("},\"meta\":{"))
     }
 
     @Test("every layout fixture makes a copy that validates, parents before children", arguments: DesignFixtures.layoutNames)

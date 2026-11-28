@@ -97,12 +97,24 @@ public enum WebflowJSON: Codable, Equatable, Sendable {
     }
 
     /// Compact JSON with sorted keys and plain slashes, so the same input gives the same text.
+    /// At the top, "type", "payload" and "meta" come first and in that order, as in the
+    /// Webflow Designer's own copies, which start with `{"type":"@webflow/XscpData"`.
     public func encoded() throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(self)
-        guard let text = String(data: data, encoding: .utf8) else { throw DesignExportError.invalidOutput }
-        return text
+        func text(_ data: Data) throws -> String {
+            guard let text = String(data: data, encoding: .utf8) else { throw DesignExportError.invalidOutput }
+            return text
+        }
+        guard case .object(let fields) = self else { return try text(encoder.encode(self)) }
+        let first = ["type", "payload", "meta"].filter { fields[$0] != nil }
+        let rest = fields.keys.filter { !first.contains($0) }.sorted()
+        var parts: [String] = []
+        for key in first + rest {
+            guard let value = fields[key] else { continue }
+            parts.append(try text(encoder.encode(key)) + ":" + text(encoder.encode(value)))
+        }
+        return "{" + parts.joined(separator: ",") + "}"
     }
 
     public static func decode(_ data: Data) -> WebflowJSON? {

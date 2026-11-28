@@ -26,6 +26,8 @@ public enum SwatchSVG {
             out += "<g id=\"\(id)\">"
             out += "<rect id=\"\(id) swatch\" x=\"\(SVGNumber.format(x))\" y=\"\(SVGNumber.format(y))\" width=\"96\" height=\"96\" rx=\"12\" fill=\"\(hex)\""
             if parsed.a < 1 { out += " fill-opacity=\"\(SVGNumber.format(parsed.a))\"" }
+            // A very light colour gets a hairline, so it still shows on a white canvas.
+            if isVeryLight(parsed) { out += " stroke=\"#0A0A0A\" stroke-opacity=\"0.12\" stroke-width=\"1\"" }
             out += "/>"
             out += "<text id=\"\(id) name\" xml:space=\"preserve\" font-family=\"Inter\" font-size=\"14\" font-weight=\"600\" fill=\"#0A0A0A\"><tspan x=\"\(SVGNumber.format(x))\" y=\"\(SVGNumber.format(y + 116))\">\(SafeXML.escapeText(name))</tspan></text>"
             out += "<text id=\"\(id) hex\" xml:space=\"preserve\" font-family=\"Inter\" font-size=\"12\" fill=\"#5C5C5C\"><tspan x=\"\(SVGNumber.format(x))\" y=\"\(SVGNumber.format(y + 134))\">\(SafeXML.escapeText(hex))</tspan></text>"
@@ -34,5 +36,12 @@ public enum SwatchSVG {
         out += "</g></svg>"
         guard (try? SafeXML.parse(out)) != nil else { return nil }
         return out
+    }
+
+    /// Light enough to disappear on white: relative luminance above 0.9, or mostly transparent.
+    static func isVeryLight(_ colour: RGBA) -> Bool {
+        func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        let luminance = 0.2126 * linear(colour.r) + 0.7152 * linear(colour.g) + 0.0722 * linear(colour.b)
+        return luminance > 0.9 || colour.a < 0.2
     }
 }
