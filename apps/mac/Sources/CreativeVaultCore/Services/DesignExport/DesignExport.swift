@@ -100,6 +100,13 @@ public enum DesignExport {
     // MARK: Icons
 
     static let iconPeek = IconPeek()
+
+    /// Lets the icon check ask the app whether a file is on this Mac, from answers the app
+    /// already keeps (`CloudDownloads`), instead of asking the file provider on every menu and
+    /// card. The check returns nil when it has no answer, and the provider is asked then.
+    public static func useLocalCheck(_ check: @escaping @Sendable (URL) -> Bool?) {
+        iconPeek.localCheck = check
+    }
 }
 
 /// Remembers whether an icon's code is an SVG, by save id and the file's size and
@@ -114,26 +121,43 @@ final class IconPeek: @unchecked Sendable {
 
     private let lock = NSLock()
     private var known: [String: (stamp: Stamp, svg: Bool)] = [:]
+    private var check: (@Sendable (URL) -> Bool?)?
     let probe: any CloudFileProbe
 
     init(probe: any CloudFileProbe = SystemCloudFileProbe.shared) {
         self.probe = probe
     }
 
+    /// The app's own answer to "is this file on this Mac", or nil to ask the provider.
+    var localCheck: (@Sendable (URL) -> Bool?)? {
+        get { lock.withLock { check } }
+        set { lock.withLock { check = newValue } }
+    }
+
     func isSVG(id: String, url: URL) -> Bool {
         var info = stat()
         guard stat(url.path, &info) == 0 else {
             // An older iCloud keeps a file it has not downloaded as `.<name>.icloud`.
-            return probe.state(of: url) == .notDownloaded
+            return !isLocal(url)
         }
         let stamp = Stamp(seconds: info.st_mtimespec.tv_sec, nanoseconds: info.st_mtimespec.tv_nsec, size: Int64(info.st_size))
         if let entry = lock.withLock({ known[id] }), entry.stamp == stamp { return entry.svg }
-        guard probe.state(of: url) == .local else { return true }
+        // Not here yet: offered until it arrives, and never cached, since its date may not
+        // change when it downloads.
+        guard isLocal(url) else { return true }
         guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
         let data = (try? handle.read(upToCount: DesignExport.peekBytes)) ?? Data()
         let svg = IconSVG.looksLikeSVG(String(decoding: data, as: UTF8.self))
         lock.withLock { known[id] = (stamp, svg) }
         return svg
+    }
+
+    /// True when the file is here, or missing: the app's cached answer first, else the
+    /// provider's.
+    private func isLocal(_ url: URL) -> Bool {
+        if let answer = localCheck?(url) { return answer }
+        let state = probe.state(of: url)
+        return state == .local || state == .missing
     }
 }

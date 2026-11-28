@@ -51,6 +51,7 @@ public enum WebflowXscp {
               let document = try? SafeXML.parse(first), let root = document.rootElement() else { return nil }
         root.removeAttribute(forName: "id")
         XscpBuilder.removeDataAttributes(root)
+        XscpBuilder.prefixIDs(root, prefix: XscpBuilder.classPrefix(saveID: saveID) + "e1-")
         guard let markup = SVGSanitizer.clean(root.xmlString(options: [.nodeCompactEmptyElement]), mode: .nested, limit: SVGSanitizer.iconLimit),
               markup.utf16.count <= embedLimit else { return nil }
         let rootID = newID()
@@ -181,14 +182,21 @@ final class XscpBuilder {
     private var styleIDs: [String: String] = [:]
     private var classNames: Set<String> = []
     private var htmlIDs: Set<String> = []
+    private var embeds = 0
 
     init(layout: DesignLayout, saveID: String, title: String, page: RGBA, newID: @escaping () -> String) {
         self.layout = layout
         self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         self.page = page
         self.newID = newID
+        prefix = Self.classPrefix(saveID: saveID)
+    }
+
+    /// `cv-` and the last four letters or digits of the save id: the start of every class and
+    /// embed id of one copy, so a paste never meets the site's own names.
+    static func classPrefix(saveID: String) -> String {
         let tail = String(saveID.lowercased().unicodeScalars.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) }.suffix(4))
-        prefix = "cv-\(tail.isEmpty ? "save" : tail)-"
+        return "cv-\(tail.isEmpty ? "save" : tail)-"
     }
 
     func build() {
@@ -579,6 +587,8 @@ final class XscpBuilder {
               let document = try? SafeXML.parse(clean), let root = document.rootElement() else { return nil }
         let rect = e.rect
         Self.removeDataAttributes(root)
+        embeds += 1
+        Self.prefixIDs(root, prefix: "\(prefix)e\(embeds)-")
         for attr in ["x", "y", "width", "height"] { root.removeAttribute(forName: attr) }
         if root.attribute(forName: "viewBox") == nil, rect.width > 0, rect.height > 0 {
             root.addAttribute(SVGSanitizer.attribute("viewBox", "0 0 \(SVGNumber.format(rect.width)) \(SVGNumber.format(rect.height))"))
@@ -586,6 +596,44 @@ final class XscpBuilder {
         root.addAttribute(SVGSanitizer.attribute("width", SVGNumber.format(rect.width)))
         root.addAttribute(SVGSanitizer.attribute("height", SVGNumber.format(rect.height)))
         return SVGSanitizer.clean(root.xmlString(options: [.nodeCompactEmptyElement]), mode: .nested)
+    }
+
+    /// Gives every id in an embed's markup a prefix of its own, and points each `url(#id)`,
+    /// `#id` link and `aria-labelledby` at the new name. A live page is one document, so two
+    /// embeds with the same ids would paint with each other's gradients and clips.
+    static func prefixIDs(_ root: XMLElement, prefix: String) {
+        var map: [String: String] = [:]
+        func collect(_ element: XMLElement) {
+            if let attr = element.attribute(forName: "id"), let id = attr.stringValue, !id.isEmpty {
+                map[id] = prefix + id
+                attr.stringValue = prefix + id
+            }
+            for child in element.children ?? [] { if let el = child as? XMLElement { collect(el) } }
+        }
+        collect(root)
+        guard !map.isEmpty else { return }
+        let pattern = try? NSRegularExpression(pattern: #"url\(\s*(["']?)#([^"')\s]+)\1\s*\)"#)
+        func rewrite(_ element: XMLElement) {
+            for attr in element.attributes ?? [] {
+                let name = (attr.name ?? "").lowercased()
+                guard name != "id", let value = attr.stringValue else { continue }
+                if name == "href" || name.hasSuffix(":href") {
+                    if value.hasPrefix("#"), let new = map[String(value.dropFirst())] { attr.stringValue = "#" + new }
+                } else if name == "aria-labelledby" || name == "aria-describedby" {
+                    attr.stringValue = value.split(separator: " ").map { map[String($0)] ?? String($0) }.joined(separator: " ")
+                } else if value.contains("url("), let pattern {
+                    var out = value
+                    for match in pattern.matches(in: value, range: NSRange(value.startIndex..., in: value)).reversed() {
+                        guard let whole = Range(match.range, in: value), let idRange = Range(match.range(at: 2), in: value),
+                              let new = map[String(value[idRange])] else { continue }
+                        out.replaceSubrange(whole, with: "url(#\(new))")
+                    }
+                    attr.stringValue = out
+                }
+            }
+            for child in element.children ?? [] { if let el = child as? XMLElement { rewrite(el) } }
+        }
+        rewrite(root)
     }
 
     /// Removes every `data-*` attribute, which can carry a site's own ids, from markup for an

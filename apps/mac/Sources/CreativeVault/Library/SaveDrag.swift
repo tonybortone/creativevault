@@ -13,8 +13,9 @@ extension UTType {
 /// The one drag definition for saves. In order of preference: the save ids (for spaces and
 /// folders in the app), the text of a prompt, code save, note or book (with secret keys masked),
 /// the picture as PNG (for apps that read image data), and one file. That file is the save's
-/// layers or original picture once they are made, else the save folder. With Option held as
-/// the drag starts, it is always the folder. Dragging a selection carries every selected save.
+/// layers, or a copy of its original picture (an SVG one cleaned), once they are made, else the
+/// save folder. With Option held as the drag starts, it is always the folder. Dragging a
+/// selection carries every selected save.
 ///
 /// The layers are made ahead of time by warm jobs (`AppModel+DesignExport`): a drag only looks
 /// them up and never makes, writes or copies a file, because Chromium apps such as Figma read

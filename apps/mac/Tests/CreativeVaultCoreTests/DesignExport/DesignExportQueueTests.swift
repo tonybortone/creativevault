@@ -140,4 +140,26 @@ struct DesignExportQueueTests {
         }
         #expect(jobs.started == ["one", "two", "w4", "w3"])
     }
+
+    @Test("saves that went to the Trash leave the line, and a copy waiting for one ends")
+    func trashed() async throws {
+        let jobs = HeldJobs()
+        let queue = DesignExportQueue { try await jobs.perform($0) }
+        // A copy runs, so the second copy waits instead of stopping it.
+        let running = Task { try await queue.make(item("running")) }
+        await settle { jobs.held == ["running"] }
+        queue.warm(item("gone"))
+        queue.warm(item("kept"))
+        let copy = Task { try await queue.make(item("copied")) }
+        await settle { queue.pendingIDs == ["copied", "kept", "gone"] }
+        queue.remove(ids: ["gone", "copied"])
+        #expect(queue.pendingIDs == ["kept"])
+        await #expect(throws: CancellationError.self) { _ = try await copy.value }
+        jobs.release("running")
+        _ = try await running.value
+        await settle { jobs.held == ["kept"] }
+        jobs.release("kept")
+        await settle { queue.runningID == nil }
+        #expect(jobs.started == ["running", "kept"])
+    }
 }

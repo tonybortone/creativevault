@@ -77,6 +77,36 @@ struct DesignRendererTests {
         #expect(parts.last != "loaded")
     }
 
+    @Test("R4: nothing reaches a server on this Mac: no image, background or font", .timeLimit(.minutes(1)))
+    func nothingReachesTheServer() async throws {
+        let server = try await LoopbackServer()
+        defer { server.stop() }
+        #expect(try await server.checkCounts(), "the server must count a connection for this test to mean anything")
+        let before = server.connections
+        let origin = "http://127.0.0.1:\(server.port)"
+        let html = "<section class=\"remote\"><img class=\"photo\" src=\"\(origin)/photo.png\" alt=\"A photo\"><h2 class=\"title\">Remote font</h2><div class=\"tile\">Tile</div></section>"
+        let css = """
+            @font-face { font-family: "Northwind Sans"; src: url("\(origin)/northwind.woff2") format("woff2"); }
+            body { margin: 0; background-color: rgb(255, 255, 255); background-image: url("\(origin)/paper.png"); }
+            .remote { padding: 16px; font-family: Helvetica; } .title { font-family: "Northwind Sans", Helvetica; }
+            .tile { height: 40px; background-image: url("\(origin)/tile.png"); }
+            """
+        let input = DesignRenderInput(html: html, css: css, viewport: CGSize(width: 800, height: 600), forceWidth: nil, page: false, cutHeight: 1000)
+        let layout = try await RenderSupport.renderer.layout(input)
+        #expect(RenderSupport.elements(layout.root).contains { $0.tag == "img" })
+        let state = try await RenderSupport.evaluate(input, """
+            const img = document.querySelector('img');
+            let font = 'none';
+            document.fonts.forEach((f) => { if (f.family.includes('Northwind')) font = f.status; });
+            return img.naturalWidth + ',' + font;
+            """)
+        let parts = (state as? String)?.split(separator: ",").map(String.init) ?? []
+        #expect(parts.first == "0")
+        #expect(parts.last != "loaded")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(server.connections == before)
+    }
+
     @Test("R5: a page of 6000 elements stops at the limit and says so", .timeLimit(.minutes(1)))
     func truncates() async throws {
         let items = (0..<6000).map { "<li>Row \($0)</li>" }.joined()
@@ -130,6 +160,120 @@ struct DesignRendererTests {
         let layout = try await RenderSupport.renderer.layout(try RenderSupport.input("hidden"))
         let text = RenderSupport.runs(layout.root).flatMap(\.l).map(\.s).joined(separator: " ")
         #expect(text == "Visible words")
+    }
+
+    @Test("R8: the content of a closed details element gives no text; its summary and an open one do", .timeLimit(.minutes(1)))
+    func closedDetails() async throws {
+        let layout = try await RenderSupport.renderer.layout(try RenderSupport.input("details"))
+        let text = RenderSupport.runs(layout.root).flatMap(\.l).map(\.s)
+        #expect(text == ["Question one", "Question two", "Open answer", "After the questions"])
+    }
+
+    @Test("a page with html and body at full height is as tall as its document, and its body paints all of it", .timeLimit(.minutes(1)))
+    func fullHeightPage() async throws {
+        let layout = try await RenderSupport.renderer.layout(try RenderSupport.input("fullheight", page: true))
+        #expect(layout.root.tag == "body")
+        #expect(layout.height > 2700)
+        #expect(layout.root.r == [0, 0, layout.size[0], layout.size[1]])
+        #expect(!layout.truncated)
+        let footer = try #require(RenderSupport.runs(layout.root).flatMap(\.l).first { $0.s == "Made at Northwind" })
+        #expect(footer.rect.maxY <= layout.height)
+        let svg = try LayeredSVG.make(layout, title: "Northwind", crops: nil, background: nil).svg
+        #expect(svg.contains("height=\"\(SVGNumber.format(layout.height))\""))
+    }
+
+    @Test("a page longer than its screenshot stops at the cut: the canvas, the body and every shape", .timeLimit(.minutes(1)))
+    func pageCut() async throws {
+        var input = try RenderSupport.input("fullheight", page: true)
+        input.cutHeight = 1000
+        let layout = try await RenderSupport.renderer.layout(input)
+        #expect(layout.size[1] == 1000)
+        #expect(layout.root.r[3] == 1000)
+        #expect(layout.truncated)
+        let parsed = try XMLDocument(xmlString: try LayeredSVG.make(layout, title: "Northwind", crops: nil, background: nil).svg, options: [.nodeLoadExternalEntitiesNever])
+        let root = try #require(parsed.rootElement())
+        #expect(root.attribute(forName: "height")?.stringValue == "1000")
+        for node in try parsed.nodes(forXPath: "//*[local-name()='rect']") {
+            guard let rect = node as? XMLElement else { continue }
+            let y = Double(rect.attribute(forName: "y")?.stringValue ?? "0") ?? 0
+            let height = Double(rect.attribute(forName: "height")?.stringValue ?? "0") ?? 0
+            #expect(y + height <= 1000.01, "\(rect.xmlString)")
+        }
+    }
+
+    @Test("a sprite's symbol keeps the paint its own CSS gives it, and drops its classes", .timeLimit(.minutes(1)))
+    func spritePaint() async throws {
+        let html = """
+            <div class="wrap"><svg class="sprite" width="24" height="24"><use href="#star"/></svg></div>\
+            <svg style="display:none"><symbol id="star" viewBox="0 0 24 24"><path class="star" d="M12 2l3 7h7z"/><path class="tail" d="M0 0h2v2z"/></symbol></svg>
+            """
+        let css = ".wrap { color: rgb(20, 120, 60); } .sprite { fill: currentColor; } .star { fill: rgb(250, 180, 0); }"
+        let input = DesignRenderInput(html: html, css: css, viewport: CGSize(width: 400, height: 300), forceWidth: nil, page: false, cutHeight: 1000)
+        let layout = try await RenderSupport.renderer.layout(input)
+        let markup = try #require(RenderSupport.elements(layout.root).first { $0.tag == "svg" }?.svg)
+        #expect(!markup.contains("class="))
+        let document = try SafeXML.parse(markup)
+        let paths = try document.nodes(forXPath: "//*[local-name()='symbol']/*[local-name()='path']").compactMap { $0 as? XMLElement }
+        #expect(paths.count == 2)
+        #expect(paths.first?.attribute(forName: "fill")?.stringValue == "rgb(250, 180, 0)")
+        // The second path has no paint of its own, so it takes the icon's colour through the use.
+        #expect(paths.last?.attribute(forName: "fill") == nil)
+        #expect(document.rootElement()?.attribute(forName: "fill")?.stringValue == "rgb(20, 120, 60)")
+    }
+
+    @Test("a job cancelled during its load never hands its document to the next job", .timeLimit(.minutes(1)))
+    func cancelledJob() async throws {
+        let renderer = DesignRenderer(rules: RenderSupport.rules)
+        var rows = "<main id=\"saveA\">"
+        for i in 0..<2500 { rows += "<div class=\"row\"><p>Alpha row \(i) with some words in it</p></div>" }
+        rows += "</main>"
+        let a = DesignRenderInput(html: rows, css: "body{margin:0}", viewport: CGSize(width: 1280, height: 900), forceWidth: 1280, page: false, cutHeight: 16384)
+        let b = DesignRenderInput(html: "<section id=\"saveB\"><h1>Bravo</h1></section>", css: "body{margin:0}", viewport: CGSize(width: 1280, height: 900), forceWidth: 800, page: false, cutHeight: 16384)
+        _ = try await renderer.layout(b)
+        for delay in [0, 2, 12, 30, 80] {
+            for _ in 0..<2 {
+                let warm = Task { @MainActor in try await renderer.layout(a) }
+                if delay > 0 { try await Task.sleep(for: .milliseconds(delay)) }
+                warm.cancel()
+                let layout = try await renderer.layout(b)
+                let text = RenderSupport.runs(layout.root).flatMap(\.l).map(\.s)
+                #expect(text == ["Bravo"], "after \(delay) ms the next job got \(text.prefix(2))")
+                _ = await warm.result
+            }
+        }
+    }
+
+    @Test("a walk, a load or a whole job that runs too long fails with its own error, drops the view, and the next job runs", .timeLimit(.minutes(1)))
+    func timeouts() async throws {
+        let input = try RenderSupport.input("paragraph")
+        let hang = "await new Promise(() => {}); return 'never';"
+
+        let walk = DesignRenderer(rules: RenderSupport.rules, walkTimeout: .milliseconds(500))
+        await #expect(throws: DesignExportError.walkTimedOut) { _ = try await walk.run(input, script: hang, arguments: [:]) }
+        #expect(walk.webView == nil)
+        #expect(try await walk.layout(input).root.cls == ["column"])
+
+        let load = DesignRenderer(rules: RenderSupport.rules, loadTimeout: .milliseconds(1))
+        await #expect(throws: DesignExportError.loadTimedOut) { _ = try await load.layout(input) }
+        #expect(load.webView == nil)
+
+        let job = DesignRenderer(rules: RenderSupport.rules, jobTimeout: .milliseconds(300))
+        await #expect(throws: DesignExportError.jobTimedOut) { _ = try await job.run(input, script: hang, arguments: [:]) }
+        #expect(job.webView == nil)
+
+        // A script error is a failed walk, not a raw WebKit error.
+        await #expect(throws: DesignExportError.walkFailed) { _ = try await walk.run(input, script: "throw new Error('no')", arguments: [:]) }
+    }
+
+    @Test("the web view goes after the idle time and comes back for the next job", .timeLimit(.minutes(1)))
+    func idleDrop() async throws {
+        let renderer = DesignRenderer(rules: RenderSupport.rules, idleTimeout: .milliseconds(300))
+        let input = try RenderSupport.input("paragraph")
+        _ = try await renderer.layout(input)
+        #expect(renderer.webView != nil)
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect(renderer.webView == nil)
+        #expect(try await renderer.layout(input).root.cls == ["column"])
     }
 
     @Test("an inline SVG keeps its paint as attributes, with ids made its own", .timeLimit(.minutes(1)))
@@ -186,14 +330,15 @@ struct DesignRendererTests {
         #expect(two.root.cls == ["box"])
     }
 
-    /// With CV_UPDATE_FIXTURES=1, writes the layouts the Core tests read, so they are real
-    /// WebKit output.
-    @Test("the layout fixtures of the Core tests", .timeLimit(.minutes(1)))
+    /// The Core tests read these layouts, so they must be what the walker gives today. With
+    /// CV_UPDATE_FIXTURES=1 the test writes them; else it checks them, and names the first
+    /// place that differs.
+    @Test("the layout fixtures of the Core tests are the walker's own output", .timeLimit(.minutes(1)))
     func layoutFixtures() async throws {
         let cases: [(String, Double, Double?, Bool)] = [
             ("card", 1280, 322, false), ("mixed-inline", 1280, nil, false), ("inline-button", 1280, 480, false),
             ("gradient-text", 1280, 720, false), ("rounded-clip", 1280, nil, false), ("area-mismatch", 1280, 448, false),
-            ("page", 1024, nil, true),
+            ("page", 1024, nil, true), ("fullheight", 1280, nil, true),
         ]
         let update = ProcessInfo.processInfo.environment["CV_UPDATE_FIXTURES"] == "1"
         for (name, width, force, page) in cases {
@@ -201,11 +346,17 @@ struct DesignRendererTests {
             let json = try await RenderSupport.renderer.layoutJSON(input)
             let layout = try DesignLayout.decode(Data(json.utf8))
             #expect(layout.width > 0 && layout.height > 0, "\(name)")
+            let object = try JSONSerialization.jsonObject(with: Data(json.utf8))
+            let url = RenderSupport.coreFixtures.appendingPathComponent("\(name).layout.json")
             if update {
-                let object = try JSONSerialization.jsonObject(with: Data(json.utf8))
                 let pretty = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
                 try FileManager.default.createDirectory(at: RenderSupport.coreFixtures, withIntermediateDirectories: true)
-                try pretty.write(to: RenderSupport.coreFixtures.appendingPathComponent("\(name).layout.json"))
+                try pretty.write(to: url)
+            } else {
+                let committed = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
+                let difference = firstDifference(object, committed)
+                #expect(difference == nil, "\(name).layout.json is not the walker's output (CV_UPDATE_FIXTURES=1 refreshes it): \(difference ?? "")")
+                #expect(layout == (try DesignLayout.decode(Data(contentsOf: url))), "\(name)")
             }
         }
     }

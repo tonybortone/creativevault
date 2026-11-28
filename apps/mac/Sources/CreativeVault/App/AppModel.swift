@@ -177,6 +177,12 @@ final class AppModel {
     @ObservationIgnored let designExportCache = DesignExportCache()
     /// The jobs that make them, created on first use.
     @ObservationIgnored var designExportQueue: DesignExportQueue?
+    /// Saves whose export failed, with the fingerprint of the files it failed on. A warm skips
+    /// them until those files change; a copy still tries again.
+    @ObservationIgnored var designExportFailures: [String: String] = [:]
+    /// The clipboard's change count right after the app last wrote a design copy, so a copy
+    /// that ends after another copy of the app does not take that one for the person's own.
+    @ObservationIgnored var designClipboardChange: Int?
     /// The text of prompts, code and boards, for search.
     @ObservationIgnored private var bodyTextCache = BodyTextCache()
     /// What has keyboard focus inside the detail, set by the prompt, code and board views.
@@ -475,6 +481,10 @@ final class AppModel {
         libraryUsage = LibraryUsage()
         let store = LibraryStore(root: url, probe: CloudProbes.current, location: location)
         cloud.configure(probe: store.probe, location: location)
+        // The icon check of Copy for Figma asks these cached answers, not the provider.
+        DesignExport.useLocalCheck { url in
+            Thread.isMainThread ? MainActor.assumeIsolated { CloudDownloads.shared.isLocal(url) } : nil
+        }
         guard store.exists else {
             self.store = nil
             indexer = nil

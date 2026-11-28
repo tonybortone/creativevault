@@ -58,6 +58,23 @@ struct LayeredSVGTests {
         }
     }
 
+    @Test("an inline SVG with outside addresses in its attributes keeps none of them, in the layers and in Webflow")
+    func hostileInlineSVG() throws {
+        let markup = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><rect width=\"100\" height=\"100\" mask=\"image-set('http://127.0.0.1:9/a.png' 1x)\"/>"
+            + "<rect width=\"10\" height=\"10\" filter=\"\\75rl(http://127.0.0.1:9/b.svg#f)\"/><rect width=\"10\" height=\"10\" cursor=\"\\75rl(http://127.0.0.1:9/c.png), auto\"/></svg>"
+        let layout = DesignLayout(size: [200, 100], viewport: [1280, 900], backdrop: "rgb(255, 255, 255)",
+                                  root: .init(tag: "section", r: [0, 0, 200, 100], s: ["display": "block"],
+                                              k: [.element(.init(tag: "svg", r: [10, 10, 100, 100], s: ["display": "inline"], svg: markup))]))
+        let result = try LayeredSVG.make(layout, title: "Layers", crops: nil, background: nil)
+        #expect(!result.svg.contains("127.0.0.1") && !result.svg.contains("\\") && !result.svg.contains("cursor"))
+        let parsed = try ParsedSVG(result.svg)
+        #expect(parsed.all("rect").count >= 3)
+        Self.onlyLocalAddresses(parsed)
+        let webflow = try WebflowXscp.make(layout, saveID: "01ABCDEFGH", title: "Probe", background: nil)
+        #expect(!webflow.json.contains("127.0.0.1"))
+        #expect(webflow.json.contains("HtmlEmbed"))
+    }
+
     @Test("the card: one text per block, each line a tspan at the fixture's own x and baseline")
     func cardText() throws {
         let (result, svg, layout) = try make("card")
@@ -190,17 +207,36 @@ struct LayeredSVGTests {
         #expect(svg.element(id: "A <title> & more") != nil)
     }
 
-    @Test("the size ladder keeps the output under the limit")
+    @Test("the size ladder: quality 0.7 first, then 1x, then grey boxes, each only when the one before is over the limit")
     func sizeLadder() throws {
-        let img = DesignLayout.Element(tag: "img", a: ["alt": "Noise"], r: [0, 0, 3000, 3000], s: ["display": "block"])
-        let root = DesignLayout.Element(tag: "div", r: [0, 0, 3000, 3000], k: [.element(img)])
-        let layout = DesignLayout(size: [3000, 3000], viewport: [3000, 900], root: root)
-        let source = CropSource(image: DesignFixtures.noise(width: 6000, height: 6000), scale: 2, origin: .zero, kind: .screenshot)
-        // Every rung: quality 0.7, then 1x, then a grey box for the largest image.
-        let small = try LayeredSVG.make(layout, title: "Noise", crops: CropSources(sources: [source]), background: nil, options: LayeredSVG.Options(maxBytes: 20_000))
-        #expect(small.svg.utf8.count <= 20_000)
-        #expect(small.placeholders == 1)
-        #expect(try ParsedSVG(small.svg).all("image").isEmpty)
+        let img = DesignLayout.Element(tag: "img", a: ["alt": "Noise"], r: [0, 0, 750, 750], s: ["display": "block"])
+        let root = DesignLayout.Element(tag: "div", r: [0, 0, 750, 750], k: [.element(img)])
+        let layout = DesignLayout(size: [750, 750], viewport: [750, 900], root: root)
+        let crops = CropSources(sources: [CropSource(image: DesignFixtures.noise(width: 1500, height: 1500), scale: 2, origin: .zero, kind: .screenshot)])
+        // The size of each rung, from the generator itself.
+        let builder = SVGBuilder(layout: layout, crops: crops, page: .white, options: .init())
+        let body = builder.document(title: "Noise")
+        let sizes = (0...2).map { builder.serialise(body, level: $0, placeholders: []).utf8.count }
+        #expect(sizes[0] > sizes[1] && sizes[1] > sizes[2], "\(sizes)")
+
+        func make(_ maxBytes: Int) throws -> LayeredSVG.Result {
+            try LayeredSVG.make(layout, title: "Noise", crops: crops, background: nil, options: LayeredSVG.Options(maxBytes: maxBytes))
+        }
+        let full = try make(sizes[0])
+        #expect(full.svg.utf8.count == sizes[0] && full.placeholders == 0)
+        // Rung 1: quality 0.7, the picture kept.
+        let lower = try make(sizes[0] - 1)
+        #expect(lower.svg.utf8.count == sizes[1] && lower.placeholders == 0)
+        #expect(try ParsedSVG(lower.svg).all("image").count == 1)
+        // Rung 2: 1x, the picture kept.
+        let smaller = try make(sizes[1] - 1)
+        #expect(smaller.svg.utf8.count == sizes[2] && smaller.placeholders == 0)
+        #expect(try ParsedSVG(smaller.svg).all("image").count == 1)
+        // Last: a grey box.
+        let grey = try make(sizes[2] - 1)
+        #expect(grey.svg.utf8.count <= sizes[2] - 1)
+        #expect(grey.placeholders == 1)
+        #expect(try ParsedSVG(grey.svg).all("image").isEmpty)
     }
 
     @Test("one text per line when chosen")

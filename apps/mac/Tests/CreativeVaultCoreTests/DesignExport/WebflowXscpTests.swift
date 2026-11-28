@@ -460,6 +460,34 @@ struct WebflowXscpTests {
         #expect(result.dropped == ["Icon: Map", "Icon: Lost"])
     }
 
+    @Test("each embed's ids get the copy's own prefix, and its references follow them")
+    func embedIDs() throws {
+        let icon = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 24 24\" aria-labelledby=\"t\"><title id=\"t\">Star</title>"
+            + "<defs><linearGradient id=\"cv1-g\"><stop offset=\"0\" stop-color=\"#FF0000\"/></linearGradient><clipPath id=\"clip0\"><rect width=\"24\" height=\"24\"/></clipPath></defs>"
+            + "<rect width=\"24\" height=\"24\" fill=\"url(#cv1-g)\" clip-path=\"url('#clip0')\"/><use xlink:href=\"#clip0\"/></svg>"
+        let root = Self.el("div", k: [
+            .element(Self.el("svg", [0, 0, 24, 24], s: ["display": "inline"], svg: icon)),
+            .element(Self.el("svg", [30, 0, 24, 24], s: ["display": "inline"], svg: icon)),
+        ])
+        let (_, copy) = try make(Self.layout(root))
+        let embeds = copy.nodes("HtmlEmbed").compactMap { $0["v"]?.string }
+        #expect(embeds.count == 2)
+        var seen: Set<String> = []
+        for (index, markup) in embeds.enumerated() {
+            let svg = try ParsedSVG(markup)
+            let ids = svg.ids
+            #expect(ids.allSatisfy { $0.hasPrefix("cv-") && $0.contains("-e\(index + 1)-") }, "\(ids)")
+            for id in ids { #expect(seen.insert(id).inserted, "\(id) is in two embeds") }
+            let rect = try #require(svg.all("rect").last)
+            #expect(rect[attribute: "fill"] == "url(#\(ids.first { $0.hasSuffix("cv1-g") } ?? ""))")
+            #expect(rect[attribute: "clip-path"] == "url(#\(ids.first { $0.hasSuffix("clip0") } ?? ""))")
+            #expect(svg.all("use").first?[attribute: "xlink:href"] == "#" + (ids.first { $0.hasSuffix("clip0") } ?? ""))
+            #expect(svg.root[attribute: "aria-labelledby"] == ids.first { $0.hasSuffix("-t") })
+        }
+        let single = try #require(try WebflowXscp.icon(svg: icon, saveID: "01M7TEST0000000000000000AB", title: "Star"))
+        #expect(single.json.contains("id=\\\"cv-00ab-e1-clip0\\\"") && single.json.contains("url(#cv-00ab-e1-clip0)"))
+    }
+
     @Test("a video and a frame become rebuilt embeds with only safe attributes")
     func media() throws {
         let root = Self.el("div", k: [

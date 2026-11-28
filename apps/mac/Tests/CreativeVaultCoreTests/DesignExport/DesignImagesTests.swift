@@ -144,6 +144,18 @@ struct DesignImagesTests {
         #expect(DesignFixtures.close(crops.averageColour(CGRect(x: 250, y: 900, width: 100, height: 100)), RGBA.white))
     }
 
+    @Test("pictures decode by skipping pixels: a power of two up to 8 that still covers the size asked for")
+    func subsampling() {
+        let page = CGSize(width: 2880, height: 16000)
+        #expect(ImageFiles.subsampleFactor(pixelSize: page, maxPixelSize: 8000) == 2)
+        #expect(ImageFiles.subsampleFactor(pixelSize: page, maxPixelSize: 16000) == 1)
+        #expect(ImageFiles.subsampleFactor(pixelSize: page, maxPixelSize: 20000) == 1)
+        #expect(ImageFiles.subsampleFactor(pixelSize: page, maxPixelSize: 3000) == 4)
+        #expect(ImageFiles.subsampleFactor(pixelSize: page, maxPixelSize: 100) == 8)
+        #expect(ImageFiles.subsampleFactor(pixelSize: CGSize(width: 3000, height: 1000), maxPixelSize: 2000) == 1)
+        #expect(ImageFiles.subsampleFactor(pixelSize: CGSize(width: 100, height: 100), maxPixelSize: 0) == 1)
+    }
+
     @Test("the page colour comes from the save's own body first")
     func pageBackground() {
         var layout = layout(width: 10, height: 10)

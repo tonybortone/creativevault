@@ -54,6 +54,8 @@ public enum DesignWalker {
     const dataOf = getter(CharacterData.prototype, 'data');
     const htmlStyleOf = getter(HTMLElement.prototype, 'style');
     const imageSrcOf = getter(HTMLImageElement.prototype, 'currentSrc');
+    const scrollHeightOf = getter(Element.prototype, 'scrollHeight');
+    const isShown = typeof Element.prototype.checkVisibility === 'function' ? method(Element.prototype, 'checkVisibility') : null;
     const rectOf = method(Element.prototype, 'getBoundingClientRect');
     const rectsOf = method(Element.prototype, 'getClientRects');
     const attrOf = method(Element.prototype, 'getAttribute');
@@ -199,10 +201,46 @@ public enum DesignWalker {
       return out;
     }
 
+    // Writes the computed paint of an original element and its subtree on the copy, as
+    // presentation attributes, then drops class and style, which lose their CSS outside the
+    // page. `rootParent` is the style the copy's root inherits from, or null for the initial
+    // values.
+    function paintCopies(original, clone, rootParent) {
+      const originals = [original, ...queryAll(original, '*')];
+      const copies = [clone, ...queryAll(clone, '*')];
+      originals.forEach((o, i) => {
+        const copy = copies[i];
+        if (!copy) return;
+        const st = styleOf(o);
+        const parent = i === 0 ? rootParent : styleOf(parentOf(o));
+        const tag = tagOf(o);
+        const list = tag === 'text' || tag === 'tspan' ? PAINT.concat(TEXT_PAINT) : PAINT;
+        for (const p of list) {
+          const v = st.getPropertyValue(p);
+          if (!v) continue;
+          const inheritedValue = p === 'opacity' ? PAINT_INITIAL[p] : (parent ? parent.getPropertyValue(p) : PAINT_INITIAL[p]);
+          if (v !== inheritedValue || hasAttr(copy, p)) setAttr(copy, p, v);
+        }
+        if (tag === 'stop') {
+          setAttr(copy, 'stop-color', st.getPropertyValue('stop-color'));
+          setAttr(copy, 'stop-opacity', st.getPropertyValue('stop-opacity'));
+        }
+        if (st.getPropertyValue('display') === 'none' && i > 0) setAttr(copy, 'display', 'none');
+        // Only where the element itself sets it: a sprite sheet hidden this way still lends
+        // its symbols to visible icons.
+        const visibility = st.getPropertyValue('visibility');
+        if (visibility !== (parent ? parent.getPropertyValue('visibility') : 'visible')) setAttr(copy, 'visibility', visibility);
+        removeAttr(copy, 'class');
+        removeAttr(copy, 'style');
+      });
+    }
+
     function svgMarkup(svg) {
       const clone = cloneOf(svg, true);
       const prefix = 'cv' + (++svgCount) + '-';
-      // Sprites: copy the symbols a <use> points to from elsewhere in the document.
+      // Sprites: copy the symbols a <use> points to from elsewhere in the document, with the
+      // paint their own CSS gives them. A use instance inherits from the use, not from the
+      // sprite sheet, so a symbol's root compares with the sheet it sits in.
       const defs = makeElementNS(SVG_NS, 'defs');
       const seen = new Set();
       for (const use of queryAll(clone, 'use')) {
@@ -216,32 +254,12 @@ public enum DesignWalker {
         const target = byId(document, id);
         if (!target) continue;
         seen.add(id);
-        appendChild(defs, cloneOf(target, true));
+        const copy = cloneOf(target, true);
+        const holder = parentOf(target);
+        paintCopies(target, copy, holder && typeOf(holder) === 1 ? styleOf(holder) : null);
+        appendChild(defs, copy);
       }
-      const originals = [svg, ...queryAll(svg, '*')];
-      const copies = [clone, ...queryAll(clone, '*')];
-      originals.forEach((original, i) => {
-        const copy = copies[i];
-        if (!copy) return;
-        const st = styleOf(original);
-        const parent = i === 0 ? null : styleOf(parentOf(original));
-        const tag = tagOf(original);
-        const list = tag === 'text' || tag === 'tspan' ? PAINT.concat(TEXT_PAINT) : PAINT;
-        for (const p of list) {
-          const v = st.getPropertyValue(p);
-          if (!v) continue;
-          const inheritedValue = p === 'opacity' ? PAINT_INITIAL[p] : (parent ? parent.getPropertyValue(p) : PAINT_INITIAL[p]);
-          if (v !== inheritedValue || hasAttr(copy, p)) setAttr(copy, p, v);
-        }
-        if (tag === 'stop') {
-          setAttr(copy, 'stop-color', st.getPropertyValue('stop-color'));
-          setAttr(copy, 'stop-opacity', st.getPropertyValue('stop-opacity'));
-        }
-        if (st.getPropertyValue('display') === 'none' && i > 0) setAttr(copy, 'display', 'none');
-        if (st.getPropertyValue('visibility') === 'hidden') setAttr(copy, 'visibility', 'hidden');
-        removeAttr(copy, 'class');
-        removeAttr(copy, 'style');
-      });
+      paintCopies(svg, clone, null);
       if (defs.childNodes.length) prependTo(clone, defs);
       // Own ids, so two icons on one page never share a gradient or clip path.
       const ids = new Set();
@@ -361,6 +379,8 @@ public enum DesignWalker {
       if (st.getPropertyValue('display') === 'none') return null;
       const rect = rectOf(el);
       if (!isRoot && hidden(st, rect)) return null;
+      // Laid out but never painted, such as the content of a closed details element.
+      if (!isRoot && isShown && st.getPropertyValue('display') !== 'contents' && !isShown(el)) return null;
       if (!isRoot && rect.top - R.top >= cutHeight) { truncated = true; return null; }
       if (++elementCount > maxElements) { truncated = true; return null; }
       const node = { t: 'e', tag, id: idOf(el) || '', cls: [...classesOf(el)], a: attributes(el, tag), r: rel(rect), s: styles(st) };
@@ -376,8 +396,13 @@ public enum DesignWalker {
       }
       if (LEAF.has(tag) || nsOf(el) !== 'http://www.w3.org/1999/xhtml') { node.k = []; return node; }
       const kids = [];
+      // A closed details element shows only its first summary.
+      const closed = tag === 'details' && !hasAttr(el, 'open');
+      let summary = null;
+      if (closed) for (const k of kidsOf(el)) if (tagOf(k) === 'summary') { summary = k; break; }
       for (const child of nodesOf(el)) {
         if (elementCount > maxElements) break;
+        if (closed && child !== summary) continue;
         const type = typeOf(child);
         if (type === 1) { const n = element(child, false); if (n) kids.push(n); }
         else if (type === 3) { const t = textRun(child, st); if (t) kids.push(t); }
@@ -396,7 +421,20 @@ public enum DesignWalker {
     }
 
     const tree = element(root, true);
-    return JSON.stringify({ v: 1, size: [round(R.width), round(R.height)], origin: [round(R.left + scrollX), round(R.top + scrollY)],
+    let height = R.height;
+    if (page) {
+      // A page is as tall as its document, not its body: with html and body at height 100%,
+      // the body is one screen while the page runs on below. It stops at the cut, and the
+      // body's background covers all of it, as the canvas does in a browser. A scroll height
+      // counts only past the viewport, since a shorter document reports the viewport's.
+      const doc = docElement(document), b = bodyOf(document);
+      const overflow = (h) => h > innerHeight + 1 ? h : 0;
+      const full = Math.max(R.height, doc ? overflow(scrollHeightOf(doc)) - (R.top + scrollY) : 0, b ? overflow(scrollHeightOf(b)) : 0);
+      if (full > cutHeight) truncated = true;
+      height = Math.min(full, cutHeight);
+      if (tree) tree.r = [0, 0, round(R.width), round(height)];
+    }
+    return JSON.stringify({ v: 1, size: [round(R.width), round(height)], origin: [round(R.left + scrollX), round(R.top + scrollY)],
       viewport: [innerWidth, innerHeight], backdrop: backdrop(), truncated, root: tree });
     """#
 }

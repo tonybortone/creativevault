@@ -116,7 +116,7 @@ Pages Chrome does not allow (chrome:// pages, the Web Store, some protected vide
 - Copy for Figma and Copy for Webflow turn a section, page or animation into editable layers. They are in the menus, in Copy as layers in the inspector and in the Edit menu, and ⌃⌘C copies for Figma. The layers are boxes, real text and images cut from the save's own screenshot. Nothing is loaded from the network.
 - Copy for Figma puts an SVG on the clipboard. An icon gives its SVG, and a colours save gives swatches. Scripts, outside links and event handlers are removed from every SVG.
 - Copy for Webflow puts Webflow's own clipboard data there, for the Webflow Designer in Chrome, Arc, Dia, Edge or Brave. Safari cannot read it. Images stay links to the website they came from, so Webflow loads them from there.
-- Dragging a section, page, animation, icon or colours save into another app gives its layers as an .svg file once they are made. An image save gives its original file. They are made when a card is hovered, selected or opened, and for each new capture; until then a drag gives the save folder. Holding Option before the drag starts always gives the save folder. Prompts, code, notes and books still drop as text.
+- Dragging a section, page, animation, icon or colours save into another app gives its layers as an .svg file once they are made. An image save gives a copy of its original file, named after the save. An SVG image gives a cleaned copy, with scripts and outside links removed. They are made when a card is hovered, selected or opened, and for each new capture; until then a drag gives the save folder. Holding Option before the drag starts always gives the save folder. Prompts, code, notes and books still drop as text.
 
 ## 5. Copy for AI format
 

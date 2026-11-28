@@ -60,7 +60,7 @@ struct DesignExportCacheTests {
         #expect(names(entry.dragFile.deletingLastPathComponent()) == ["Northwind hero, wide.svg", "manifest.json"])
         // A manifest from another generator is stale.
         let manifestURL = entry.dragFile.deletingLastPathComponent().appendingPathComponent("manifest.json")
-        let text = try String(contentsOf: manifestURL, encoding: .utf8).replacingOccurrences(of: "\"generator\":1", with: "\"generator\":0")
+        let text = try String(contentsOf: manifestURL, encoding: .utf8).replacingOccurrences(of: "\"generator\":\(DesignExportCache.generator)", with: "\"generator\":0")
         try text.write(to: manifestURL, atomically: true, encoding: .utf8)
         #expect(cache.entry(for: wide) == nil)
     }

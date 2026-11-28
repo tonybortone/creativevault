@@ -14,7 +14,7 @@ import Foundation
 /// file. The 60 folders used last stay, within 300 MB.
 public struct DesignExportCache: Sendable {
     /// Goes up when the output changes, so older entries are made again.
-    public static let generator = 1
+    public static let generator = 2
     static let manifestName = "manifest.json"
     static let webflowName = "webflow.json"
 

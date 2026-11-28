@@ -17,7 +17,7 @@ enum DesignFixtures {
         try DesignLayout.decode(Data(contentsOf: folder.appendingPathComponent("\(name).layout.json")))
     }
 
-    static let layoutNames = ["card", "mixed-inline", "inline-button", "gradient-text", "rounded-clip", "area-mismatch", "page"]
+    static let layoutNames = ["card", "mixed-inline", "inline-button", "gradient-text", "rounded-clip", "area-mismatch", "page", "fullheight"]
 
     /// A save of the fixture library.
     static func item(_ relativeFolder: String) throws -> SavedItem {
@@ -26,10 +26,18 @@ enum DesignFixtures {
         return SavedItem(save: save, folderURL: url, spaceFolder: String(relativeFolder.split(separator: "/")[0]))
     }
 
-    /// A fresh temporary folder, removed when the process ends.
-    static func tempFolder() throws -> URL {
+    /// One folder for this run's temporary files, removed when the test process ends.
+    static let runFolder: URL = {
         let base = ProcessInfo.processInfo.environment["CREATIVEVAULT_SUPPORT_DIR"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.temporaryDirectory
-        let url = base.appendingPathComponent("cv-design-\(UUID().uuidString)", isDirectory: true)
+        let url = base.appendingPathComponent("cv-design-run-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        atexit { try? FileManager.default.removeItem(at: DesignFixtures.runFolder) }
+        return url
+    }()
+
+    /// A fresh temporary folder inside this run's folder, so it goes when the process ends.
+    static func tempFolder() throws -> URL {
+        let url = runFolder.appendingPathComponent("cv-design-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }

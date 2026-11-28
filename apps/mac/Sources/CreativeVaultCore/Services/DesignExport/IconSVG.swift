@@ -23,7 +23,10 @@ public enum IconSVG {
         return t.lowercased().hasPrefix("<svg")
     }
 
-    private static func make(_ text: String, title: String, limit: Int) -> String? {
+    private static func make(_ original: String, title: String, limit: Int) -> String? {
+        // SVG files saved by design apps often name the SVG 1.1 DTD. It is never read, so it
+        // goes; anything with an internal subset or an entity is still refused.
+        let text = SafeXML.removingExternalDoctype(original)
         guard text.utf8.count <= limit, looksLikeSVG(text),
               let clean = SVGSanitizer.clean(text, mode: .standalone, limit: limit),
               let document = try? SafeXML.parse(clean), let root = document.rootElement() else { return nil }

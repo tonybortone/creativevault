@@ -79,6 +79,19 @@ public final class DesignExportQueue {
         }
     }
 
+    /// Drops the waiting jobs of saves that went to the Trash. A copy waiting for one of them
+    /// ends with `CancellationError`. A job that already runs checks for itself.
+    public func remove(ids: Set<String>) {
+        let gone = pending.filter { ids.contains($0.item.id) }
+        guard !gone.isEmpty else { return }
+        pending.removeAll { ids.contains($0.item.id) }
+        for job in gone {
+            let waiters = job.waiters
+            job.waiters = []
+            for waiter in waiters { waiter.resume(throwing: CancellationError()) }
+        }
+    }
+
     private func pump() {
         guard current == nil, !pending.isEmpty else { return }
         let job = pending.removeFirst()

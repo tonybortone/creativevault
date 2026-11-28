@@ -114,11 +114,21 @@ struct SaveDetailView: View {
             withAnimation(reduceMotion ? Motion.fade : Motion.spring.delay(0.06)) { appeared = true }
         }
         // An open save downloads whole: its pictures, code, text, fonts and video. Its layers
-        // are made too, once its files are here, so a drag of it hands them over.
+        // are made too, so a drag of it hands them over: at once when its files are here, else
+        // when the last of them arrives.
         .task(id: item.id) {
             CloudDownloads.shared.requestAll(item.downloadableFiles)
             model.warmDesignExport(item, reason: .open)
         }
+        .task(id: designFilesArrived) {
+            guard designFilesArrived > 0 else { return }
+            model.warmDesignExport(item, reason: .open)
+        }
+    }
+
+    /// Goes up each time a file the save's layers are made from arrives on this Mac.
+    private var designFilesArrived: Int {
+        DesignExport.sourceFiles(for: item).reduce(0) { $0 + CloudDownloads.shared.token(for: $1) }
     }
 
     private var editing: Bool { model.editingPromptID == item.id }

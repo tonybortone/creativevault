@@ -112,6 +112,39 @@ struct DesignExportOfferTests {
         #expect(away.isSVG(id: "b", url: url))
         #expect(!away.isSVG(id: "c", url: folder.appendingPathComponent("missing.html")))
     }
+
+    @Test("an icon not on this Mac asks the app's own answers, not the provider, on every card and menu")
+    func iconPeekUsesTheAppsAnswers() throws {
+        let folder = try DesignFixtures.tempFolder()
+        let url = folder.appendingPathComponent("index.html")
+        try "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".write(to: url, atomically: true, encoding: .utf8)
+        let probe = CountingProbe()
+        let peek = IconPeek(probe: probe)
+        peek.localCheck = { _ in false }
+        for _ in 0..<5 { #expect(peek.isSVG(id: "a", url: url)) }
+        #expect(probe.calls == 0)
+        // Once the app says it is here, the code is read and remembered.
+        peek.localCheck = { _ in true }
+        #expect(peek.isSVG(id: "a", url: url))
+        // Without an answer from the app, the provider is asked.
+        peek.localCheck = { _ in nil }
+        #expect(peek.isSVG(id: "b", url: url))
+        #expect(probe.calls == 1)
+    }
+}
+
+/// Counts how often the provider is asked; every file is here.
+private final class CountingProbe: CloudFileProbe, @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var calls: Int { lock.withLock { count } }
+
+    func state(of url: URL) -> CloudFileState {
+        lock.withLock { count += 1 }
+        return .local
+    }
+
+    func requestDownload(_ url: URL) {}
 }
 
 /// Every file counts as not downloaded.

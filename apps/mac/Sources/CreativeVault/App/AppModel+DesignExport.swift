@@ -82,18 +82,22 @@ extension AppModel {
                 let write: () -> Void = { [weak self] in
                     let clip = webflow ? DesignClipboard.webflowItem(json: payload) : DesignClipboard.figmaItem(svg: payload)
                     DesignClipboard.write(clip, to: .general)
+                    self?.designClipboardChange = NSPasteboard.general.changeCount
                     self?.show(Toast(style: .success, message: message))
                 }
                 // Something else was copied while the layers were made: it stays, and the
-                // layers wait for a click.
-                if NSPasteboard.general.changeCount != change {
+                // layers wait for a click. A copy the app itself wrote in the meantime, such
+                // as a second Copy for Figma of the same save, is not the person's.
+                let now = NSPasteboard.general.changeCount
+                if now != change && now != self.designClipboardChange {
                     self.show(Toast(style: .info, message: "Layers are ready.", actionTitle: "Copy", action: write))
                 } else {
                     write()
                 }
             } catch {
                 self.endWorking(working)
-                if error as? DesignExportError == .noCode {
+                // An SVG picture that cannot be cleaned is a failure, not a save without code.
+                if error as? DesignExportError == .noCode, source != .imageSVG {
                     self.show(Toast(style: .info, message: "\u{201C}\(title)\u{201D} has no code to make layers from"))
                 } else {
                     self.showError("Couldn\u{2019}t make layers for \u{201C}\(title)\u{201D}. Use Copy Image instead.")
@@ -127,6 +131,8 @@ extension AppModel {
         if reason == .hover || reason == .selection, ProcessInfo.processInfo.isLowPowerModeEnabled { return }
         guard DesignExport.sourceFiles(for: item).allSatisfy(cloud.isLocal) else { return }
         guard designExportCache.entry(for: item, touch: false) == nil else { return }
+        // A save whose export failed is not tried again on every hover, until its files change.
+        if let failed = designExportFailures[item.id], failed == DesignExportCache.fingerprint(item) { return }
         designExports.warm(item)
     }
 
@@ -146,8 +152,11 @@ extension AppModel {
         for item in fresh where !known.contains(item.id) { warmDesignExport(item, reason: .capture) }
     }
 
-    /// Saves that went to the Trash lose their exports.
+    /// Saves that went to the Trash lose their exports, and their jobs leave the line. A job
+    /// already running for one checks before and after it writes (`performDesignExport`).
     func removeDesignExports(_ ids: Set<String>) {
+        designExportQueue?.remove(ids: ids)
+        for id in ids { designExportFailures[id] = nil }
         let cache = designExportCache
         Task.detached(priority: .utility) {
             for id in ids { cache.remove(id: id) }
@@ -159,6 +168,20 @@ extension AppModel {
     /// Makes one save's export and writes it to the cache. A section, page or Motion save is
     /// rendered offscreen with the Live tab's lock; the rest need no render.
     func performDesignExport(_ item: SavedItem) async throws -> DesignExportCache.Entry {
+        do {
+            let entry = try await makeDesignExport(item)
+            designExportFailures[item.id] = nil
+            return entry
+        } catch {
+            // Remembered, so warms skip it until its files change. A stopped job is not a failure.
+            if !(error is CancellationError), self.item(id: item.id) != nil {
+                designExportFailures[item.id] = DesignExportCache.fingerprint(item)
+            }
+            throw error
+        }
+    }
+
+    private func makeDesignExport(_ item: SavedItem) async throws -> DesignExportCache.Entry {
         guard let source = DesignExport.source(for: item) else { throw DesignExportError.noCode }
         let cache = designExportCache
         // A job queued twice in a row finds the first one's files.
@@ -166,9 +189,10 @@ extension AppModel {
         let store = self.store
         let read: @Sendable (URL, Int) -> String? = { url, limit in store?.readText(url, limit: limit) }
         guard source == .layers else {
-            return try await Task.detached(priority: .userInitiated) {
+            try ensureNotTrashed(item)
+            return try await stored(item, in: cache) {
                 try cache.store(DesignExportCache.output(for: item, read: read), for: item)
-            }.value
+            }
         }
         let input = try await Task.detached(priority: .userInitiated) { () throws -> DesignRenderInput in
             guard let url = item.htmlURL, let html = read(url, DesignRenderInput.maxFileBytes),
@@ -180,8 +204,26 @@ extension AppModel {
         try Task.checkCancellation()
         let layout = try await DesignRenderer.shared.layout(input)
         try Task.checkCancellation()
-        return try await Task.detached(priority: .userInitiated) {
+        try ensureNotTrashed(item)
+        return try await stored(item, in: cache) {
             try cache.store(DesignExportCache.output(for: item, layout: layout), for: item)
-        }.value
+        }
+    }
+
+    /// A save that went to the Trash while its job ran gets nothing written.
+    private func ensureNotTrashed(_ item: SavedItem) throws {
+        guard self.item(id: item.id) != nil else { throw CancellationError() }
+    }
+
+    /// Writes an export off the main actor. When the save went to the Trash while it was
+    /// written, the folder goes again, so nothing of a trashed save stays.
+    private func stored(_ item: SavedItem, in cache: DesignExportCache,
+                        _ write: @escaping @Sendable () throws -> DesignExportCache.Entry) async throws -> DesignExportCache.Entry {
+        let entry = try await Task.detached(priority: .userInitiated, operation: write).value
+        guard self.item(id: item.id) != nil else {
+            await Task.detached(priority: .utility) { cache.remove(id: item.id) }.value
+            throw CancellationError()
+        }
+        return entry
     }
 }

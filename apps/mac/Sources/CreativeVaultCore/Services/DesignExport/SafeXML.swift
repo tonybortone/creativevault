@@ -25,6 +25,20 @@ public enum SafeXML {
             || string.range(of: "<!entity", options: .caseInsensitive) != nil
     }
 
+    /// The text without a DOCTYPE that only names an outside DTD and has no internal subset,
+    /// such as the SVG 1.1 one that Illustrator writes. Only a DOCTYPE in the prolog, before the
+    /// first element, goes. Text with an internal subset or any ENTITY stays as it is, so
+    /// `parse` still refuses it. The DTD is never read either way.
+    public static func removingExternalDoctype(_ string: String) -> String {
+        guard string.range(of: "<!entity", options: .caseInsensitive) == nil,
+              let range = string.range(of: #"<!DOCTYPE\s+[A-Za-z_:][A-Za-z0-9_:.-]*(\s+(PUBLIC\s+("[^"<>\[\]]*"|'[^'<>\[\]]*')(\s+("[^"<>\[\]]*"|'[^'<>\[\]]*'))?|SYSTEM\s+("[^"<>\[\]]*"|'[^'<>\[\]]*')))?\s*>"#,
+                                       options: [.regularExpression, .caseInsensitive]) else { return string }
+        var prolog = String(string[..<range.lowerBound])
+        prolog = prolog.replacingOccurrences(of: #"<\?[\s\S]*?\?>|<!--[\s\S]*?-->"#, with: "", options: .regularExpression)
+        guard prolog.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))).isEmpty else { return string }
+        return string.replacingCharacters(in: range, with: "")
+    }
+
     /// Text content, escaped for XML: `& < > " '`.
     public static func escapeText(_ string: String) -> String {
         escape(stripInvalid(string))

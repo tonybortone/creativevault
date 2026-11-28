@@ -15,10 +15,7 @@ struct DesignExportPipelineTests {
     }
 
     private func cache() throws -> DesignExportCache {
-        let base = ProcessInfo.processInfo.environment["CREATIVEVAULT_SUPPORT_DIR"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.temporaryDirectory
-        let support = base.appendingPathComponent("cv-pipeline-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        return DesignExportCache(support: support)
+        DesignExportCache(support: try RenderSupport.tempFolder("cv-pipeline"))
     }
 
     @Test("sections, a page and an animation become a layers file a drag hands over", .timeLimit(.minutes(1)))
@@ -45,9 +42,10 @@ struct DesignExportPipelineTests {
             #expect(DragFileChoice.choose(kind: item.kind, optionHeld: false, readyFile: ready, folderURL: item.folderURL) == entry.dragFile)
             #expect(DragFileChoice.choose(kind: item.kind, optionHeld: true, readyFile: ready, folderURL: item.folderURL) == item.folderURL)
         }
-        // The area save's code is a larger element reflowed to the rectangle: its pictures
-        // cannot be placed, and the toast says so when it has any.
+        // The area save's code is a larger element reflowed to the rectangle: its render is
+        // far shorter than its box, so its picture cannot be placed and becomes a grey box.
         let area = try #require(cache.entry(for: saves[3]))
-        if area.manifest.placeholders > 0 { #expect(area.manifest.cropsUntrusted) }
+        #expect(area.manifest.cropsUntrusted)
+        #expect(area.manifest.placeholders >= 1)
     }
 }

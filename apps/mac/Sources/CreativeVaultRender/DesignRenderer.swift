@@ -9,7 +9,9 @@ import WebKit
 /// anything loads. The walker runs in the app's own content world.
 ///
 /// One render runs at a time. The web view is kept between jobs and dropped after 30 seconds
-/// without one, after a timeout, or when its web content process ends.
+/// without one, after any failed or cancelled job, or when its web content process ends. Each
+/// web view has its own navigation delegate, so a job that was cancelled can never resume, or
+/// walk, the document of the job after it.
 @MainActor
 public final class DesignRenderer {
     public static let shared = DesignRenderer(rules: .shared)
@@ -20,7 +22,7 @@ public final class DesignRenderer {
     private let walkTimeout: Duration
     private let jobTimeout: Duration
     private(set) var webView: WKWebView?
-    private let navigation = NavigationHandler()
+    private var navigation: NavigationHandler?
     private var busy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private var generation = 0
@@ -32,7 +34,6 @@ public final class DesignRenderer {
         self.loadTimeout = loadTimeout
         self.walkTimeout = walkTimeout
         self.jobTimeout = jobTimeout
-        navigation.onTerminate = { [weak self] in self?.dropView() }
     }
 
     /// The layout of a save's code. Throws `DesignExportError` on a timeout or a failed load.
@@ -72,41 +73,57 @@ public final class DesignRenderer {
                 try await self.job(input, script: script, arguments: arguments)
             }
         } catch {
-            if let error = error as? DesignExportError, [.jobTimedOut, .loadTimedOut, .walkTimedOut, .loadFailed].contains(error) {
-                dropView()
+            // A view that failed, timed out or was left by a cancelled job may still be busy
+            // with that job's document. The next job gets a fresh one.
+            dropView()
+            if error is CancellationError || error is DesignExportError { throw error }
+            if let error = error as? WKError, [.webContentProcessTerminated, .webViewInvalidated].contains(error.code) {
+                throw DesignExportError.loadFailed
             }
-            throw error
+            throw DesignExportError.walkFailed
         }
     }
 
     private func job(_ input: DesignRenderInput, script: String, arguments: [String: Any]) async throws -> Any? {
         guard let list = await rules.list() else { throw DesignExportError.renderUnavailable } // never load unguarded
-        let view = webView ?? makeView(rules: list)
-        webView = view
+        // A job cancelled while the rules compiled never touches the view of the next one.
+        try Task.checkCancellation()
+        let (view, handler) = currentView(rules: list)
         view.stopLoading()
         view.frame = CGRect(origin: .zero, size: input.viewport)
         let document = LiveDocument.build(html: input.html, css: input.css)
         try await withTimeout(loadTimeout, error: .loadTimedOut) {
-            try await self.navigation.load(document, in: view)
+            try await handler.load(document, in: view)
         }
+        try Task.checkCancellation()
         return try await withTimeout(walkTimeout, error: .walkTimedOut) {
             try await view.callAsyncJavaScript(script, arguments: arguments, in: nil, contentWorld: .defaultClient)
         }
     }
 
-    private func makeView(rules list: WKContentRuleList) -> WKWebView {
+    /// The kept web view and its own navigation delegate, made when there is none.
+    private func currentView(rules list: WKContentRuleList) -> (WKWebView, NavigationHandler) {
+        if let webView, let navigation { return (webView, navigation) }
+        let handler = NavigationHandler()
         let view = WKWebView(frame: .zero, configuration: LockedWebConfiguration.make(rules: list))
-        view.navigationDelegate = navigation
+        view.navigationDelegate = handler
         view.allowsMagnification = false
         view.allowsBackForwardNavigationGestures = false
-        return view
+        handler.onTerminate = { [weak self, weak view] in
+            guard let self, let view, self.webView === view else { return }
+            self.dropView()
+        }
+        webView = view
+        navigation = handler
+        return (view, handler)
     }
 
     private func dropView() {
         webView?.stopLoading()
         webView?.navigationDelegate = nil
         webView = nil
-        navigation.cancel()
+        navigation?.cancel()
+        navigation = nil
     }
 
     // MARK: One at a time
@@ -138,7 +155,7 @@ public final class DesignRenderer {
     }
 
     /// Runs `work`, or throws `error` when it takes longer than `limit`. Whichever finishes
-    /// first resumes the caller, once.
+    /// first resumes the caller, once. A timeout or a cancel also cancels `work`.
     private func withTimeout<T>(_ limit: Duration, error: DesignExportError, _ work: @escaping @MainActor () async throws -> T) async throws -> T {
         let resumer = Resumer<T>()
         return try await withTaskCancellationHandler {
@@ -147,13 +164,19 @@ public final class DesignRenderer {
                 let worker = Task { @MainActor in
                     do { resumer.resume(.success(try await work())) } catch { resumer.resume(.failure(error)) }
                 }
-                Task { @MainActor in
+                resumer.worker = worker
+                let timer = Task { @MainActor in
                     try? await Task.sleep(for: limit)
+                    guard !Task.isCancelled else { return }
                     if resumer.resume(.failure(error)) { worker.cancel() }
                 }
+                resumer.timer = timer
             }
         } onCancel: {
-            Task { @MainActor in resumer.resume(.failure(CancellationError())) }
+            Task { @MainActor in
+                resumer.resume(.failure(CancellationError()))
+                resumer.worker?.cancel()
+            }
         }
     }
 }
@@ -165,6 +188,9 @@ final class Resumer<T> {
     private var continuation: CheckedContinuation<T, Error>?
     private var early: Result<T, Error>?
     private var done = false
+    /// The work and the timer behind this result, when there are any.
+    var worker: Task<Void, Never>?
+    var timer: Task<Void, Never>?
 
     func set(_ continuation: CheckedContinuation<T, Error>) {
         if let early {
@@ -180,6 +206,7 @@ final class Resumer<T> {
     func resume(_ result: Result<T, Error>) -> Bool {
         guard !done else { return false }
         done = true
+        timer?.cancel()
         if let continuation {
             self.continuation = nil
             continuation.resume(with: result)
@@ -190,26 +217,36 @@ final class Resumer<T> {
     }
 }
 
-/// The navigation delegate of the offscreen view: only the document itself loads, and each load
-/// resumes its caller once.
+/// The navigation delegate of one offscreen view: only the document itself loads, and each
+/// load resumes its caller once. Only the navigation of the latest load counts, so the end of
+/// an older one never resolves it.
 @MainActor
 final class NavigationHandler: NSObject, WKNavigationDelegate {
     private var resumer: Resumer<Void>?
+    private var current: WKNavigation?
     var onTerminate: (() -> Void)?
 
     func load(_ document: String, in webView: WKWebView) async throws {
         let resumer = Resumer<Void>()
         self.resumer?.resume(.failure(CancellationError()))
         self.resumer = resumer
+        current = nil
         try await withCheckedThrowingContinuation { continuation in
             resumer.set(continuation)
-            webView.loadHTMLString(document, baseURL: nil)
+            current = webView.loadHTMLString(document, baseURL: nil)
         }
     }
 
     func cancel() {
         resumer?.resume(.failure(DesignExportError.loadFailed))
         resumer = nil
+        current = nil
+    }
+
+    /// True for a callback of the latest load. WebKit always returns a navigation for a load;
+    /// without one, any callback counts, as before.
+    private func isCurrent(_ navigation: WKNavigation?) -> Bool {
+        current == nil || navigation === current
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
@@ -217,16 +254,19 @@ final class NavigationHandler: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard isCurrent(navigation) else { return }
         resumer?.resume(.success(()))
         resumer = nil
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard isCurrent(navigation) else { return }
         resumer?.resume(.failure(DesignExportError.loadFailed))
         resumer = nil
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard isCurrent(navigation) else { return }
         resumer?.resume(.failure(DesignExportError.loadFailed))
         resumer = nil
     }

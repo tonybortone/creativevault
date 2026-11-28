@@ -156,7 +156,10 @@ final class SVGBuilder {
             children.append(.shape(id: name, tag: "rect", attributes: rectAttributes(CGRect(x: 0, y: 0, width: layout.width, height: layout.height)) + " fill=\"\(page.hex)\""))
         }
         _ = names.unique(title)
-        children += element(root, Context(clip: nil))
+        // A cut layout (a page longer than its screenshot, or a walk that hit a limit) stops at
+        // the canvas: what crosses its edge is cut there, as the walk cut what lies past it.
+        let canvas = CGRect(x: 0, y: 0, width: layout.width, height: layout.height)
+        children += element(root, Context(clip: layout.truncated ? canvas : nil))
         return [.group(id: title.isEmpty ? "Layers" : title, attributes: "", children: children)]
     }
 

@@ -1,0 +1,6 @@
+body { margin: 0; background-color: rgb(250, 250, 250); }
+html, body { height: 100%; font-family: Helvetica; color: rgb(24, 24, 27); }
+.top { padding: 16px 32px; }
+.first { height: 1200px; background-color: rgb(240, 240, 255); }
+.second { height: 1500px; background-color: rgb(255, 240, 240); }
+.end { padding: 24px 32px; }

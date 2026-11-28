@@ -156,25 +156,39 @@ extension PreviewGeometry {
 public enum ImageFiles {
     /// The pixel size from the file's header, without decoding it.
     public static func pixelSize(_ url: URL) -> CGSize? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        return pixelSize(source)
+    }
+
+    static func pixelSize(_ source: CGImageSource) -> CGSize? {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
               let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
               width > 0, height > 0 else { return nil }
         return CGSize(width: width, height: height)
     }
 
-    /// The picture decoded so its longest side is at most `maxPixelSize`, never larger than the
-    /// file itself.
+    /// The picture decoded at a size that still covers `maxPixelSize` on its longest side, and
+    /// never larger than the file itself. The decoder skips pixels as it reads
+    /// (`subsampleFactor`), so a stitched page of up to 16000 px is never held at full size
+    /// first, as a thumbnail would be.
     public static func decode(_ url: URL, maxPixelSize: Double) -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: max(1, Int(maxPixelSize.rounded(.up))),
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let size = pixelSize(source) else { return nil }
+        let factor = subsampleFactor(pixelSize: size, maxPixelSize: maxPixelSize)
+        var options: [CFString: Any] = [kCGImageSourceShouldCacheImmediately: true]
+        if factor > 1 { options[kCGImageSourceSubsampleFactor] = factor }
+        return CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
+    }
+
+    /// How many pixels the decoder may skip per pixel it keeps: the largest of 2, 4 and 8 that
+    /// still leaves at least `maxPixelSize` on the longest side, else 1.
+    public static func subsampleFactor(pixelSize: CGSize, maxPixelSize: Double) -> Int {
+        let longest = max(pixelSize.width, pixelSize.height)
+        guard maxPixelSize > 0, longest > maxPixelSize else { return 1 }
+        var factor = 1
+        while factor < 8 && longest / Double(factor * 2) >= maxPixelSize { factor *= 2 }
+        return factor
     }
 
     /// The mean colour of a picture.

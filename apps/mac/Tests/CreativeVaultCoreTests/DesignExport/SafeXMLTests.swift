@@ -30,6 +30,30 @@ struct SafeXMLTests {
         #expect(!swatch.contains(marker))
     }
 
+    @Test("an SVG file that names the SVG 1.1 DTD is read without it; one with an internal subset is still refused")
+    func externalDoctype() throws {
+        let illustrator = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <!-- Generator: a design app -->
+            <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+            <svg version="1.1" xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#FF0000"/></svg>
+            """
+        #expect(!SafeXML.hasDeclaration(SafeXML.removingExternalDoctype(illustrator)))
+        let logo = try #require(IconSVG.image(svg: illustrator, title: "Logo"))
+        #expect(!logo.lowercased().contains("doctype") && !logo.contains("w3.org/Graphics"))
+        #expect(try ParsedSVG(logo).all("rect").count == 1)
+        #expect(IconSVG.image(svg: "<!DOCTYPE svg SYSTEM \"svg11.dtd\"><svg xmlns=\"http://www.w3.org/2000/svg\"/>", title: "Logo") != nil)
+
+        // An internal subset, an entity, or a DOCTYPE after the root element: unchanged, refused.
+        #expect(SafeXML.removingExternalDoctype(Self.entity) == Self.entity)
+        let subset = "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"svg11.dtd\" [<!ATTLIST svg x CDATA #IMPLIED>]><svg/>"
+        #expect(SafeXML.removingExternalDoctype(subset) == subset)
+        #expect(IconSVG.image(svg: subset, title: "Logo") == nil)
+        let late = "<svg xmlns=\"http://www.w3.org/2000/svg\"><!DOCTYPE svg></svg>"
+        #expect(SafeXML.removingExternalDoctype(late) == late)
+        #expect(IconSVG.image(svg: late, title: "Logo") == nil)
+    }
+
     @Test("every character XML forbids is stripped, and tabs and line breaks stay")
     func stripsInvalid() {
         let input = "\u{0}a\u{8}b\u{B}c\u{C}d\u{E}e\u{1F}f\u{FFFE}g\u{FFFF}h\t\n\r"
