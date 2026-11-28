@@ -5,6 +5,14 @@ name: Dependency audit
 # (schedules run on main only) because new advisories appear without any change here.
 on:
   push:
+    branches: [main]
+    paths:
+      - '**/package.json'
+      - '**/package-lock.json'
+      - 'scripts/check.mjs'
+      - '.github/workflows/audit.yml'
+  pull_request:
+    branches: [main]
     paths:
       - '**/package.json'
       - '**/package-lock.json'
@@ -17,9 +25,10 @@ on:
 permissions:
   contents: read
 
+# One run per pull request or branch. A new push to a pull request cancels its older run; runs on main finish.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   audit:

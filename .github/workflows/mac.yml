@@ -1,16 +1,31 @@
 name: Mac app
 
-# Runs swift build and swift test on macOS, then the distribution build (release, universal) and its
-# guard, which fails when a binary is not universal or does not answer with its version. A small Ubuntu job looks for
+# Runs swift build and swift test on macOS, then the distribution build (the extension, then the app: release,
+# universal, signed ad hoc) and its guard, which fails when a binary is not universal or does not answer with its
+# version, the signature is broken, or the licence, the notices or the extension are missing. A small Ubuntu job looks for
 # apps/mac/Package.swift first, so no macOS runner starts while the folder has no code.
 # A job compiles apps/mac/Icon/AppIcon.icon with the Xcode named in Icon/xcode-major when the
 # committed Assets.car is missing or out of date, and uploads it as AppIcon-Assets to commit.
-# GitHub sometimes finds no free macOS runner and cancels the job. On a push, the retry job then
-# starts this workflow once more on the same branch, so a busy runner pool does not leave it red.
+# GitHub sometimes finds no free macOS runner and cancels the job. On a push to main, the retry job then
+# starts this workflow once more on main, so a busy runner pool does not leave it red. Pull requests do not retry.
 on:
   push:
+    branches: [main]
     paths:
       - 'apps/mac/**'
+      # mac-release packs the licence and the notices into the app.
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'packages/tokens/**'
+      - 'scripts/check.mjs'
+      - '.github/workflows/mac.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/mac/**'
+      # mac-release packs the licence and the notices into the app.
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
       - 'packages/tokens/**'
       - 'scripts/check.mjs'
       - '.github/workflows/mac.yml'
@@ -24,9 +39,10 @@ on:
 permissions:
   contents: read
 
+# One run per pull request or branch. A new push to a pull request cancels its older run; runs on main finish.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   detect:
@@ -76,8 +92,8 @@ jobs:
       - name: Select the Xcode that matches Icon Composer
         run: |
           MAJOR="$(tr -d '[:space:]' < apps/mac/Icon/xcode-major)"
-          XCODE="$(ls -d /Applications/Xcode_"$MAJOR"*.app 2>/dev/null | sort -V | tail -n 1)"
-          if [ -z "$XCODE" ]; then
+          XCODE="$(printf '%s\n' /Applications/Xcode_"$MAJOR"*.app | sort -V | tail -n 1)"
+          if [ ! -d "$XCODE" ]; then
             echo "::error title=app icon::This runner has no Xcode $MAJOR. Move this job to a runner image that has it."
             ls -d /Applications/Xcode*.app
             exit 1

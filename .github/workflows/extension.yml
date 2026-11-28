@@ -5,6 +5,16 @@ name: Extension
 # so a slow browser test never holds up the unit tests.
 on:
   push:
+    branches: [main]
+    paths:
+      - 'apps/extension/**'
+      - 'packages/core/**'
+      - 'packages/tokens/**'
+      - 'schema/**'
+      - 'scripts/check.mjs'
+      - '.github/workflows/extension.yml'
+  pull_request:
+    branches: [main]
     paths:
       - 'apps/extension/**'
       - 'packages/core/**'
@@ -17,9 +27,10 @@ on:
 permissions:
   contents: read
 
+# One run per pull request or branch. A new push to a pull request cancels its older run; runs on main finish.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:

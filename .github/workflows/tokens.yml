@@ -3,8 +3,26 @@ name: Tokens and docs
 # Root checks: the root package.json, generated tokens, the save schema and the Markdown docs.
 on:
   push:
+    branches: [main]
     paths:
       - 'package.json'
+      # The root check compares these versions.
+      - 'apps/mac/scripts/package-app.sh'
+      - 'apps/extension/public/manifest.json'
+      - 'apps/extension/package.json'
+      - 'packages/tokens/**'
+      - 'scripts/**'
+      - 'schema/**'
+      - '**/*.md'
+      - '.github/workflows/tokens.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'package.json'
+      # The root check compares these versions.
+      - 'apps/mac/scripts/package-app.sh'
+      - 'apps/extension/public/manifest.json'
+      - 'apps/extension/package.json'
       - 'packages/tokens/**'
       - 'scripts/**'
       - 'schema/**'
@@ -15,9 +33,10 @@ on:
 permissions:
   contents: read
 
+# One run per pull request or branch. A new push to a pull request cancels its older run; runs on main finish.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:

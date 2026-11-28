@@ -1,6 +1,6 @@
 #!/bin/sh
-# Wraps a SwiftPM bin folder in an unsigned CreativeVault.app, with the Chrome host, the app icon
-# and the third party notices inside.
+# Wraps a SwiftPM bin folder in an unsigned CreativeVault.app, with the Chrome host, the app icon,
+# the licence and the third party notices inside. make-app.sh and install-owner.sh sign it.
 #
 #   scripts/package-app.sh <bin folder> <path/to/CreativeVault.app>
 #
@@ -45,7 +45,11 @@ else
 fi
 cp "$ICON_DIR/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
-# Third party notices: the MIT licence of Phosphor Icons, whose path data the app draws.
+# The app's licence (GNU GPL, version 3 or later), which Settings › About opens, and the third party
+# notices: all of them, and the MIT licence of Phosphor Icons, whose path data the app draws.
+REPO_ROOT="$SCRIPT_DIR/../../.."
+cp "$REPO_ROOT/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
+cp "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$APP/Contents/Resources/THIRD_PARTY_NOTICES.md"
 cp "$SCRIPT_DIR/../ThirdParty/phosphor/LICENSE" "$APP/Contents/Resources/Phosphor-LICENSE.txt"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
@@ -65,7 +69,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSHumanReadableCopyright</key><string>DesignCheer</string>
+    <key>NSHumanReadableCopyright</key><string>Copyright © 2026 DesignCheer. Free software under GPL-3.0-or-later.</string>
     <key>UTExportedTypeDeclarations</key>
     <array>
         <dict>

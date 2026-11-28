@@ -23,51 +23,30 @@ creativevault/
 
 ## Who owns what
 
-One branch per part while version 1 is built. A part changes only on its own branch, then merges into `main` through a pull request once `npm run check` is green.
+The maintainer is [@tonybortone](https://github.com/tonybortone), the code owner of every folder (`.github/CODEOWNERS`). Copyright belongs to DesignCheer.
 
-| Folder | What it is | Stack | Branch now |
-| --- | --- | --- | --- |
-| `apps/extension` | Captures parts of a page and sends them to the Mac app | TypeScript, Manifest V3 | `feat/extension` |
-| `apps/mac` | The app people use every day, plus the native messaging host | Swift, SwiftUI, Swift Package Manager | `feat/mac-app` |
-| `apps/landing` | The public website | TypeScript | `feat/landing` |
-| `packages/core` | Shared rules used by the extension and the MCP server | TypeScript | Changed together with its users |
-| `packages/mcp` | MCP server over stdio, read only by default | TypeScript, MCP SDK | Version 1.1 |
-| `packages/tokens` | Colours, type, radius and shadows | JSON source, generated CSS and Swift | Root |
-| `schema`, `docs`, `scripts`, `.github`, root files | Contracts, docs, checks, CI | Markdown, Node, GitHub Actions | `structure-ci` |
-| Whole repository, read only | Review of structure and logic | | `review/logic` |
+| Folder | What it is | Stack |
+| --- | --- | --- |
+| `apps/extension` | Captures parts of a page and sends them to the Mac app | TypeScript, Manifest V3 |
+| `apps/mac` | The app people use every day, plus the native messaging host | Swift, SwiftUI, Swift Package Manager |
+| `apps/landing` | The public website | TypeScript, Next.js |
+| `packages/core` | Shared rules used by the extension and the MCP server | TypeScript |
+| `packages/mcp` | MCP server over stdio, read only by default (planned for 1.1) | TypeScript, MCP SDK |
+| `packages/tokens` | Colours, type, radius and shadows | JSON source, generated CSS and Swift |
+| `schema`, `docs`, `scripts`, `.github`, root files | Contracts, docs, checks, CI | Markdown, Node, GitHub Actions |
 
-The person behind every part is DesignCheer. The branches say where work happens now. Branch names change between rounds of work; `git worktree list` shows the current ones.
+## How a change gets in
 
-## Worktrees
+Nobody pushes to `main` directly. Every change is a pull request into `main`.
 
-Several people or Claude sessions work at the same time, each on their own branch. They share one clone, so each one works in its own git worktree, never in the main checkout.
+1. Fork the repository, or make a branch if you are the maintainer.
+2. Make a branch for one change, named after it: `fix/receipt-wording`, `feat/extension-board`.
+3. Run `npm run check` until it is green. `npm run hooks` once per clone runs the same checks before every push.
+4. Open a pull request into `main`. The code owner reviews it, the checks must pass, and only the maintainer merges.
 
-```
-Designcheer/
-  creativevault/                 main checkout: stays on main, nobody edits or commits here
-  creativevault-worktrees/
-    structure-ci/                one folder per branch
-    landing/
-    logic-review/
-    ...
-```
+The full guide is in [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
-Start work on a part, from the `Designcheer` folder:
-
-```bash
-git -C creativevault worktree add ../creativevault-worktrees/<name> -b <branch> main
-cd creativevault-worktrees/<name>
-npm run check
-```
-
-Rules
-
-- Never switch branches, stash or commit in `creativevault/`. Other sessions read it.
-- Edit, commit and push only inside your worktree, on your branch.
-- If git reports an `index.lock` error, another session is running git. Wait a few seconds and try again.
-- When a branch is merged, remove its worktree: `git -C creativevault worktree remove ../creativevault-worktrees/<name>`.
-- The worktree folders sit next to the repository, outside it, so nothing in them is committed by accident. `.gitignore` also ignores `.claude/worktrees/` for the app's own worktrees.
-- `~/Desktop` syncs with iCloud. When the disk is nearly full, macOS moves files to iCloud and git fails with `mmap failed`. Free disk space, or read the files once to bring them back.
+Tip: to work on two things at once, give each branch its own [git worktree](https://git-scm.com/docs/git-worktree) next to your clone, so one checkout never switches branches under the other. `.gitignore` ignores `.claude/worktrees/` for worktrees made inside the clone.
 
 ## How the parts talk
 
@@ -124,13 +103,13 @@ Change a contract first, then every part that uses it, in one pull request.
 
 | Part | Runs when | What it runs |
 | --- | --- | --- |
-| `root` | Always | Every npm workspace listed in the root `package.json` has a `package.json` |
+| `root` | Always | Every npm workspace listed in the root `package.json` has a `package.json`, and the app, the extension manifest and `apps/extension/package.json` carry the same version (`scripts/release-version.mjs`) |
 | `tokens` | Always | `packages/tokens/dist` matches `tokens.json`, and every text colour is at least 4.5 on the surfaces it sits on ([`docs/design.md`](design.md#contrast)) |
 | `schema` | Always | `schema/save.schema.json` is valid JSON with the required fields |
 | `docs` | Always | Links in Markdown files resolve, no em or en dashes in prose |
 | `core`, `extension`, `mcp`, `landing` | The folder has a `package.json` with scripts | Its `lint`, `typecheck`, `build` and `test` scripts, the ones it has. `packages/core` has none: the extension typechecks and tests it |
 | `mac` | `apps/mac/Package.swift` exists, on macOS | `swift build`, and `swift test` when there is a test target |
-| `mac-release` | Only when named. `apps/mac/Package.swift` exists, on macOS | `scripts/make-app.sh release` (release, universal, the host inside), then `scripts/check-distribution.sh` on `build/CreativeVault.app`. Fails when the app or the host does not answer with its version, on a binary that is not universal, or when either script is missing |
+| `mac-release` | Only when named. `apps/mac/Package.swift` exists, on macOS | Builds the extension, then `scripts/make-app.sh release` (release, universal, the host and the extension inside, signed ad hoc), then `scripts/check-distribution.sh` on `build/CreativeVault.app` with `REQUIRE_EXTENSION=1`. Fails when the app or the host does not answer with its version, on a binary that is not universal, on a broken signature, when the licence, the notices or the extension with its fixed id are missing, or when either script is missing |
 | `e2e` | Only when named. `apps/extension` has a `test:e2e` script | Builds the extension, installs Chrome for Testing, runs the Playwright suite with the mock native host |
 | `audit` | Only when named. A folder has a `package-lock.json` | `npm audit --omit=dev --audit-level=high` in each such folder, from the lockfile alone. Fails on a high or critical advisory in what ships |
 
@@ -143,7 +122,7 @@ Each part keeps its own `package-lock.json` for now. A part joins the npm worksp
 
 ## CI
 
-One GitHub Actions workflow per part, in `.github/workflows`. Each one runs only when its folder (or something it depends on) changes, and calls the same `scripts/check.mjs` as your Mac does. A part with no code yet passes with a skip notice. The Mac app workflow does not start a macOS runner until `apps/mac/Package.swift` exists.
+One GitHub Actions workflow per part, in `.github/workflows`. Each one runs on pushes to `main` and on pull requests into `main`, only when its folder (or something it depends on) changes, and calls the same `scripts/check.mjs` as your Mac does. A newer push to a pull request cancels its older run. A part with no code yet passes with a skip notice. The Mac app workflow does not start a macOS runner until `apps/mac/Package.swift` exists.
 
 | Workflow | Part | Runner |
 | --- | --- | --- |
@@ -154,10 +133,24 @@ One GitHub Actions workflow per part, in `.github/workflows`. Each one runs only
 | `landing.yml` | `apps/landing` | Ubuntu |
 | `mac.yml` | `apps/mac` (`mac`), then the distribution build and its guard (`mac-release`) once the tests pass | macOS 26 |
 | `audit.yml` | The dependency audit (`audit`), when a `package.json` or lockfile changes and every Monday | Ubuntu |
+| `release.yml` | Not a check: on a pushed tag `vX.Y.Z`, builds the app and the extension and publishes them as a GitHub release (see Releases below) | macOS 26, then Ubuntu |
 
 Rules for every workflow:
 
-- `permissions: contents: read` at the top. No workflow writes to the repository.
+- `permissions: contents: read` at the top. No check writes to the repository. Only the publish job of `release.yml` gets `contents: write`, and it runs no code from the repository.
+- `push` runs only on `main`, so a tag push starts only `release.yml`. Pull requests use `pull_request`, never `pull_request_target`: a pull request from a fork gets a read only token and no secrets.
 - Actions pinned to a full commit SHA, with the version in a comment (`actions/checkout@<sha> # v7.0.1`). A moved tag cannot change what runs.
 - `persist-credentials: false` on every checkout, so the token is not left in `.git/config` for later steps.
 - `.github/dependabot.yml` opens update pull requests every Monday: npm in `apps/extension` and `apps/landing` (minor and patch grouped), and the pinned actions (SHA and comment together).
+
+## Releases
+
+Anyone can download the app and the extension from [GitHub Releases](https://github.com/tonybortone/creativevault/releases). `.github/workflows/release.yml` builds them on macOS: the extension (`npm run build`), then the app with `scripts/make-app.sh release` and `REQUIRE_EXTENSION=1`. It attaches three files: `CreativeVault-<version>-mac.zip` (the app, zipped with `ditto`), `CreativeVault-<version>-chrome-extension.zip` (the unpacked extension) and `SHA256SUMS.txt`. The app is signed ad hoc and not notarized, so the README explains the first open.
+
+To release, the maintainer:
+
+1. Bumps the version in one pull request: `CFBundleShortVersionString` and `CFBundleVersion` in `apps/mac/scripts/package-app.sh`, `version` in `apps/extension/public/manifest.json` and in `apps/extension/package.json`. `node scripts/release-version.mjs` prints the version, and fails while they differ.
+2. Merges it into `main` with green checks.
+3. Tags that commit and pushes the tag: `git tag v0.1.0 && git push origin v0.1.0`. The workflow refuses a tag that does not match the version.
+
+A manual run of the workflow builds the same files as a workflow artifact, to try them before tagging. Given an existing tag, it publishes that tag, or replaces the files of its release.

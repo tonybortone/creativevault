@@ -24,3 +24,11 @@ packages/tokens/assets/icon/export/
 .idea/
 .claude/settings.local.json
 .claude/worktrees/
+
+# Signing keys and packed extensions: never commit them. The extension's private key, if any,
+# stays offline; only the public key lives in apps/extension/public/manifest.json.
+*.pem
+*.crx
+*.p12
+*.key
+*.mobileprovision

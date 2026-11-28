@@ -38,13 +38,13 @@ Per Mac files live in `~/Library/Application Support/CreativeVault` (`config.jso
 
 CreativeVault is free and open source under the GNU GPL, version 3 or later: saving has no limit, and there is no licence key, account or licence check. The host takes `save.lock` around "already saved? else write", so two copies of the host that Chrome starts at once never write the same save twice. Older builds left a Keychain item (`com.designcheer.creativevault.licence`) and `licence.json`, `licence.lock` or `licence-test.json` in that folder; nothing reads them any more, and the app never deletes them. Keychain Access can remove the item. Settings › About shows the version, the licence, the copyright and a link to the source.
 
-To get the distribution `build/CreativeVault.app` (unsigned, until Xcode takes over signing): release, universal (arm64 and x86_64, since macOS 14 includes Intel Macs), with the Chrome host inside:
+To get the distribution `build/CreativeVault.app`: release, universal (arm64 and x86_64, since macOS 14 includes Intel Macs), with the Chrome host and the built extension inside (run `npm run build` in `apps/extension` first), signed ad hoc. There is no Apple Developer ID, so it is not notarized, and the root README explains how people open it the first time:
 
 ```bash
 scripts/make-app.sh
 ```
 
-It ends with `scripts/check-distribution.sh`, which fails when the app or the host does not answer with the version in its Info.plist (`CreativeVault --build-info` prints "CreativeVault 0.1.0", `creativevault-host --version` prints "creativevault-host, protocol 1, version 0.1.0"), when either is not universal, or when the app icon or Phosphor's notice is missing. CI runs the same two steps. For a quick local build of one architecture: `ARCHS=arm64 scripts/make-app.sh debug`.
+It ends with `scripts/check-distribution.sh`, which fails when the app or the host does not answer with the version in its Info.plist (`CreativeVault --build-info` prints "CreativeVault 0.1.0", `creativevault-host --version` prints "creativevault-host, protocol 1, version 0.1.0"), when either is not universal, when the signature is broken, or when the app icon, the licence (`Resources/LICENSE.txt`), the third party notices or Phosphor's notice is missing. With `REQUIRE_EXTENSION=1` it also fails unless the extension is inside with the key that gives its fixed id. CI runs the same steps, and `.github/workflows/release.yml` publishes the result on every release tag. For a quick local build of one architecture: `ARCHS=arm64 scripts/make-app.sh debug`.
 
 ### Your own copy in Applications
 

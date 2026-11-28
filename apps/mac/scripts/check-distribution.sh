@@ -4,12 +4,17 @@
 #   - both are universal (arm64 and x86_64), since the app supports every Mac on macOS 14, and
 #   - it carries the app icon: Info.plist names AppIcon, AppIcon.icns is whole, and Assets.car holds
 #     the AppIcon icon stack and the images for macOS 14 and 15, and
-#   - it carries Phosphor Icons' MIT notice (Resources/Phosphor-LICENSE.txt).
+#   - it carries its licence (Resources/LICENSE.txt, the GNU GPL version 3), the third party notices
+#     (Resources/THIRD_PARTY_NOTICES.md) and Phosphor Icons' MIT notice (Resources/Phosphor-LICENSE.txt), and
+#   - its ad hoc signature is valid (codesign --verify --deep --strict), and
+#   - with REQUIRE_EXTENSION=1, it carries the Chrome extension with its licence and the manifest key
+#     that gives the extension id the host allows.
 #
 #   scripts/check-distribution.sh <path/to/CreativeVault.app>
 #   ALLOW_SINGLE_ARCH=1 scripts/check-distribution.sh <app>    local builds only
 #   ALLOW_NO_ASSET_CATALOG=1 scripts/check-distribution.sh <app>    local builds only, before Icon/Assets.car exists
-#   scripts/check-distribution.sh --self-test                  checks the architecture and version rules themselves
+#   REQUIRE_EXTENSION=1 scripts/check-distribution.sh <app>    releases: the extension must be inside
+#   scripts/check-distribution.sh --self-test                  checks the architecture, version and id rules themselves
 set -eu
 
 # True when the space separated list $1 holds both arm64 and x86_64, in any order.
@@ -27,6 +32,15 @@ host_version() {
 app_version() {
     printf '%s\n' "$1" | sed -n 's/^CreativeVault \([^ ,]*\)$/\1/p'
 }
+
+# The Chrome extension id for a manifest key: the first 32 hex digits of the SHA-256 of the decoded
+# key, each digit 0 to f written as a to p. Read from standard input.
+extension_id() {
+    base64 -d 2>/dev/null | shasum -a 256 | cut -c1-32 | tr '0-9a-f' 'a-p'
+}
+
+# The id the host manifest allows (HostManifest.swift, pinned by apps/extension/test/unit/background.test.ts).
+EXTENSION_ID="mlpepodlbdlfobmbcnfmamochhhnohgg"
 
 # lipo prints the architectures in no fixed order: both orders must pass, anything less must not.
 # The version lines must give their version, and anything else nothing.
@@ -54,6 +68,9 @@ self_test() {
         GOT="$(app_version "${LINE%:*}")"
         [ "$GOT" = "$WANT" ] || { echo "error: self test: \"${LINE%:*}\" should give \"$WANT\", got \"$GOT\"" >&2; return 1; }
     done
+    # The key YWJj is "abc" in base64. Its SHA-256 starts ba7816bf8f01cfea414140de5dae2223.
+    GOT="$(printf 'YWJj' | extension_id)"
+    [ "$GOT" = "lkhibglpipabmpokebebeanofnkocccd" ] || { echo "error: self test: the id of the key YWJj should be lkhibglpipabmpokebebeanofnkocccd, got \"$GOT\"" >&2; return 1; }
 }
 
 if [ "${1:-}" = "--self-test" ]; then
@@ -138,6 +155,48 @@ NOTICE="$APP/Contents/Resources/Phosphor-LICENSE.txt"
 if [ ! -f "$NOTICE" ] || ! grep -q "MIT License" "$NOTICE" || ! grep -q "Phosphor Icons" "$NOTICE"; then
     echo "error: $APP lacks Phosphor Icons' MIT notice (Resources/Phosphor-LICENSE.txt). Build it with scripts/make-app.sh." >&2
     STATUS=1
+fi
+
+# The GNU GPL asks every copy to carry the licence. Settings › About opens this file.
+LICENCE="$APP/Contents/Resources/LICENSE.txt"
+if [ ! -f "$LICENCE" ] || ! grep -q "GNU GENERAL PUBLIC LICENSE" "$LICENCE" || ! grep -q "Version 3, 29 June 2007" "$LICENCE"; then
+    echo "error: $APP lacks the GNU GPL version 3 (Resources/LICENSE.txt). Build it with scripts/make-app.sh." >&2
+    STATUS=1
+fi
+if [ ! -f "$APP/Contents/Resources/THIRD_PARTY_NOTICES.md" ]; then
+    echo "error: $APP lacks the third party notices (Resources/THIRD_PARTY_NOTICES.md). Build it with scripts/make-app.sh." >&2
+    STATUS=1
+fi
+
+# make-app.sh signs ad hoc. A bundle without a valid seal is reported as damaged once downloaded.
+# The check runs on a copy without extended attributes: in a folder that iCloud syncs, macOS adds
+# Finder info to the bundle, which codesign refuses although it is not part of the signature.
+VERIFY="$(mktemp -d)"
+ditto --noextattr --norsrc "$APP" "$VERIFY/CreativeVault.app"
+if ! codesign --verify --deep --strict "$VERIFY/CreativeVault.app" 2>/dev/null; then
+    echo "error: the signature of $APP is missing or broken (codesign --verify --deep --strict). Build it with scripts/make-app.sh." >&2
+    STATUS=1
+fi
+rm -rf "$VERIFY"
+
+# A release carries the extension that setup installs, with its licence and the key that fixes its id.
+EXTENSION="$APP/Contents/Resources/Chrome Extension"
+if [ "${REQUIRE_EXTENSION:-0}" = "1" ]; then
+    if [ ! -f "$EXTENSION/manifest.json" ]; then
+        echo "error: $APP has no Chrome extension inside. Run npm run build in apps/extension, then scripts/make-app.sh." >&2
+        STATUS=1
+    else
+        KEY="$(plutil -extract key raw -o - "$EXTENSION/manifest.json" 2>/dev/null || true)"
+        GOT="$(printf '%s' "$KEY" | extension_id)"
+        if [ -z "$KEY" ] || [ "$GOT" != "$EXTENSION_ID" ]; then
+            echo "error: the extension inside $APP has the id \"$GOT\", not $EXTENSION_ID, so the host would refuse it. Keep the key in apps/extension/public/manifest.json." >&2
+            STATUS=1
+        fi
+        if ! grep -q "GNU GENERAL PUBLIC LICENSE" "$EXTENSION/LICENSE" 2>/dev/null || [ ! -f "$EXTENSION/THIRD_PARTY_NOTICES.txt" ]; then
+            echo "error: the extension inside $APP lacks LICENSE or THIRD_PARTY_NOTICES.txt. Run npm run build in apps/extension." >&2
+            STATUS=1
+        fi
+    fi
 fi
 
 if [ "$STATUS" -eq 0 ]; then echo "$APP is fit to distribute"; fi

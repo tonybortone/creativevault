@@ -3,6 +3,15 @@ name: MCP server
 # Runs when mcp or something it depends on changes. Passes with a skip notice while the folder has no code.
 on:
   push:
+    branches: [main]
+    paths:
+      - 'packages/mcp/**'
+      - 'packages/core/**'
+      - 'schema/**'
+      - 'scripts/check.mjs'
+      - '.github/workflows/mcp.yml'
+  pull_request:
+    branches: [main]
     paths:
       - 'packages/mcp/**'
       - 'packages/core/**'
@@ -14,9 +23,10 @@ on:
 permissions:
   contents: read
 
+# One run per pull request or branch. A new push to a pull request cancels its older run; runs on main finish.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:

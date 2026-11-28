@@ -1,0 +1,147 @@
+name: Release
+
+# Builds what people download from GitHub Releases:
+#   CreativeVault-<version>-mac.zip               the Mac app: release, universal, the Chrome host and the
+#                                                 extension inside, signed ad hoc, not notarized
+#   CreativeVault-<version>-chrome-extension.zip  the unpacked Chrome extension, to load by hand
+#   SHA256SUMS.txt                                the checksums of both
+# A pushed tag vX.Y.Z builds and publishes that release. A manual run builds the same files as a workflow
+# artifact to try them; give it an existing tag to publish that tag instead.
+# The build job only reads the repository. Only the small publish job may write, and it runs no code
+# from the repository: it uploads the files the build job made.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing tag to publish, such as v0.1.0. Leave empty to build the chosen branch and publish nothing.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the app and the extension
+    runs-on: macos-26
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Check that the tag and the versions agree
+        id: version
+        env:
+          TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+        run: |
+          VERSION="$(node scripts/release-version.mjs "$TAG")"
+          echo "Version $VERSION, tag ${TAG:-none}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: Check that the committed app icon is current
+        run: |
+          if [ "$(cat apps/mac/Icon/Assets.car.source-sha256)" != "$(sh apps/mac/scripts/icon-source-hash.sh)" ]; then
+            echo "::error::apps/mac/Icon/Assets.car is older than AppIcon.icon. Commit the AppIcon-Assets artifact of the Mac app workflow first."
+            exit 1
+          fi
+      - name: Show the Swift toolchain
+        run: swift --version
+      - name: Build the extension
+        working-directory: apps/extension
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Build, sign and check the app
+        working-directory: apps/mac
+        env:
+          # The guard fails unless the app carries the extension with its fixed id.
+          REQUIRE_EXTENSION: '1'
+        run: scripts/make-app.sh release
+      - name: Zip the files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          OUT="$RUNNER_TEMP/release"
+          mkdir -p "$OUT/stage"
+          MAC="CreativeVault-$VERSION-mac.zip"
+          EXT="CreativeVault-$VERSION-chrome-extension.zip"
+          ditto -c -k --sequesterRsrc --keepParent apps/mac/build/CreativeVault.app "$OUT/$MAC"
+          # zip, not ditto: Chrome refuses an unpacked extension with a file or folder name that starts with
+          # an underscore, such as the __MACOSX folder ditto can add.
+          ditto apps/extension/dist "$OUT/stage/CreativeVault Chrome Extension"
+          (cd "$OUT/stage" && zip -qrX "../$EXT" "CreativeVault Chrome Extension")
+          (cd "$OUT" && shasum -a 256 "$MAC" "$EXT" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          rm -rf "$OUT/stage"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish the release
+    needs: build
+    if: needs.build.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+      - name: Create the release, or replace its files on a rerun
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          MAC="CreativeVault-$VERSION-mac.zip"
+          EXT="CreativeVault-$VERSION-chrome-extension.zip"
+          # What is new: the pull requests merged since the last release, as GitHub lists them.
+          CHANGES="$(gh api "repos/$REPO/releases/generate-notes" -f tag_name="$TAG" --jq .body 2>/dev/null | sed "/^## What's Changed/d" || true)"
+          {
+            echo "CreativeVault $VERSION for Macs with macOS 14 or later, and for Google Chrome. Free and open source under the GNU GPL, version 3 or later."
+            echo
+            echo "## What is new"
+            echo
+            echo "${CHANGES:-The first release.}"
+            echo
+            echo "## Install"
+            echo
+            echo "1. Download $MAC and open it. Move CreativeVault to your Applications folder, and open it from there."
+            echo "2. The first time, macOS says it could not verify the app. Click Done. Open System Settings, then Privacy & Security. Under Security, click Open Anyway next to CreativeVault, then confirm. On macOS 14 you can also Control click the app, choose Open, then Open again."
+            echo "3. Follow setup. Its Set up Chrome step adds the extension: paste the address it copies, turn on Developer mode, and drag the Chrome Extension folder onto the page."
+            echo "4. Or load the extension by hand: unzip $EXT, open chrome://extensions, turn on Developer mode, click Load unpacked and choose the folder."
+            echo "5. Press Control Shift C on any page to save part of it."
+            echo
+            echo "## Not notarized"
+            echo
+            echo "The app is signed ad hoc, not with an Apple Developer ID, and Apple has not notarized it. That is why macOS asks you to allow it once. The source of this exact build is the tag $TAG, and the README explains how to build it yourself."
+            echo
+            echo "## Check the files"
+            echo
+            echo "Put SHA256SUMS.txt next to the two zips, then run: shasum -a 256 -c SHA256SUMS.txt"
+          } > notes.md
+          FILES=("release/$MAC" "release/$EXT" release/SHA256SUMS.txt)
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" --repo "$REPO" --verify-tag --title "CreativeVault $VERSION" --notes-file notes.md
+          fi

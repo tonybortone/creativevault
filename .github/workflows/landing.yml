@@ -3,6 +3,7 @@ name: Landing
 # Runs when landing or something it depends on changes. Passes with a skip notice while the folder has no code.
 on:
   push:
+    branches: [main]
     paths:
       - 'apps/landing/**'
       - 'packages/tokens/**'
@@ -11,14 +12,29 @@ on:
       # Read by the landing tests: card D's text, and whether the MCP server is started.
       - 'apps/mac/Tests/CreativeVaultCoreTests/ModelTests.swift'
       - 'packages/mcp/README.md'
+      # The install heading Add to Chrome links to.
+      - 'README.md'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/landing/**'
+      - 'packages/tokens/**'
+      - 'scripts/check.mjs'
+      - '.github/workflows/landing.yml'
+      # Read by the landing tests: card D's text, and whether the MCP server is started.
+      - 'apps/mac/Tests/CreativeVaultCoreTests/ModelTests.swift'
+      - 'packages/mcp/README.md'
+      # The install heading Add to Chrome links to.
+      - 'README.md'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# One run per pull request or branch. A new push to a pull request cancels its older run; runs on main finish.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:

@@ -8,11 +8,12 @@
 //   npm run check -- audit           npm audit of the shipped dependencies
 //   npm run check -- --list          list the parts
 //
-// Uses only Node built ins, so it works before anything is installed.
+// Uses only Node built ins (and the repository's own scripts), so it works before anything is installed.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { releaseVersions, versionProblems } from './release-version.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const inActions = process.env.GITHUB_ACTIONS === 'true';
@@ -20,7 +21,7 @@ const NODE_SCRIPTS = ['lint', 'typecheck', 'build', 'test'];
 const OTHER_LOCKFILES = { 'pnpm-lock.yaml': 'pnpm', 'yarn.lock': 'yarn', 'bun.lock': 'bun', 'bun.lockb': 'bun' };
 
 const parts = [
-  { name: 'root', about: 'Every npm workspace in package.json has a package.json', run: checkRoot },
+  { name: 'root', about: 'Every npm workspace in package.json has a package.json, and the app and the extension share one version', run: checkRoot },
   { name: 'tokens', about: 'packages/tokens/dist matches tokens.json', run: checkTokens },
   { name: 'schema', about: 'schema/save.schema.json is valid', run: checkSchema },
   { name: 'docs', about: 'Markdown links resolve, no em or en dashes', run: checkDocs },
@@ -54,6 +55,11 @@ function checkRoot() {
   const missing = workspaces.filter((w) => !existsSync(join(root, w, 'package.json')));
   if (missing.length) return failed(`workspaces without a package.json: ${missing.join(', ')}`);
   console.log(`  ${workspaces.length} workspace${workspaces.length === 1 ? '' : 's'}`);
+  // A release ships the app and the extension together, so they always carry the same version.
+  const versions = releaseVersions(root);
+  const problems = versionProblems(versions);
+  if (problems.length) return failed(problems.join('; '));
+  console.log(`  version ${versions.app} (build ${versions.appBuild}) in the app, the extension manifest and its package.json`);
   return passed();
 }
 
@@ -165,18 +171,25 @@ function checkE2E(part) {
   return passed('ran build, test:e2e', warnings);
 }
 
-// Builds the app as it is distributed (apps/mac/scripts/make-app.sh release: universal, the host inside),
-// then runs the distribution guard on it again, so the guard runs even if make-app.sh stops calling it.
-// The guard fails when the app or the host does not answer with its version, or on a binary that is not universal.
+// Builds the app as it is distributed, the same way the Release workflow does: the Chrome extension first,
+// then apps/mac/scripts/make-app.sh release (universal, the host and the extension inside, signed ad hoc),
+// then the distribution guard on it again, so the guard runs even if make-app.sh stops calling it.
+// The guard fails when the app or the host does not answer with its version, on a binary that is not universal,
+// on a broken signature, or when the licence, the notices or the extension with its fixed id are missing.
 function checkMacRelease(part) {
   const dir = join(root, part.dir);
   if (!existsSync(join(dir, 'Package.swift'))) return skipped('no Package.swift yet');
   if (process.platform !== 'darwin') return skipped('needs macOS');
   const missing = ['scripts/make-app.sh', 'scripts/check-distribution.sh'].filter((s) => !existsSync(join(dir, s)));
   if (missing.length) return failed(`${missing.map((s) => `${part.dir}/${s}`).join(' and ')} missing, the distribution guard cannot run`);
-  if (!sh('scripts/make-app.sh', ['release'], dir)) return failed('scripts/make-app.sh release failed');
-  if (!sh('scripts/check-distribution.sh', ['build/CreativeVault.app'], dir)) return failed('build/CreativeVault.app is not fit to distribute');
-  return passed('built build/CreativeVault.app: release, universal, fit to distribute');
+  const extension = parts.find((p) => p.name === 'extension');
+  const warnings = [];
+  if (!install(extension, warnings)) return failed('npm install failed in apps/extension', warnings);
+  if (!sh('npm', ['run', 'build'], join(root, extension.dir))) return failed('npm run build failed in apps/extension', warnings);
+  process.env.REQUIRE_EXTENSION = '1';
+  if (!sh('scripts/make-app.sh', ['release'], dir)) return failed('scripts/make-app.sh release failed', warnings);
+  if (!sh('scripts/check-distribution.sh', ['build/CreativeVault.app'], dir)) return failed('build/CreativeVault.app is not fit to distribute', warnings);
+  return passed('built build/CreativeVault.app: release, universal, signed ad hoc, the extension inside, fit to distribute', warnings);
 }
 
 // Audits what ships, not dev tools: every folder with a package-lock.json, from the lockfile alone,
