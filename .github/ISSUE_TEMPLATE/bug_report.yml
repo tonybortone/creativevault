@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in the app, the Chrome extension or the landing page does not work as it should.
+title: "Bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. A security problem goes to the private form instead: https://github.com/tonybortone/creativevault/security/advisories/new
+        Please leave out anything private, such as your saves, file paths with your name, or screenshots of private pages.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part
+      options:
+        - Mac app
+        - Chrome extension
+        - Saving from Chrome to the app
+        - Install or first open
+        - Landing page
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      description: The shortest steps that show the problem. A public page where it happens helps a lot.
+      placeholder: |
+        1. Open ...
+        2. Press Control Shift C and pick ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: CreativeVault version
+      description: Settings, then About, in the app. Or the release you downloaded.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version, and Apple silicon or Intel
+      placeholder: macOS 15.5, Apple silicon
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      description: For problems with the extension.
+      placeholder: Chrome 140
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots or error messages
+      description: Paste the exact words of any error. Drag screenshots here.

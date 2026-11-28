@@ -30,7 +30,7 @@ Run it again after every `npm install`, because npm replaces the link with a rea
 
 ## Try it in Chrome
 
-1. `npm run build`
+1. `npm run build`. It ends with `scripts/check-dist.mjs`, which also fails when `dist` lacks `LICENSE` (a copy of the repository's GNU GPL, kept the same in `public/`) or `THIRD_PARTY_NOTICES.txt` (the Phosphor and Lucide notices).
 2. Chrome › Extensions › turn on Developer mode › Load unpacked › pick `apps/extension/dist`.
 3. Until the Mac app exists, install the mock host and name the spaces you want: `npm run host:install -- --space "Moodboard" --space "Web:pink"`. It writes saves to `~/CreativeVault Mock`. Restart Chrome after installing.
 4. Open any website, press ⌃ ⇧ C (or click the toolbar button, then Start capturing).

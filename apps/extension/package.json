@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "description": "CreativeVault for Chrome: save any part of any website, with its code, into your library on the Mac.",
+  "license": "GPL-3.0-or-later",
+  "author": "DesignCheer",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tonybortone/creativevault.git",
+    "directory": "apps/extension"
+  },
+  "homepage": "https://github.com/tonybortone/creativevault",
+  "bugs": "https://github.com/tonybortone/creativevault/issues",
   "type": "module",
   "scripts": {
     "build": "npm run typecheck && vite build && vite build --config vite.content.config.ts && node scripts/check-dist.mjs",

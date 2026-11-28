@@ -9,6 +9,7 @@ import { ChromeCta, DownloadCta } from "@/components/ui/cta";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
 import { duration, ease, reducedFade, springs } from "@/lib/motion";
+import { LINKS } from "@/lib/site";
 import { useReducedMotionLive } from "@/lib/use-reduced-motion";
 
 const INCLUDED = ["No save limit", "No account, no analytics", "On every Mac you use", "Open code under the GNU GPL"];
@@ -18,8 +19,7 @@ const INCLUDED = ["No save limit", "No account, no analytics", "On every Mac you
  * closing call (it absorbs Get started). The card rises from 98 percent on the gentle spring (a big surface moves
  * slower); the app icon drops in turned and settles upright on the pop spring, as it did in Get started; then the
  * checks pop in 50 ms apart. Reduced motion: everything fades in 120 ms.
- * Both buttons point at this section until lib/site.ts has the real download links, and a production build fails
- * while they do (test/launch.test.mjs).
+ * Download for Mac opens the latest GitHub release, Add to Chrome the install steps, and the link under them the source.
  */
 export function OpenSource() {
   const card = useRef<HTMLDivElement>(null);
@@ -90,6 +90,13 @@ export function OpenSource() {
           <DownloadCta />
           <ChromeCta />
         </div>
+
+        <a
+          href={LINKS.source}
+          className="type-caption inline-flex min-h-11 items-center self-center text-fg-2 underline underline-offset-4 transition-colors duration-200 hover:text-fg focus-visible:text-fg md:min-h-0"
+        >
+          Read the code on GitHub
+        </a>
       </m.div>
     </Section>
   );

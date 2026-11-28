@@ -4,6 +4,7 @@
   "short_name": "CreativeVault",
   "version": "0.1.0",
   "description": "Save any part of any website, with its code, into your CreativeVault library on the Mac.",
+  "homepage_url": "https://github.com/tonybortone/creativevault",
   "minimum_chrome_version": "120",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlHpwK47oK1sdPvpsF4x/UC5dMjUIoFoyb1t5c52Q82xIbZHf6EQVchYBO2RkB7AC/GP8jVLRetRDPuvdQuV667m8dgXy3HJdtGu9NIUFJ+CBklFxWXBbW9FqRVcnwFXKdTqrei4dEZ6YpvRgXr3pre4PsqvDMBLk3T5FODkxFrML2B4QHGH8kmd79BP+sNhPeS+xRBJq97+KKwtFj7bjXex5leNSr8ojDlWDIo/b+PrJUNtKDyFisvd2lpeAa12QCc7OdiflzfdPnFPVowRZ081lQ3/0kCQlxANygOhEsFuoAbYQ6nU1GCKvfVb6NH6WcmGXAEjty355I8E5d8nsEQIDAQAB",
   "icons": {

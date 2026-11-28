@@ -62,6 +62,20 @@ test("the page shows no third party logos", () => {
   assert.ok(!existsSync(path.join(root, "components/ui/favicon.tsx")), "components/ui/favicon.tsx is gone");
 });
 
+test("the downloads and the source link go to the public GitHub repository", () => {
+  const site = readFileSync(path.join(root, "lib/site.ts"), "utf8");
+  const repo = "https://github.com/tonybortone/creativevault";
+  assert.match(site, new RegExp(`downloadMac: "${repo}/releases/latest"`));
+  assert.match(site, new RegExp(`addToChrome: "${repo}#add-the-extension-to-chrome"`));
+  assert.match(site, new RegExp(`source: "${repo}"`));
+  // The README heading Add to Chrome opens.
+  const readme = readFileSync(path.join(root, "../../README.md"), "utf8");
+  assert.match(readme, /^### Add the extension to Chrome$/m);
+  const footer = readFileSync(path.join(root, "components/sections/site-footer.tsx"), "utf8");
+  assert.match(footer, /LINKS\.source/);
+  assert.match(footer, /LINKS\.author/);
+});
+
 const page = path.join(root, "out/index.html");
 
 test("exported page: language, one h1, metadata and structured data", { skip: !existsSync(page) && "run npm run build first" }, () => {

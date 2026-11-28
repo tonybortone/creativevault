@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "description": "CreativeVault landing page. Next.js static export.",
+  "license": "GPL-3.0-or-later",
+  "author": "DesignCheer",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tonybortone/creativevault.git",
+    "directory": "apps/landing"
+  },
+  "homepage": "https://github.com/tonybortone/creativevault",
+  "bugs": "https://github.com/tonybortone/creativevault/issues",
   "scripts": {
     "dev": "next dev --port 4310",
     "prebuild": "node --test test/launch.test.mjs",

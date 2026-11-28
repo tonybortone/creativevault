@@ -18,12 +18,15 @@ export const SITE_DESCRIPTION = isComing("search")
   : "Save sections, colours, fonts and animation timing from any website, with their code, in a private library on your Mac. Find any save by colour, font or words. Free and open source.";
 
 /**
- * Placeholder links until the Mac download and the extension download exist.
- * They point to the open source section so nothing breaks while the product is in progress.
+ * Where the buttons go. The source is public on GitHub, and both downloads live on its latest release.
+ * The Chrome extension is not in the Chrome Web Store, so Add to Chrome opens the install steps in the README.
+ * Privacy and Terms are still placeholders. Plain strings, so test/launch.test.mjs can read them.
  */
 export const LINKS = {
-  downloadMac: "#open-source",
-  addToChrome: "#open-source",
+  downloadMac: "https://github.com/tonybortone/creativevault/releases/latest",
+  addToChrome: "https://github.com/tonybortone/creativevault#add-the-extension-to-chrome",
+  source: "https://github.com/tonybortone/creativevault",
+  author: "https://github.com/tonybortone",
   privacy: "#privacy",
   terms: "#terms",
   contact: "mailto:hello@designcheer.com",

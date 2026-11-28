@@ -1,8 +1,12 @@
 // Fails the production build when a test hook got into dist: an open shadow
 // root, the popup's ?tab= parameter or the cv:extract capture. Those live
 // only in dist-test (npm run build:test).
+// Also fails when dist lacks its licence (the repository's GNU GPL, unchanged)
+// or the third party notices (Phosphor and Lucide), which every copy carries,
+// or holds a file or folder name that starts with an underscore, which Chrome
+// refuses in an unpacked extension.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,3 +23,25 @@ if (problems.length) {
   process.exit(1);
 }
 console.log('dist: no test hooks.');
+
+const notices = [];
+const repoLicence = fileURLToPath(new URL('../../../LICENSE', import.meta.url));
+if (!existsSync(join(dist, 'LICENSE'))) notices.push('LICENSE is missing (public/LICENSE)');
+else if (existsSync(repoLicence) && read('LICENSE') !== readFileSync(repoLicence, 'utf8')) notices.push('LICENSE differs from the repository LICENSE: copy it to public/LICENSE again');
+if (!existsSync(join(dist, 'THIRD_PARTY_NOTICES.txt'))) notices.push('THIRD_PARTY_NOTICES.txt is missing (public/THIRD_PARTY_NOTICES.txt)');
+else {
+  const text = read('THIRD_PARTY_NOTICES.txt');
+  for (const name of ['Phosphor Icons', 'Lucide Icons and Contributors', 'Cole Bemis']) if (!text.includes(name)) notices.push(`THIRD_PARTY_NOTICES.txt does not name ${name}`);
+}
+const underscored = (dir, rel = '') =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const path = rel ? `${rel}/${e.name}` : e.name;
+    const own = e.name.startsWith('_') ? [path] : [];
+    return e.isDirectory() ? [...own, ...underscored(join(dir, e.name), path)] : own;
+  });
+for (const path of underscored(dist)) notices.push(`${path} starts with an underscore, which Chrome refuses`);
+if (notices.length) {
+  console.error(`dist is not fit to ship:\n  ${notices.join('\n  ')}`);
+  process.exit(1);
+}
+console.log('dist: licence and third party notices inside.');

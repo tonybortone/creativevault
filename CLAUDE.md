@@ -13,7 +13,7 @@ Project instructions for Claude Code sessions in this repository.
 - The library is a plain folder the user owns. Never lock data in a database only. A cache or index is allowed, the folder stays the truth.
 - No AI inside the app. AI connects from outside: Copy for AI and the MCP server.
 - Nothing leaves the Mac. No account, no analytics without consent, no cloud.
-- Design comes from Figma (`docs/design.md`). Use the tokens in `packages/tokens`, never raw colours in UI code.
+- Design tokens come from Figma and live in `packages/tokens`. Use them, never raw colours in UI code (`docs/design.md`).
 - Accessibility: text contrast at least WCAG AA, no text under 12 px, every action reachable by keyboard, hover actions also on focus.
 
 ## Structure
@@ -21,7 +21,7 @@ Project instructions for Claude Code sessions in this repository.
 The full map is in `docs/structure.md`. In short:
 
 - `apps/extension`: Chrome extension, TypeScript, Manifest V3.
-- `apps/mac`: SwiftUI app, built with Swift Package Manager for now, Xcode later for signing.
+- `apps/mac`: SwiftUI app, built with Swift Package Manager. `scripts/make-app.sh` makes the release app, signed ad hoc.
 - `apps/landing`: the landing page.
 - `packages/core`: shared types and folder rules. `schema/save.schema.json` is the contract between all parts.
 - `packages/mcp`: MCP server over stdio. Read only by default.
@@ -36,8 +36,16 @@ Contracts change first, then every part that uses them, in one pull request: `sc
 - Node parts use npm, with `build` and `test` scripts and a committed `package-lock.json`. `test` must exit, not watch.
 - The Mac app keeps `Package.swift` in `apps/mac`, with a test target.
 
+## Licence
+
+- The project is GPL-3.0-or-later (`LICENSE`), copyright DesignCheer. Add no code, icons, fonts or media that cannot ship under it.
+- Record every third party notice in `THIRD_PARTY_NOTICES.md`. Never add font files (SF Pro may not be passed on), logos of other companies or copies of real websites.
+- Fixtures and examples use invented sites and people (Northwind, `example.com`), never real people's handles.
+
 ## Git
 
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `style:`, `refactor:`, `test:`).
-- One branch per part. Merge into `main` through a pull request when checks are green.
-- Commit and push after significant work.
+- `main` is protected. Every change is a branch and a pull request into `main`. The code owner, @tonybortone, reviews, and merges when the checks are green.
+- Outside contributors fork and open a pull request from their fork (`CONTRIBUTING.md`).
+- One subject per branch and per pull request. Commit and push the branch after significant work.
+- Releases are tags `vX.Y.Z` on `main`, made by the maintainer. The Release workflow builds and publishes them (`docs/structure.md`, Releases).

@@ -2,6 +2,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { LINKS } from "@/lib/site";
 
 const FOOTER_LINKS = [
+  { href: LINKS.source, label: "Source on GitHub" },
   { href: LINKS.privacy, label: "Privacy" },
   { href: LINKS.terms, label: "Terms" },
   { href: LINKS.contact, label: "Contact" },
@@ -13,9 +14,14 @@ export function SiteFooter() {
       <div className="flex flex-col items-center gap-3.5 md:flex-row md:justify-between">
         <p className="type-caption flex items-center gap-2 text-fg-2 md:gap-2.5">
           <AppIcon size={20} />
-          CreativeVault, made by DesignCheer
+          <span>
+            CreativeVault, made by DesignCheer. Built by{" "}
+            <a href={LINKS.author} className="underline underline-offset-4 transition-colors duration-200 hover:text-fg focus-visible:text-fg">
+              @tonybortone
+            </a>
+          </span>
         </p>
-        <ul className="flex items-center gap-4 md:gap-6">
+        <ul className="flex flex-wrap items-center justify-center gap-x-4 md:gap-6">
           {FOOTER_LINKS.map((l) => (
             <li key={l.label}>
               <a

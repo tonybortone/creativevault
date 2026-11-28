@@ -1,6 +1,7 @@
-// Icons exported from Figma (src/ui/icons/*.svg, unchanged files). Their
-// strokes are fixed colours in the export; here they follow the text colour
-// so tokens decide the colour in light and dark mode.
+// Lucide icons (ISC, see src/ui/icons/LUCIDE-LICENSE) exported from Figma
+// (src/ui/icons/*.svg, unchanged files). Their strokes are fixed colours in the
+// export; here they follow the text colour so tokens decide the colour in light
+// and dark mode. The built extension carries the notice in THIRD_PARTY_NOTICES.txt.
 
 import { SPACE_COLOURS } from '@creativevault/core';
 import appIcon from './icons/app-icon.svg?raw';

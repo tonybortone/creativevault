@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest something new, or a change to how something works.
+title: "Idea: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Read docs/scope.md first: it says what version 1 includes and what comes later.
+        CreativeVault keeps a few rules on purpose: the library is a plain folder you own, there is no AI inside the app, and nothing leaves your Mac.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How it could work. Sketches and examples are welcome.
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part
+      options:
+        - Mac app
+        - Chrome extension
+        - Copy for AI
+        - MCP server
+        - Landing page
+        - Something else
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Helping
+      options:
+        - label: I would like to build this myself, in a pull request

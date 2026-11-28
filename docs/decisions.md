@@ -40,6 +40,18 @@ CreativeVault is free, with no save limit, and its code is public under the GNU 
 
 Change if: never planned.
 
+## Distribution: GitHub Releases, signed ad hoc
+
+The app and the extension are downloaded from GitHub Releases, built by `.github/workflows/release.yml` from a `vX.Y.Z` tag. The app is signed ad hoc and not notarized, because there is no paid Apple Developer account, so people allow it once in System Settings (the README shows how). The extension is loaded unpacked, from the app's setup or from its own zip. The public key in its manifest keeps its id the same in every copy, so the Chrome host always recognises it.
+
+Change if: an Apple Developer ID arrives (sign and notarize in the workflow), or the extension goes to the Chrome Web Store.
+
+## Who can change the code: pull requests into main
+
+The repository is public. Only the maintainer, @tonybortone, can push and merge. Everyone else forks and opens a pull request into `main`, which needs the code owner's review and green checks (`CONTRIBUTING.md`). Contributions come in under the same licence, GPL-3.0-or-later, with no contributor licence agreement.
+
+Change if: more maintainers join. Add them to `.github/CODEOWNERS`.
+
 ## Brand marks for sources: Simple Icons 16.37.0
 
 Where a save came from is shown with that site's own favicon, written by the extension. Social and portfolio sites (X, Instagram, YouTube, TikTok, Threads, Substack, Pinterest, Dribbble, Behance, Reddit, Facebook, Vimeo, Medium, Bluesky, Mastodon) have poor favicons, so the Mac app draws their real mark instead: a small app icon tile in the brand colour with a white glyph, Instagram with its own gradient. The glyphs and colours come from Simple Icons (https://simpleicons.org), npm package `simple-icons`, pinned at version 16.37.0, licence CC0 1.0. Only the SVG paths and colours are copied into the app (`apps/mac/Sources/CreativeVaultCore/Brands/BrandGlyphs.swift`, made by `apps/mac/ThirdParty/simple-icons/generate.py`); the licence and the Simple Icons disclaimer are in `apps/mac/ThirdParty/simple-icons`. The brands are trademarks of their owners and are shown only to name the source. LinkedIn is not in Simple Icons, so it shows its own favicon.
