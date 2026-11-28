@@ -16,8 +16,9 @@
 // our red frame in it, at the start and whenever it may have moved, and cuts
 // where the frame says the area is (shared/calibrate).
 
-import { AreaPainter, DARK_LEVEL, HOLD_BEFORE_MS, DARK_WAIT_MS, FIRST_FRAME_MS, OUTPUT_DELAY_MS, RECORD_SECONDS, VIDEO_FPS, VideoOutput, allDark, colourEdges, edgeStrip, fileType, fixEdgeColour, firstWithin, nextFormat, recordingTypes, sameRect, sameRects } from './recording';
+import { AreaPainter, PosterChoice, DARK_LEVEL, HOLD_BEFORE_MS, DARK_WAIT_MS, FIRST_FRAME_MS, OUTPUT_DELAY_MS, RECORD_SECONDS, VIDEO_FPS, VideoOutput, allDark, colourEdges, edgeStrip, fileType, fixEdgeColour, firstWithin, nextFormat, recordingTypes, sameRect, sameRects } from './recording';
 import type { Rect } from './messages';
+import { PREVIEW_QUALITY, previewSize } from './crop';
 import { Calibration, calibrateFrame, type FrameMark, type Pixels } from './calibrate';
 
 /** Chrome's insertable streams; not in the DOM typings yet. */
@@ -47,7 +48,15 @@ export interface TabVideoOptions {
   checkDark?: boolean;
 }
 
-export type TabVideoResult = { ok: true; blob: Blob; type: string; ms: number } | { ok: false; error: string };
+/** The recording's own picture: a frame written into the video (PosterChoice), as preview.webp and screenshot.png. */
+export interface TabVideoPoster {
+  preview: Blob;
+  screenshot: Blob;
+  width: number;
+  height: number;
+}
+
+export type TabVideoResult = { ok: true; blob: Blob; type: string; ms: number; poster?: TabVideoPoster } | { ok: false; error: string };
 
 export interface TabVideo {
   /** The format it records in. */
@@ -147,12 +156,32 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
   // afresh from it, with its own time: the video runs on at 30 a second.
   const last = new OffscreenCanvas(width, height);
   const lastCtx = last.getContext('2d')!;
+  // The save's picture: a frame written into the video, the first that is not blank.
+  const poster = new OffscreenCanvas(width, height);
+  const posterCtx = poster.getContext('2d')!;
+  const posterProbe = new OffscreenCanvas(32, 32);
+  const posterProbeCtx = posterProbe.getContext('2d', { willReadFrequently: true })!;
+  const posterChoice = new PosterChoice();
+  const offerPoster = () => {
+    if (posterChoice.done) return;
+    posterProbeCtx.clearRect(0, 0, 32, 32);
+    posterProbeCtx.drawImage(last, 0, 0, 32, 32);
+    if (!posterChoice.offer(posterProbeCtx.getImageData(0, 0, 32, 32).data)) return;
+    posterCtx.clearRect(0, 0, width, height);
+    posterCtx.drawImage(last, 0, 0);
+  };
   const output = new VideoOutput<VideoFrame>((at) => painter.held(at), {
     keep: (frame) => {
       lastCtx.clearRect(0, 0, width, height);
       lastCtx.drawImage(frame, 0, 0, width, height);
     },
     emit: (timestamp) => {
+      try {
+        offerPoster();
+      } catch (e) {
+        // No picture of its own: the save falls back to a screenshot.
+        console.warn('CreativeVault: could not keep a frame for the picture', e);
+      }
       const frame = new VideoFrame(last, { timestamp });
       written = writer.write(frame).catch(() => frame.close());
     },
@@ -257,7 +286,7 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
     stopTracks(stream);
     generator.stop();
     checking = false;
-    for (const c of [canvas, last, kept, reading, ...copies, ...(probe ? [probe] : [])]) c.width = c.height = 0;
+    for (const c of [canvas, last, kept, reading, poster, posterProbe, ...copies, ...(probe ? [probe] : [])]) c.width = c.height = 0;
   };
 
   if (!(await firstWithin(first, options.firstFrameMs ?? FIRST_FRAME_MS))) {
@@ -344,10 +373,11 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
       const type = fileType(recorder.mimeType || types[0]!);
       const blob = new Blob(chunks, { type });
       chunks = [];
+      const picture = blob.size && posterChoice.taken ? await encodePoster(poster).catch(() => undefined) : undefined;
       free();
       if (!blob.size) return { ok: false, error: `The recording is empty (frames ${counts.in} in, ${counts.written} written)` };
       // The video may start a moment after the recorder did, with the first right picture.
-      return { ok: true, blob, type, ms: Math.round(Math.min(end - started, (counts.written * 1000) / VIDEO_FPS)) };
+      return { ok: true, blob, type, ms: Math.round(Math.min(end - started, (counts.written * 1000) / VIDEO_FPS)), ...(picture ? { poster: picture } : {}) };
     },
     cancel: () => {
       if (ended) return;
@@ -360,4 +390,40 @@ export async function recordTab(stream: MediaStream, options: TabVideoOptions, l
   const dark = Boolean(options.checkDark) && !(await firstWithin(lit, DARK_WAIT_MS));
   checking = false;
   return { ok: true, video, dark };
+}
+
+/** The poster frame as the save's two pictures: preview.webp at most PREVIEW_MAX_SIDE, screenshot.png at the video's size. */
+async function encodePoster(frame: OffscreenCanvas): Promise<TabVideoPoster> {
+  const size = previewSize(frame.width, frame.height);
+  const small = new OffscreenCanvas(size.width, size.height);
+  const ctx = small.getContext('2d')!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(frame, 0, 0, size.width, size.height);
+  const [preview, screenshot] = await Promise.all([small.convertToBlob({ type: 'image/webp', quality: PREVIEW_QUALITY }), frame.convertToBlob({ type: 'image/png' })]);
+  small.width = small.height = 0;
+  return { preview, screenshot, width: frame.width, height: frame.height };
+}
+
+/** The poster as it travels to the page: data URLs, and their bytes. */
+export interface RecordingPoster {
+  preview: string;
+  screenshot: string;
+  bytes: number;
+  width: number;
+  height: number;
+}
+
+export function readDataUrl(blob: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+export async function posterReply(poster: TabVideoPoster): Promise<RecordingPoster> {
+  const [preview, screenshot] = await Promise.all([readDataUrl(poster.preview), readDataUrl(poster.screenshot)]);
+  return { preview, screenshot, bytes: poster.preview.size + poster.screenshot.size, width: poster.width, height: poster.height };
 }

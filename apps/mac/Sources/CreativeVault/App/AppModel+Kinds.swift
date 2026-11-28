@@ -253,7 +253,7 @@ extension AppModel {
         if case .library(.space(let folder)) = route { space = folder }
         if case .library(.folder(let folder, let name)) = route { space = folder; subfolder = name }
         do {
-            let board = try countedWrites(store).createBoard(from: pictures, inSpace: space, subfolder: subfolder, title: "New board")
+            let board = try countedWrites(store).createBoard(from: pictures, inSpace: space, subfolder: subfolder, title: "New board", posters: MotionPosters.cache)
             refreshLicence()
             let left = items.count - pictures.count
             let name = self.space(space)?.name ?? space

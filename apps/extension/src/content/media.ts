@@ -211,10 +211,11 @@ export function pageMetas(doc: Document = document): MetaTag[] {
 
 /**
  * The picture the site chose for sharing this page, the first that loads:
- * a YouTube thumbnail, og:image, twitter:image. Null when none loads.
+ * a YouTube thumbnail, og:image, twitter:image, then the cover of a post's
+ * video (`covers`). Null when none loads. A video itself is never fetched.
  */
-export async function pagePictureShot(href: string, metas: MetaTag[]): Promise<ShotReply | null> {
-  for (const url of pictureCandidates(href, metas).slice(0, 6)) {
+export async function pagePictureShot(href: string, metas: MetaTag[], covers: string[] = []): Promise<ShotReply | null> {
+  for (const url of pictureCandidates(href, metas, covers).slice(0, 7)) {
     const reply = await send<ShotReply>({ type: 'image:fetch', url }).catch(() => null);
     // A tiny picture is a tracking pixel or a placeholder, not a preview.
     if (reply?.ok && reply.width >= 120 && reply.height >= 60) return reply;

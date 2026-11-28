@@ -540,6 +540,10 @@ struct MotionPlayer: View {
     @ViewState private var duration: Double = 0
     @ViewState private var observer: Any?
     @ViewState private var loopObserver: NSObjectProtocol?
+    /// A frame of the recording (`MotionPosters`), shown until it first plays: the video's
+    /// very first frame may be blank.
+    @ViewState private var poster: NSImage?
+    @ViewState private var started = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -547,6 +551,11 @@ struct MotionPlayer: View {
                 Theme.surfaceCard
                 PlayerLayerView(player: player)
                     .aspectRatio(16.0 / 10.0, contentMode: .fit)
+                    .overlay {
+                        if !started, let poster {
+                            Image(nsImage: poster).resizable().aspectRatio(contentMode: .fit)
+                        }
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
                     .shadow(color: Shadows.floatColor, radius: 18, y: 10)
                     .padding(36)
@@ -616,20 +625,27 @@ struct MotionPlayer: View {
         if !reduceMotion {
             player.play()
             playing = true
+            started = true
+        }
+        if let file = await MotionPosters.shared.make(for: self.item), !Task.isCancelled {
+            poster = await ImageCache.shared.load(file).value
         }
     }
 
     private func toggle() {
         if playing { player.pause() } else { player.play() }
         playing.toggle()
+        started = true
     }
 
     private func seek(_ seconds: Double) {
+        started = true
         current = seconds
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     private func tearDown() {
+        started = false
         player.pause()
         if let observer { player.removeTimeObserver(observer) }
         if let loopObserver { NotificationCenter.default.removeObserver(loopObserver) }

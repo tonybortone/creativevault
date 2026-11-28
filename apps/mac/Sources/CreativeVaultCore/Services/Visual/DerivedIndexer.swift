@@ -31,9 +31,14 @@ public final class DerivedIndexer: @unchecked Sendable {
     private var loaded = false
     private var computed = 0
 
+    /// The pictures of Motion saves, frames of their recordings, beside the records:
+    /// `<support>/Libraries/<hash>/posters`.
+    public let posters: MotionPosterCache
+
     public init(folder: URL, probe: any CloudFileProbe = SystemCloudFileProbe.shared) {
         self.folder = folder
         self.probe = probe
+        posters = MotionPosterCache(folder: folder.deletingLastPathComponent().appendingPathComponent("posters", isDirectory: true), probe: probe)
     }
 
     /// The records of `store`'s library on this Mac: `<support>/Libraries/<hash>/derived`.
@@ -171,13 +176,13 @@ public final class DerivedIndexer: @unchecked Sendable {
 
     /// The inputs of a save's record: each file's name, size and date, plus the colours and
     /// fonts `save.json` declares. Nil while a file is still downloading.
-    public static func stamp(for item: SavedItem) -> String? {
-        stamp(for: item, probe: SystemCloudFileProbe.shared)
+    public static func stamp(for item: SavedItem, posters: MotionPosterCache? = nil) -> String? {
+        stamp(for: item, probe: SystemCloudFileProbe.shared, posters: posters)
     }
 
-    static func stamp(for item: SavedItem, probe: any CloudFileProbe) -> String? {
+    static func stamp(for item: SavedItem, probe: any CloudFileProbe, posters: MotionPosterCache? = nil) -> String? {
         var parts = ["v\(DerivedRecord.currentVersion)"]
-        for url in inputFiles(of: item) {
+        for url in inputFiles(of: item, posters: posters) {
             let state = probe.state(of: url)
             if state == .notDownloaded || state == .downloading { return nil }
             let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
@@ -192,9 +197,9 @@ public final class DerivedIndexer: @unchecked Sendable {
 
     /// The files a record is made from. The text of a prompt or a code save is one, so the
     /// record is made again when the text changes.
-    static func inputFiles(of item: SavedItem) -> [URL] {
+    static func inputFiles(of item: SavedItem, posters: MotionPosterCache? = nil) -> [URL] {
         var urls: [URL] = []
-        for url in pictures(of: item) + [item.htmlURL, item.cssURL, item.textURL] {
+        for url in pictures(of: item, posters: posters) + [item.htmlURL, item.cssURL, item.textURL] {
             if let url, !urls.contains(url) { urls.append(url) }
         }
         return urls
@@ -202,13 +207,13 @@ public final class DerivedIndexer: @unchecked Sendable {
 
     /// True when the save has no record, or one made from other inputs.
     public func needsWork(_ item: SavedItem) -> Bool {
-        guard let stamp = Self.stamp(for: item, probe: probe) else { return false }
+        guard let stamp = Self.stamp(for: item, probe: probe, posters: posters) else { return false }
         return record(id: item.id)?.stamp != stamp
     }
 
     /// True when the save has been looked at but its text not read yet.
     func needsText(_ item: SavedItem) -> Bool {
-        guard let stamp = Self.stamp(for: item, probe: probe), let record = record(id: item.id) else { return false }
+        guard let stamp = Self.stamp(for: item, probe: probe, posters: posters), let record = record(id: item.id) else { return false }
         return record.stamp == stamp && !record.textRead
     }
 
@@ -228,6 +233,10 @@ public final class DerivedIndexer: @unchecked Sendable {
         onBatch: ([DerivedRecord], Progress) -> Void = { _, _ in }
     ) -> Progress {
         loadFromDisk()
+        // An animation is looked at by a frame of its recording: made first, once, on this Mac.
+        for item in snapshot.items where item.kind == .motion && !isCancelled() {
+            _ = autoreleasepool { posters.fileNow(for: item) }
+        }
         let looks = snapshot.items.filter(needsWork)
         let lookIDs = Set(looks.map(\.id))
         let texts = snapshot.items.filter { lookIDs.contains($0.id) || needsText($0) }
@@ -249,8 +258,8 @@ public final class DerivedIndexer: @unchecked Sendable {
         }
         for item in looks {
             if isCancelled() { break }
-            guard let stamp = Self.stamp(for: item, probe: probe) else { continue }
-            let record = autoreleasepool { Self.makeRecord(for: item, store: store, stamp: stamp, readingText: false) }
+            guard let stamp = Self.stamp(for: item, probe: probe, posters: posters) else { continue }
+            let record = autoreleasepool { Self.makeRecord(for: item, store: store, stamp: stamp, readingText: false, posters: posters) }
             lock.lock()
             computed += 1
             lock.unlock()
@@ -259,7 +268,7 @@ public final class DerivedIndexer: @unchecked Sendable {
         for item in texts {
             if isCancelled() { break }
             guard needsText(item), var record = record(id: item.id) else { continue }
-            record.text = autoreleasepool { Self.readText(of: item) }
+            record.text = autoreleasepool { Self.readText(of: item, posters: posters) }
             record.textRead = true
             finished(record)
         }
@@ -285,13 +294,15 @@ public final class DerivedIndexer: @unchecked Sendable {
         where file.pathExtension == "json" && !keep.contains(file.lastPathComponent) {
             try? FileManager.default.removeItem(at: file)
         }
+        // And the recording frames of animations that are gone.
+        posters.prune(keeping: ids)
     }
 
     // MARK: One save
 
     /// Looks at one save: colours from `save.json`, its picture and its CSS; fonts from
     /// `save.json` and the CSS; the text in its pictures; a feature print and a content hash.
-    public static func makeRecord(for item: SavedItem, store: LibraryStore, stamp: String, readingText: Bool = true) -> DerivedRecord {
+    public static func makeRecord(for item: SavedItem, store: LibraryStore, stamp: String, readingText: Bool = true, posters: MotionPosterCache? = nil) -> DerivedRecord {
         var record = DerivedRecord(id: item.id, stamp: stamp, textRead: false)
 
         // Declared colours first: the extension measured them on the live page.
@@ -301,7 +312,7 @@ public final class DerivedIndexer: @unchecked Sendable {
         }
 
         // The picture: the original image when ImageIO can read it, else the capture.
-        let pictures = Self.pictures(of: item)
+        let pictures = Self.pictures(of: item, posters: posters)
         if let image = pictures.lazy.compactMap({ ImageFeatures.image(at: $0, maxPixel: 512) }).first {
             record.aspect = image.height > 0 ? Double(image.width) / Double(image.height) : nil
             for (hex, coverage) in ImageFeatures.dominantColours(of: image) {
@@ -337,7 +348,7 @@ public final class DerivedIndexer: @unchecked Sendable {
         record.fonts = Array(fonts.prefix(8))
 
         if readingText {
-            record.text = readText(of: item)
+            record.text = readText(of: item, posters: posters)
             record.textRead = true
         }
 
@@ -355,15 +366,18 @@ public final class DerivedIndexer: @unchecked Sendable {
 
     /// The pictures a save is looked at by: the original image, the preview (a prompt's first
     /// result, a board's cover) and the screenshot. None for a code save, even when
-    /// `files.preview` lingers from a Change to Code.
-    static func pictures(of item: SavedItem) -> [URL] {
+    /// `files.preview` lingers from a Change to Code. An animation is looked at by a frame of
+    /// its recording once that is made (`MotionPosterCache`), and its preview and screenshot
+    /// then count no more: an older save's preview may show the page around it.
+    static func pictures(of item: SavedItem, posters: MotionPosterCache? = nil) -> [URL] {
         guard item.kind != .code else { return [] }
+        if item.kind == .motion, let poster = posters?.cachedFile(for: item) { return [poster] }
         return [item.imageURL, item.fileURL(item.save.files?.preview), item.fileURL(item.save.files?.screenshot)].compactMap { $0 }
     }
 
     /// Text in the preview, the screenshot and the image, each picture read once.
-    static func readText(of item: SavedItem) -> String {
-        let pictures = Self.pictures(of: item)
+    static func readText(of item: SavedItem, posters: MotionPosterCache? = nil) -> String {
+        let pictures = Self.pictures(of: item, posters: posters)
         // An imported picture is both the preview and the screenshot: same size, read once.
         var lines: [String] = []
         var seen = Set<Int>()

@@ -17,10 +17,12 @@ import {
   type SaveKind,
   type SaveMotion,
 } from '@creativevault/core';
-import type { HostSaveReply, ShotReply, ToBackground } from '../shared/messages';
+import type { HostSaveReply, Rect, ShotReply, ToBackground } from '../shared/messages';
+import type { RecordingPoster } from '../shared/tabVideo';
 import { send } from './instance';
 import type { SectionCapture } from './extract/section';
 import type { SelectionCapture } from './selection';
+import { postAround } from './post';
 
 export interface Built {
   save: Save;
@@ -30,6 +32,16 @@ export interface Built {
 
 function pageInfo() {
   return { url: location.href, pageTitle: document.title };
+}
+
+/**
+ * Where a part came from: the page, or the post it sits in when the page is
+ * a feed (x.com/home): the link around the post's time stamp, on the same
+ * site, so Open and Copy for AI reach the post. The page's title stays.
+ */
+function partInfo(part: Element | null | undefined) {
+  const permalink = part?.isConnected ? postAround(part)?.permalink : null;
+  return { ...pageInfo(), ...(permalink ? { url: permalink } : {}) };
 }
 
 function fileList(files: SaveFilesPayload) {
@@ -47,12 +59,35 @@ const sizeOf = (files: SaveFilesPayload): number => filesBytes(files);
 const toFonts = (fonts: FontEntry[]) => fonts.map((f) => ({ family: f.family, weights: f.weights, usage: f.usage }));
 const toColours = (colours: PaletteEntry[]) => colours.map((c) => ({ name: c.name, hex: c.hex, role: c.role, coverage: c.coverage }));
 
+/**
+ * A Motion save's pictures from its own recording: preview.webp and
+ * screenshot.png are a frame of the video (the recorder's poster), and the
+ * box is the recorded rectangle, the whole of that picture, as for an Area.
+ * Null when the recorder kept no frame: the save then takes a screenshot.
+ */
+export function recordingShot(poster: RecordingPoster | undefined, area: Rect): ShotReply | null {
+  if (!poster) return null;
+  const width = Math.round(area.width);
+  const height = Math.round(area.height);
+  return {
+    ok: true,
+    preview: poster.preview,
+    screenshot: poster.screenshot,
+    bytes: poster.bytes,
+    width: poster.width,
+    height: poster.height,
+    box: { x: 0, y: 0, width, height, scrollX: Math.round(area.x), scrollY: Math.round(area.y), viewportWidth: width, viewportHeight: height },
+  };
+}
+
 export function buildPartSave(input: {
   kind: SaveKind;
   space: string;
   capture: SectionCapture;
   shot: ShotReply | null;
   motion?: SaveMotion;
+  /** The part on the page: a part in a post links to the post. */
+  part?: Element | null;
 }): Built {
   const files: SaveFilesPayload = { html: input.capture.html, css: input.capture.css };
   if (input.shot?.ok) {
@@ -62,7 +97,7 @@ export function buildPartSave(input: {
   const save = createSave({
     kind: input.kind,
     title: input.capture.title,
-    ...pageInfo(),
+    ...partInfo(input.part),
     space: input.space,
     files: fileList(files),
     // Where it is on screenshot.png when there is one, else its size.
@@ -83,6 +118,8 @@ export function buildImageSave(input: {
   /** The original file (data URL), for image saves. The app writes image.<ext>. */
   image?: string | null;
   box: { width: number; height: number };
+  /** The image on the page: one in a post links to the post. */
+  part?: Element | null;
 }): Built {
   const files: SaveFilesPayload = {};
   if (input.kind === 'image' && input.image) files.image = input.image;
@@ -92,7 +129,7 @@ export function buildImageSave(input: {
   }
   if (input.html) files.html = input.html;
   const box = (input.shot?.ok && input.shot.box) || input.box;
-  const save = createSave({ kind: input.kind, title: input.title, ...pageInfo(), space: input.space, files: fileList(files), box });
+  const save = createSave({ kind: input.kind, title: input.title, ...partInfo(input.part), space: input.space, files: fileList(files), box });
   return { save, files, bytes: sizeOf(files) };
 }
 

@@ -60,9 +60,11 @@ export function linkKind(href: string, metas: MetaTag[] = []): LinkKind {
 /**
  * Pictures to try, best first. YouTube: maxresdefault, then hqdefault.
  * Then og:image (largest first when the page gives sizes), then
- * twitter:image. Relative URLs resolve against the page.
+ * twitter:image, then `covers`: the cover of a post's video, read from the
+ * page (postCover), for a post whose page names no picture (x.com). Relative
+ * URLs resolve against the page; only http and https addresses are kept.
  */
-export function pictureCandidates(href: string, metas: MetaTag[]): string[] {
+export function pictureCandidates(href: string, metas: MetaTag[], covers: string[] = []): string[] {
   const out: string[] = [];
   const id = youTubeId(href);
   if (id) out.push(`https://i.ytimg.com/vi/${id}/maxresdefault.jpg`, `https://i.ytimg.com/vi/${id}/hqdefault.jpg`);
@@ -84,6 +86,7 @@ export function pictureCandidates(href: string, metas: MetaTag[]): string[] {
   const unknown = og.filter((o) => o.area === 0);
   out.push(...known.map((o) => o.url), ...unknown.map((o) => o.url));
   for (const key of ['twitter:image', 'twitter:image:src']) out.push(...metas.filter((m) => m.key === key).map((m) => m.content));
+  out.push(...covers);
 
   const resolved = out
     .map((u) => {

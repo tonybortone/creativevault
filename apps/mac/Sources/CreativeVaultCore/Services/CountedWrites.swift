@@ -60,9 +60,9 @@ public struct CountedWrites: Sendable {
 
     /// Makes a board from the pictures of saves. A board is a new save, so it counts.
     @discardableResult
-    public func createBoard(from items: [SavedItem], inSpace space: String, subfolder: String? = nil, title: String, now: Date = Date()) throws -> SavedItem {
+    public func createBoard(from items: [SavedItem], inSpace space: String, subfolder: String? = nil, title: String, now: Date = Date(), posters: MotionPosterCache? = nil) throws -> SavedItem {
         try licence.performSave(undo: undo) {
-            try store.createBoard(from: items, inSpace: space, subfolder: subfolder, title: title, now: now)
+            try store.createBoard(from: items, inSpace: space, subfolder: subfolder, title: title, now: now, posters: posters)
         }
     }
 

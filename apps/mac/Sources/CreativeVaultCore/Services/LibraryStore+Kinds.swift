@@ -393,11 +393,14 @@ extension LibraryStore {
     /// site under several hosts (two Substack writers), it takes the main site, so it sits on
     /// that website's page. Otherwise it is from this Mac.
     @discardableResult
-    public func createBoard(from items: [SavedItem], inSpace space: String, subfolder: String? = nil, title: String, now: Date = Date()) throws -> SavedItem {
+    public func createBoard(from items: [SavedItem], inSpace space: String, subfolder: String? = nil, title: String, now: Date = Date(), posters: MotionPosterCache? = nil) throws -> SavedItem {
         var images: [BoardImage] = []
         var sources: [Save.Source] = []
         for item in items where item.kind != .board {
-            guard let url = item.imageURL ?? item.previewURL, fm.fileExists(atPath: url.path) else { continue }
+            // An animation goes on the board as a frame of its own recording (`posters`), made
+            // now when it is not yet; its preview only while the recording is not on this Mac.
+            let frame = item.kind == .motion ? posters?.fileNow(for: item) : nil
+            guard let url = item.imageURL ?? frame ?? item.previewURL, fm.fileExists(atPath: url.path) else { continue }
             let size = ImageFeatures.pixelSize(of: url)
             images.append(BoardImage(
                 blob: FileBlob(copying: url, fileExtension: url.pathExtension.lowercased()),

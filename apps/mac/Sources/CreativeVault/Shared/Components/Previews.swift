@@ -351,8 +351,9 @@ struct SavePreview: View {
                         .id(CloudDownloads.shared.token(for: item.fontURLs.first))
                 }
             default:
-                if item.previewURL != nil {
-                    EdgeToEdgeImage(url: item.previewURL, kind: item.kind, placeholder: item.savedColour, minInset: 4, cornerRadius: 3)
+                // An animation shows a frame of its own recording once that is made (`MotionPosters`).
+                if let picture = item.pictureURL {
+                    EdgeToEdgeImage(url: picture, kind: item.kind, placeholder: item.savedColour, minInset: 4, cornerRadius: 3)
                 } else if [.link, .post, .video, .page].contains(item.kind) {
                     Theme.surfacePage.overlay { Favicon(url: item.faviconURL, domain: item.domain, size: iconSize) }
                 } else {
