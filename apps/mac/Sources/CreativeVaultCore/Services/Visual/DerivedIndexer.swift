@@ -294,6 +294,8 @@ public final class DerivedIndexer: @unchecked Sendable {
         where file.pathExtension == "json" && !keep.contains(file.lastPathComponent) {
             try? FileManager.default.removeItem(at: file)
         }
+        // And the recording frames of animations that are gone.
+        posters.prune(keeping: ids)
     }
 
     // MARK: One save

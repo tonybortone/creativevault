@@ -178,3 +178,107 @@ describe('a part saved from a post in a feed', () => {
     expect(buildPartSave({ kind: 'motion', space: 'refs', capture, shot: null, part: document.getElementById('play') }).save.source.url).toBe('https://x.com/home');
   });
 });
+
+// Review: the rules for posts reach only posts on a feed. A blog, a news
+// site or a Substack post is an <article> too, with links and dates in it;
+// none of those is a post's own address, and a part saved there keeps the
+// page's address and its usual name.
+describe('pages that are not a feed', () => {
+  const capture = { title: 'x', html: '<div></div>', css: '', cssStats: {}, fonts: [], colours: [], motion: {}, box: { width: 518, height: 292 }, timings: {} } as unknown as SectionCapture;
+
+  it('a Substack post linking to another post keeps its own address', () => {
+    page(
+      `<article><h1>My post</h1><p>As I wrote in <a href="/p/older-post">an older post</a>, the editor needed work on every screen.</p>
+        <figure id="fig"><img src="/chart.png" width="600" height="400"><figcaption>The chart</figcaption></figure></article>`,
+      'https://pub.substack.com/p/my-post',
+      'My post - by Ann',
+    );
+    expect(postAround(document.getElementById('fig')!)).toBeNull();
+    expect(buildPartSave({ kind: 'section', space: 'refs', capture, shot: null, part: document.getElementById('fig') }).save.source.url).toBe('https://pub.substack.com/p/my-post');
+  });
+
+  it('a blog whose date links to its month keeps its own address, and a video there is named by the heading', () => {
+    page(
+      `<article><header><h1>A whole new editor</h1><a href="/2024/05/"><time datetime="2024-05-02">May 2, 2024</time></a></header>
+        <p>We shipped a whole new editor this week, and here it is moving.</p>
+        <div id="player"><video id="v"></video><button id="play" aria-label="Play"></button></div></article>`,
+      'https://blog.example.com/2024/05/new-editor',
+      'A whole new editor | Blog',
+    );
+    expect(postAround(document.getElementById('v')!)).toBeNull();
+    expect(buildPartSave({ kind: 'motion', space: 'refs', capture, shot: null, part: document.getElementById('player') }).save.source.url).toBe('https://blog.example.com/2024/05/new-editor');
+    expect(titleFor(document.getElementById('play')!, 'motion')).toBe('A whole new editor');
+  });
+
+  it('a link that only has /p/ or /status/ somewhere in its path is not a post’s address', () => {
+    page(
+      `<article><a href="/docs/status/overview"><time>2h</time></a><div lang="en">Some words about the status page here</div><video id="v"></video></article>`,
+      'https://docs.example/home',
+      'Docs',
+    );
+    expect(postAround(document.getElementById('v')!)).toBeNull();
+  });
+});
+
+describe('a part named like a player’s button, with no video', () => {
+  it('keeps its name: an icon or a button is not a video', () => {
+    page(
+      `<h2>Media icons</h2><ul><li><svg id="gear" aria-label="Settings"></svg></li><li><button id="play" aria-label="Play"><svg></svg></button></li></ul>`,
+      'https://lucide.example/icons',
+      'Lucide Icons | Lucide',
+    );
+    expect(titleFor(document.getElementById('gear')!, 'icon')).toBe('Settings');
+    expect(titleFor(document.getElementById('play')!, 'section')).toBe('Play');
+    expect(titleFor(document.getElementById('play')!, 'icon')).toBe('Play');
+    page('<svg id="gear" aria-label="Settings"></svg>', 'https://lucide.example/icons/gear', 'Gear | Lucide');
+    expect(titleFor(document.getElementById('gear')!, 'icon')).toBe('Settings');
+  });
+
+  it('a Motion save of a button named like a control and no video is never called a video', () => {
+    page('<main><h2>Toolbar</h2><button id="gear" aria-label="Settings" class="spin"></button></main>', 'https://ui.example/', 'UI');
+    expect(titleFor(document.getElementById('gear')!, 'motion')).toBe('Toolbar');
+    page('<button id="gear" aria-label="Settings" class="spin"></button>', 'https://ui.example/', 'UI');
+    expect(titleFor(document.getElementById('gear')!, 'motion')).not.toMatch(/^Video from/);
+  });
+});
+
+describe('more player labels', () => {
+  it('knows shortcuts in labels, other languages, remaining time and live', () => {
+    for (const label of ['Play (k)', 'Pause (k)', 'Mute (m)', 'Full screen (f)', 'Play keyboard shortcut k', 'Riproduci', 'Pausa', 'Wiedergabe', 'Stummschalten', 'Plein écran', 'Reproducir', 'Schermo intero', '-0:05', 'LIVE']) {
+      expect(isMediaControlLabel(label), label).toBe(true);
+    }
+    for (const label of ['Live music tonight', 'Playground (beta)', 'Pause and think']) {
+      expect(isMediaControlLabel(label), label).toBe(false);
+    }
+  });
+});
+
+describe('a video inside a quoted post', () => {
+  const quoting = (ownText: string) => `
+    <article>
+      <a href="/quoter"><span>Quoter Q</span></a>
+      <a href="/quoter/status/2"><time datetime="2026-11-28T10:00:00Z">1h</time></a>
+      ${ownText ? `<div lang="en" data-testid="tweetText">${ownText}</div>` : ''}
+      <div role="link" tabindex="0" id="quote">
+        <div data-testid="User-Name"><span>Orig Author</span> <span>@orig</span></div>
+        <time datetime="2026-11-27T10:00:00Z">Nov 27</time>
+        <div lang="en" data-testid="tweetText">Morphing blob loader in pure CSS</div>
+        <div id="player"><video id="v"></video><button id="play" aria-label="Play"></button></div>
+      </div>
+    </article>`;
+
+  it('is named after the quoted post and never gets the quoting post’s address', () => {
+    page(quoting('Look at this one'));
+    const post = postAround(document.getElementById('play')!)!;
+    expect(post.title).toBe('Orig Author: Morphing blob loader in pure CSS');
+    expect(post.permalink).toBeNull();
+    expect(titleFor(document.getElementById('play')!, 'motion')).toBe('Orig Author: Morphing blob loader in pure CSS');
+  });
+
+  it('a quoting post without words of its own does not take the quoted post’s', () => {
+    page(quoting('') + '<div id="other"></div>');
+    const outer = postAround(document.querySelector('article > a')!)!;
+    expect(outer.text).toBeNull();
+    expect(outer.title).toBeNull();
+  });
+});

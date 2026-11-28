@@ -321,9 +321,19 @@ export interface WindowPicture {
 
 /** The visible tab as it is now, without our UI, with the box of the element on it. */
 async function viewWith(el: Element, options: ShotOptions): Promise<WindowPicture | typeof TAB_LEFT> {
-  const box = placeOnView(el);
-  const reply = await captureWith(options, undefined, () => send<ViewReply>({ type: 'shot:view' }));
-  if (!reply.ok) return reply.error === TAB_LEFT ? TAB_LEFT : { bytes: 0, box };
+  // The box is measured as the picture is taken (after the wait between captures and once
+  // our UI left), so it marks the part on that picture; taken once more when the part moved
+  // while Chrome took it.
+  let box = placeOnView(el);
+  let reply: ViewReply = { ok: false, error: 'Capture failed' };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    reply = await captureWith(options, undefined, () => {
+      box = placeOnView(el);
+      return send<ViewReply>({ type: 'shot:view' });
+    });
+    if (!reply.ok || sameRect(placeOnView(el), box)) break;
+  }
+  if (!reply.ok) return reply.error === TAB_LEFT ? TAB_LEFT : { bytes: 0, box: placeOnView(el) };
   return { screenshot: reply.screenshot, bytes: reply.bytes, box };
 }
 

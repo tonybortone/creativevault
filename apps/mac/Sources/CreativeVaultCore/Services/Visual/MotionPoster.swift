@@ -99,15 +99,22 @@ public enum MotionPoster {
 }
 
 /// Where this Mac keeps the pictures of a library's Motion saves:
-/// `<support>/Libraries/<library hash>/posters/<save id>-<video size>-<video date>.png`,
+/// `<support>/Libraries/<library hash>/posters/<save id>-<video size>-<video date>.jpg`,
 /// beside its search records and never inside the library, so nothing extra syncs. A
-/// recording that changes gets a new picture; an old one of the same save goes.
+/// recording that changes gets a new picture; an old one of the same save goes, and so do the
+/// pictures of saves no longer in the library (`prune`). A recording that cannot be read
+/// (a WebM AVFoundation does not open) leaves `<name>.none`, so it is not tried again until
+/// it changes.
 public final class MotionPosterCache: @unchecked Sendable {
     public let folder: URL
     let probe: any CloudFileProbe
     private let lock = NSLock()
-    /// Video path and stamp to picture file, as far as this run knows.
+    /// Picture file names to picture files, as far as this run knows.
     private var known: [String: URL] = [:]
+    private var decoded = 0
+
+    /// JPEG quality of a picture: a frame of a video, so no loss worth a PNG's size.
+    static let quality = 0.85
 
     public init(folder: URL, probe: any CloudFileProbe = SystemCloudFileProbe.shared) {
         self.folder = folder
@@ -118,58 +125,132 @@ public final class MotionPosterCache: @unchecked Sendable {
         self.init(folder: AppPaths.libraryCacheDirectory(for: root, in: support).appendingPathComponent("posters", isDirectory: true), probe: probe)
     }
 
+    /// How many recordings this cache decoded (tests).
+    var decodes: Int { lock.withLock { decoded } }
+
+    /// The start of every file name of a save's pictures: its id, or a hash of an id that is
+    /// not letters and digits only.
+    static func prefix(for id: String) -> String {
+        let name = id.allSatisfy { $0.isLetter || $0.isNumber } ? id : SHA256.hash(data: Data(id.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        return name + "-"
+    }
+
     /// The recording of a Motion save, when it has one on this Mac.
     func localVideo(of item: SavedItem) -> URL? {
         guard item.kind == .motion, let video = item.videoURL else { return nil }
-        let state = probe.state(of: video)
-        return state == .local ? video : nil
+        return probe.state(of: video) == .local ? video : nil
     }
 
     /// The picture's file name for the recording as it is now, from the save's id and the
-    /// video's size and date. Nil when the video is not on this Mac.
+    /// video's size and date. These still read when iCloud took the video's contents back off
+    /// this Mac. Nil when they do not (an older iCloud's `.icloud` placeholder) or the save is
+    /// not an animation.
     func fileName(for item: SavedItem) -> String? {
-        guard let video = localVideo(of: item),
+        guard item.kind == .motion, let video = item.videoURL,
               let values = try? video.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
               let size = values.fileSize
         else { return nil }
         let date = Int(values.contentModificationDate?.timeIntervalSince1970 ?? 0)
-        let id = item.id.allSatisfy { $0.isLetter || $0.isNumber } ? item.id : SHA256.hash(data: Data(item.id.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        return "\(id)-\(size)-\(date).png"
+        return "\(Self.prefix(for: item.id))\(size)-\(date).jpg"
     }
 
-    /// The picture made before, on disk. Nil when it is not made yet, or the save is not an
-    /// animation, or its recording is not on this Mac.
+    /// The picture made before, on disk. Nil when it is not made yet or the save is not an
+    /// animation. A recording iCloud took back off this Mac keeps the picture made from it,
+    /// so the save never falls back to its preview for that.
     public func cachedFile(for item: SavedItem) -> URL? {
-        guard let name = fileName(for: item) else { return nil }
-        let file = folder.appendingPathComponent(name)
-        if lock.withLock({ known[name] }) != nil { return file }
-        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-        lock.withLock { known[name] = file }
-        return file
+        guard item.kind == .motion, item.videoURL != nil else { return nil }
+        if let name = fileName(for: item) {
+            if let file = lock.withLock({ known[name] }) { return file }
+            let file = folder.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: file.path) {
+                lock.withLock { known[name] = file }
+                return file
+            }
+            // A recording here and changed since: its picture is made again, never the old one.
+            if localVideo(of: item) != nil { return nil }
+        }
+        // Not here, and no picture of it as it is: the newest one made of this save.
+        return latest(for: item)
+    }
+
+    /// The newest picture of a save, whatever recording it came from.
+    private func latest(for item: SavedItem) -> URL? {
+        let prefix = Self.prefix(for: item.id)
+        let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix(prefix) && $0.pathExtension == "jpg" }
+        let newest = files.max { a, b in
+            let one = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let two = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return one < two
+        }
+        return newest.map { folder.appendingPathComponent($0.lastPathComponent) }
+    }
+
+    /// What is left to do for a save with no picture yet: the recording and the file name to
+    /// make, or nil when it is not here or could not be read before.
+    private func toMake(_ item: SavedItem) -> (video: URL, name: String)? {
+        guard let video = localVideo(of: item), let name = fileName(for: item) else { return nil }
+        guard !FileManager.default.fileExists(atPath: folder.appendingPathComponent(name + ".none").path) else { return nil }
+        lock.withLock { decoded += 1 }
+        return (video, name)
     }
 
     /// The picture, made now when it is not yet. Nil when the save is not an animation, its
     /// recording is not on this Mac, or the recording cannot be read.
     public func file(for item: SavedItem) async -> URL? {
         if let cached = cachedFile(for: item) { return cached }
-        guard let name = fileName(for: item), let video = localVideo(of: item), let frame = await MotionPoster.frame(of: video) else { return nil }
-        return write(frame, named: name, for: item)
+        guard let (video, name) = toMake(item) else { return nil }
+        return finish(await MotionPoster.frame(of: video), named: name)
     }
 
-    /// `file(for:)` for code that is not async (the index).
+    /// `file(for:)` for code that is not async (the index, Make Board).
     public func fileNow(for item: SavedItem) -> URL? {
         if let cached = cachedFile(for: item) { return cached }
-        guard let name = fileName(for: item), let video = localVideo(of: item), let frame = MotionPoster.frameNow(of: video) else { return nil }
-        return write(frame, named: name, for: item)
+        guard let (video, name) = toMake(item) else { return nil }
+        return finish(MotionPoster.frameNow(of: video), named: name)
     }
 
-    private func write(_ frame: CGImage, named name: String, for item: SavedItem) -> URL? {
+    private func finish(_ frame: CGImage?, named name: String) -> URL? {
+        guard let frame else {
+            // Not tried again until the recording changes (its name changes with it).
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: folder.appendingPathComponent(name + ".none").path, contents: Data())
+            removeOlder(than: name)
+            return nil
+        }
+        return write(frame, named: name)
+    }
+
+    /// Removes the pictures, and the notes of recordings that could not be read, of every save
+    /// not in `ids`.
+    public func prune(keeping ids: Set<String>) {
+        let keep = Set(ids.map(Self.prefix(for:)))
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where !name.hasPrefix(".") {
+            guard let dash = name.firstIndex(of: "-") else { continue }
+            if keep.contains(String(name[...dash])) { continue }
+            try? fm.removeItem(at: folder.appendingPathComponent(name))
+        }
+        lock.withLock { known = known.filter { keep.contains(String($0.key.prefix { $0 != "-" }) + "-") } }
+    }
+
+    /// Removes an older picture or note of the same save, from a recording since replaced.
+    private func removeOlder(than name: String) {
+        let fm = FileManager.default
+        let prefix = String(name.prefix { $0 != "-" }) + "-"
+        for old in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where old.hasPrefix(prefix) && old != name && old != name + ".none" {
+            try? fm.removeItem(at: folder.appendingPathComponent(old))
+        }
+        lock.withLock { known = known.filter { !$0.key.hasPrefix(prefix) || $0.key == name } }
+    }
+
+    private func write(_ frame: CGImage, named name: String) -> URL? {
         let fm = FileManager.default
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent(name)
-        let temporary = folder.appendingPathComponent(".\(UUID().uuidString).png")
-        guard let destination = CGImageDestinationCreateWithURL(temporary as CFURL, UTType.png.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(destination, frame, nil)
+        let temporary = folder.appendingPathComponent(".\(UUID().uuidString).jpg")
+        guard let destination = CGImageDestinationCreateWithURL(temporary as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, frame, [kCGImageDestinationLossyCompressionQuality: Self.quality] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else {
             try? fm.removeItem(at: temporary)
             return nil
@@ -181,11 +262,7 @@ public final class MotionPosterCache: @unchecked Sendable {
             try? fm.removeItem(at: temporary)
             return fm.fileExists(atPath: file.path) ? file : nil
         }
-        // An older picture of the same save, from a recording since replaced, goes.
-        let prefix = String(name.prefix { $0 != "-" }) + "-"
-        for old in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where old.hasPrefix(prefix) && old != name {
-            try? fm.removeItem(at: folder.appendingPathComponent(old))
-        }
+        removeOlder(than: name)
         lock.withLock { known[name] = file }
         return file
     }

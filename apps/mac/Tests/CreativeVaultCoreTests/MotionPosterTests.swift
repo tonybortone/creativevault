@@ -1,7 +1,9 @@
 import AVFoundation
 import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 @testable import CreativeVaultCore
 
 /// A Motion save's picture on this Mac is a frame of its own recording, early but never a
@@ -158,6 +160,112 @@ struct MotionPosterTests {
         let file = try #require(await posters.file(for: item))
         #expect(DerivedIndexer.pictures(of: item, posters: posters).first == file)
         #expect(!DerivedIndexer.pictures(of: item, posters: posters).contains(item.fileURL("preview.webp")!))
+    }
+
+    // MARK: Review: evicted recordings, Make Board, pruning, failures
+
+    @Test("a picture made before still shows once iCloud takes the recording back off this Mac")
+    func evictedKeepsPicture() async throws {
+        let library = try TempLibrary(copyFixture: false)
+        let item = try await Self.motionSave(in: library, blank: 3, shown: 7)
+        let video = try #require(item.videoURL)
+        let probe = FakeCloudProbe()
+        let posters = MotionPosterCache(library: library.root, support: library.support, probe: probe)
+        let file = try #require(await posters.file(for: item))
+        // Optimize Storage evicts motion.mp4: its size and date still read, its contents do not.
+        probe.set(.notDownloaded, for: video)
+        let relaunched = MotionPosterCache(library: library.root, support: library.support, probe: probe)
+        #expect(posters.cachedFile(for: item) == file)
+        #expect(relaunched.cachedFile(for: item) == file)
+        #expect(relaunched.fileNow(for: item) == file)
+        // So the index keeps looking at the recording's frame, with the same stamp.
+        let stamp = DerivedIndexer.stamp(for: item, probe: AlwaysLocalProbe(), posters: posters)
+        #expect(DerivedIndexer.pictures(of: item, posters: relaunched) == [file])
+        #expect(DerivedIndexer.stamp(for: item, probe: probe, posters: relaunched) == stamp)
+    }
+
+    @Test("an evicted recording shown by an older placeholder still finds its picture")
+    func placeholderKeepsPicture() async throws {
+        let library = try TempLibrary(copyFixture: false)
+        let item = try await Self.motionSave(in: library, blank: 0, shown: 5)
+        let video = try #require(item.videoURL)
+        let file = try #require(await MotionPosterCache(library: library.root, support: library.support).file(for: item))
+        // Older iCloud leaves `.motion.mp4.icloud` in its place: no size or date to read.
+        try FileManager.default.moveItem(at: video, to: video.deletingLastPathComponent().appendingPathComponent(".motion.mp4.icloud"))
+        let posters = MotionPosterCache(library: library.root, support: library.support, probe: NotHereProbe())
+        #expect(posters.cachedFile(for: item) == file)
+    }
+
+    @Test("the picture is a small JPEG, not a full size PNG")
+    func smallPicture() async throws {
+        let library = try TempLibrary(copyFixture: false)
+        let item = try await Self.motionSave(in: library, blank: 0, shown: 5)
+        let file = try #require(await MotionPosterCache(library: library.root, support: library.support).file(for: item))
+        #expect(file.pathExtension == "jpg")
+        let source = try #require(CGImageSourceCreateWithURL(file as CFURL, nil))
+        #expect(CGImageSourceGetType(source) as String? == UTType.jpeg.identifier)
+    }
+
+    @Test("pictures of saves no longer in the library go")
+    func prunes() async throws {
+        let library = try TempLibrary(copyFixture: false)
+        let item = try await Self.motionSave(in: library, blank: 0, shown: 5)
+        let posters = MotionPosterCache(library: library.root, support: library.support)
+        let file = try #require(await posters.file(for: item))
+        posters.prune(keeping: [item.id])
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        posters.prune(keeping: [])
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        #expect(posters.cachedFile(for: item) == nil)
+    }
+
+    @Test("the index prunes pictures of deleted saves with their records")
+    func indexPrunes() async throws {
+        let library = try TempLibrary(copyFixture: false)
+        let item = try await Self.motionSave(in: library, blank: 0, shown: 5)
+        let store = library.store()
+        let indexer = DerivedIndexer(store: store, support: library.support)
+        let file = try #require(indexer.posters.fileNow(for: item))
+        // What `update` does once nothing is still arriving from iCloud.
+        indexer.prune(keeping: [item.id])
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        indexer.prune(keeping: [])
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test("a recording that cannot be read is tried once, not on every index run")
+    func failureRemembered() async throws {
+        let library = try TempLibrary(copyFixture: false)
+        let item = try await Self.motionSave(in: library, blank: 0, shown: 5)
+        let video = try #require(item.videoURL)
+        try Data("not a video at all".utf8).write(to: video)
+        let posters = MotionPosterCache(library: library.root, support: library.support)
+        #expect(posters.fileNow(for: item) == nil)
+        #expect(posters.decodes == 1)
+        #expect(posters.fileNow(for: item) == nil)
+        #expect(posters.decodes == 1)
+        // After a relaunch too.
+        let relaunched = MotionPosterCache(library: library.root, support: library.support)
+        #expect(await relaunched.file(for: item) == nil)
+        #expect(relaunched.decodes == 0)
+        // A new recording is tried again.
+        try FileManager.default.removeItem(at: video)
+        try await Self.makeVideo(at: video, blank: 0, shown: 5)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: video.path)
+        #expect(relaunched.fileNow(for: item) != nil)
+    }
+
+    @Test("Make Board puts an animation's recording frame on the board, not its preview")
+    func boardTakesTheFrame() async throws {
+        let library = try TempLibrary(copyFixture: false)
+        let item = try await Self.motionSave(in: library, blank: 3, shown: 7)
+        let posters = MotionPosterCache(library: library.root, support: library.support)
+        let board = try library.store().createBoard(from: [item], inSpace: "refs", title: "New board", now: Sample.date, posters: posters)
+        let picture = try #require(board.save.board?.items.first)
+        #expect(picture.from == item.id)
+        #expect(picture.width == 64 && picture.height == 64, "the 64 px frame, not the 1 px preview")
+        let image = try #require(ImageFeatures.image(at: board.folderURL.appendingPathComponent(picture.file), maxPixel: 512))
+        #expect(!MotionPoster.isBlank(image))
     }
 }
 

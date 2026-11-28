@@ -66,10 +66,30 @@ const siteName = () => location.hostname.replace(/^www\./, '') || 'this page';
  * with a video behind its words is not one: it keeps its own name.
  */
 function isVideoPart(el: Element, control: boolean): boolean {
-  if (control || el.matches('video')) return true;
+  if ((control && nearVideo(el)) || el.matches('video')) return true;
   if (!el.querySelector('video') || el.querySelector('h1,h2,h3,h4,h5,h6')) return false;
   const said = clean(el.textContent).split(' ').filter((w) => /\p{L}/u.test(w) && !isMediaControlLabel(w));
   return said.length < 4;
+}
+
+/**
+ * A video is the part, in it, or beside it in the same player (a button
+ * over X's video sits a level or two from it). An icon named Settings on an
+ * icon set's page has none: it keeps its name.
+ */
+function nearVideo(el: Element): boolean {
+  if (el.matches('video') || el.querySelector('video')) return true;
+  const own = el.getBoundingClientRect();
+  let up = el.parentElement;
+  for (let i = 0; up && up !== el.ownerDocument.body && i < 3; i++, up = up.parentElement) {
+    const video = up.querySelector('video');
+    if (!video) continue;
+    // Where the page is laid out, the button is over the video, not a few screens from it.
+    const r = video.getBoundingClientRect();
+    const laidOut = own.width > 0 && r.width > 0;
+    return !laidOut || (own.left < r.right && own.right > r.left && own.top < r.bottom && own.bottom > r.top);
+  }
+  return false;
 }
 
 /** The heading nearest a part: in it, else the last one before it a few levels up. */
@@ -95,7 +115,9 @@ const clean = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, 
  */
 export function titleFor(el: Element, kind: string): string {
   const own = el.getAttribute('aria-label') ?? el.getAttribute('title');
-  const control = Boolean(own?.trim() && isMediaControlLabel(own));
+  // A player's button names nothing: on a video, or in any Motion save. Elsewhere
+  // (an icon named Settings, a button named Play on a page of buttons) it is the name.
+  const control = Boolean(own?.trim() && isMediaControlLabel(own)) && (kind === 'motion' || nearVideo(el));
   const video = isVideoPart(el, control);
   if (kind === 'motion' || video) {
     const post = postAround(el);
@@ -104,6 +126,11 @@ export function titleFor(el: Element, kind: string): string {
   const label = control ? null : own;
   if (label?.trim()) return words(label, 8);
   if (video) return words(nearestHeading(el) ?? '', 8) || words(pageTitleWords(document.title), 10) || `Video from ${siteName()}`;
+  // A Motion save of a button named like a player's (Settings, with no video): named by what is around it.
+  if (control) {
+    const around = words(nearestHeading(el) ?? '', 8) || words(pageTitleWords(document.title), 10);
+    if (around) return around;
+  }
   if (kind === 'icon' || el.tagName.toLowerCase() === 'svg') {
     const own = el.querySelector('title')?.textContent?.trim();
     if (own) return words(own, 8);

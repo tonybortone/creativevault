@@ -98,6 +98,26 @@ describe('a part, when the page scrolls while the capture waits', () => {
     expect(single.clip).toEqual({ x: 228, y: 114, width: 518, height: 292 });
   });
 
+  it('under a fixed header: the box on screenshot.png marks the part where that window picture shows it', async () => {
+    const el = videoAt({ x: 228, y: 3646 + 352, width: 518, height: 292 });
+    const layer = document.createElement('div');
+    layer.style.position = 'fixed';
+    layer.style.opacity = '1';
+    layer.getBoundingClientRect = () => rectOf({ x: 0, y: 0, width: innerWidth, height: innerHeight });
+    document.body.append(layer);
+    let hides = 0;
+    // The page moves while the window picture waits its turn.
+    duringHide = () => {
+      hides++;
+      if (hides === 1) window.scrollTo(0, 3646 + 238);
+    };
+    const shot = await screenshotElement(el, options);
+    expect(shot.ok).toBe(true);
+    const view = sent.filter((m) => m.type === 'shot:view').at(-1)!;
+    expect(view.scrollY).toBe(3646 + 238);
+    expect(shot.ok && shot.box).toMatchObject({ x: 228, y: 114, scrollY: 3646 + 238 });
+  });
+
   it('takes the picture again when the page moved while Chrome took it', async () => {
     const el = videoAt({ x: 228, y: 3646 + 352, width: 518, height: 292 });
     let captures = 0;
