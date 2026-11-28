@@ -515,6 +515,7 @@ final class AppModel {
         self.store = store
         let indexer = DerivedIndexer(store: store, support: AppPaths.supportDirectory)
         self.indexer = indexer
+        MotionPosters.shared.use(library: url, support: AppPaths.supportDirectory, probe: store.probe)
         // This Mac's search records live in Application Support, never in the library: mark this
         // library's cache folder as used, and move records an earlier build kept inside it.
         let support = AppPaths.supportDirectory
@@ -1140,8 +1141,9 @@ final class AppModel {
 
     /// The file Quick Look shows for a save: the original image, else the preview.
     /// What Quick Look and a drag show of a save: its picture, or a note's own Markdown file.
+    /// An animation's is a frame of its own recording, once made on this Mac (`MotionPosters`).
     nonisolated static func peekURL(_ item: SavedItem) -> URL? {
-        item.kind == .note ? item.textURL : item.imageURL ?? item.previewURL ?? item.screenshotURL
+        item.kind == .note ? item.textURL : item.imageURL ?? MotionPosters.cachedFile(for: item) ?? item.previewURL ?? item.screenshotURL
     }
 
     /// Space: Quick Look on the selection (or `item`), starting at `item`.

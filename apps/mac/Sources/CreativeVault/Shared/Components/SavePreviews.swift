@@ -444,10 +444,10 @@ struct SitePreview: View {
     }
 }
 
-/// The animation's video: its first frame as the poster, looping muted while `playing`. A
-/// video not on this Mac yet is asked for and never opened: the preview picture is the poster
-/// when it is here, else the downloading placeholder, and hovering plays nothing until it
-/// arrives.
+/// The animation's video: a frame of the recording itself as the poster (`MotionPosters`:
+/// early, never a blank one), looping muted while `playing`. A video not on this Mac yet is
+/// asked for and never opened: the preview picture stands in for the poster while it is
+/// here, else the downloading placeholder, and hovering plays nothing until it arrives.
 struct MotionPreview: View {
     let item: SavedItem
     let playing: Bool
@@ -477,18 +477,23 @@ struct MotionPreview: View {
             }
             .task(id: "\(video.path)#\(cloud.token(for: video))#\(cloud.token(for: item.previewURL))") {
                 let videoHere = cloud.isLocalOrRequest(video)
-                var preview: PreviewLoad<NSImage>?
-                if let url = item.previewURL { preview = await ImageCache.shared.load(url) }
                 var first: NSImage?
-                if let image = preview?.value {
+                var source: URL?
+                // The recording's own frame; the preview only stands in while the video is away.
+                if videoHere, let url = await MotionPosters.shared.make(for: item), let image = await ImageCache.shared.load(url).value {
                     first = image
-                } else if videoHere {
-                    first = await VideoPoster.firstFrame(of: video)
+                    source = url
+                }
+                var preview: PreviewLoad<NSImage>?
+                if first == nil, let url = item.previewURL {
+                    preview = await ImageCache.shared.load(url)
+                    first = preview?.value
+                    source = url
                 }
                 var soft: NSImage?
-                if let first {
-                    soft = BackdropCache.shared.cached(video)
-                    if soft == nil { soft = await BackdropCache.shared.make(for: video, from: first) }
+                if let first, let source {
+                    soft = BackdropCache.shared.cached(source)
+                    if soft == nil { soft = await BackdropCache.shared.make(for: source, from: first) }
                 }
                 poster = first
                 backdrop = soft
@@ -527,22 +532,6 @@ enum SavedFonts {
         guard let list = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor], let first = list.first else { return nil }
         descriptors[url] = first
         return first
-    }
-}
-
-/// The first frame of a video, cached.
-enum VideoPoster {
-    nonisolated(unsafe) private static var cache: [URL: NSImage] = [:]
-    private static let lock = NSLock()
-
-    static func firstFrame(of url: URL) async -> NSImage? {
-        if let cached = lock.withLock({ cache[url] }) { return cached }
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-        generator.appliesPreferredTrackTransform = true
-        guard let frame = try? await generator.image(at: .zero).image else { return nil }
-        let image = NSImage(cgImage: frame, size: NSSize(width: frame.width, height: frame.height))
-        lock.withLock { cache[url] = image }
-        return image
     }
 }
 

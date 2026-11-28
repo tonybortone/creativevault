@@ -322,7 +322,8 @@ struct FilesNotDownloadedTests {
         let withFiles = all.items.filter { !DerivedIndexer.inputFiles(of: $0).isEmpty }
         #expect(!withFiles.isEmpty)
         for item in withFiles {
-            for url in DerivedIndexer.pictures(of: item) { probe.set(.notDownloaded, for: url) }
+            // An animation is looked at by a frame of its recording: the video is not here either.
+            for url in DerivedIndexer.pictures(of: item) + [item.videoURL].compactMap({ $0 }) { probe.set(.notDownloaded, for: url) }
         }
         let pictured = withFiles.filter { !DerivedIndexer.pictures(of: $0).isEmpty }
         #expect(!pictured.isEmpty)
