@@ -148,4 +148,32 @@ struct SaveLockTests {
         #expect(!wrote)
         #expect(SaveLock.LockError.unavailable.localizedDescription == "Couldn\u{2019}t save just now. Quit and reopen CreativeVault, then try again.")
     }
+
+    @Test("a save sent to the host while the lock cannot be taken answers write_failed and writes no folder")
+    func hostUnavailable() throws {
+        let library = try TempLibrary()
+        let root = library.root
+        let before = try FileManager.default.subpathsOfDirectory(atPath: root.path).sorted()
+        // A folder where the lock file should be: it cannot be opened.
+        let host = NativeHost(environment: HostEnvironment(
+            libraryURL: { root },
+            saveLock: SaveLock(url: library.support),
+            extensionStatusURL: library.support.appendingPathComponent("extension.json"),
+            trasher: library.trasher,
+            freeSpace: { _ in 500_000_000_000 },
+            probe: AlwaysLocalProbe(),
+            location: { _ in LibraryLocation(kind: .thisMac) }
+        ))
+        var save = Sample.save(title: "Locked out")
+        save.id = ULID.make(date: Sample.date.addingTimeInterval(99))
+        let reply = try Sample.jsonObject(host.handle(Sample.request(["type": "save", "save": Sample.saveObject(save)])))
+        #expect(reply["ok"] as? Bool == false, "\(reply)")
+        let error = try #require(reply["error"] as? [String: Any])
+        #expect(error["code"] as? String == "write_failed")
+        #expect(error["message"] as? String == SaveLock.LockError.unavailable.localizedDescription)
+        let items = library.store().load().items
+        #expect(items.count == 13)
+        #expect(!items.contains { $0.id == save.id })
+        #expect(try FileManager.default.subpathsOfDirectory(atPath: root.path).sorted() == before)
+    }
 }

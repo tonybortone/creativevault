@@ -12,7 +12,7 @@ Project instructions for Claude Code sessions in this repository.
 
 - The library is a plain folder the user owns. Never lock data in a database only. A cache or index is allowed, the folder stays the truth.
 - No AI inside the app. AI connects from outside: Copy for AI and the MCP server.
-- Nothing leaves the Mac. No account, no analytics without consent, no cloud.
+- Nothing leaves the Mac unless the person asks for it, as with a book search on Open Library. No account, no analytics without consent, no cloud.
 - Design tokens come from Figma and live in `packages/tokens`. Use them, never raw colours in UI code (`docs/design.md`).
 - Accessibility: text contrast at least WCAG AA, no text under 12 px, every action reachable by keyboard, hover actions also on focus.
 
@@ -39,13 +39,15 @@ Contracts change first, then every part that uses them, in one pull request: `sc
 ## Licence
 
 - The project is GPL-3.0-or-later (`LICENSE`), copyright DesignCheer. Add no code, icons, fonts or media that cannot ship under it.
-- Record every third party notice in `THIRD_PARTY_NOTICES.md`. Never add font files (SF Pro may not be passed on), logos of other companies or copies of real websites.
-- Fixtures and examples use invented sites and people (Northwind, `example.com`), never real people's handles.
+- Record every third party notice in `THIRD_PARTY_NOTICES.md`. Never add font files (SF Pro may not be passed on) or copies of real websites: their copy, code, screenshots or pictures.
+- No logos of other companies. The one exception is the Simple Icons brand marks listed in `THIRD_PARTY_NOTICES.md`, which the app draws to show where a save came from.
+- Fixtures and examples use invented people, handles and words (Northwind, `example.com`). A real site's name and address, or a book's title and author, may appear where a test needs one, but never their text.
 
 ## Git
 
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `style:`, `refactor:`, `test:`).
-- `main` is protected. Every change is a branch and a pull request into `main`. The code owner, @tonybortone, reviews, and merges when the checks are green.
+- `main` is protected. Every change is a branch and a pull request into `main`. Nothing merges without green checks. The code owner, @tonybortone, reviews and merges pull requests from others.
+- GitHub lets no one approve their own pull request. So the `main` ruleset lets the repository admin merge the maintainer's own pull requests without that review, still with green checks.
 - Outside contributors fork and open a pull request from their fork (`CONTRIBUTING.md`).
 - One subject per branch and per pull request. Commit and push the branch after significant work.
 - Releases are tags `vX.Y.Z` on `main`, made by the maintainer. The Release workflow builds and publishes them (`docs/structure.md`, Releases).

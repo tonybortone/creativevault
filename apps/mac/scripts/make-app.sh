@@ -40,8 +40,10 @@ scripts/package-app.sh "$UNIVERSAL" "$STAGE/CreativeVault.app"
 # Ad hoc signature, so the bundle is sealed and a downloaded copy can be allowed in System Settings
 # instead of being reported as damaged. The host is nested code, so it is signed before the app.
 # No hardened runtime and no entitlements: the app is not sandboxed and uses no protected API.
+# The host gets a fixed identifier: without one, codesign names it after a hash that changes with
+# every build, so each release would look like a different program.
 xattr -cr "$STAGE/CreativeVault.app"
-codesign --force --sign - "$STAGE/CreativeVault.app/Contents/MacOS/creativevault-host"
+codesign --force --sign - --identifier com.designcheer.creativevault.host "$STAGE/CreativeVault.app/Contents/MacOS/creativevault-host"
 codesign --force --sign - "$STAGE/CreativeVault.app"
 rm -rf "$APP"
 ditto --noextattr --norsrc "$STAGE/CreativeVault.app" "$APP"

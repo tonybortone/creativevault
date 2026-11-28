@@ -30,7 +30,7 @@ Then:
 
 ## Build and test
 
-You need a Mac with macOS 14 or later, Node 20 or newer, and Swift 6 (Xcode, or the Command Line Tools).
+You need a Mac with macOS 14 or later, Node 24 (the version CI uses) or Node 22.13 or later in the 22 line, and Swift 6 (Xcode, or the Command Line Tools). The test tools do not run on Node 23 or 25.
 
 ```bash
 git clone https://github.com/<you>/creativevault.git
@@ -52,7 +52,7 @@ These apply to code comments, docs, interface text and commit messages.
 
 The full rules, the product rules and the design rules are in [`CLAUDE.md`](CLAUDE.md). The short version:
 
-- The library is a plain folder the person owns. Nothing leaves the Mac. There is no AI inside the app.
+- The library is a plain folder the person owns. Nothing leaves the Mac unless the person asks for it. There is no AI inside the app.
 - Colours come from the tokens in `packages/tokens`, never raw values in interface code.
 - The app uses SF Pro, the system font, and Phosphor icons through `AppIconImage`.
 - Text contrast is at least WCAG AA, no text is under 12 px, and every action works with the keyboard.
@@ -62,7 +62,9 @@ The full rules, the product rules and the design rules are in [`CLAUDE.md`](CLAU
 
 CreativeVault is licensed under the GNU GPL, version 3 or later ([`LICENSE`](LICENSE)). When you open a pull request, you agree that your contribution is licensed the same way. There is no contributor licence agreement, and you keep the copyright of what you wrote.
 
-Add only code, icons, pictures, fonts and media that may ship under the GPL. Record every third party notice in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Never add font files (SF Pro may not be passed on), logos of other companies, or copies of real websites.
+Add only code, icons, pictures, fonts and media that may ship under the GPL. Record every third party notice in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Never add font files (SF Pro may not be passed on) or copies of real websites: their copy, code, screenshots or pictures. Add no logos of other companies. The only ones are the Simple Icons brand marks listed in the notices, which the app draws to show where a save came from.
+
+Tests and examples use invented people, handles and words, such as Northwind and `example.com`. A real site's name and address, or a book's title and author, may appear where a test needs one, but never their text.
 
 ## Releases
 

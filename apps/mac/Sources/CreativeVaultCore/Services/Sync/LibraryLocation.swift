@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where a library folder lives: on this Mac, on an external drive, or in a folder a sync service
-/// keeps the same on the buyer's Macs (iCloud Drive, Dropbox, another provider). Worked out once
+/// keeps the same on the person's Macs (iCloud Drive, Dropbox, another provider). Worked out once
 /// from the path and a few resource values (`of(_:)`), never in a view body.
 public struct LibraryLocation: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {

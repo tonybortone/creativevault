@@ -364,7 +364,7 @@ private struct CopyForAISettingsPage: View {
                     .textStyle(.caption).fontWeight(.regular)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Connections to Claude, ChatGPT, Gemini and Cursor arrive in 1.1.")
+                Text("Connections to Claude, ChatGPT, Gemini and Cursor come in a later version.")
                     .textStyle(.caption).fontWeight(.regular)
                     .foregroundStyle(Theme.textTertiary)
                     .padding(.top, 4)

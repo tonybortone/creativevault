@@ -291,10 +291,10 @@ struct HighlightRetryTests {
 
     @Test("a note made later on the Kindle joins its highlight; a highlight made longer takes its place")
     func laterChanges() throws {
-        let book = try store.createBook(BookFixtures.draft(), highlights: [Highlight(text: "You do not rise to the level of your goals.", location: "401", added: "2025-03-01")], inSpace: "inspiration", now: Sample.date)
+        let book = try store.createBook(BookFixtures.draft(), highlights: [Highlight(text: "Small changes add up over time.", location: "401", added: "2025-03-01")], inSpace: "inspiration", now: Sample.date)
         let later = [
-            Highlight(text: "You do not rise to the level of your goals.", note: "For the team.", location: "401"),
-            Highlight(text: "You do not rise to the level of your goals. You fall to the level of your systems.", location: "401-403"),
+            Highlight(text: "Small changes add up over time.", note: "For the team.", location: "401"),
+            Highlight(text: "Small changes add up over time. Good tools make them easy to keep.", location: "401-403"),
         ]
         let plan = HighlightImport.plan([ImportedBook(title: "Atomic Habits", authors: ["James Clear"], highlights: later)], library: shelf())
         #expect(plan.highlightCount == 0)
@@ -304,7 +304,7 @@ struct HighlightRetryTests {
         #expect(result.updated == 1)
         let now = store.readHighlights(book)
         #expect(now.count == 1)
-        #expect(now[0].text == "You do not rise to the level of your goals. You fall to the level of your systems.")
+        #expect(now[0].text == "Small changes add up over time. Good tools make them easy to keep.")
         #expect(now[0].note == "For the team.")
         #expect(now[0].added == "2025-03-01", "it keeps the day it was first added")
     }

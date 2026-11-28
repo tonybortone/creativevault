@@ -16,15 +16,17 @@ Get the [latest release](https://github.com/tonybortone/creativevault/releases/l
 
 To check the downloads, put the three files in one folder and run `shasum -a 256 -c SHA256SUMS.txt` there. Both lines should end in OK.
 
+Safari opens zips on its own: with "Open safe files after downloading" on (the default), it unzips both files and moves the zips to the Bin. Your Downloads folder then holds CreativeVault and the CreativeVault Chrome Extension folder, and the checksums cannot be checked. To keep the zips, turn that option off in Safari Settings, General, or download with another browser.
+
 ## Install
 
 ### Open the app the first time
 
-1. Open `CreativeVault-<version>-mac.zip` and move CreativeVault to your Applications folder. Open it from there: a copy that runs from Downloads cannot connect to Chrome.
+1. Open `CreativeVault-<version>-mac.zip` (Safari may have opened it already) and move CreativeVault to your Applications folder. Open it from there: a copy that runs from Downloads cannot connect to Chrome.
 2. The app is signed ad hoc, not with an Apple Developer ID, and Apple has not notarized it (that needs a paid Apple Developer account). So the first time, macOS blocks it:
    - **macOS 15 and later.** Double click CreativeVault. macOS says it could not verify the app: click Done. Open System Settings, then Privacy & Security. Scroll to Security. Next to "CreativeVault was blocked to protect your Mac", click Open Anyway. Confirm with your password or Touch ID, then click Open Anyway once more.
    - **macOS 14.** Control click CreativeVault in Applications, choose Open, then click Open in the dialog. The System Settings steps above work too.
-3. You do this once. After that, CreativeVault opens like any other app.
+3. You do this once for each download. After that, that copy opens like any other app. Each new version is a new download, so macOS asks again after an update.
 
 If you prefer Terminal, this removes the download flag instead: `xattr -dr com.apple.quarantine /Applications/CreativeVault.app`.
 
@@ -46,13 +48,15 @@ To load it by hand from the release instead:
 
 Either way the extension has the same id, so the app recognises it. Open CreativeVault once after you install it: each time the app opens, it tells Chrome where its helper is, and that helper is how the extension reaches your library.
 
+If the extension says App not answering although the app is in Applications and set up, macOS may still be holding back that helper, because it came from a download. Quit CreativeVault, run `xattr -dr com.apple.quarantine /Applications/CreativeVault.app` in Terminal, then open the app again.
+
 ### Save something
 
 Press Control Shift C on any web page, or click CreativeVault in the Chrome toolbar. Pick a section or an image, or save the fonts, the colours or the link of the page. It lands in your library at once. To change the shortcut, open `chrome://extensions/shortcuts`.
 
 ## Build from source
 
-You need a Mac with macOS 14 or later, Node 20 or newer, and Swift 6 (Xcode, or the Command Line Tools to build without tests).
+You need a Mac with macOS 14 or later, Node 24 (the version CI uses) or Node 22.13 or later in the 22 line, and Swift 6 (Xcode, or the Command Line Tools to build without tests). The test tools do not run on Node 23 or 25.
 
 ```bash
 git clone https://github.com/tonybortone/creativevault.git

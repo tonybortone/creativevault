@@ -33,7 +33,7 @@
     "test:functions": "npm run build:test && node test/sites/function-check.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

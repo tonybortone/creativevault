@@ -23,7 +23,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref }}
+  # The tag name in both cases, so a tag push and a manual run of the same tag queue behind each other.
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -131,13 +132,17 @@ jobs:
             echo "4. Or load the extension by hand: unzip $EXT, open chrome://extensions, turn on Developer mode, click Load unpacked and choose the folder."
             echo "5. Press Control Shift C on any page to save part of it."
             echo
+            echo "If the extension says App not answering, quit CreativeVault, run xattr -dr com.apple.quarantine /Applications/CreativeVault.app in Terminal, then open the app again."
+            echo
             echo "## Not notarized"
             echo
-            echo "The app is signed ad hoc, not with an Apple Developer ID, and Apple has not notarized it. That is why macOS asks you to allow it once. The source of this exact build is the tag $TAG, and the README explains how to build it yourself."
+            echo "The app is signed ad hoc, not with an Apple Developer ID, and Apple has not notarized it. That is why macOS asks you to allow it, once for each download, so again after each update. The source of this exact build is the tag $TAG, and the README explains how to build it yourself."
             echo
             echo "## Check the files"
             echo
             echo "Put SHA256SUMS.txt next to the two zips, then run: shasum -a 256 -c SHA256SUMS.txt"
+            echo
+            echo "Safari unzips downloads on its own and moves the zips to the Bin. To check them, turn off Open safe files after downloading in Safari Settings, or use another browser."
           } > notes.md
           FILES=("release/$MAC" "release/$EXT" release/SHA256SUMS.txt)
           if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then

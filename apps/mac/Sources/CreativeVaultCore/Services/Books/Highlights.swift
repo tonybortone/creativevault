@@ -63,12 +63,12 @@ public struct Highlight: Codable, Hashable, Sendable {
 /// # Atomic Habits
 /// James Clear
 ///
-/// > You do not rise to the level of your goals.
-/// > You fall to the level of your systems.
+/// > Small changes add up over time.
+/// > Good tools make them easy to keep.
 /// Page 27 · Location 401-403 · Added 2026-11-25
 /// Note: Remember this for the team.
 ///
-/// > Habits are the compound interest of self improvement.
+/// > A good habit is easy to start and hard to drop.
 /// Added 2026-11-24
 /// ```
 ///

@@ -12,7 +12,7 @@ creativevault/
     landing/          Landing page
   packages/
     core/             Shared TypeScript: save types, folder rules, Copy for AI Markdown
-    mcp/              MCP server: lets AI apps search and read the library (1.1)
+    mcp/              MCP server: lets AI apps search and read the library (planned)
     tokens/           Design tokens from Figma, with generated CSS and Swift
   schema/
     save.schema.json  What a save.json contains. The contract between all parts
@@ -31,7 +31,7 @@ The maintainer is [@tonybortone](https://github.com/tonybortone), the code owner
 | `apps/mac` | The app people use every day, plus the native messaging host | Swift, SwiftUI, Swift Package Manager |
 | `apps/landing` | The public website | TypeScript, Next.js |
 | `packages/core` | Shared rules used by the extension and the MCP server | TypeScript |
-| `packages/mcp` | MCP server over stdio, read only by default (planned for 1.1) | TypeScript, MCP SDK |
+| `packages/mcp` | MCP server over stdio, read only by default (planned) | TypeScript, MCP SDK |
 | `packages/tokens` | Colours, type, radius and shadows | JSON source, generated CSS and Swift |
 | `schema`, `docs`, `scripts`, `.github`, root files | Contracts, docs, checks, CI | Markdown, Node, GitHub Actions |
 
@@ -43,6 +43,8 @@ Nobody pushes to `main` directly. Every change is a pull request into `main`.
 2. Make a branch for one change, named after it: `fix/receipt-wording`, `feat/extension-board`.
 3. Run `npm run check` until it is green. `npm run hooks` once per clone runs the same checks before every push.
 4. Open a pull request into `main`. The code owner reviews it, the checks must pass, and only the maintainer merges.
+
+GitHub lets no one approve their own pull request. So the `main` ruleset lets the repository admin merge the maintainer's own pull requests without a review, still only with green checks.
 
 The full guide is in [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
@@ -109,7 +111,7 @@ Change a contract first, then every part that uses it, in one pull request.
 | `docs` | Always | Links in Markdown files resolve, no em or en dashes in prose |
 | `core`, `extension`, `mcp`, `landing` | The folder has a `package.json` with scripts | Its `lint`, `typecheck`, `build` and `test` scripts, the ones it has. `packages/core` has none: the extension typechecks and tests it |
 | `mac` | `apps/mac/Package.swift` exists, on macOS | `swift build`, and `swift test` when there is a test target |
-| `mac-release` | Only when named. `apps/mac/Package.swift` exists, on macOS | Builds the extension, then `scripts/make-app.sh release` (release, universal, the host and the extension inside, signed ad hoc), then `scripts/check-distribution.sh` on `build/CreativeVault.app` with `REQUIRE_EXTENSION=1`. Fails when the app or the host does not answer with its version, on a binary that is not universal, on a broken signature, when the licence, the notices or the extension with its fixed id are missing, or when either script is missing |
+| `mac-release` | Only when named. `apps/mac/Package.swift` exists, on macOS | Builds the extension, then `scripts/make-app.sh release` (release, universal, the host and the extension inside, signed ad hoc), then `scripts/check-distribution.sh` on `build/CreativeVault.app` with `REQUIRE_EXTENSION=1`. Fails when the app or the host does not answer with its version, on a binary that is not universal, on a broken signature or a host signed under another identifier, when the licence, the notices or the extension with its fixed id are missing, or when either script is missing |
 | `e2e` | Only when named. `apps/extension` has a `test:e2e` script | Builds the extension, installs Chrome for Testing, runs the Playwright suite with the mock native host |
 | `audit` | Only when named. A folder has a `package-lock.json` | `npm audit --omit=dev --audit-level=high` in each such folder, from the lockfile alone. Fails on a high or critical advisory in what ships |
 
@@ -149,8 +151,8 @@ Anyone can download the app and the extension from [GitHub Releases](https://git
 
 To release, the maintainer:
 
-1. Bumps the version in one pull request: `CFBundleShortVersionString` and `CFBundleVersion` in `apps/mac/scripts/package-app.sh`, `version` in `apps/extension/public/manifest.json` and in `apps/extension/package.json`. `node scripts/release-version.mjs` prints the version, and fails while they differ.
-2. Merges it into `main` with green checks.
+1. Bumps the version in one pull request: `CFBundleShortVersionString` and `CFBundleVersion` in `apps/mac/scripts/package-app.sh`, `version` in `apps/extension/public/manifest.json` and in `apps/extension/package.json`. `node scripts/release-version.mjs` prints the version, and fails while they differ. When the release ships a feature the landing lists as coming, the same pull request moves `CURRENT_RELEASE` and that feature in `apps/landing/lib/features.ts` to the new version.
+2. Merges it into `main` with green checks. Wait for the Mac app workflow too: it builds with the runner's Xcode (26.6), which can be older than the Swift on your Mac. Before the first release, a manual run of this workflow with no tag tries the whole build.
 3. Tags that commit and pushes the tag: `git tag v0.1.0 && git push origin v0.1.0`. The workflow refuses a tag that does not match the version.
 
 A manual run of the workflow builds the same files as a workflow artifact, to try them before tagging. Given an existing tag, it publishes that tag, or replaces the files of its release.

@@ -2,7 +2,7 @@
 
 SwiftUI app for macOS 14 or later: setup flow, library, spaces, content, websites, search, save details and settings. Plus `creativevault-host`, the Chrome native messaging host that writes saves into the library folder.
 
-Design: Figma file `PRIVATE_FIGMA_FILE`, pages Screens › CreativeVault · Setup, App v2 (frames 01 to 25) and App v2 · Dark. Colours come only from `packages/tokens/dist/Theme.swift` (linked into `Sources/CreativeVault/Shared/DesignSystem/Theme.swift`).
+Design: the private Figma file ([`docs/design.md`](../../docs/design.md)), pages Screens › CreativeVault · Setup, App v2 (frames 01 to 25) and App v2 · Dark. Colours come only from `packages/tokens/dist/Theme.swift` (linked into `Sources/CreativeVault/Shared/DesignSystem/Theme.swift`).
 
 ## Build, run, test
 
@@ -44,7 +44,7 @@ To get the distribution `build/CreativeVault.app`: release, universal (arm64 and
 scripts/make-app.sh
 ```
 
-It ends with `scripts/check-distribution.sh`, which fails when the app or the host does not answer with the version in its Info.plist (`CreativeVault --build-info` prints "CreativeVault 0.1.0", `creativevault-host --version` prints "creativevault-host, protocol 1, version 0.1.0"), when either is not universal, when the signature is broken, or when the app icon, the licence (`Resources/LICENSE.txt`), the third party notices or Phosphor's notice is missing. With `REQUIRE_EXTENSION=1` it also fails unless the extension is inside with the key that gives its fixed id. CI runs the same steps, and `.github/workflows/release.yml` publishes the result on every release tag. For a quick local build of one architecture: `ARCHS=arm64 scripts/make-app.sh debug`.
+It ends with `scripts/check-distribution.sh`, which fails when the app or the host does not answer with the version in its Info.plist (`CreativeVault --build-info` prints "CreativeVault 0.1.0", `creativevault-host --version` prints "creativevault-host, protocol 1, version 0.1.0"), when either is not universal, when the signature is broken or the host is not signed as `com.designcheer.creativevault.host`, or when the app icon, the licence (`Resources/LICENSE.txt`), the third party notices or Phosphor's notice is missing. With `REQUIRE_EXTENSION=1` it also fails unless the extension is inside with the key that gives its fixed id. CI runs the same steps, and `.github/workflows/release.yml` publishes the result on every release tag. For a quick local build of one architecture: `ARCHS=arm64 scripts/make-app.sh debug`.
 
 ### Your own copy in Applications
 
@@ -128,6 +128,6 @@ The library folder follows `docs/spec.md` section 1: `library.json`, `spaces/<sp
 
 ## Left to do
 
-- AI connections: the MCP server is version 1.1, so Connect explains that and points to Copy for AI.
+- AI connections: the MCP server is not built yet, so Connect explains that and points to Copy for AI.
 - Proposals from the logic review (envelope `space`, files as an array, no `space` in save.json, `updatedAt`, NSFileCoordinator, keeping unknown save.json fields) are not adopted: the contract above is the one agreed with the extension session.
 - Type scale panel on the font detail (needs data that save.json does not have yet), status tags.

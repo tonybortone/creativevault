@@ -3,17 +3,17 @@
   "parse": [
     {
       "name": "a header, two highlights, details and a note",
-      "markdown": "# Atomic Habits\nJames Clear\n\n> You do not rise to the level of your goals.\n> You fall to the level of your systems.\nPage 27 · Location 401-403 · Added 2026-11-25\nNote: Remember this for the team.\n\n> Habits are the compound interest of self improvement.\nAdded 2026-11-24\n",
+      "markdown": "# Atomic Habits\nJames Clear\n\n> Small changes add up over time.\n> Good tools make them easy to keep.\nPage 27 · Location 401-403 · Added 2026-11-25\nNote: Remember this for the team.\n\n> A good habit is easy to start and hard to drop.\nAdded 2026-11-24\n",
       "highlights": [
         {
-          "text": "You do not rise to the level of your goals.\nYou fall to the level of your systems.",
+          "text": "Small changes add up over time.\nGood tools make them easy to keep.",
           "page": "27",
           "location": "401-403",
           "added": "2026-11-25",
           "note": "Remember this for the team."
         },
         {
-          "text": "Habits are the compound interest of self improvement.",
+          "text": "A good habit is easy to start and hard to drop.",
           "added": "2026-11-24"
         }
       ]

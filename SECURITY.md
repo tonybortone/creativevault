@@ -33,7 +33,8 @@ Include:
 
 ## Good to know
 
-- Nothing leaves the Mac. The app has no account, no server and no analytics. Saves are plain files in a folder the person chose.
+- Your saves never leave the Mac through CreativeVault. The app has no account, no server and no analytics. Saves are plain files in a folder the person chose. A folder in iCloud Drive or Dropbox syncs through that service.
+- The app's only network calls go to Open Library (openlibrary.org and covers.openlibrary.org). It searches there only when you type in New Book, or when you tick the lookup while importing highlights (then it sends each new book's title and first author). It downloads the cover of the book you pick. Nothing else from your library is sent.
 - The extension talks to the app only through Chrome native messaging. Nothing listens on a network port. The messages are in [`docs/messaging.md`](docs/messaging.md).
 - The extension id is fixed by the public key in `apps/extension/public/manifest.json`, so every copy, including one you build yourself, has the id `mlpepodlbdlfobmbcnfmamochhhnohgg`. The host trusts that id, so it only allows what any copy of the extension may do: list and create spaces, open the app's own links, and write saves into the library.
 - Release builds are signed ad hoc and are not notarized by Apple. Check a download against `SHA256SUMS.txt` on its release page, or build it yourself from the tag.

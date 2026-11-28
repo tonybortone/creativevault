@@ -399,19 +399,19 @@ struct HighlightImportTests {
         #expect(atomic.authors == ["James Clear"])
         // The shorter highlight was made longer on the Kindle: only the longer one stays,
         // with the note made next to it. The bookmark is skipped.
-        #expect(atomic.highlights == [Highlight(text: "You do not rise to the level of your goals. You fall to the level of your systems.", note: "Remember this for the team.", page: "27", location: "401-403", added: "2025-03-03")])
+        #expect(atomic.highlights == [Highlight(text: "Small changes add up over time. Good tools make them easy to keep.", note: "Remember this for the team.", page: "27", location: "401-403", added: "2025-03-03")])
         // Brackets in the title, the author as Last, First, the same highlight twice, a US date.
         #expect(books[1].authors == ["Yuval Noah Harari"])
-        #expect(books[1].highlights == [Highlight(text: "Culture tends to argue that it forbids only that which is unnatural.", location: "1203-1206", added: "2025-03-04")])
+        #expect(books[1].highlights == [Highlight(text: "Every map leaves out most of the land.", location: "1203-1206", added: "2025-03-04")])
         // Several authors; a note with no highlight near it stays a note; a clip is a highlight.
         #expect(books[2].authors == ["David Thomas", "Andrew Hunt"])
-        #expect(books[2].highlights.map(\.text) == ["Care about your craft.", "", "Don't live with broken windows."])
+        #expect(books[2].highlights.map(\.text) == ["Name things for what they do.", "", "Don't leave small bugs for later."])
         #expect(books[2].highlights[1].note == "A note with no highlight near it.")
         #expect(books[2].highlights[1].location == "500")
         #expect(books[3].authors == ["Franz Kafka"])
         #expect(books[3].highlights.first?.text.contains("mußte Josef K.") == true)
         #expect(books[4].authors == ["刘慈欣"])
-        #expect(books[4].highlights.first?.text == "弱小和无知不是生存的障碍，傲慢才是。")
+        #expect(books[4].highlights.first?.text == "星星在夜里很安静。")
         #expect(books[5].authors.isEmpty)
         #expect(books[5].highlights.first?.text == "A line from a document with no author,\non two lines.")
     }
@@ -443,7 +443,7 @@ struct HighlightImportTests {
         let books = ReadwiseCSV.parse(try BookFixtures.text("readwise-export.csv"))
         #expect(books.map(\.title) == ["Atomic Habits", "Thinking, Fast and Slow", "Freakonomics", "Der Prozess"])
         #expect(books[0].authors == ["James Clear"])
-        #expect(books[0].highlights == [Highlight(text: "You do not rise to the level of your goals. You fall to the level of your systems.", note: "Remember this, for the team.", location: "401", added: "2025-03-03")])
+        #expect(books[0].highlights == [Highlight(text: "Small changes add up over time. Good tools make them easy to keep.", note: "Remember this, for the team.", location: "401", added: "2025-03-03")])
         #expect(books[1].highlights == [Highlight(text: "He said \"hello\" and left.\nThen he came back.", page: "402", added: "2025-03-04")])
         #expect(books[2].authors == ["Steven D. Levitt", "Stephen J. Dubner"])
         #expect(books[2].highlights == [Highlight(text: "Short one")])
@@ -569,7 +569,7 @@ struct BookFindingTests {
     func search() throws {
         let library = try TempLibrary()
         let store = library.store()
-        let book = try store.createBook(BookFixtures.draft(), highlights: [Highlight(text: "You fall to the level of your systems.", note: "Remember the compound interest")], inSpace: "inspiration", now: Sample.date)
+        let book = try store.createBook(BookFixtures.draft(), highlights: [Highlight(text: "Good tools make them easy to keep.", note: "Remember the compound interest")], inSpace: "inspiration", now: Sample.date)
         let cache = BodyTextCache()
         let index = SearchIndex(snapshot: store.load(), bodyText: { cache.body(for: $0, store: store) })
         #expect(index.search("atomic").first?.item.id == book.id)
@@ -577,7 +577,7 @@ struct BookFindingTests {
         #expect(author.item.id == book.id)
         #expect(author.reason == .author)
         #expect(SearchReason.author.label == "by author")
-        let words = try #require(index.search("systems").first)
+        let words = try #require(index.search("tools").first)
         #expect(words.item.id == book.id)
         #expect(words.reason == .inHighlights)
         #expect(SearchReason.inHighlights.label == "in highlights")

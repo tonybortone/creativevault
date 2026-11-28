@@ -16,7 +16,7 @@ npm run techtest       # the technical test, see TECH-TEST.md
 npm run host:install   # mock Mac app for Google Chrome, see below
 ```
 
-Node 20 or newer. The end to end tests use Playwright's Chrome for Testing; if it is missing, `npm run e2e:setup` downloads it (about 380 MB).
+Node 24, or Node 22.13 or later in the 22 line (vitest does not run on Node 23 or 25). The end to end tests use Playwright's Chrome for Testing; if it is missing, `npm run e2e:setup` downloads it (about 380 MB).
 
 ### If the Desktop syncs with iCloud
 

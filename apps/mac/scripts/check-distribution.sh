@@ -6,7 +6,8 @@
 #     the AppIcon icon stack and the images for macOS 14 and 15, and
 #   - it carries its licence (Resources/LICENSE.txt, the GNU GPL version 3), the third party notices
 #     (Resources/THIRD_PARTY_NOTICES.md) and Phosphor Icons' MIT notice (Resources/Phosphor-LICENSE.txt), and
-#   - its ad hoc signature is valid (codesign --verify --deep --strict), and
+#   - its ad hoc signature is valid (codesign --verify --deep --strict), and the host is signed with
+#     the identifier com.designcheer.creativevault.host, and
 #   - with REQUIRE_EXTENSION=1, it carries the Chrome extension with its licence and the manifest key
 #     that gives the extension id the host allows.
 #
@@ -41,6 +42,9 @@ extension_id() {
 
 # The id the host manifest allows (HostManifest.swift, pinned by apps/extension/test/unit/background.test.ts).
 EXTENSION_ID="mlpepodlbdlfobmbcnfmamochhhnohgg"
+
+# The signing identifier scripts/make-app.sh gives the Chrome host.
+HOST_SIGNING_ID="com.designcheer.creativevault.host"
 
 # lipo prints the architectures in no fixed order: both orders must pass, anything less must not.
 # The version lines must give their version, and anything else nothing.
@@ -178,6 +182,13 @@ if ! codesign --verify --deep --strict "$VERIFY/CreativeVault.app" 2>/dev/null; 
     STATUS=1
 fi
 rm -rf "$VERIFY"
+
+# The host keeps one signing identifier in every build, so anything keyed on it sees one program.
+HOST_ID="$(codesign --display --verbose=1 "$APP/Contents/MacOS/creativevault-host" 2>&1 | sed -n 's/^Identifier=//p')"
+if [ "$HOST_ID" != "$HOST_SIGNING_ID" ]; then
+    echo "error: the Chrome host in $APP is signed as \"$HOST_ID\", not $HOST_SIGNING_ID. Build it with scripts/make-app.sh." >&2
+    STATUS=1
+fi
 
 # A release carries the extension that setup installs, with its licence and the key that fixes its id.
 EXTENSION="$APP/Contents/Resources/Chrome Extension"

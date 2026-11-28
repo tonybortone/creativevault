@@ -90,8 +90,8 @@ Measured on a production build served by `npm start`, Lighthouse mobile (4x CPU,
 ## Before launch
 
 * **The capture** (L3): real saves of real sites, made through the extension in a temporary Chrome profile into a temporary library.
-* **Search.** Set `FEATURES.search.release` once the founder decides whether search by colour, font and words ships in 1.0 (open question 6); the tag, the FAQ and the description follow.
-* **Links.** `lib/site.ts`: Download for Mac and Add to Chrome point to the open source section until the downloads exist; Privacy and Terms point to anchors that do not exist yet. The contact address and the domain are to be confirmed.
+* **Search.** Set `FEATURES.search.release` once the founder decides whether search by colour, font and words ships in the current release (open question 6); the tag, the FAQ and the description follow.
+* **Links.** `lib/site.ts`: Download for Mac opens the latest GitHub release, and Add to Chrome opens the install steps in the repository README. Privacy and Terms point to anchors that do not exist yet. The contact address and the domain are to be confirmed.
 * **Questions.** Only the first answer is from Figma; the others need a final read.
 * **Hosting.** Serve `out/` with compression and long cache headers for `/_next/static`, `/images` and `/media`. The page is not deployed.
 * **Security headers.** `public/_headers` (Cloudflare Pages and Netlify) sets a strict Content Security Policy, no framing, `nosniff`, a referrer policy and a permissions policy. `npm run build` adds the hashes of Next's inline scripts to it (`scripts/csp-hashes.mjs`), so deploy what `npm run build` makes, not a bare `next build`. Keep host script injection off (Cloudflare Rocket Loader, automatic Web Analytics). On another host, copy these headers into its config.

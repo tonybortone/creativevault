@@ -11,21 +11,21 @@ struct SourceLinkTests {
     }
 
     let hero = """
-    <!doctype html><html><head><title>Linear: plan and build</title><style>h1{color:red}</style>
+    <!doctype html><html><head><title>Northwind: plan and build</title><style>h1{color:red}</style>
     <script>var x = "never shown";</script></head>
-    <body><section><span>New</span><h1>Linear is a <em>purpose-built</em> tool for planning &amp; building products</h1>
-    <p>Meet the system for modern software development.</p></section></body></html>
+    <body><section><span>New</span><h1>Northwind is a <em>hand-made</em> tool for sketching &amp; shipping pages</h1>
+    <p>Meet the studio for small product teams.</p></section></body></html>
     """
 
     @Test("a section opens at its first visible words with a text fragment")
     func sectionFragment() throws {
-        let url = try #require(SourceLink.openURL(for: save("https://linear.app/features?ref=cv"), html: hero))
-        #expect(url.absoluteString == "https://linear.app/features?ref=cv#:~:text=Linear%20is%20a%20purpose%2Dbuilt%20tool%20for%20planning%20%26")
+        let url = try #require(SourceLink.openURL(for: save("https://northwind.example.com/features?ref=cv"), html: hero))
+        #expect(url.absoluteString == "https://northwind.example.com/features?ref=cv#:~:text=Northwind%20is%20a%20hand%2Dmade%20tool%20for%20sketching%20%26")
     }
 
     @Test("visible words skip the head, scripts, styles and comments, keep inline tags together and stop at blocks")
     func visibleWords() {
-        #expect(SourceLink.visibleWords(inHTML: hero) == "Linear is a purpose-built tool for planning &")
+        #expect(SourceLink.visibleWords(inHTML: hero) == "Northwind is a hand-made tool for sketching &")
         #expect(SourceLink.visibleWords(inHTML: "<!-- hi there you --><div>One</div><div>Two words here now</div>") == "Two words here now")
         #expect(SourceLink.visibleWords(inHTML: "<button>Get started</button>") == "Get started")
         #expect(SourceLink.visibleWords(inHTML: "<p>Caf&eacute; &#8212; open&nbsp;late &#x2192; now</p>") == "Caf&eacute; — open late → now")
