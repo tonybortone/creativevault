@@ -136,20 +136,17 @@ function render(state: PopupState, shortcut: string | null) {
       ),
       main,
     ),
-    view.app || view.freeSaves
+    view.app
       ? h(
           'footer',
           { class: 'footer' },
-          view.app
-            ? h(
-                'button',
-                { type: 'button', class: 'link', 'data-testid': 'open-library', onclick: () => void openApp(state.tabId, 'library') },
-                svg(phosphor('folder-simple', 16)),
-                'Open library',
-                svg(phosphor('arrow-up-right', 14), 'cv-icon link-out'),
-              )
-            : '',
-          view.freeSaves ? h('span', { class: 'free', 'data-testid': 'free-saves' }, view.freeSaves) : '',
+          h(
+            'button',
+            { type: 'button', class: 'link', 'data-testid': 'open-library', onclick: () => void openApp(state.tabId, 'library') },
+            svg(phosphor('folder-simple', 16)),
+            'Open library',
+            svg(phosphor('arrow-up-right', 14), 'cv-icon link-out'),
+          ),
         )
       : '',
   );
@@ -170,7 +167,7 @@ async function main() {
   }
   const [state, shortcut] = await Promise.all([send<PopupState>({ type: 'popup:state', tabId }), pickerShortcut()]);
   app.removeAttribute('aria-busy');
-  if (state.capturable && state.firstRun && state.host.ok && state.host.freeSavesLeft !== 0) {
+  if (state.capturable && state.firstRun && state.host.ok) {
     // First time, with the app ready: start capturing at once. How it works stays behind the "?".
     const reply = await send<{ ok: boolean }>({ type: 'popup:run', tabId, action: 'pick', mode: 'section' });
     if (reply?.ok) return window.close();

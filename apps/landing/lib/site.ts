@@ -14,16 +14,16 @@ export const SITE_TITLE = "CreativeVault: save any part of any website for your 
 
 /** Describes only what ships: the search sentence appears once search is out (lib/features.ts). */
 export const SITE_DESCRIPTION = isComing("search")
-  ? "Save sections, colours, fonts and animation timing from any website, with their code, in a private library on your Mac. Paste any save into any AI chat. Free for 20 saves, then 49 € once."
-  : "Save sections, colours, fonts and animation timing from any website, with their code, in a private library on your Mac. Find any save by colour, font or words. Free for 20 saves, then 49 € once.";
+  ? "Save sections, colours, fonts and animation timing from any website, with their code, in a private library on your Mac. Paste any save into any AI chat. Free and open source."
+  : "Save sections, colours, fonts and animation timing from any website, with their code, in a private library on your Mac. Find any save by colour, font or words. Free and open source.";
 
 /**
- * Placeholder links until the Mac download and the Chrome Web Store listing exist.
- * They point to the pricing section so nothing breaks while the product is in progress.
+ * Placeholder links until the Mac download and the extension download exist.
+ * They point to the open source section so nothing breaks while the product is in progress.
  */
 export const LINKS = {
-  downloadMac: "#pricing",
-  addToChrome: "#pricing",
+  downloadMac: "#open-source",
+  addToChrome: "#open-source",
   privacy: "#privacy",
   terms: "#terms",
   contact: "mailto:hello@designcheer.com",
@@ -33,6 +33,6 @@ export const LINKS = {
 export const NAV_LINKS = [
   { href: "#how-it-works", label: "How it works" },
   { href: "#what-you-can-save", label: "What you can save" },
-  { href: "#pricing", label: "Pricing" },
+  { href: "#open-source", label: "Open source" },
   { href: "#questions", label: "Questions" },
 ] as const;

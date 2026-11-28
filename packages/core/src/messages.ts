@@ -3,11 +3,11 @@
 // Host name: com.designcheer.creativevault
 //
 //   {"type":"ping","shortcut":"⌃⇧C"}
-//                          -> {"ok":true,"version":"1","freeSavesLeft":7,"kinds":["section",...,"prompt","code"]}
+//                          -> {"ok":true,"version":"1","kinds":["section",...,"prompt","code"]}
 //                             kinds is optional: the save kinds the app writes. Without it
 //                             only the ten kinds of LEGACY_KINDS; board, note and book are never listed.
-//                             freeSavesLeft is an optional integer, left out once
-//                             licensed. ping succeeds even before a library is chosen.
+//                             ping succeeds even before a library is chosen. An older
+//                             app may still send freeSavesLeft, which is ignored.
 //                             shortcut is optional: the picker shortcut set in Chrome,
 //                             for the app to show; "" means the user removed it, and
 //                             a ping without it leaves the stored one alone. The app
@@ -37,13 +37,14 @@
 //                             50 MB in all (MB = 1 000 000 bytes); fitFiles keeps a save within them.
 //                          -> {"ok":true,"id":"...","path":"spaces/<space>/<folder>"}
 //                             save.id is an idempotency key within a space: the same
-//                             id again replies ok with the existing path, and is
-//                             checked before the trial. source.domain is never empty,
+//                             id again replies ok with the existing path and writes
+//                             nothing. Saving has no limit. source.domain is never empty,
 //                             "This Mac" for file: pages.
 //   errors                 -> {"ok":false,"error":{"code":"...","message":"..."}}
 //                             library_missing | no_space | too_big | write_failed |
-//                             trial_ended | bad_request. A board save is bad_request:
-//                             boards are made in the app.
+//                             bad_request. A board save is bad_request: boards are
+//                             made in the app. An older app may still answer
+//                             trial_ended; the extension shows its general words.
 //
 // Chrome frames each message as a 32 bit length in native byte order followed
 // by UTF-8 JSON. Messages to the host can be up to 64 MiB, replies up to 1 MB.
@@ -58,7 +59,7 @@ export const MAX_REQUEST_BYTES = 64 * 1024 * 1024;
 /** Chrome limit for one reply from the host. */
 export const MAX_REPLY_BYTES = 1024 * 1024;
 
-export const HOST_ERROR_CODES = ['library_missing', 'no_space', 'too_big', 'write_failed', 'trial_ended', 'bad_request'] as const;
+export const HOST_ERROR_CODES = ['library_missing', 'no_space', 'too_big', 'write_failed', 'bad_request'] as const;
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];
 
 /** Errors the extension raises itself, never sent by the host. */
@@ -224,7 +225,7 @@ export interface HostError {
   message: string;
 }
 
-export type PingReply = { ok: true; version: string; freeSavesLeft?: number; kinds?: string[] };
+export type PingReply = { ok: true; version: string; kinds?: string[] };
 export type ListSpacesReply = { ok: true; spaces: Space[] };
 export type SaveReply = { ok: true; id: string; path: string };
 export type CreateSpaceReply = { ok: true; created: boolean; space: Space };
@@ -302,8 +303,6 @@ export function parsePingReply(reply: unknown): PingReply | ErrorReply {
   if (reply.ok === false) return parseError(reply);
   if (reply.ok !== true || typeof reply.version !== 'string') return badReply('ping');
   const out: PingReply = { ok: true, version: reply.version };
-  // An integer while there is no licence; anything else is ignored.
-  if (Number.isInteger(reply.freeSavesLeft) && (reply.freeSavesLeft as number) >= 0) out.freeSavesLeft = reply.freeSavesLeft as number;
   // The kinds the app writes: strings only, at most 64; anything that is not a list is ignored.
   if (Array.isArray(reply.kinds)) out.kinds = reply.kinds.filter((k): k is string => typeof k === 'string').slice(0, 64);
   return out;
@@ -425,8 +424,6 @@ export function describeHostError(error: HostError, context: 'pick' | 'selection
       return { title: 'Couldn’t save to your library', detail: 'Your Mac may be out of space. Free some up, then click Try again.' };
     case 'bad_request':
       return { title: 'CreativeVault couldn’t read this save', detail: 'Try again. If it keeps happening, update CreativeVault and the extension.' };
-    case 'trial_ended':
-      return { title: 'You’ve used your 20 free saves', detail: 'Open CreativeVault on your Mac to unlock and keep saving. Everything you saved stays yours.' };
     default:
       return { title: 'Couldn’t save', detail: 'Try again. If it keeps happening, quit and reopen CreativeVault on your Mac.' };
   }

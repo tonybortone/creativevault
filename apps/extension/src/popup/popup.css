@@ -319,7 +319,7 @@ a:focus-visible {
   color: var(--cv-accent-red-text);
 }
 
-/* Footer: the library at the left, free saves at the right. */
+/* Footer: the library link. */
 .footer {
   display: flex;
   align-items: center;
@@ -358,13 +358,6 @@ a:focus-visible {
 /* The arrow nudges toward where the link goes. */
 .link:hover .link-out {
   transform: translate(1px, -1px);
-}
-
-.free {
-  margin-left: auto;
-  font: var(--cv-text-micro);
-  color: var(--cv-text-tertiary);
-  white-space: nowrap;
 }
 
 .loading {

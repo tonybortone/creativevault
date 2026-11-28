@@ -220,7 +220,7 @@
  *
  * 0.00  eyebrow pill rises 10 px and unblurs
  * 0.08  sentence: words 40 ms apart rise 0.3 em and unblur 8 px; chips pop (scale 0.7, turned 8 degrees) with overshoot
- * 0.42  lead line, 0.55 buttons, 0.62 price note (each starts before the previous one ends)
+ * 0.42  lead line, 0.55 buttons, 0.62 note under the buttons (each starts before the previous one ends)
  * 0.70  the library still sets down: tipped back 14 degrees, 56 px low, it lands flat on a heavy spring over 1.1 s
  */
 @keyframes intro-fade {

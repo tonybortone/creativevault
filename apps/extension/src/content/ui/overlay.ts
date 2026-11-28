@@ -41,7 +41,7 @@ export class Overlay {
     ]
       .map((d) => `${d} !important`)
       .join(';');
-    // Closed: the page cannot read the user's spaces, counts or licence state
+    // Closed: the page cannot read the user's spaces and counts
     // from our UI. Only the test build keeps it open for its assertions.
     this.root = this.host.attachShadow({ mode: __TEST_HOOKS__ ? 'open' : 'closed' });
     const style = document.createElement('style');

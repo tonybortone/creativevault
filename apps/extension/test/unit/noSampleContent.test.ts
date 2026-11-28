@@ -1,5 +1,5 @@
-// Rule: no sample or demo content at runtime. Spaces, saves, previews and the
-// free saves count come only from the Mac app. Test data lives in test/ and
+// Rule: no sample or demo content at runtime. Spaces, saves and previews
+// come only from the Mac app. Test data lives in test/ and
 // in the mock host, never in the shipped source.
 
 import { readFileSync, readdirSync } from 'node:fs';
@@ -32,6 +32,14 @@ describe('shipped source', () => {
   it.each(FORBIDDEN.map((re) => [re]))('has no %s', (re) => {
     const hits = sources.filter((path) => re.test(readFileSync(path, 'utf8')));
     expect(hits).toEqual([]);
+  });
+
+  // CreativeVault is free and open source: saving has no limit, and nothing asks to pay.
+  it('shows no trial, price or licence state', () => {
+    const paywall = /free saves?|\btrial\b|licen[cs]e|unlock|\bbuy\b|purchase|€|freeSavesLeft/i;
+    // Comments may say that an older app still sends a trial code; code and strings never use it.
+    const code = sources.map((path) => [path, readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')] as const);
+    expect(code.filter(([, text]) => paywall.test(text)).map(([path]) => path)).toEqual([]);
   });
 
   // Recording an area in Motion was approved for this release (extension-popup-area-recording 4); a direct AI connection was not.

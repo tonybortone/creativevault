@@ -1,7 +1,7 @@
 // What the saved toast says, and the shape of the preview's flight into it.
 
 import { createSave } from '@creativevault/core';
-import { flightTransform, freeSavesNote, receiptCopiedNote, receiptCopyText, receiptNote, receiptParts, receiptSwatches } from '../../src/content/ui/receipt';
+import { flightTransform, receiptCopiedNote, receiptCopyText, receiptNote, receiptParts, receiptSwatches } from '../../src/content/ui/receipt';
 
 const base = { title: 'Hero', url: 'https://linear.app/', space: 'inspiration', now: new Date(0) };
 
@@ -26,14 +26,6 @@ describe('receipt', () => {
     expect(receiptParts([fonts])).toEqual(['1 font', 'Font files']);
     expect(receiptParts([{ save: createSave({ ...base, kind: 'link' }), files: {} }])).toEqual(['Link']);
     expect(receiptSwatches([{ save: createSave({ ...base, kind: 'colours', colours: Array.from({ length: 8 }, (_, i) => ({ hex: `#00000${i}` })) }), files: {} }])).toHaveLength(5);
-  });
-
-  it('mentions the free saves only when few are left', () => {
-    expect(freeSavesNote(undefined)).toBeNull();
-    expect(freeSavesNote(4)).toBeNull();
-    expect(freeSavesNote(3)).toBe('3 free saves left');
-    expect(freeSavesNote(1)).toBe('1 free save left');
-    expect(freeSavesNote(0)).toBe('No free saves left');
   });
 
   it('flies the picture with one scale, centred on the thumbnail, so it keeps its shape', () => {

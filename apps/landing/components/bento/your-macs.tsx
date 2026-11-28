@@ -5,13 +5,13 @@ import { Picture } from "@/components/ui/picture";
 import { CAPTURED } from "@/lib/captured";
 
 /**
- * Card D: Yours, on up to 3 Macs. The real folder pocket card of the Inspiration space's heroes folder, captured
+ * Card D: Yours, on every Mac. The real folder pocket card of the Inspiration space's heroes folder, captured
  * from the app (its three newest saves peek out), scaled to fit the 152 px stage. Under it, the place the app shows
  * for its default library. That text is not captured (a temporary library shows a temporary path); it is the app's
  * own unit test expectation, ModelTests.swift: AppPaths.shortDisplayName(for: AppPaths.defaultLibrary). A test
  * keeps the two equal. Still: only the card's reveal moves.
  * The copy claims only what is true today: plain files in a folder you choose, which can live in iCloud Drive. It
- * does not say sync works (specs/licence-sync.md B1 lists open sync problems).
+ * does not say sync works, which still has open problems.
  */
 export const DEFAULT_LIBRARY = "iCloud Drive › CreativeVault";
 

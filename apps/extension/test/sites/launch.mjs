@@ -21,8 +21,8 @@
 // The host gets exactly those two folders: Chrome starts without the caller's
 // CREATIVEVAULT_* and mock host folder variables, and the host manifest's
 // launcher sets its folders as fixed values. Nothing here reads or writes the
-// user's own Chrome profile, the user level NativeMessagingHosts folder,
-// ~/CreativeVault or the licence.
+// user's own Chrome profile, the user level NativeMessagingHosts folder or
+// ~/CreativeVault.
 
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';

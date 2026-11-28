@@ -11,28 +11,29 @@ import { SectionHeader } from "@/components/ui/section-header";
 import { duration, ease, reducedFade, springs } from "@/lib/motion";
 import { useReducedMotionLive } from "@/lib/use-reduced-motion";
 
-const INCLUDED = ["Free for your first 20 saves", "Use it on up to 3 Macs", "Every 1.x update included", "No subscription"];
+const INCLUDED = ["No save limit", "No account, no analytics", "On every Mac you use", "Open code under the GNU GPL"];
 
 /**
- * Pricing: 49 € once, and the page's closing call (it absorbs Get started). The card rises from 98 percent on the
- * gentle spring (a big surface moves slower); the app icon drops in turned and settles upright on the pop spring,
- * as it did in Get started; then the checks pop in 50 ms apart. Reduced motion: everything fades in 120 ms.
- * Payments are not set up: both buttons point at this section until lib/site.ts has real links, and a production
- * build fails while they do (test/launch.test.mjs). No Unlock or Buy button on the page.
+ * Open source: CreativeVault is free, and its code is open under the GNU GPL, version 3 or later. This is the page's
+ * closing call (it absorbs Get started). The card rises from 98 percent on the gentle spring (a big surface moves
+ * slower); the app icon drops in turned and settles upright on the pop spring, as it did in Get started; then the
+ * checks pop in 50 ms apart. Reduced motion: everything fades in 120 ms.
+ * Both buttons point at this section until lib/site.ts has the real download links, and a production build fails
+ * while they do (test/launch.test.mjs).
  */
-export function Pricing() {
+export function OpenSource() {
   const card = useRef<HTMLDivElement>(null);
   const inView = useInView(card, { once: true, amount: 0.3 });
   // Read live, so hydration matches the server; MotionConfig reducedMotion="user" makes every move instant.
   const reduce = useReducedMotionLive();
 
   return (
-    <Section id="pricing" labelledBy="pricing-title">
+    <Section id="open-source" labelledBy="open-source-title">
       <SectionHeader
-        id="pricing-title"
-        title="Pay once."
+        id="open-source-title"
+        title="Free and open source."
         subtitle="Keep it for good."
-        lead="Try it free. When it earns its place, unlock it for good."
+        lead="The whole app is open source under the GNU GPL. Download it, read the code, or help build it."
       />
       <m.div
         ref={card}
@@ -58,8 +59,8 @@ export function Pricing() {
         </div>
 
         <p className="flex items-baseline gap-3">
-          <span className="text-[52px] font-bold leading-[1.08] tracking-[-0.02em] text-fg md:text-[72px] md:leading-[1.05]">49 €</span>
-          <span className="type-lead text-fg-2">once</span>
+          <span className="text-[52px] font-bold leading-[1.08] tracking-[-0.02em] text-fg md:text-[72px] md:leading-[1.05]">Free</span>
+          <span className="type-lead text-fg-2">and open source</span>
         </p>
 
         <hr className="h-px w-full border-0 bg-line-strong" />

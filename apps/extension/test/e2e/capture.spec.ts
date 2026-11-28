@@ -1170,21 +1170,22 @@ test.describe('capture', () => {
     expect(sent[0]!.id).toBe(sent[1]!.id);
   });
 
-  test.describe('with the free saves used', () => {
-    test.use({ savesMade: 20 });
-
-    test('says the free saves are used in the popup, and as picking starts, with no Try again', async ({ page, openPopup, shortcut, library }) => {
-      // The popup says so in place of Start capturing.
-      const popup = await openPopup(page);
-      await expect(popup.getByTestId('host-warning')).toContainText('You’ve used your 20 free saves');
-      await expect(popup.getByTestId('pick')).toHaveCount(0);
-      await popup.close();
-      await shortcut(page);
-      const notice = page.getByTestId('cv-notice');
-      await expect(notice).toContainText('free saves');
-      await expect(notice.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-      expect(readLibrary(library)).toEqual([]);
-    });
+  test('an older app that still answers trial_ended gets the general words and Try again, never a buy step', async ({ page, startPicker, library, failSaves }) => {
+    test.skip(realHost, 'Only the mock can be told to answer with an old error code.');
+    failSaves('trial_ended');
+    await startPicker(page);
+    await page.locator('#hero h1').hover({ force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    const card = page.getByTestId('cv-progress');
+    await expect(card).toHaveAttribute('data-state', 'error');
+    await expect(card).toContainText('Couldn’t save');
+    await expect(card).not.toContainText(/free saves?|unlock|licen[cs]e|\bbuy\b|purchase|€/i);
+    expect(readLibrary(library)).toEqual([]);
+    failSaves(null);
+    await card.getByRole('button', { name: 'Try again' }).click();
+    await waitSaved(page);
+    expect(readLibrary(library)).toHaveLength(1);
   });
 
   test('Open on the receipt asks the app to show the save', async ({ page, startPicker, library }) => {

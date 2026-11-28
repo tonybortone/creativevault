@@ -2,7 +2,7 @@
 // for each way it can fail, the exact error Chrome gives, the popup's status
 // and banner, and the notice on the page at Save to. Each case runs on its own
 // temporary profile with its own host manifest; nothing touches the user's
-// Chrome, NativeMessagingHosts folder, library or licence.
+// Chrome, NativeMessagingHosts folder or library.
 //
 //   CV_REAL_HOST=<debug creativevault-host> HOST_ERRORS_OUT=<empty folder> npm run test:host-errors
 //

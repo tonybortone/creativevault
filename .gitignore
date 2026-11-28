@@ -24,6 +24,3 @@ packages/tokens/assets/icon/export/
 .idea/
 .claude/settings.local.json
 .claude/worktrees/
-
-# Owner build fingerprint, written by apps/mac/scripts/install-owner.sh
-apps/mac/Sources/CreativeVaultCore/Generated/

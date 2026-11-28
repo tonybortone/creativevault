@@ -29,7 +29,7 @@ const parts = [
   { name: 'mcp', dir: 'packages/mcp', about: 'MCP server', run: checkNode },
   { name: 'landing', dir: 'apps/landing', about: 'Landing page', run: checkNode },
   { name: 'mac', dir: 'apps/mac', about: 'Mac app (macOS only)', run: checkSwift },
-  { name: 'mac-release', dir: 'apps/mac', about: 'Mac app distribution build: release, universal, never an owner build (macOS only, only when named)', run: checkMacRelease, onlyNamed: 'slow' },
+  { name: 'mac-release', dir: 'apps/mac', about: 'Mac app distribution build: release, universal, the host inside (macOS only, only when named)', run: checkMacRelease, onlyNamed: 'slow' },
   { name: 'e2e', dir: 'apps/extension', about: 'Extension end to end tests in Chrome for Testing (only when named)', run: checkE2E, onlyNamed: 'slow' },
   { name: 'audit', about: 'npm audit of production dependencies, fails on high or critical (only when named)', run: checkAudit, onlyNamed: 'online, the result changes as advisories appear' },
 ];
@@ -167,7 +167,7 @@ function checkE2E(part) {
 
 // Builds the app as it is distributed (apps/mac/scripts/make-app.sh release: universal, the host inside),
 // then runs the distribution guard on it again, so the guard runs even if make-app.sh stops calling it.
-// The guard fails on an owner build of the app or the host, or on a binary that is not universal.
+// The guard fails when the app or the host does not answer with its version, or on a binary that is not universal.
 function checkMacRelease(part) {
   const dir = join(root, part.dir);
   if (!existsSync(join(dir, 'Package.swift'))) return skipped('no Package.swift yet');
@@ -176,7 +176,7 @@ function checkMacRelease(part) {
   if (missing.length) return failed(`${missing.map((s) => `${part.dir}/${s}`).join(' and ')} missing, the distribution guard cannot run`);
   if (!sh('scripts/make-app.sh', ['release'], dir)) return failed('scripts/make-app.sh release failed');
   if (!sh('scripts/check-distribution.sh', ['build/CreativeVault.app'], dir)) return failed('build/CreativeVault.app is not fit to distribute');
-  return passed('built build/CreativeVault.app: release, universal, not an owner build');
+  return passed('built build/CreativeVault.app: release, universal, fit to distribute');
 }
 
 // Audits what ships, not dev tools: every folder with a package-lock.json, from the lockfile alone,

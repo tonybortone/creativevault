@@ -285,12 +285,11 @@ describe('save', () => {
 
 describe('messages', () => {
   it('parses good and bad replies', () => {
-    expect(parsePingReply({ ok: true, version: '1', freeSavesLeft: 12 })).toEqual({ ok: true, version: '1', freeSavesLeft: 12 });
-    expect(parsePingReply({ ok: true })).toMatchObject({ ok: false, error: { code: 'bad_reply' } });
-    // freeSavesLeft is an optional integer, left out once licensed.
     expect(parsePingReply({ ok: true, version: '1' })).toEqual({ ok: true, version: '1' });
-    expect(parsePingReply({ ok: true, version: '1', freeSavesLeft: 2.5 })).toEqual({ ok: true, version: '1' });
-    expect(parsePingReply({ ok: true, version: '1', freeSavesLeft: -1 })).toEqual({ ok: true, version: '1' });
+    expect(parsePingReply({ ok: true })).toMatchObject({ ok: false, error: { code: 'bad_reply' } });
+    // An older app may still send freeSavesLeft. Saving has no limit, so it is ignored.
+    expect(parsePingReply({ ok: true, version: '1', freeSavesLeft: 12 })).toEqual({ ok: true, version: '1' });
+    expect(parsePingReply({ ok: true, version: '1', freeSavesLeft: 0, kinds: ['section'] })).toEqual({ ok: true, version: '1', kinds: ['section'] });
     expect(parsePingReply('x')).toMatchObject({ ok: false });
     expect(parseSaveReply({ ok: false, error: { code: 'no_space', message: 'gone' } })).toEqual({ ok: false, error: { code: 'no_space', message: 'gone' } });
     expect(parseSaveReply({ ok: false })).toMatchObject({ ok: false, error: { code: 'bad_reply' } });
@@ -379,12 +378,14 @@ describe('messages', () => {
   });
 
   it('has words for every error code', () => {
-    expect(HOST_ERROR_CODES).toEqual(['library_missing', 'no_space', 'too_big', 'write_failed', 'trial_ended', 'bad_request']);
+    expect(HOST_ERROR_CODES).toEqual(['library_missing', 'no_space', 'too_big', 'write_failed', 'bad_request']);
     expect(describeHostError({ code: 'library_missing', message: '' }).title).toBe('Finish setup in the CreativeVault app');
     expect(describeHostError({ code: 'bad_request', message: 'x' }).title).not.toBe(describeHostError({ code: 'other', message: 'x' }).title);
     // A raw message from the system never reaches the user.
     expect(JSON.stringify(describeHostError({ code: 'other', message: 'ENOENT: /Users/me/Library' }))).not.toContain('ENOENT');
-    expect(describeHostError({ code: 'trial_ended', message: '' }).title).toBe('You’ve used your 20 free saves');
+    // An older app may still answer trial_ended. Saving has no limit, so it gets the general words.
+    expect(describeHostError({ code: 'trial_ended', message: '' })).toEqual(describeHostError({ code: 'other', message: '' }));
+    expect(JSON.stringify(describeHostError({ code: 'trial_ended', message: '' }))).not.toMatch(/free saves?|unlock|licen[cs]e|buy|49/i);
     for (const code of [...HOST_ERROR_CODES, 'not_installed', 'not_allowed', 'other_copy', 'disconnected', 'timeout', 'update_app', 'update_extension', 'other']) {
       const words = describeHostError({ code, message: '' });
       expect(words.title.length).toBeGreaterThan(5);

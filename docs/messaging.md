@@ -60,10 +60,10 @@ Checks that the app is installed and which contract version it speaks, and tells
 The app ignores a shortcut over 32 characters or holding a control character, and keeps the one it knew. That is never an error.
 
 ```json
-{ "ok": true, "version": "1", "freeSavesLeft": 7, "kinds": ["section", "image", "icon", "font", "colours", "link", "page", "motion", "post", "video", "prompt", "code"] }
+{ "ok": true, "version": "1", "kinds": ["section", "image", "icon", "font", "colours", "link", "page", "motion", "post", "video", "prompt", "code"] }
 ```
 
-`freeSavesLeft` is optional: an integer, the number of free saves left while there is no licence. The app leaves it out once a licence is active. The extension's popup shows it when five or fewer are left.
+Saving has no limit. An older app may still send `freeSavesLeft`. The extension ignores it.
 
 `kinds` is optional: the save kinds this app writes from a `save` request. An app that leaves it out writes only `section`, `image`, `icon`, `font`, `colours`, `link`, `page`, `motion`, `post` and `video`. The extension never sends a save whose kind the app does not list, and shows Update CreativeVault to save this instead. `board`, `note` and `book` are never listed: boards, notes and books are made in the app.
 
@@ -155,7 +155,7 @@ Rules
 - `save` must be valid against [`schema/save.schema.json`](../schema/save.schema.json). The extension creates the `id` (a ULID) and `createdAt`.
 - `save.space` is a `folder` from `listSpaces`.
 - `source.domain` is never empty. A page opened from a file (`file:` URL) uses `This Mac`, the same text as imports.
-- `save.id` is an idempotency key. When a save with the same `id` already exists in the same space, the app replies `ok` with the existing `path`, writes nothing and counts nothing. This check comes before the trial check, so retrying a save whose reply was lost never ends in `trial_ended`.
+- `save.id` is an idempotency key. When a save with the same `id` already exists in the same space, the app replies `ok` with the existing `path` and writes nothing. Retrying a save whose reply was lost never makes a second copy.
 - Every entry in `files` is optional. Send only what the kind has: a link save sends none, a section sends the first four, an image save adds `image`, a font save adds `fonts`, a prompt sends `text` and maybe `results` and `favicon`, a code save sends `text` and `favicon`.
 - The app writes the files to the names below and fills `save.files` with their relative paths: `files.image` is `image.<ext>`, `files.fonts` lists `fonts/<name>` for each font. When it writes a favicon, it also sets `source.favicon` to that file's relative path:
 
@@ -228,10 +228,9 @@ Any request can fail with:
 | `no_space` | `save.space` is not a space in the library | The Save to picker again, with fresh spaces |
 | `too_big` | The decoded files are over 50 MB in total, or one is over its own limit (image 20 MB, font 5 MB, 10 fonts) | Save without the screenshot, or a smaller part |
 | `write_failed` | The save or the space could not be written (disk full, no permission), or macOS did not take an `open` link | Try again, open the Mac app |
-| `trial_ended` | The 20 free saves are used and there is no licence. Nothing is written | Open the Mac app to buy a licence |
 | `bad_request` | A request the app cannot read (not JSON, no or unknown `type`), a `save` that breaks the schema, a file it cannot take (a font name outside the rules, a data URL of the wrong type), a `createSpace` name outside the rules, or an `open` link that is not one of the three | Something went wrong, try again. This is a bug on one side |
 
-`message` is plain English for logs. The extension shows its own text for each code.
+`message` is plain English for logs. The extension shows its own text for each code. An older app may still answer `trial_ended`. The extension shows its general error for it, as for any code it does not know.
 
 Two more codes are decided in the extension, before anything is sent:
 

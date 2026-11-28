@@ -38,7 +38,7 @@ export function Hero() {
                 <ChromeCta />
               </div>
               <p className="intro-rise type-caption text-fg-3" style={delay(0.62)}>
-                Free for your first 20 saves. Then 49 €, once.
+                Free and open source. Made for Mac.
               </p>
             </div>
           </div>

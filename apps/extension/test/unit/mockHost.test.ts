@@ -44,7 +44,7 @@ describe('mock library', () => {
 
   it('starts empty, like the real app before its setup flow', () => {
     const lib = new MockLibrary(temp());
-    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 20, kinds: HOST_KINDS });
+    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', kinds: HOST_KINDS });
     expect(call(lib, { type: 'listSpaces' })).toEqual({ ok: true, spaces: [] });
     expect(parseSpaces('')).toEqual([]);
     expect(parseSpaces(' Web:pink , Type ')).toEqual([
@@ -53,9 +53,9 @@ describe('mock library', () => {
     ]);
   });
 
-  it('creates only the spaces it is given, writes saves and counts them', () => {
-    const lib = new MockLibrary(temp(), { freeSaves: 2, spaces: parseSpaces('Inspiration,Brand moodboard:pink,Landing pages:green') });
-    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 2, kinds: HOST_KINDS });
+  it('creates only the spaces it is given and writes saves', () => {
+    const lib = new MockLibrary(temp(), { spaces: parseSpaces('Inspiration,Brand moodboard:pink,Landing pages:green') });
+    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', kinds: HOST_KINDS });
     const spaces = call(lib, { type: 'listSpaces' });
     expect(spaces.spaces.map((s: { folder: string }) => s.folder)).toEqual(['brand-moodboard', 'inspiration', 'landing-pages']);
 
@@ -71,11 +71,11 @@ describe('mock library', () => {
 
     // A retry with the same id answers with the same folder.
     expect(call(lib, { type: 'save', save, files: {} })).toEqual(reply);
-    expect(call(lib, { type: 'ping' }).freeSavesLeft).toBe(1);
+    expect(lib.saveFolders('inspiration')).toHaveLength(1);
   });
 
   it('answers with the contract error codes', () => {
-    const lib = new MockLibrary(temp(), { freeSaves: 1, spaces: [{ name: 'Inspiration' }] });
+    const lib = new MockLibrary(temp(), { spaces: [{ name: 'Inspiration' }] });
     const save = (space = 'inspiration') => createSave({ kind: 'link', title: 'L', url: 'https://example.com', space });
     expect(call(lib, { type: 'save', save: save('nope'), files: {} })).toMatchObject({ ok: false, error: { code: 'no_space' } });
     expect(call(lib, { type: 'save', save: save('../escape'), files: {} })).toMatchObject({ ok: false, error: { code: 'no_space' } });
@@ -83,7 +83,6 @@ describe('mock library', () => {
     const big = 'x'.repeat(26 * 1024 * 1024);
     expect(call(lib, { type: 'save', save: save(), files: { html: big, css: big } })).toMatchObject({ ok: false, error: { code: 'too_big' } });
     expect(call(lib, { type: 'save', save: save(), files: {} })).toMatchObject({ ok: true });
-    expect(call(lib, { type: 'save', save: save(), files: {} })).toMatchObject({ ok: false, error: { code: 'trial_ended' } });
     mkdirSync(lib.mockDir, { recursive: true });
     writeFileSync(join(lib.mockDir, 'fail'), 'write_failed\n');
     expect(call(lib, { type: 'save', save: save(), files: {} })).toMatchObject({ ok: false, error: { code: 'write_failed' } });
@@ -103,30 +102,35 @@ describe('mock library', () => {
     expect(reply.path).toBe(`spaces/inspiration/2026-11-13-linear-hero-${base.id.toUpperCase()}`);
   });
 
-  it('counts saves ever made, and a retry with the same id counts nothing', () => {
-    const lib = new MockLibrary(temp(), { freeSaves: 2, spaces: parseSpaces('One,Two') });
+  it('saves without a limit: the 21st save and many more are written', () => {
+    const lib = new MockLibrary(temp(), { spaces: parseSpaces('One') });
+    for (let i = 0; i < 30; i++) {
+      const reply = call(lib, { type: 'save', save: createSave({ kind: 'link', title: `Save ${i}`, url: `https://a${i}.com`, space: 'one' }), files: {} });
+      expect(reply).toMatchObject({ ok: true });
+    }
+    expect(lib.saveFolders('one')).toHaveLength(30);
+    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', kinds: HOST_KINDS });
+    // Nothing about a trial or a licence is written next to the library.
+    expect(existsSync(join(lib.mockDir, 'licence.json'))).toBe(false);
+  });
+
+  it('a retry with the same id writes one folder, and the same id in another space is a new save', () => {
+    const lib = new MockLibrary(temp(), { spaces: parseSpaces('One,Two') });
     const first = createSave({ kind: 'link', title: 'A', url: 'https://a.com', space: 'one' });
     const reply = call(lib, { type: 'save', save: first, files: {} });
     expect(call(lib, { type: 'save', save: first, files: {} })).toEqual(reply);
-    expect(call(lib, { type: 'ping' }).freeSavesLeft).toBe(1);
-    // Deleting the save gives nothing back.
-    rmSync(join(lib.root, reply.path), { recursive: true });
-    expect(call(lib, { type: 'ping' }).freeSavesLeft).toBe(1);
+    expect(lib.saveFolders('one')).toHaveLength(1);
     // The same id in another space is a new save (docs/messaging.md, open point).
     expect(call(lib, { type: 'save', save: { ...first, space: 'two' }, files: {} })).toMatchObject({ ok: true, path: expect.stringContaining('spaces/two/') });
-    expect(call(lib, { type: 'ping' }).freeSavesLeft).toBe(0);
-    // The retry check comes before the trial check.
     expect(call(lib, { type: 'save', save: { ...first, space: 'two' }, files: {} })).toMatchObject({ ok: true });
-    expect(call(lib, { type: 'save', save: createSave({ kind: 'link', title: 'B', url: 'https://b.com', space: 'one' }), files: {} })).toMatchObject({
-      error: { code: 'trial_ended' },
-    });
+    expect(lib.saveFolders('two')).toHaveLength(1);
   });
 
   it('answers library_missing until the library folder exists, and pings anyway', () => {
     const root = join(temp(), 'not-chosen-yet');
     const lib = new MockLibrary(root);
     const save = createSave({ kind: 'link', title: 'A', url: 'https://a.com', space: 'one' });
-    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', freeSavesLeft: 20, kinds: HOST_KINDS });
+    expect(call(lib, { type: 'ping' })).toEqual({ ok: true, version: '1', kinds: HOST_KINDS });
     expect(call(lib, { type: 'listSpaces' })).toMatchObject({ ok: false, error: { code: 'library_missing' } });
     expect(call(lib, { type: 'save', save, files: {} })).toMatchObject({ ok: false, error: { code: 'library_missing' } });
     lib.log({ note: 'never creates the library' });
@@ -204,10 +208,6 @@ describe('mock library', () => {
     expect(status().lastSeen).toMatch(/^\d{4}-/);
     rmSync(root, { recursive: true, force: true });
   });
-
-  it('leaves out freeSavesLeft once licensed', () => {
-    expect(call(new MockLibrary(temp(), { licensed: true }), { type: 'ping' })).toEqual({ ok: true, version: '1', kinds: HOST_KINDS });
-  });
 });
 
 describe('mock host process', () => {
@@ -229,7 +229,7 @@ describe('mock host process', () => {
         child.stdin.end(encodeMessage(message));
       });
 
-    expect(await ask({ type: 'ping' })).toEqual([{ ok: true, version: '1', freeSavesLeft: 20, kinds: HOST_KINDS }]);
+    expect(await ask({ type: 'ping' })).toEqual([{ ok: true, version: '1', kinds: HOST_KINDS }]);
     const [spaces] = (await ask({ type: 'listSpaces' })) as { spaces: unknown[] }[];
     expect(spaces!.spaces).toHaveLength(3);
     expect(existsSync(join(base, 'library', '.mock', 'log.jsonl'))).toBe(true);

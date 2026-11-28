@@ -77,12 +77,10 @@ struct NativeHostTests {
         let response = try send(library.host(), ["type": "ping"])
         #expect(response["ok"] as? Bool == true)
         #expect(response["version"] as? String == "1")
-        #expect(response["freeSavesLeft"] as? Int == 20)
+        // Saving has no limit, so there is no count to report.
+        #expect(response["freeSavesLeft"] == nil)
         let status = try #require(ExtensionStatus.load(from: library.support.appendingPathComponent("extension.json")))
         #expect(status.origin == "chrome-extension://abcdefghijklmnopabcdefghijklmnop/")
-
-        try library.licence.recordSave()
-        #expect(try send(library.host(), ["type": "ping"])["freeSavesLeft"] as? Int == 19)
     }
 
     @Test("ping works before a library is chosen")
@@ -90,7 +88,7 @@ struct NativeHostTests {
         let library = try TempLibrary()
         let host = NativeHost(environment: HostEnvironment(
             libraryURL: { nil },
-            licence: library.licence,
+            saveLock: library.saveLock,
             extensionStatusURL: library.support.appendingPathComponent("extension.json")
         ))
         #expect(try send(host, ["type": "ping"])["ok"] as? Bool == true)
@@ -162,7 +160,7 @@ struct NativeHostTests {
             #expect(errorCode(try send(library.host(), ["type": "createSpace", "name": name])) == "bad_request")
         }
         #expect(try send(library.host(), ["type": "createSpace", "name": String(repeating: "é", count: 100)])["created"] as? Bool == true)
-        let host = NativeHost(environment: HostEnvironment(libraryURL: { nil }, licence: library.licence, extensionStatusURL: library.support.appendingPathComponent("extension.json")))
+        let host = NativeHost(environment: HostEnvironment(libraryURL: { nil }, saveLock: library.saveLock, extensionStatusURL: library.support.appendingPathComponent("extension.json")))
         #expect(errorCode(try send(host, ["type": "createSpace", "name": "Moodboard"])) == "library_missing")
     }
 
@@ -172,7 +170,7 @@ struct NativeHostTests {
         let opened = Recorder()
         let host = NativeHost(environment: HostEnvironment(
             libraryURL: { library.root },
-            licence: library.licence,
+            saveLock: library.saveLock,
             extensionStatusURL: library.support.appendingPathComponent("extension.json"),
             openURL: { opened.add($0.absoluteString); return true }
         ))
@@ -180,8 +178,7 @@ struct NativeHostTests {
             #expect(try send(host, ["type": "open", "url": link])["ok"] as? Bool == true)
         }
         #expect(opened.values.count == 3)
-        // creativevault://licence is the app's own, for a checkout page in the browser: the host
-        // never opens it, so it still accepts exactly the three links in docs/messaging.md.
+        // The host accepts exactly the three links in docs/messaging.md.
         for bad in ["https://example.com", "creativevault://save/not-a-ulid", "creativevault://open/extra", "CREATIVEVAULT://OPEN", "javascript:alert(1)", "creativevault://licence"] {
             #expect(errorCode(try send(host, ["type": "open", "url": bad])) == "bad_request")
         }
@@ -195,7 +192,7 @@ struct NativeHostTests {
         let refused = Recorder()
         let host = NativeHost(environment: HostEnvironment(
             libraryURL: { library.root },
-            licence: library.licence,
+            saveLock: library.saveLock,
             extensionStatusURL: library.support.appendingPathComponent("extension.json"),
             openURL: { refused.add($0.absoluteString); return false }
         ))
@@ -213,7 +210,7 @@ struct NativeHostTests {
         #expect(refused.values.count == 3)
     }
 
-    @Test("the same save sent twice gives one folder and one counted save")
+    @Test("the same save sent twice gives one folder")
     func saveIsIdempotent() throws {
         let library = try TempLibrary()
         let request: [String: Any] = ["type": "save", "save": try Sample.saveObject(Sample.save(title: "Retried")), "files": ["html": "<section></section>"]]
@@ -225,19 +222,7 @@ struct NativeHostTests {
         #expect(second["id"] as? String == "01JD8Y3ZQK7V4W2N6P8R0S1T2V")
         let matches = library.store().load().items.filter { $0.id == "01JD8Y3ZQK7V4W2N6P8R0S1T2V" }
         #expect(matches.count == 1)
-        #expect(library.licence.load().savesMade == 1)
-    }
-
-    @Test("a retry is answered before the trial check, even after the last free save")
-    func retryAfterTrialEnded() throws {
-        let library = try TempLibrary()
-        for _ in 0..<19 { try library.licence.recordSave() }
-        let request: [String: Any] = ["type": "save", "save": try Sample.saveObject(Sample.save(title: "Last one"))]
-        #expect(try send(library.host(), request)["ok"] as? Bool == true)
-        #expect(library.licence.status == .trialEnded)
-        let retry = try send(library.host(), request)
-        #expect(retry["ok"] as? Bool == true, "\(retry)")
-        #expect(library.licence.load().savesMade == 20)
+        #expect(library.store().load().items.count == 14)
     }
 
     @Test("a save moved into a folder of its space is still found by id")
@@ -267,7 +252,7 @@ struct NativeHostTests {
         #expect(Set(first.keys) == ["name", "folder", "colour", "count"])
     }
 
-    @Test("save writes the folder and counts one save for the licence")
+    @Test("save writes the folder with its files")
     func save() throws {
         let library = try TempLibrary()
         let png = "data:image/png;base64," + Sample.png.base64EncodedString()
@@ -284,28 +269,7 @@ struct NativeHostTests {
         for file in ["save.json", "screenshot.png", "preview.webp", "code/index.html", "code/styles.css"] {
             #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(file).path), "missing \(file)")
         }
-        #expect(library.licence.load().savesMade == 1)
-    }
-
-    @Test("trial_ended once the 20 free saves are used, and nothing is written")
-    func trialEnded() throws {
-        let library = try TempLibrary()
-        for _ in 0..<20 { try library.licence.recordSave() }
-        let response = try send(library.host(), ["type": "save", "save": Sample.saveObject(Sample.save(title: "One more"))])
-        #expect(response["ok"] as? Bool == false)
-        #expect(errorCode(response) == "trial_ended")
-        #expect(library.store().load().items.count == 13)
-    }
-
-    @Test("an unreadable licence replies write_failed with a retry message, never trial_ended")
-    func unreadableLicence() throws {
-        let library = try TempLibrary()
-        try Data("not json".utf8).write(to: library.support.appendingPathComponent("licence-test.json"))
-        let response = try send(library.host(), ["type": "save", "save": Sample.saveObject(Sample.save(title: "Paying user"))])
-        #expect(errorCode(response) == "write_failed")
-        let message = (response["error"] as? [String: Any])?["message"] as? String
-        #expect(message == "Couldn\u{2019}t check your licence just now. Click Try again.")
-        #expect(library.store().load().items.count == 13)
+        #expect(library.store().load().items.count == 14)
     }
 
     @Test("no_space for a space that is not in the library")
@@ -313,7 +277,7 @@ struct NativeHostTests {
         let library = try TempLibrary()
         let response = try send(library.host(), ["type": "save", "save": Sample.saveObject(Sample.save(space: "gone"))])
         #expect(errorCode(response) == "no_space")
-        #expect(library.licence.load().savesMade == 0)
+        #expect(library.store().load().items.count == 13)
     }
 
     @Test("library_missing from listSpaces and save, before setup or when the folder is gone")
@@ -322,13 +286,13 @@ struct NativeHostTests {
         for url in [nil, library.base.appendingPathComponent("does-not-exist")] as [URL?] {
             let host = NativeHost(environment: HostEnvironment(
                 libraryURL: { url },
-                licence: library.licence,
+                saveLock: library.saveLock,
                 extensionStatusURL: library.support.appendingPathComponent("extension.json")
             ))
             #expect(errorCode(try send(host, ["type": "listSpaces"])) == "library_missing")
             #expect(errorCode(try send(host, ["type": "save", "save": Sample.saveObject(Sample.save())])) == "library_missing")
         }
-        #expect(library.licence.load().savesMade == 0)
+        #expect(library.store().load().items.count == 13)
     }
 
     @Test("too_big when the files are larger than the limit")
@@ -417,7 +381,7 @@ struct NativeHostTests {
         let bigIcon = "data:image/png;base64," + (Sample.png + Data(count: DataURL.Slot.favicon.maxBytes)).base64EncodedString()
         #expect(try reply(["favicon": bigIcon]) == "too_big")
         #expect(library.store().load().items.count == 13)
-        #expect(library.licence.load().savesMade == 0)
+        #expect(library.store().load().items.count == 13)
     }
 
     @Test("file paths the client sends are ignored; the host sets its own")
@@ -630,7 +594,7 @@ struct HostImageFontTests {
         #expect(item.imageURL?.lastPathComponent == "image.png")
         #expect(item.previewURL?.lastPathComponent == "image.png")
         #expect(item.fontURLs.map(\.lastPathComponent) == ["Inter-SemiBold.woff2", "Mono.ttf"])
-        #expect(library.licence.load().savesMade == 1)
+        #expect(library.store().load().items.count == 14)
     }
 
     @Test("every web image type the contract lists is taken, with its own extension")
@@ -667,7 +631,7 @@ struct HostImageFontTests {
         #expect(code(reply) == "too_big")
         #expect(((reply["error"] as? [String: Any])?["message"] as? String)?.contains("20 MB") == true)
         #expect(library.store().load().items.count == 13)
-        #expect(library.licence.load().savesMade == 0)
+        #expect(library.store().load().items.count == 13)
     }
 
     @Test("ten fonts of every type, with names up to 100 characters, are taken")
@@ -718,7 +682,7 @@ struct HostImageFontTests {
         #expect(try reply([["name": "Big.woff2", "data": big]]) == "too_big")
 
         #expect(library.store().load().items.count == 13)
-        #expect(library.licence.load().savesMade == 0)
+        #expect(library.store().load().items.count == 13)
     }
 
     @Test("the image and the fonts count toward the size limit of a whole save")

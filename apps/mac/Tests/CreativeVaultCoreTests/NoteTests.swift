@@ -4,7 +4,7 @@ import Testing
 @testable import CreativeVaultCore
 
 /// Notes written in the app: the kind, note.md through the store, the Markdown and the styles of
-/// the editor, search, Copy for AI, the card and the licence.
+/// the editor, search, Copy for AI and the card.
 @Suite("Notes: the kind")
 struct NoteKindTests {
     @Test("note is a kind of its own, never sent by the extension")
@@ -184,21 +184,6 @@ struct NoteStoreTests {
         #expect(!store.load().items.contains { $0.id == moved.id })
         _ = try store.restore(trashed: trashed, to: moved.folderURL)
         #expect(store.load().items.contains { $0.id == moved.id })
-    }
-
-    @Test("notes are not counted as saves, also once the trial has ended")
-    func licence() throws {
-        let licence = library.licence
-        _ = try licence.mutate { $0.savesMade = Licence.freeSaves }
-        #expect(licence.status(of: licence.load()) == .trialEnded)
-        let writes = CountedWrites(store: store, licence: licence)
-        let note = try writes.createNote(inSpace: "inspiration", now: Sample.date)
-        #expect(note.kind == .note)
-        let copy = try writes.duplicate(note)
-        #expect(copy.kind == .note)
-        #expect(licence.load().savesMade == Licence.freeSaves)
-        // Any other save still needs a free save.
-        #expect(throws: LicenceError.trialEnded) { try writes.write(Sample.save(title: "Blocked")) }
     }
 
     @Test("Recent counts a note edited this week, even one made long ago")

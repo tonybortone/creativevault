@@ -5,11 +5,10 @@
 // It follows the Swift host (apps/mac/Sources/CreativeVaultCore/NativeMessaging)
 // and docs/messaging.md, so the tests see what the real app would answer:
 //
-// - ping always answers, with freeSavesLeft until a licence is active.
+// - ping always answers. Saving has no limit.
 // - A library folder that does not exist answers library_missing.
-// - Saves are counted for ever, like licence.json; deleting one gives nothing back.
-// - The same id in the same space answers ok with the existing folder,
-//   counts nothing, and comes before the trial check.
+// - The same id in the same space answers ok with the existing folder
+//   and writes nothing.
 // - The decoded files may be 50 MB in all.
 // - Folder names: date, slug, then the whole id in upper case.
 // - A save that breaks the schema, or a string with half an emoji, is bad_request.
@@ -42,7 +41,6 @@ export function parseSpaces(text) {
     .filter((space) => space.name !== '');
 }
 
-export const FREE_SAVES = 20;
 /** Limits on decoded bytes, docs/messaging.md: 1 MB is 1 000 000 bytes. */
 export const MAX_SAVE_BYTES = 50_000_000;
 export const MAX_IMAGE_BYTES = 20_000_000;
@@ -164,16 +162,14 @@ const safeComponent = (name) => typeof name === 'string' && name.length > 0 && n
 export class MockLibrary {
   /**
    * @param {string} root library folder
-   * @param {{ freeSaves?: number, licensed?: boolean, supportDir?: string, now?: () => Date, spaces?: { name: string, colour?: string }[] }} [options]
+   * @param {{ legacy?: boolean, supportDir?: string, now?: () => Date, spaces?: { name: string, colour?: string }[] }} [options]
    *   spaces: created when the library folder is new. Empty by default.
-   *   supportDir: where the save counter lives, like Application Support. Defaults to <root>/.mock.
+   *   supportDir: where the log and the fail file live, like Application Support. Defaults to <root>/.mock.
    */
   constructor(root, options = {}) {
     /** Answers like a 1.0 app: no kinds in the ping, text and results ignored. */
     this.legacy = options.legacy === true;
     this.root = root;
-    this.freeSaves = options.freeSaves ?? FREE_SAVES;
-    this.licensed = options.licensed ?? false;
     this.seedSpaces = options.spaces ?? [];
     this.now = options.now ?? (() => new Date());
     this.mockDir = options.supportDir ?? join(root, '.mock');
@@ -270,21 +266,6 @@ export class MockLibrary {
     appendFileSync(join(this.mockDir, 'log.jsonl'), `${JSON.stringify({ at: this.now().toISOString(), ...entry })}\n`);
   }
 
-  /** Saves ever made on this Mac, as licence.json savesMade. */
-  savesMade() {
-    const n = readJson(join(this.mockDir, 'licence.json'))?.savesMade;
-    return Number.isInteger(n) && n > 0 ? n : 0;
-  }
-
-  recordSave() {
-    mkdirSync(this.mockDir, { recursive: true });
-    writeFileSync(join(this.mockDir, 'licence.json'), `${JSON.stringify({ savesMade: this.savesMade() + 1 })}\n`);
-  }
-
-  freeSavesLeft() {
-    return Math.max(0, this.freeSaves - this.savesMade());
-  }
-
   saveFolders(space) {
     const dir = join(this.spacesDir, space);
     if (!existsSync(dir)) return [];
@@ -325,7 +306,7 @@ export class MockLibrary {
         if (forced === 'disconnected') return null;
         this.recordPing(request);
         // Answers even before a library is chosen.
-        const reply = this.licensed ? { ok: true, version: '1' } : { ok: true, version: '1', freeSavesLeft: this.freeSavesLeft() };
+        const reply = { ok: true, version: '1' };
         return this.legacy ? reply : { ...reply, kinds: HOST_KINDS };
       }
       case 'listSpaces':
@@ -385,9 +366,6 @@ export class MockLibrary {
     // The id is an idempotency key: a retry whose reply was lost gets the same folder.
     const existing = this.existingSave(save.id, save.space);
     if (existing) return { ok: true, id: save.id, path: existing };
-    if (!this.licensed && this.freeSavesLeft() <= 0) {
-      return error('trial_ended', `You've used your ${this.freeSaves} free saves. Unlock CreativeVault to keep saving.`);
-    }
 
     const screenshot = decodeDataUrl(files.screenshot, 'image/png');
     const preview = decodeDataUrl(files.preview, 'image/');
@@ -513,7 +491,6 @@ export class MockLibrary {
       rmSync(tmp, { recursive: true, force: true });
       return error('write_failed', e instanceof Error ? e.message : String(e));
     }
-    if (!this.licensed) this.recordSave();
     return { ok: true, id: save.id, path: `spaces/${save.space}/${folder}` };
   }
 }

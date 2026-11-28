@@ -20,8 +20,8 @@ test.describe('popup', () => {
     const popup = await openPopup(page);
     await expect(popup.getByTestId('site')).toHaveText('127.0.0.1');
     await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
-    // Twenty left is not few: no count.
-    await expect(popup.getByTestId('free-saves')).toHaveCount(0);
+    // Saving has no limit: no count, no trial, no price.
+    await expect(popup.locator('body')).not.toContainText(/free saves?|unlock|licen[cs]e|\bbuy\b|purchase|€/i);
     await expect(popup.getByTestId('pick')).toBeFocused();
     await expect(popup.getByTestId('pick')).toContainText('Start capturing');
     await expect(popup.getByRole('button', { name: 'How it works' })).toBeVisible();
@@ -149,7 +149,6 @@ test.describe('first use with an empty library', () => {
     const popup = await openPopup(page);
     await expect(popup.getByTestId('site')).toHaveText('127.0.0.1');
     await expect(popup.getByTestId('status')).toHaveText('Ready to capture');
-    await expect(popup.getByTestId('free-saves')).toHaveCount(0);
     await popup.close();
 
     await startPicker(page);
@@ -167,15 +166,4 @@ test.describe('first use with an empty library', () => {
     expect(item!.dir).toContain(join('spaces', 'moodboard'));
     expect(JSON.parse(readFileSync(join(library, 'spaces', 'moodboard', 'space.json'), 'utf8'))).toMatchObject({ name: 'Moodboard' });
   });
-
-  test.describe('with one free save left', () => {
-    test.use({ savesMade: 19 });
-
-    test('says 1 free save', async ({ page, server, openPopup }) => {
-      await page.goto(`${server.origin}/landing.html`);
-      const popup = await openPopup(page);
-      await expect(popup.getByTestId('free-saves')).toHaveText('1 free save left');
-    });
-  });
 });
-

@@ -173,13 +173,6 @@ struct SetupView: View {
                     .frame(width: 440)
                     .padding(.top, 16)
             }
-            if !BuildInfo.isOwnerBuild {
-                Text("Free for your first \(Licence.freeSaves) saves")
-                    .textStyle(.caption)
-                    .fontWeight(.regular)
-                    .foregroundStyle(Theme.textTertiary)
-                    .padding(.top, 28)
-            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // A library already in the chosen folder (from another Mac) is named before Get started.

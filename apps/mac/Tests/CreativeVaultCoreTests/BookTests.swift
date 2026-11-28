@@ -33,7 +33,6 @@ struct BookKindTests {
         #expect(!KindFilter.notes.matches(.book))
         #expect(KindFilter.allCases.contains(.books))
         #expect(SaveSort.kindRank(.book) < SaveSort.kindRank(.link), "books sort with the kinds that have a chip")
-        #expect(!CountedWrites.countsAsSave(.book))
         #expect(CardShape.of(.book) == .picture, "a book card is the same size as every other card")
     }
 
@@ -310,17 +309,6 @@ struct BookStoreTests {
         #expect(throws: SaveValidationError.self) { try store.updateBook(updated, title: "X", info: info) }
         // Nothing was written: the book is as it was.
         #expect(store.load().item(id: book.id)?.save.book?.pages == 320)
-    }
-
-    @Test("a book is never counted as a save, also once the trial ended")
-    func licence() throws {
-        let licence = library.licence
-        _ = try licence.mutate { $0.savesMade = Licence.freeSaves }
-        let writes = CountedWrites(store: store, licence: licence)
-        let book = try writes.createBook(BookFixtures.draft(), inSpace: "inspiration")
-        #expect(book.kind == .book)
-        _ = try writes.duplicate(book)
-        #expect(licence.load().savesMade == Licence.freeSaves)
     }
 }
 

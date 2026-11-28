@@ -1,11 +1,10 @@
 // What the mini popup shows for a state, as plain data. One card for the page
 // in front: its name and mark, a status line with a dot, then either Start
 // capturing or a short note with a hint and at most one action. Under the card,
-// the library link and the free saves. main.ts draws it; the unit tests read it.
+// the library link. main.ts draws it; the unit tests read it.
 
 import { describeHostError } from '@creativevault/core';
 import type { PopupState } from '../shared/messages';
-import { plural } from '../ui/dom';
 
 /** What the one action does. */
 export type PopupAction = 'open-extensions' | 'open-extension-details' | 'open-library';
@@ -16,8 +15,6 @@ export interface PopupView {
   site: { title: string; mark: 'favicon' | 'info' | 'app'; favicon: string | null };
   /** Under the heading, with its dot. */
   status: { tone: 'ok' | 'warn' | 'info'; text: string };
-  /** "3 free saves left", only when few are left. */
-  freeSaves: string | null;
   /** Start capturing, or a note in its place: one line, an optional hint, at most one action. */
   main:
     | { kind: 'start'; shortcut: string | null }
@@ -27,9 +24,6 @@ export interface PopupView {
   /** The gear and Open library, only when CreativeVault is on this Mac. */
   app: boolean;
 }
-
-/** Free saves shown only when this many or fewer are left. */
-const FEW_SAVES = 5;
 
 /**
  * True when CreativeVault is on this Mac, so a link to it opens: it answered,
@@ -65,7 +59,6 @@ export function popupView(state: PopupState, shortcut: string | null): PopupView
       return {
         site: { title: 'CreativeVault is ready', mark: 'app', favicon: null },
         status: { tone: 'ok', text: 'Installed' },
-        freeSaves: null,
         main: { kind: 'note', testid: 'cannot-capture', text: 'Chrome’s own pages can’t be captured.', hint: elsewhere(shortcut), action: null },
         help: false,
         app,
@@ -76,7 +69,6 @@ export function popupView(state: PopupState, shortcut: string | null): PopupView
     return {
       site: { title: title!.replace(/\.$/, ''), mark: 'info', favicon: null },
       status: { tone: 'info', text: 'Can’t capture here' },
-      freeSaves: null,
       main: {
         kind: 'note',
         testid: 'cannot-capture',
@@ -96,30 +88,12 @@ export function popupView(state: PopupState, shortcut: string | null): PopupView
       code === 'other_copy' ? { label: 'Open Chrome extensions', does: 'open-extensions' } : app && !code.startsWith('update_extension') ? { label: 'Open CreativeVault', does: 'open-library' } : null;
     // Another copy of the extension: its own words, as the title alone would not say which.
     const text = code === 'other_copy' ? 'This copy isn’t the one CreativeVault knows.' : words.title;
-    return { site, status: { tone: 'warn', text: hostStatus(code) }, freeSaves: null, main: { kind: 'note', testid: 'host-warning', text, hint: null, action }, help: true, app };
+    return { site, status: { tone: 'warn', text: hostStatus(code) }, main: { kind: 'note', testid: 'host-warning', text, hint: null, action }, help: true, app };
   }
 
-  const left = state.host.freeSavesLeft;
-  if (left === 0) {
-    return {
-      site,
-      status: { tone: 'warn', text: 'Free saves used' },
-      freeSaves: null,
-      main: {
-        kind: 'note',
-        testid: 'host-warning',
-        text: describeHostError({ code: 'trial_ended', message: '' }).title,
-        hint: null,
-        action: app ? { label: 'Open CreativeVault', does: 'open-library' } : null,
-      },
-      help: true,
-      app,
-    };
-  }
   return {
     site,
     status: { tone: 'ok', text: 'Ready to capture' },
-    freeSaves: typeof left === 'number' && left <= FEW_SAVES ? `${plural(left, 'free save', 'free saves')} left` : null,
     main: { kind: 'start', shortcut },
     help: true,
     app,

@@ -155,14 +155,10 @@ Optional write tool, off by default: `add_save(url, space)`.
 
 ## 7. Licence
 
-- Count saves locally, on each Mac. After 20 the app shows the Trial ended dialog, the library stays readable (open, search, Copy for AI, export).
-- Notes are not counted. They are the user's own writing, not saves of what they found, so writing, copying and duplicating a note never uses a free save, also after the trial ends.
-- Books are not counted either, for the same reason: adding, importing, copying and duplicating a book never uses a free save, also after the trial ends.
-- Paying 49 € once at Polar gives one Polar licence key with 3 activations: it works on up to 3 Macs. Settings › Licence › Restore purchase activates this Mac with it. The key is on the buyer's purchase page (Polar's customer portal), where they can also free a Mac.
-- The key is checked with Polar when Activate is clicked, then about once a day while the app is used. Each check sends the key, this Mac's name, a code made from this Mac (a hash, never its hardware id itself) and the app version, and nothing about the saves. No token is ever in the app.
-- Offline, the Mac stays licensed, with no time limit. Only definite answers count against it (the key is no longer active, has expired, or its activation is gone): 3 of them over at least 72 hours, with no confirmation between, turn this Mac off. The key is kept so Restore purchase opens filled in, and the free save counter applies again.
-- A Mac set up with Migration Assistant stays licensed and joins the licence as a new Mac at its next check. When all 3 Macs are in use it keeps working, and turns off only after 3 such answers over 7 days.
-- Settings › Licence › Deactivate this Mac frees its place on the licence. The library stays.
+- CreativeVault is free and open source under the GNU GPL, version 3 or later (SPDX `GPL-3.0-or-later`).
+- There is no save limit, no licence key and no account. The app makes no network call for a licence.
+- Settings › About shows the version, the licence, the copyright and a link to the source.
+- Older builds kept a save counter in the login Keychain (`com.designcheer.creativevault.licence`) and in `licence.json` in Application Support. Nothing reads them any more, and the app never deletes them.
 
 ## 8. Accessibility
 

@@ -6,16 +6,12 @@ import ImageIO
 /// - `creativevault://open` shows the library.
 /// - `creativevault://save/<id>` opens that save (its ULID).
 /// - `creativevault://settings` shows Settings.
-/// - `creativevault://licence` opens Settings › Licence with Restore purchase. The app answers it;
-///   the Chrome host refuses it (`isOpenableFromChrome`), so the host still opens exactly the three
-///   links in docs/messaging.md. It is for a checkout success page in the browser.
 ///
 /// Anything else is ignored, and so is a link with a query or a fragment.
 public enum AppLink: Equatable, Sendable {
     case open
     case save(id: String)
     case settings
-    case licence
 
     public static let scheme = "creativevault"
 
@@ -28,8 +24,6 @@ public enum AppLink: Equatable, Sendable {
             self = .open
         case "settings" where parts.isEmpty:
             self = .settings
-        case "licence" where parts.isEmpty:
-            self = .licence
         case "save" where parts.count == 1 && Self.isSaveID(parts[0]):
             self = .save(id: parts[0].uppercased())
         default:
@@ -41,17 +35,7 @@ public enum AppLink: Equatable, Sendable {
         switch self {
         case .open: URL(string: "\(Self.scheme)://open")!
         case .settings: URL(string: "\(Self.scheme)://settings")!
-        case .licence: URL(string: "\(Self.scheme)://licence")!
         case .save(let id): URL(string: "\(Self.scheme)://save/\(id)")!
-        }
-    }
-
-    /// The links the Chrome host may open for the extension: all but `.licence`, which is for
-    /// macOS and the browser only.
-    public var isOpenableFromChrome: Bool {
-        switch self {
-        case .open, .settings, .save: true
-        case .licence: false
         }
     }
 

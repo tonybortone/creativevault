@@ -4,7 +4,7 @@
 // card. Chrome itself starts through launch.mjs, on a fresh temporary profile
 // that holds the host manifest; the host runs with CREATIVEVAULT_LIBRARY and
 // CREATIVEVAULT_SUPPORT_DIR in the run's own folder. Nothing here touches the
-// user's own Chrome profile, NativeMessagingHosts folder, library or licence.
+// user's own Chrome profile, NativeMessagingHosts folder or library.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';

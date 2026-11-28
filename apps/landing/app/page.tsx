@@ -2,7 +2,7 @@ import { Hero } from "@/components/hero/hero";
 import { MotionProvider } from "@/components/motion/motion-provider";
 import { SiteNav } from "@/components/nav/site-nav";
 import { HowItWorks } from "@/components/sections/how-it-works";
-import { Pricing } from "@/components/sections/pricing";
+import { OpenSource } from "@/components/sections/open-source";
 import { Questions } from "@/components/sections/questions";
 import { SiteFooter } from "@/components/sections/site-footer";
 import { WhatYouCanSave } from "@/components/sections/what-you-can-save";
@@ -20,7 +20,7 @@ function JsonLd() {
       description: SITE_DESCRIPTION,
       applicationCategory: "DesignApplication",
       operatingSystem: "macOS",
-      offers: { "@type": "Offer", price: "49", priceCurrency: "EUR", description: "Free for the first 20 saves, then 49 € once." },
+      offers: { "@type": "Offer", price: "0", priceCurrency: "EUR", description: "Free and open source." },
       publisher: { "@type": "Organization", name: "DesignCheer" },
     },
     {
@@ -47,11 +47,11 @@ export default function Home() {
       </a>
       <SiteNav />
       <main id="main" tabIndex={-1} className="outline-none">
-        {/* Five sections (specs/landing-bento.md 2): the hero, the bento, the kinds, pricing with the closing call, questions. */}
+        {/* Five sections (specs/landing-bento.md 2): the hero, the bento, the kinds, open source with the closing call, questions. */}
         <Hero />
         <HowItWorks />
         <WhatYouCanSave />
-        <Pricing />
+        <OpenSource />
         <Questions />
       </main>
       <SiteFooter />

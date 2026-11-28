@@ -30,11 +30,6 @@ final class StubURLProtocol: URLProtocol {
         return (URLSession(configuration: configuration), log)
     }
 
-    /// A session that answers from `queue` in turn, and fails the test for any request more.
-    static func session(_ queue: AnswerQueue) -> (URLSession, StubLog) {
-        session { request in try queue.next(for: request) }
-    }
-
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
@@ -94,106 +89,4 @@ final class StubLog: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         all.append(request)
     }
-
-    /// The JSON body of each request.
-    var bodies: [[String: Any]] {
-        requests.map { request in
-            request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        }
-    }
-
-    /// The last path component of each request: activate, validate, deactivate.
-    var actions: [String] { requests.map { $0.url?.lastPathComponent ?? "" } }
-}
-
-/// Answers handed out one at a time: a response, or a `URLError` as a failed connection.
-final class AnswerQueue: @unchecked Sendable {
-    enum Answer {
-        case reply(HTTPURLResponse, Data)
-        case fail(URLError.Code)
-    }
-
-    private let lock = NSLock()
-    private var answers: [Answer]
-
-    init(_ answers: [Answer]) {
-        self.answers = answers
-    }
-
-    convenience init(replies: [(HTTPURLResponse, Data)]) {
-        self.init(replies.map { .reply($0.0, $0.1) })
-    }
-
-    func add(_ answer: Answer) {
-        lock.lock(); defer { lock.unlock() }
-        answers.append(answer)
-    }
-
-    func add(_ reply: (HTTPURLResponse, Data)) { add(.reply(reply.0, reply.1)) }
-
-    var left: Int {
-        lock.lock(); defer { lock.unlock() }
-        return answers.count
-    }
-
-    func next(for request: URLRequest) throws -> (HTTPURLResponse, Data) {
-        lock.lock(); defer { lock.unlock() }
-        guard !answers.isEmpty else {
-            Issue.record("No stub answer left for \(request.url?.lastPathComponent ?? "?")")
-            throw URLError(.resourceUnavailable)
-        }
-        switch answers.removeFirst() {
-        case .reply(let response, let data): return (response, data)
-        case .fail(let code): throw URLError(code)
-        }
-    }
-}
-
-enum Stub {
-    static let base = URL(string: "https://api.polar.sh")!
-
-    /// A response with a JSON body (`json` nil: no body), for any URL.
-    static func response(_ status: Int, json: Any? = nil, headers: [String: String] = [:]) -> (HTTPURLResponse, Data) {
-        let data = json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
-        var fields = headers
-        if json != nil { fields["Content-Type"] = "application/json" }
-        return (HTTPURLResponse(url: base, statusCode: status, httpVersion: "HTTP/1.1", headerFields: fields)!, data)
-    }
-
-    /// A response with a text body, such as a proxy's HTML page.
-    static func text(_ status: Int, _ body: String) -> (HTTPURLResponse, Data) {
-        (HTTPURLResponse(url: base, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/html"])!, Data(body.utf8))
-    }
-
-    /// Polar's error body.
-    static func polarError(_ status: Int, _ error: String, _ detail: String) -> (HTTPURLResponse, Data) {
-        response(status, json: ["error": error, "detail": detail])
-    }
-
-    static func notFound(_ detail: String = "Not found") -> (HTTPURLResponse, Data) {
-        polarError(404, "ResourceNotFound", detail)
-    }
-
-    static func notPermitted(_ detail: String) -> (HTTPURLResponse, Data) {
-        polarError(403, "NotPermitted", detail)
-    }
-
-    /// A 200 for activate.
-    static func activated(_ id: String = "00000000-0000-4000-8000-0000000000b1", limit: Int = 3) -> (HTTPURLResponse, Data) {
-        response(200, json: [
-            "id": id,
-            "license_key_id": "00000000-0000-4000-8000-0000000000c1",
-            "label": "Test Mac",
-            "license_key": ["id": "00000000-0000-4000-8000-0000000000c1", "status": "granted", "limit_activations": limit],
-        ])
-    }
-
-    /// A 200 for validate, with the activation when `activationID` is given.
-    static func validated(activationID: String? = nil) -> (HTTPURLResponse, Data) {
-        var body: [String: Any] = ["id": "00000000-0000-4000-8000-0000000000c1", "status": "granted"]
-        if let activationID { body["activation"] = ["id": activationID] }
-        return response(200, json: body)
-    }
-
-    static func deactivated() -> (HTTPURLResponse, Data) { response(204) }
 }

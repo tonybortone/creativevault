@@ -2,7 +2,7 @@ import CreativeVaultCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Sidebar: search, Library, the Spaces tree, the trial card and Settings.
+/// Sidebar: search, Library, the Spaces tree and Settings.
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
     @Namespace private var selection
@@ -42,7 +42,6 @@ struct SidebarView: View {
                     .padding(.horizontal, 8)
                     .padding(.bottom, 8)
             }
-            TrialCard()
             Spacer().frame(height: 6)
             SidebarItem(title: "Settings", icon: .gearSix, count: nil, route: .settings(.general), matchesAnySettings: true)
         }
@@ -602,54 +601,5 @@ struct InlineRenameField: View {
         model.sidebarRename = nil
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if keep, !trimmed.isEmpty, trimmed != initial { commit(trimmed) }
-    }
-}
-
-/// A quiet "14 of 20 free saves left" until 5 are left, then that count with Unlock, or the
-/// trial ended state. Hidden once licensed. It never sells before the app has shown its value.
-private struct TrialCard: View {
-    @Environment(AppModel.self) private var model
-    static let unlockFrom = 5
-
-    var body: some View {
-        switch model.licenceStatus {
-        case .licensed:
-            EmptyView()
-        case .trial(_, let left) where left > Self.unlockFrom:
-            Button { model.route = .settings(.licence) } label: {
-                Text("\(left) of \(Licence.freeSaves) free saves left")
-                    .textStyle(.caption).fontWeight(.regular)
-                    .foregroundStyle(Theme.textTertiary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Your licence")
-            .accessibilityLabel("\(left) of \(Licence.freeSaves) free saves left")
-            .accessibilityHint("Shows your licence")
-        case .trial(_, let left):
-            card(title: left == 1 ? "1 free save left" : "\(left) free saves left")
-        case .trialEnded:
-            card(title: "You\u{2019}ve used your \(Licence.freeSaves) free saves")
-        case .unreadable:
-            card(title: "Couldn\u{2019}t check your licence", button: "Try again") { model.refreshLicence() }
-        }
-    }
-
-    private func card(title: String, button: String? = nil, action: (() -> Void)? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).textStyle(.label).foregroundStyle(Theme.textPrimary)
-            Button(button ?? "Unlock for \(Licence.price)") {
-                if let action { action() } else { model.route = .settings(.licence) }
-            }
-            .buttonStyle(PillButtonStyle(kind: .primary, fullWidth: true))
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: Radius.panel))
-        .hairlineShadow()
-        .accessibilityElement(children: .contain)
     }
 }

@@ -81,13 +81,6 @@ export function receiptCopiedNote(items: ReceiptItem[]): string | null {
   return items.some((i) => i.save.kind === 'motion') ? 'Link copied. Open it in CreativeVault to copy the video.' : null;
 }
 
-/** The free saves line, only when few are left (3 or fewer). */
-export function freeSavesNote(left: number | undefined): string | null {
-  if (left === undefined || left > 3) return null;
-  if (left <= 0) return 'No free saves left';
-  return left === 1 ? '1 free save left' : `${left} free saves left`;
-}
-
 /**
  * Where a box stands on its way from `from` to `to`, as a transform of an
  * element laid out at `from`: translate and one scale, so the picture keeps

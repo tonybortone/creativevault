@@ -9,7 +9,7 @@ Prove the risky part before building the rest. A rough Chrome extension that:
 
 What we learn: how clean the captured code is, which animations can be read as a recipe (CSS yes, JavaScript driven ones maybe not), and how big the files are. If this works, the rest is standard work.
 
-## Version 1 (first paid release)
+## Version 1 (first release)
 
 Chrome extension
 - Pick an element on any page (⌥ C), see it highlighted, click to save.
@@ -21,15 +21,15 @@ Mac app
 - Setup flow: library folder, first space, extension, optional AI.
 - Library: grid and list, spaces, kinds filter, search, starred, recent.
 - Save detail: preview, source, type, Copy for AI, export colours and fonts.
-- Settings: general, library and storage, capture, Copy for AI, licence.
+- Settings: general, library and storage, capture, Copy for AI, about.
 - Light and dark mode.
 
 Copy for AI
 - Markdown with source, code, fonts, colours and the screenshot, for saves with code inside.
 - Content as content: an animation as its video file and link, links, posts, videos and images as their title, link and picture.
 
-Licence
-- Free for the first 20 saves, then 49 € once, up to 3 Macs. Notes the user writes and books are not counted.
+Price
+- Free, with no save limit, no key and no account. Free and open source under the GNU GPL, version 3 or later.
 
 ## Version 1.1
 
@@ -67,7 +67,6 @@ Mac app
 - An editor with Title, Heading, Subheading, Body and Monospaced, bold, italic, underline, strikethrough, bulleted, dashed and numbered lists, checklists with round checkboxes, and links. The first line is the title. It saves by itself, with undo.
 - The text is `note.md`, plain Markdown in the note's folder, written through the same sync safe paths as every save; a note changed on two Macs keeps the newest edit and puts the other in the Trash as `<title> (older).md`, with a toast that says so. The editor looks at `note.md` before the first key after each save, so a version from another Mac shows before anything is typed over it. A `note.md` over 1 MB, written in another app, is shown as too long to edit and is never written over. Text that cannot be saved when a note closes goes to the Trash as `<title> (not saved).md`.
 - Square cards on the note paper in Grid, a Notes pile in Stack, the Notes chip, Recent, Starred, search by their words, Copy Note and Copy for AI with the Markdown, move, drag, delete with Undo.
-- Notes are not counted against the 20 free saves.
 
 ## Books and reading
 
@@ -79,7 +78,6 @@ Mac app
 - Import Highlights from Kindle's My Clippings.txt or a Readwise CSV, by the File menu or a drop: grouped by book, new books made, no duplicates on a second import, a short summary. Open Library only when the person asks in the sheet.
 - Cover cards the size of every other card, a Books pile in Stack, the Books chip, Recent, Starred, search by title, author and highlight text.
 - Library › Reading: shelves by status and a daily review of three highlights.
-- Books are not counted against the 20 free saves.
 
 Not yet: notes attached to a save or a book, articles and posts (they come in as Link saves), Apple Books, sync to Readwise.
 

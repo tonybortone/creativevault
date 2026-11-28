@@ -130,7 +130,7 @@ Change a contract first, then every part that uses it, in one pull request.
 | `docs` | Always | Links in Markdown files resolve, no em or en dashes in prose |
 | `core`, `extension`, `mcp`, `landing` | The folder has a `package.json` with scripts | Its `lint`, `typecheck`, `build` and `test` scripts, the ones it has. `packages/core` has none: the extension typechecks and tests it |
 | `mac` | `apps/mac/Package.swift` exists, on macOS | `swift build`, and `swift test` when there is a test target |
-| `mac-release` | Only when named. `apps/mac/Package.swift` exists, on macOS | `scripts/make-app.sh release` (release, universal, the host inside), then `scripts/check-distribution.sh` on `build/CreativeVault.app`. Fails on an owner build of the app or the host, on a binary that is not universal, or when either script is missing |
+| `mac-release` | Only when named. `apps/mac/Package.swift` exists, on macOS | `scripts/make-app.sh release` (release, universal, the host inside), then `scripts/check-distribution.sh` on `build/CreativeVault.app`. Fails when the app or the host does not answer with its version, on a binary that is not universal, or when either script is missing |
 | `e2e` | Only when named. `apps/extension` has a `test:e2e` script | Builds the extension, installs Chrome for Testing, runs the Playwright suite with the mock native host |
 | `audit` | Only when named. A folder has a `package-lock.json` | `npm audit --omit=dev --audit-level=high` in each such folder, from the lockfile alone. Fails on a high or critical advisory in what ships |
 

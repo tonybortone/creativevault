@@ -2,7 +2,7 @@
 
 Save any part of any website, with its code and its motion, into a library that lives in a folder on your Mac. Give any save to your AI with Copy for AI, or let Claude, ChatGPT and other apps read the library through MCP.
 
-Made by DesignCheer. Pay once (49 €), free for the first 20 saves.
+Made by DesignCheer. Free and open source under the GNU GPL, version 3 or later.
 
 ## Start here
 

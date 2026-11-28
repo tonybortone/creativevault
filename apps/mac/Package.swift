@@ -27,7 +27,7 @@ let package = Package(
     ],
     targets: [
         // Models and services: the library folder, search, Copy for AI,
-        // exports, licence counting and the native messaging protocol.
+        // exports and the native messaging protocol.
         // No SwiftUI here, so it is shared by the app, the host and the tests.
         .target(
             name: "CreativeVaultCore",

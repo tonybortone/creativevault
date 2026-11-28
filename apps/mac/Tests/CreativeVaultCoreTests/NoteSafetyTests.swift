@@ -125,13 +125,6 @@ struct NoteSafetyStoreTests {
         #expect(try store.settleNoteFolder(empty).folderURL == empty.folderURL)
     }
 
-    @Test("Duplicate on a note or a book needs no free save; on any other kind it does")
-    func duplicateNeedsNoFreeSave() {
-        #expect(!CountedWrites.countsAsSave(.note))
-        #expect(!CountedWrites.countsAsSave(.book))
-        for kind in SaveKind.allCases where kind != .note && kind != .book { #expect(CountedWrites.countsAsSave(kind)) }
-    }
-
     @Test("search finds a word at the end of a long note")
     func searchLongNote() throws {
         let filler = String(repeating: "minutes of the weekly meeting\n", count: 4_000)

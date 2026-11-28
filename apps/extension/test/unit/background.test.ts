@@ -17,12 +17,13 @@ describe('NativeHost', () => {
     const calls: [string, object][] = [];
     const send: Send = async (host, message) => {
       calls.push([host, message]);
+      // An older app may still send freeSavesLeft: it is dropped.
       if ((message as { type: string }).type === 'ping') return { ok: true, version: '1', freeSavesLeft: 3 };
       if ((message as { type: string }).type === 'listSpaces') return { ok: true, spaces: [{ name: 'Inspiration', folder: 'inspiration', colour: 'blue', count: 2 }] };
       return { ok: true, id: 'X', path: 'spaces/inspiration/x' };
     };
     const host = new NativeHost(send);
-    expect(await host.ping()).toEqual({ ok: true, version: '1', freeSavesLeft: 3 });
+    expect(await host.ping()).toEqual({ ok: true, version: '1' });
     expect(await host.listSpaces()).toMatchObject({ ok: true, spaces: [{ folder: 'inspiration', count: 2 }] });
     expect(await host.save(save(), { html: '<p>x</p>', css: '' })).toEqual({ ok: true, id: 'X', path: 'spaces/inspiration/x' });
     expect(calls.map(([h]) => h)).toEqual(['com.designcheer.creativevault', 'com.designcheer.creativevault', 'com.designcheer.creativevault']);
@@ -118,8 +119,8 @@ describe('NativeHost', () => {
   });
 
   it('passes app errors through', async () => {
-    const host = new NativeHost(async () => ({ ok: false, error: { code: 'trial_ended', message: 'Used up' } }));
-    expect(await host.save(save(), {})).toEqual({ ok: false, error: { code: 'trial_ended', message: 'Used up' } });
+    const host = new NativeHost(async () => ({ ok: false, error: { code: 'write_failed', message: 'Disk full' } }));
+    expect(await host.save(save(), {})).toEqual({ ok: false, error: { code: 'write_failed', message: 'Disk full' } });
   });
 
   it('gives up when the app does not answer', async () => {

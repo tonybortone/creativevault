@@ -2,7 +2,7 @@
 # The fence of the landing capture. Every capture script sources this file first; the .mjs scripts also call
 # assertFenced() from fence.mjs. It stops the run (exit 64) unless every folder the run writes to is inside one
 # temporary folder, $CV, made by seed.sh, and none of them is or holds the real library, the real support folder,
-# iCloud Drive or Chrome's data. So the capture never touches the real library, licence or Chrome.
+# iCloud Drive or Chrome's data. So the capture never touches the real library or Chrome.
 #
 #   CV            $TMPDIR/cv-landing.*, printed by seed.sh. $CV/env holds the rest.
 #   CREATIVEVAULT_LIBRARY, CREATIVEVAULT_SUPPORT_DIR, CREATIVEVAULT_HOME

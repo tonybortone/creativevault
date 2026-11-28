@@ -327,72 +327,34 @@ struct UnknownFieldsTests {
     }
 }
 
-/// M3, M4, M6: every way the app adds a save is checked and counted like a save from Chrome.
-@Suite("Counted writes")
-struct CountedWritesTests {
-    /// Reads fine, refuses to store the new count.
-    struct FailingVault: LicenceVault {
-        struct Refused: Error {}
-        func read() throws -> Data? { nil }
-        func write(_ data: Data) throws { throw Refused() }
-    }
-
-    func ids(_ store: LibraryStore) -> [String] { store.load().items.map(\.id) }
-
-    @Test("a duplicate counts one save, and is refused after the trial with nothing written")
-    func duplicateCounts() throws {
+/// M3, M4, M6: every way the app adds a save writes it at once. Saving has no limit.
+@Suite("Saves made in the app")
+struct AppWritesTests {
+    @Test("duplicates have no limit: the 21st copy and more are written")
+    func duplicatesHaveNoLimit() throws {
         let library = try TempLibrary()
         let store = library.store()
-        let writes = CountedWrites(store: store, licence: library.licence)
         let original = try #require(store.load().items.first)
-        let copy = try writes.duplicate(original)
-        #expect(copy.id != original.id)
-        #expect(library.licence.load().savesMade == 1)
+        for _ in 0..<25 { _ = try store.duplicate(original) }
+        #expect(store.load().items.count == 13 + 25)
         #expect(store.load().items.filter { $0.id == original.id }.count == 1)
-
-        for _ in 0..<19 { try library.licence.recordSave() }
-        let before = store.load().items.count
-        #expect(throws: LicenceError.trialEnded) { try writes.duplicate(original) }
-        #expect(store.load().items.count == before)
     }
 
-    @Test("an import that reads nothing counts nothing")
+    @Test("an import that reads nothing writes nothing")
     func unreadableImport() throws {
         let library = try TempLibrary()
+        let store = library.store()
         let file = library.base.appendingPathComponent("locked.png")
         try Sample.png.write(to: file)
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
-        let writes = CountedWrites(store: library.store(), licence: library.licence)
-        #expect(try writes.importFile(file, into: "inspiration") == nil)
-        #expect(try writes.importFile(library.base.appendingPathComponent("notes.txt"), into: "inspiration") == nil)
-        #expect(library.licence.load().savesMade == 0)
+        #expect(try store.importFiles([file], into: "inspiration").saved.isEmpty)
+        #expect(try store.importFiles([library.base.appendingPathComponent("notes.txt")], into: "inspiration").saved.isEmpty)
+        #expect(store.load().items.count == 13)
 
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
-        #expect(try writes.importFile(file, into: "inspiration") != nil)
-        #expect(library.licence.load().savesMade == 1)
-    }
-
-    @Test("a save whose count cannot be stored goes to the Trash again")
-    func undoWhenCountFails() throws {
-        let library = try TempLibrary()
-        let store = library.store()
-        let licence = LicenceStore(vault: FailingVault(), lockURL: library.support.appendingPathComponent("licence.lock"))
-        let writes = CountedWrites(store: store, licence: licence)
-        let before = Set(ids(store))
-        var save = Sample.save(title: "Not counted")
-        save.id = "01JD8Y3ZQK7V4W2N6P8R0S1UUU"
-        #expect(throws: FailingVault.Refused.self) { try writes.write(save) }
-        #expect(throws: FailingVault.Refused.self) { try writes.duplicate(try #require(store.load().items.first)) }
-        #expect(Set(ids(store)) == before)
-
-        let host = NativeHost(environment: HostEnvironment(
-            libraryURL: { library.root }, licence: licence,
-            extensionStatusURL: library.support.appendingPathComponent("extension.json"), trasher: library.trasher
-        ))
-        let reply = try Sample.jsonObject(host.handle(Sample.request(["type": "save", "save": Sample.saveObject(save)])))
-        #expect((reply["error"] as? [String: Any])?["code"] as? String == "write_failed")
-        #expect(Set(ids(store)) == before)
+        #expect(try store.importFiles([file], into: "inspiration").saved.count == 1)
+        #expect(store.load().items.count == 14)
     }
 }
 
@@ -577,7 +539,7 @@ struct LibrarySymlinkTests {
         let reply = try Sample.jsonObject(library.host().handle(Sample.request(["type": "save", "save": Sample.saveObject(Sample.save(space: "elsewhere"))])))
         #expect((reply["error"] as? [String: Any])?["code"] as? String == "no_space")
         #expect(try fm.contentsOfDirectory(atPath: outside.path).count == 2)
-        #expect(library.licence.load().savesMade == 0)
+        #expect(library.store().load().items.count == 13)
     }
 
     @Test("a linked spaces folder is not read or written")

@@ -8,9 +8,7 @@
 //
 // The library and support folder live in <system temporary folder>/cv-notion-test
 // and stay after the run, so the app can open the library afterwards; only
-// the launcher's own Chrome profile is deleted. One space, Inspiration. The
-// free saves count in the support folder starts again on every run, so the
-// 21st run is not refused as a trial that has ended.
+// the launcher's own Chrome profile is deleted. One space, Inspiration.
 //
 // What it writes in cv-notion-test:
 //   reference.png  a plain CDP screenshot of the hero's box, taken before
@@ -22,7 +20,7 @@
 // NOTION_SHOTS, when set, gets copies of reference.png, screenshot.png,
 // saved-box.png and preview.webp.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startChrome, sleep } from './harness.mjs';
@@ -85,9 +83,6 @@ function findHero() {
 }
 
 const report = { site: SITE, at: new Date().toISOString(), host: HOST, out: OUT };
-// The debug host counts saves in the support folder (licence-test.json; licence.json for older
-// hosts). A run is one save, so the count starts again here.
-for (const name of ['licence-test.json', 'licence.json']) rmSync(join(OUT, 'support', name), { force: true });
 const chrome = await startChrome({ out: OUT, host: HOST, space: SPACE, size: [1440, 900] });
 const { context, spaceDir } = chrome;
 const folders = () => new Set(readdirSync(spaceDir).filter((f) => existsSync(join(spaceDir, f, 'save.json'))));

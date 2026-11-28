@@ -131,7 +131,7 @@ export interface Receipt {
   space: string;
   /** Code, 4 colours, 2 fonts… */
   parts: string[];
-  /** One more line for the sub text: no motion found, free saves left. */
+  /** One more line for the sub text, such as no motion found. */
   note?: string | null;
   swatches: string[];
   thumb?: SavedThumb;

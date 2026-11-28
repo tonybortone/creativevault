@@ -28,7 +28,7 @@ struct SettingsView: View {
                                 CaptureSettingsPage()
                                 CopyForAISettingsPage()
                             }
-                        case .licence: LicencePage()
+                        case .about: AboutSettings()
                         }
                     }
                     .frame(maxWidth: 650, alignment: .leading)
@@ -108,7 +108,41 @@ private struct GeneralSettings: View {
                     ))
                 }
             }
+            if !model.isDismissed("privacy") {
+                Banner(style: .info, title: "Only you have your saves.", message: "They stay in your library folder. No account, no analytics.", onClose: { model.dismiss("privacy") })
+            }
         }
+    }
+}
+
+// MARK: About
+
+/// The version, the licence, the copyright and where the code lives (`OpenSource`).
+private struct AboutSettings: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsGroup(title: "CreativeVault") {
+                SettingsRow(title: "Version", subtitle: AppVersion.current) { EmptyView() }
+                SettingsRow(title: "Licence", subtitle: OpenSource.notice) {
+                    Button("Read the licence") { openLicence() }
+                        .buttonStyle(PillButtonStyle(kind: .secondary))
+                }
+                SettingsRow(title: "Source code", subtitle: "Read it, change it and share it on GitHub") {
+                    Button { NSWorkspace.shared.open(OpenSource.sourceURL) } label: { AppLabel("Open on GitHub", icon: .arrowSquareOut) }
+                        .buttonStyle(PillButtonStyle(kind: .secondary))
+                }
+                SettingsRow(title: OpenSource.copyright, subtitle: "Built by \(OpenSource.authorHandle)", showsDivider: false) {
+                    Button(OpenSource.authorHandle) { NSWorkspace.shared.open(OpenSource.authorURL) }
+                        .buttonStyle(LinkButtonStyle())
+                        .help("Opens \(OpenSource.authorURL.absoluteString)")
+                }
+            }
+        }
+    }
+
+    /// The copy inside the app when the build has one, else the licence on the web.
+    private func openLicence() {
+        NSWorkspace.shared.open(OpenSource.bundledLicence() ?? OpenSource.licenceURL)
     }
 }
 
@@ -223,7 +257,7 @@ private struct StorageSettings: View {
     /// How to use the library on another Mac, then, for a synced library, how to keep every save
     /// here and where search lives.
     private var moreThanOneMac: [String] {
-        var lines = ["To use CreativeVault on another Mac, keep this library in iCloud Drive or Dropbox. Install CreativeVault there, choose the same folder in setup, then click Restore purchase in Settings \u{203A} Licence. Your licence works on up to 3 Macs."]
+        var lines = ["To use CreativeVault on another Mac, keep this library in iCloud Drive or Dropbox. Install CreativeVault there and choose the same folder in setup."]
         switch model.libraryLocation.kind {
         case .iCloudDrive:
             if ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 15, minorVersion: 0, patchVersion: 0)) {

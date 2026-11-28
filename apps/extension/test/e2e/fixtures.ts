@@ -145,7 +145,7 @@ export const TEST_SPACES = 'Inspiration:blue,Brand moodboard:pink,Landing pages:
 /**
  * The Swift creativevault-host to test against instead of the mock, from
  * CV_REAL_HOST. It runs with CREATIVEVAULT_LIBRARY and CREATIVEVAULT_SUPPORT_DIR
- * in the test's temp folder, so the real library and licence are never touched.
+ * in the test's temp folder, so the real library is never touched.
  */
 export const REAL_HOST = process.env.CV_REAL_HOST || '';
 export const realHost = REAL_HOST !== '';
@@ -160,7 +160,7 @@ function seedSpaces(library: string, spaces: string) {
   }
 }
 
-/** The support folder: where the save counter lives (licence.json). */
+/** The support folder: where the host keeps its own files, such as extension.json. */
 export const supportDir = (runDir: string, library: string) => (realHost ? join(runDir, 'support') : join(library, '.mock'));
 
 interface Options {
@@ -168,8 +168,6 @@ interface Options {
   withHost: boolean;
   /** Spaces of the test library, CV_MOCK_SPACES format. Empty for a first use. */
   spaces: string;
-  /** Saves already made on this Mac, as in licence.json. 20 ends the trial. */
-  savesMade: number;
   /** Mark How it works as seen, as after the first use. */
   firstRunDone: boolean;
   /**
@@ -213,7 +211,6 @@ interface WorkerFixtures {
 export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
   withHost: [true, { option: true }],
   spaces: [TEST_SPACES, { option: true }],
-  savesMade: [0, { option: true }],
   firstRunDone: [true, { option: true }],
   scrollbars: [false, { option: true }],
   legacy: [false, { option: true }],
@@ -253,15 +250,12 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
     await use(dir);
   },
 
-  context: async ({ extensionPath, library, withHost, spaces, savesMade, scrollbars, legacy, runDir }, use, testInfo) => {
+  context: async ({ extensionPath, library, withHost, spaces, scrollbars, legacy, runDir }, use, testInfo) => {
     const profile = join(runDir, 'profile');
     if (withHost) {
       seedSpaces(library, spaces);
       const support = supportDir(runDir, library);
       mkdirSync(support, { recursive: true });
-      // licence.json for the mock and older hosts, licence-test.json for debug Swift
-      // hosts that keep the real count in the Keychain.
-      if (savesMade) for (const name of ['licence.json', 'licence-test.json']) writeFileSync(join(support, name), `${JSON.stringify({ savesMade })}\n`);
       const dir = join(profile, 'NativeMessagingHosts');
       if (realHost) installHost({ dir, library, executable: REAL_HOST, env: { CREATIVEVAULT_LIBRARY: library, CREATIVEVAULT_SUPPORT_DIR: support } });
       else installHost({ dir, library, ...(legacy ? { env: { CV_MOCK_LEGACY: '1' } } : {}) });
@@ -350,7 +344,7 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
       await popup.getByTestId('pick').click();
       await closed;
       await target.bringToFront();
-      // Picking starts, or a notice says why it can't (no app, no free saves left).
+      // Picking starts, or a notice says why it can't (no app, no library).
       await expect(target.getByTestId('cv-bar').or(target.getByTestId('cv-notice'))).toBeVisible();
     });
   },

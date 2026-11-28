@@ -5,7 +5,7 @@ import { comingPhrase, isComing } from "./features";
  * and need a final read before launch (see the app README).
  * Answers describe what ships today. Anything that depends on a version reads it from the feature status list
  * (lib/features.ts), so the FAQ and the page always say the same thing, and nothing writes a version by hand.
- * The answer about more than one Mac is owned by the licence and sync work for later edits (specs/licence-sync.md).
+ * The answer about more than one Mac claims only what is true today: plain files in a folder, which can live in iCloud Drive.
  */
 
 /** Said once the AI connection ships; until then it is named only in "What is coming next?". */
@@ -38,7 +38,7 @@ const QUESTIONS: Array<{ q: string; a: string; shown: boolean }> = [
   },
   {
     q: "Can I use it on more than one Mac?",
-    a: "Yes. One licence works on up to 3 Macs. Your library is plain files in a folder you choose, in iCloud Drive if you like.",
+    a: "Yes. Install it on every Mac you use. Your library is plain files in a folder you choose, in iCloud Drive if you like.",
     shown: true,
   },
   {
@@ -55,8 +55,8 @@ const QUESTIONS: Array<{ q: string; a: string; shown: boolean }> = [
     shown: true,
   },
   {
-    q: "What happens after 20 free saves?",
-    a: "Your saves stay yours and keep working. To save more, unlock CreativeVault once for 49 €. There is no subscription.",
+    q: "Is it free?",
+    a: "Yes. CreativeVault is free and open source under the GNU GPL, version 3 or later. There is no save limit, no account and no subscription.",
     shown: true,
   },
   {

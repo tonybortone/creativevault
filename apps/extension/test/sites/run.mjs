@@ -7,7 +7,7 @@
 // Chrome starts through launch.mjs: a fresh temporary profile, deleted at the
 // end, with the extension loaded over CDP. The host runs with
 // CREATIVEVAULT_LIBRARY and CREATIVEVAULT_SUPPORT_DIR in SITES_OUT, so the real
-// library and licence are never touched.
+// library is never touched.
 //
 // activeTab, which a user grants with a click on the toolbar button or the
 // shortcut, cannot be granted from a script, so the test extension gets

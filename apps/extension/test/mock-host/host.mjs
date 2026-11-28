@@ -5,11 +5,10 @@
 //
 // Environment:
 //   CV_MOCK_LIBRARY     library folder (required, the install script sets it)
-//   CV_MOCK_FREE_SAVES  free saves before trial_ended (default 20)
 //   CV_MOCK_FAIL        force an error code for saves, or "disconnected"
 //   CV_MOCK_SPACES      spaces for a new library, "Name:colour,Name" (default none)
-//   CV_MOCK_LICENSED    "1" acts as a licensed app: no freeSavesLeft, no limit
-//   CV_MOCK_SUPPORT_DIR where the save counter, log and fail file live (default <library>/.mock)
+//   CV_MOCK_LEGACY      "1" answers like a 1.0 app: no kinds in the ping
+//   CV_MOCK_SUPPORT_DIR where the log and fail file live (default <library>/.mock)
 // A file <library>/.mock/fail with an error code does the same as CV_MOCK_FAIL,
 // so tests can switch errors on without restarting Chrome.
 
@@ -23,8 +22,6 @@ if (!root) {
 }
 
 const library = new MockLibrary(root, {
-  freeSaves: Number(process.env.CV_MOCK_FREE_SAVES) || undefined,
-  licensed: process.env.CV_MOCK_LICENSED === '1',
   legacy: process.env.CV_MOCK_LEGACY === '1',
   supportDir: process.env.CV_MOCK_SUPPORT_DIR || undefined,
   spaces: parseSpaces(process.env.CV_MOCK_SPACES),

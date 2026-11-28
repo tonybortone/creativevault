@@ -38,7 +38,7 @@ import { Highlight } from './ui/highlight';
 import { howItWorks } from './ui/howItWorks';
 import { Overlay } from './ui/overlay';
 import { ProgressCard, focusQuietly, lineCard, noticeCard, type Part, type SavedThumb } from './ui/progress';
-import { freeSavesNote, liftAndLand, receiptCopiedNote, receiptCopyText, receiptNote, receiptParts, receiptSwatches } from './ui/receipt';
+import { liftAndLand, receiptCopiedNote, receiptCopyText, receiptNote, receiptParts, receiptSwatches } from './ui/receipt';
 import { SpacePicker, type PickerHeader } from './ui/spacePicker';
 import { plural } from '../ui/dom';
 import { blockAround, motionHint, sectionTarget } from './picking';
@@ -74,7 +74,6 @@ type State = 'idle' | 'picking' | 'choosing' | 'saving' | 'panel' | 'dialog' | '
 /** In Motion, a press that moves this far draws an area instead of clicking a part. */
 const DRAG_START = 6;
 
-/** What the app said when picking started: the spaces, the last space used and the free saves left. */
 /** After a save: where the picture lifts from, and whether picking carries on. */
 interface DeliverOptions {
   onSaved?: () => void;
@@ -88,10 +87,10 @@ interface DeliverOptions {
   context?: 'selection';
 }
 
+/** What the app said when picking started: the spaces, the last space used and the kinds it writes. */
 interface Prefetched {
   result: { ok: true; spaces: Space[] } | { ok: false; error: HostError };
   preferred: string | null;
-  freeSavesLeft?: number;
   /** The kinds the app writes, from its ping; none means the ten every app writes. */
   kinds?: string[];
 }
@@ -420,8 +419,7 @@ export class Controller {
         this.codeBlocks = codeBlocks;
         this.outlineCodeAgain();
       }
-      const blocked = !p.result.ok ? p.result.error : p.freeSavesLeft === 0 ? { code: 'trial_ended', message: '' } : null;
-      if (blocked) this.blockPicking(blocked, () => this.startPicking(mode));
+      if (!p.result.ok) this.blockPicking(p.result.error, () => this.startPicking(mode));
     });
     // Stays up through Save to and the save, so the screenshot never shows hover.
     this.overlay.showShield();
@@ -868,7 +866,7 @@ export class Controller {
         this.loadSpaces(),
         lastSpace(),
       ]);
-      return { result, preferred, freeSavesLeft: ping?.ok ? ping.freeSavesLeft : undefined, kinds: ping?.ok ? ping.kinds : undefined };
+      return { result, preferred, kinds: ping?.ok ? ping.kinds : undefined };
     })();
     this.prefetch = prefetch;
     return prefetch;
@@ -878,7 +876,7 @@ export class Controller {
     return this.prefetch ?? this.prefetchSpaces();
   }
 
-  /** Picking cannot lead to a save (no app, setup not done, no free saves left): say so before anyone picks. */
+  /** Picking cannot lead to a save (no app, setup not done): say so before anyone picks. */
   private blockPicking(error: HostError, retry: () => void) {
     this.removeListeners();
     this.highlight?.hide();
@@ -1820,7 +1818,7 @@ export class Controller {
     this.progress?.cancel();
     const words = describeHostError(error);
     this.escapeStops();
-    const card = noticeCard(words.title, words.detail, () => this.stop(), retry && error.code !== 'trial_ended' ? { label: 'Try again', run: () => {
+    const card = noticeCard(words.title, words.detail, () => this.stop(), retry ? { label: 'Try again', run: () => {
       card.remove();
       retry();
     } } : undefined);
@@ -1925,7 +1923,7 @@ export class Controller {
         if (error.code === 'no_space') return this.chooseNewSpace(card, builds.slice(done), opts);
         this.escapeStops();
         const words = describeHostError(error, opts.context);
-        card.error(words.title, words.detail, error.code === 'trial_ended' ? undefined : () => {
+        card.error(words.title, words.detail, () => {
           card.el.remove();
           const retryCard = this.startCard([], Boolean(opts.resume));
           void this.deliver(retryCard, builds.slice(done), spaceName, opts);
@@ -1936,16 +1934,12 @@ export class Controller {
       done++;
       card.setProgress(70 + (25 * done) / builds.length);
     }
-    // The free saves count goes down with each save.
-    const p = this.prefetch ? await this.prefetch : null;
-    if (p && p.freeSavesLeft !== undefined) p.freeSavesLeft = Math.max(0, p.freeSavesLeft - builds.length);
-    const left = p?.freeSavesLeft;
     // The card's bar runs on to full and the receipt follows; the page is free at once.
     const preview = builds.find((b) => b.files.preview)?.files.preview;
     const receipt = card.saved({
       space: spaceName,
       parts: receiptParts(builds),
-      note: opts.note ?? freeSavesNote(left),
+      note: opts.note ?? null,
       swatches: receiptSwatches(builds),
       thumb: savedThumb(builds),
       open: () => this.openSave(builds[0]!.save.id),
@@ -1956,7 +1950,7 @@ export class Controller {
     // Said once, as the save lands; the card stays quiet while its bar fills.
     this.overlay.announce(`Saved to ${spaceName}.`);
     opts.onSaved?.();
-    if (opts.resume && left !== 0) this.resumePicking(opts.resume);
+    if (opts.resume) this.resumePicking(opts.resume);
     else this.settle();
     const thumb = await receipt;
     // C and O while the receipt shows.
@@ -2076,11 +2070,10 @@ export class Controller {
     this.state = 'choosing';
     let kind: 'prompt' | 'code' = capture.guess;
     if (textTooLong(kind, capture.text)) return this.showNotice({ code: 'text_too_long', message: '' });
-    // The same checks as picking, before Save to: no app, no library, no free saves left.
+    // The same checks as picking, before Save to: no app, no library.
     const p = await this.spacesNow();
     if (this.state !== 'choosing') return;
-    const blocked = !p.result.ok ? p.result.error : p.freeSavesLeft === 0 ? { code: 'trial_ended', message: '' } : null;
-    if (blocked) return this.showNotice(blocked);
+    if (!p.result.ok) return this.showNotice(p.result.error);
     if (!appAcceptsKind({ kinds: p.kinds }, kind)) return this.showNotice({ code: 'kind_unsupported', message: '' });
 
     const tool = toolForDomain(location.hostname);

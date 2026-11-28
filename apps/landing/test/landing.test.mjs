@@ -323,6 +323,14 @@ test("copy rules in every string: no we, our or us, no spaced hyphen, no hyphena
   assert.deepEqual(found, []);
 });
 
+test("CreativeVault is free and open source: no price, trial, save limit or licence key on the page", () => {
+  const files = ["app", "components", "lib"].flatMap((p) => sourceFiles(path.join(root, p)));
+  const paywall = /€|\bfree saves?\b|\btrial\b|licen[cs]e key|\bunlock\b|\bpay once\b|\bpricing\b|\bpurchase\b|\bup to 3 Macs\b/i;
+  assert.deepEqual(files.filter((f) => paywall.test(readFileSync(f, "utf8"))).map((f) => path.relative(root, f)), []);
+  const page = readFileSync(path.join(root, "app/page.tsx"), "utf8");
+  assert.match(page, /price: "0"/, "the structured data offer is free");
+});
+
 test("connecting AI apps is never shown as shipped while the MCP server is not started", () => {
   const files = ["components", "lib"].flatMap((p) => sourceFiles(path.join(root, p))).filter((f) => path.relative(root, f) !== path.join("lib", "features.ts"));
   assert.deepEqual(files.filter((f) => /\bMCP\b/.test(readFileSync(f, "utf8"))).map((f) => path.relative(root, f)), []);
@@ -336,7 +344,7 @@ test("connecting AI apps is never shown as shipped while the MCP server is not s
 test("exported page: five sections in order, five bento cards, the kinds tabs, the Pause controls, sized images", { skip: !existsSync(page) && "run npm run build first" }, () => {
   const html = readFileSync(page, "utf8");
   const sections = [...html.matchAll(/<section\b[^>]*aria-labelledby="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(sections, ["hero-title", "how-title", "save-title", "pricing-title", "questions-title"]);
+  assert.deepEqual(sections, ["hero-title", "how-title", "save-title", "open-source-title", "questions-title"]);
   assert.equal((html.match(/<article\b/g) ?? []).length, 5, "five bento cards");
   assert.equal((html.match(/role="tablist"/g) ?? []).length, 1, "one tablist");
   const tabs = (readFileSync(path.join(root, "lib/kinds.ts"), "utf8").match(/^ {4}id: "/gm) ?? []).length;

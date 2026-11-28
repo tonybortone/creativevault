@@ -213,22 +213,17 @@ extension AppModel {
         kind: SaveKind, text: String, title: String, source: PasteSource, prompt: Save.PromptInfo?, code: Save.CodeInfo?,
         into space: Space, store: LibraryStore, confirmation: String
     ) {
-        guard !licenceBlocksSaving() else { return }
         var save = Save(id: ULID.make(), kind: kind, title: title, source: .init(url: source.url, domain: source.domain), space: space.folder, createdAt: Date())
         save.prompt = prompt
         save.code = code
         do {
-            // Counted like any new save. A text the same as one already in the space gets the
-            // duplicate notice once the Mac has read it (`DuplicateGuard`).
-            let item = try countedWrites(store).write(save, files: SaveFilesPayload(text: text))
-            refreshLicence()
+            // A text the same as one already in the space gets the duplicate notice once the
+            // Mac has read it (`DuplicateGuard`).
+            let item = try store.write(save, files: SaveFilesPayload(text: text))
             selection = [item.id]
             selectionAnchor = item.id
             show(Toast(style: .success, message: confirmation))
             reload()
-        } catch LicenceError.trialEnded {
-            refreshLicence()
-            dialog = .trialEnded
         } catch {
             showError(Self.message(for: error, otherwise: "Couldn\u{2019}t save that text. Try again."))
         }
@@ -247,14 +242,12 @@ extension AppModel {
         guard let store else { return }
         let pictures = Self.boardPictures(items)
         guard pictures.count >= 2 else { return show(Toast(style: .info, message: "Select two or more saves with pictures")) }
-        guard !licenceBlocksSaving() else { return }
         var space = pictures[0].spaceFolder
         var subfolder: String?
         if case .library(.space(let folder)) = route { space = folder }
         if case .library(.folder(let folder, let name)) = route { space = folder; subfolder = name }
         do {
-            let board = try countedWrites(store).createBoard(from: pictures, inSpace: space, subfolder: subfolder, title: "New board", posters: MotionPosters.cache)
-            refreshLicence()
+            let board = try store.createBoard(from: pictures, inSpace: space, subfolder: subfolder, title: "New board", posters: MotionPosters.cache)
             let left = items.count - pictures.count
             let name = self.space(space)?.name ?? space
             show(Toast(style: .success, message: left == 0
@@ -263,9 +256,6 @@ extension AppModel {
             reload()
             renameOnOpenID = board.id
             open(board)
-        } catch LicenceError.trialEnded {
-            refreshLicence()
-            dialog = .trialEnded
         } catch {
             showError(Self.message(for: error, otherwise: "Couldn\u{2019}t make that board. Try again."))
         }

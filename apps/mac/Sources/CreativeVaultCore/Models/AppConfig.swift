@@ -3,14 +3,7 @@ import Foundation
 
 /// Environment overrides for development and tests: `CREATIVEVAULT_SUPPORT_DIR`,
 /// `CREATIVEVAULT_HOME`, `CREATIVEVAULT_LIBRARY`. Only debug builds read them; a release build
-/// ignores them all, so they can never move the licence or the library of a shipped app.
-///
-/// The licence's own, for trying Polar's sandbox (docs/spec.md, section 7), apply only when
-/// `CREATIVEVAULT_SUPPORT_DIR` is set too, so the licence is the test file vault in that folder:
-/// `CREATIVEVAULT_POLAR_ENV`, `CREATIVEVAULT_POLAR_ORG`, `CREATIVEVAULT_POLAR_PORTAL` and
-/// `CREATIVEVAULT_POLAR_CHECKOUT` (`PolarConfig`), `CREATIVEVAULT_MACHINE_FINGERPRINT` and
-/// `CREATIVEVAULT_MACHINE_NAME` (`LicenceStore.machineIdentity`, one simulated Mac per run), and
-/// `CREATIVEVAULT_NOW_OFFSET` in seconds (`LicenceClock`, never the system clock).
+/// ignores them all, so they can never move the settings or the library of a shipped app.
 public enum DevEnvironment {
     public static func value(_ name: String) -> String? {
         #if DEBUG
@@ -35,7 +28,6 @@ public enum AppPaths {
     }
 
     public static func config(in dir: URL = supportDirectory) -> URL { dir.appendingPathComponent("config.json") }
-    public static func licence(in dir: URL = supportDirectory) -> URL { dir.appendingPathComponent("licence.json") }
     public static func extensionStatus(in dir: URL = supportDirectory) -> URL { dir.appendingPathComponent("extension.json") }
 
     /// The home folder: `CREATIVEVAULT_HOME` in debug builds (as `HostManifest` reads it), else the

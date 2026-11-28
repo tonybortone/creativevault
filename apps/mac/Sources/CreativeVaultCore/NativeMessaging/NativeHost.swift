@@ -10,7 +10,6 @@ public enum HostErrorCode: String, Sendable {
     case noSpace = "no_space"
     case tooBig = "too_big"
     case writeFailed = "write_failed"
-    case trialEnded = "trial_ended"
     case badRequest = "bad_request"
 }
 
@@ -18,7 +17,8 @@ public enum HostErrorCode: String, Sendable {
 /// so a library chosen in the app after the host started is picked up.
 public struct HostEnvironment: Sendable {
     public var libraryURL: @Sendable () -> URL?
-    public var licence: LicenceStore
+    /// Taken around "already saved? else write", so two hosts never write one save twice.
+    public var saveLock: SaveLock
     public var extensionStatusURL: URL
     public var origin: String?
     public var now: @Sendable () -> Date
@@ -34,7 +34,7 @@ public struct HostEnvironment: Sendable {
 
     public init(
         libraryURL: @escaping @Sendable () -> URL?,
-        licence: LicenceStore,
+        saveLock: SaveLock,
         extensionStatusURL: URL,
         origin: String? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
@@ -45,7 +45,7 @@ public struct HostEnvironment: Sendable {
         location: @escaping @Sendable (URL) -> LibraryLocation = { LibraryLocation.of($0) }
     ) {
         self.libraryURL = libraryURL
-        self.licence = licence
+        self.saveLock = saveLock
         self.extensionStatusURL = extensionStatusURL
         self.origin = origin
         self.now = now
@@ -65,7 +65,7 @@ public struct HostEnvironment: Sendable {
                 }
                 return AppConfigStore().load().libraryURL
             },
-            licence: LicenceStore.live(),
+            saveLock: SaveLock.live(),
             extensionStatusURL: AppPaths.extensionStatus(),
             origin: origin,
             openURL: { url in
@@ -81,9 +81,9 @@ public struct HostEnvironment: Sendable {
 
 /// Handles one native messaging request and returns the JSON response.
 ///
-/// - `{"type":"ping","shortcut":"⌃⇧C"}` → `{"ok":true,"version":"1","freeSavesLeft":N}` (`freeSavesLeft`
-///   left out once licensed; `shortcut`, optional, is the picker shortcut set in Chrome, kept for the app:
-///   no field keeps the known one, an empty one clears it)
+/// - `{"type":"ping","shortcut":"⌃⇧C"}` → `{"ok":true,"version":"1","kinds":[…]}` (`shortcut`, optional,
+///   is the picker shortcut set in Chrome, kept for the app: no field keeps the known one, an empty one
+///   clears it)
 /// - `{"type":"listSpaces"}` → `{"ok":true,"spaces":[{"name","folder","colour","count"}]}`
 /// - `{"type":"createSpace","name"}` → `{"ok":true,"created":true,"space":{…}}`, or the space with the
 ///   same name (ignoring case) and `created` false
@@ -136,9 +136,7 @@ public struct NativeHost: Sendable {
         let status = ExtensionStatus(lastSeen: environment.now(), origin: environment.origin, shortcut: shortcut)
         try? JSONFiles.write(status, to: environment.extensionStatusURL)
         // The kinds this app writes from a save request. Boards, notes and books are made in the app.
-        var reply: [String: Any] = ["ok": true, "version": Self.protocolVersion, "kinds": SaveKind.hostWritable.map(\.rawValue)]
-        if let left = environment.licence.status.freeSavesLeft { reply["freeSavesLeft"] = left }
-        return Self.json(reply)
+        return Self.json(["ok": true, "version": Self.protocolVersion, "kinds": SaveKind.hostWritable.map(\.rawValue)])
     }
 
     private static let libraryMissingMessage = "No library folder yet, or it was moved. Open CreativeVault to choose where it lives."
@@ -197,10 +195,6 @@ public struct NativeHost: Sendable {
     private func open(_ request: [String: Any]) -> Data {
         guard let text = request["url"] as? String, let url = URL(string: text),
               let link = AppLink(url: url), link.url.absoluteString == text else {
-            return Self.error(.badRequest, "Not a CreativeVault link.")
-        }
-        // creativevault://licence is the app's own, for the browser: never opened for Chrome.
-        guard link.isOpenableFromChrome else {
             return Self.error(.badRequest, "Not a CreativeVault link.")
         }
         guard environment.openURL(link.url) else {
@@ -272,21 +266,15 @@ public struct NativeHost: Sendable {
 
         do {
             // `id` is an idempotency key: a retry of a save that was already written gets the
-            // existing path, with nothing written or counted. Checked under the licence lock,
-            // before the trial, so a retry never ends in trial_ended.
+            // existing path, with nothing written. Checked under the save lock, so two hosts
+            // never write the same save twice. Saving has no limit.
             // The room check sits inside the write, after the retry check, so a retry of a save
-            // that is already there still gets `ok` on a full disk. Nothing is counted when it fails.
-            let item = try environment.licence.performSave(
-                existing: { store.existingSave(id: save.id, inSpace: save.space) },
-                undo: { _ = try? store.trash($0) },
-                {
-                    try ensureRoom(for: Int64(payload.byteCount), in: store.root)
-                    return try store.write(save, files: payload)
-                }
-            )
+            // that is already there still gets `ok` on a full disk.
+            let item = try environment.saveLock.perform(existing: { store.existingSave(id: save.id, inSpace: save.space) }) {
+                try ensureRoom(for: Int64(payload.byteCount), in: store.root)
+                return try store.write(save, files: payload)
+            }
             return Self.json(["ok": true, "id": item.save.id, "path": item.libraryPath])
-        } catch LicenceError.trialEnded {
-            return Self.error(.trialEnded, "You've used your \(Licence.freeSaves) free saves. Unlock CreativeVault to keep saving.")
         } catch let error as LibraryError {
             if case .spaceNotFound = error { return Self.error(.noSpace, error.localizedDescription) }
             return Self.error(.writeFailed, error.localizedDescription)

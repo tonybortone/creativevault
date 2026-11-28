@@ -58,12 +58,12 @@ extension AppModel {
         return nil
     }
 
-    /// Makes the book and opens its page. Books are not counted as saves.
+    /// Makes the book and opens its page.
     @discardableResult
     func addBook(_ draft: BookDraft, in space: Space, folder: String?) -> SavedItem? {
         guard let store else { return nil }
         do {
-            let book = try countedWrites(store).createBook(draft, inSpace: space.folder, subfolder: folder)
+            let book = try store.createBook(draft, inSpace: space.folder, subfolder: folder)
             showMade(book)
             open(book)
             reload()

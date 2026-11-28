@@ -38,7 +38,7 @@ beforeEach(() => {
         sent.push(message);
         const a = answer[message.type];
         if (a) return a(message);
-        if (message.type === 'host:ping') return Promise.resolve({ ok: true, freeSavesLeft: 10 });
+        if (message.type === 'host:ping') return Promise.resolve({ ok: true, version: '1' });
         if (message.type === 'host:spaces') return Promise.resolve({ ok: true, spaces: SPACES });
         if (message.type === 'rec:start') return Promise.resolve({ ok: true, type: 'video/mp4', maxMs: 30_000 });
         if (message.type.startsWith('shot:')) return new Promise(() => undefined);

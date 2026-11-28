@@ -20,7 +20,7 @@ beforeEach(() => {
     runtime: {
       sendMessage: (message: { type: string }) => {
         sent.push(message);
-        if (message.type === 'host:ping') return Promise.resolve({ ok: true, freeSavesLeft: 10 });
+        if (message.type === 'host:ping') return Promise.resolve({ ok: true, version: '1' });
         if (message.type === 'host:spaces') return Promise.resolve({ ok: true, spaces });
         // The screenshot takes its time, so the save is still running while we look.
         if (message.type.startsWith('shot:')) return new Promise(() => undefined);

@@ -100,7 +100,7 @@ struct HostDiskSpaceTests {
         return (error?["code"] as? String, error?["message"] as? String)
     }
 
-    @Test("a save that would not fit is write_failed with the reason, and nothing is written or counted")
+    @Test("a save that would not fit is write_failed with the reason, and nothing is written")
     func refusesWhenFull() throws {
         let library = try TempLibrary()
         let host = library.host(freeSpace: { _ in 40_000_000 })
@@ -110,7 +110,6 @@ struct HostDiskSpaceTests {
         #expect(code == "write_failed")
         #expect(message?.contains("almost full") == true)
         #expect(message?.contains("40 MB left") == true)
-        #expect(library.licence.load().savesMade == 0)
         #expect(library.store().load().items.count == 13)
     }
 
@@ -124,7 +123,7 @@ struct HostDiskSpaceTests {
         #expect(error(try send(tight, request)).code == "write_failed")
         let enough = library.host(freeSpace: { _ in bytes + DiskSpace.saveMargin })
         #expect(try send(enough, request)["ok"] as? Bool == true)
-        #expect(library.licence.load().savesMade == 1)
+        #expect(library.store().load().items.count == 14)
     }
 
     @Test("saves go ahead with room to spare, or when the free space cannot be read")
@@ -136,7 +135,7 @@ struct HostDiskSpaceTests {
         other.id = "01JD8Y3ZQK7V4W2N6P8R0S1T2W"
         let unknown = library.host(freeSpace: { _ in nil })
         #expect(try send(unknown, ["type": "save", "save": Sample.saveObject(other)])["ok"] as? Bool == true)
-        #expect(library.licence.load().savesMade == 2)
+        #expect(library.store().load().items.count == 15)
     }
 
     @Test("a retry of a save already written still gets ok on a full disk")
@@ -148,6 +147,6 @@ struct HostDiskSpaceTests {
         let retry = try send(library.host(freeSpace: { _ in 0 }), request)
         #expect(retry["ok"] as? Bool == true)
         #expect(retry["path"] as? String == first["path"] as? String)
-        #expect(library.licence.load().savesMade == 1)
+        #expect(library.store().load().items.count == 14)
     }
 }

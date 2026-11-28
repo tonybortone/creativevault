@@ -9,7 +9,7 @@
  *
  * Checked against the build on 14 Nov: motion saves read the timing of CSS animations and transitions (no video),
  * posts and videos save as ideas with their link, and connecting AI apps (MCP, packages/mcp) is not started.
- * Search by colour, font and the words in pictures exists in the app; whether it ships in the first paid release is
+ * Search by colour, font and the words in pictures exists in the app; whether it ships in the first release is
  * the founder's open question 6, so it stays "later" until answered.
  */
 export const CURRENT_RELEASE = "1.0";

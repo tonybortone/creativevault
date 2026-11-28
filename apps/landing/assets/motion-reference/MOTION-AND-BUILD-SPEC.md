@@ -84,7 +84,7 @@ Plain #121212 behind the hero. No gradients, glows, lines or custom cursor.
 | 0.00 to 0.45 | Chip "For Mac, with a helper for Chrome" | opacity 0 to 1, y 10 to 0 |
 | 0.10 onward | Each word and chip of the sentence, 45 ms apart | opacity 0 to 1, y 24 to 0 on the spring; words lose a 10 px blur, chips scale 0.7 to 1 and turn from minus 6 to 0 degrees |
 | 0.75 to 1.25 | Lead line | opacity 0 to 1, y 16 to 0, blur 10 to 0 |
-| 0.95 to 1.45 | Buttons and price note | opacity 0 to 1, y 16 to 0 |
+| 0.95 to 1.45 | Buttons and the note under them | opacity 0 to 1, y 16 to 0 |
 | 1.10 to 2.10 | Film player and chapters | opacity 0 to 1, y 100 to 0, scale 0.95 to 1 on the spring |
 | 1.80 onward | Chapters, 60 ms apart | opacity 0 to 1, y 12 to 0 |
 | 2.50 to 3.10 | Toast "Saved to Motion" in the player | drops 28 px on the spring, leaves at 6.2 s |
@@ -130,7 +130,7 @@ useEffect(() => {
 
 ### Navigation
 * Sticky nav: `position: sticky; top: 0`, background canvas at 82 percent with `backdrop-filter: blur(24px)`, 1 px hairline at the bottom. 76 px tall on desktop, 60 px on mobile.
-* Desktop links scroll smoothly to their sections (What you can save, How it works, Your AI, Pricing, Questions). Offset the scroll by the nav height (`scroll-margin-top: 76px`).
+* Desktop links scroll smoothly to their sections (What you can save, How it works, Your AI, Open source, Questions). Offset the scroll by the nav height (`scroll-margin-top: 76px`).
 * Mobile: a 44 px menu button opens a sheet from the top with the five links (each 52 px tall) and both buttons full width. It closes on the close button, on a tap outside, on Escape, and after a link is chosen. Trap focus while it is open and return focus to the menu button.
 * "Watch the film" scrolls to the player and starts the film.
 
@@ -192,7 +192,7 @@ ffmpeg -i loop-master.mov -an -vf scale=1280:-2 -c:v libx264 -crf 26 -movflags +
 | How it works | Header, extension shot lifts 96 to 100 percent while scrolling into view, steps 60 ms apart |
 | Your AI | Header, then the tabs, then the stage. The flow timer starts once the stage is 40 percent in view (section 4) |
 | Private by design | Text, then folders slide in 40 ms apart, the sync dot pulses once |
-| Pricing | Card rises on the spring, checks tick 60 ms apart |
+| Open source | Card rises on the spring, checks tick 60 ms apart |
 | Get started | App icon settles with a soft bounce (spring 300, 20) |
 
 ## 8. Hover and press

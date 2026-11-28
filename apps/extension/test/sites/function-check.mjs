@@ -15,7 +15,7 @@
 //
 // Chrome starts through harness.mjs and launch.mjs: a fresh temporary profile,
 // the test build loaded over CDP, the host on a library and support folder in
-// CHECK_OUT. Nothing touches the user's Chrome profile, library or licence.
+// CHECK_OUT. Nothing touches the user's Chrome profile or library.
 //
 // Open on the receipt runs against the mock host only: the real host hands
 // the link to macOS, which would start the CreativeVault app installed on
@@ -210,11 +210,8 @@ async function quiet(page) {
 // Checks.
 
 const results = [];
-/** Runs before each check: the run makes more than 20 saves, so the free saves count starts again. */
+/** Runs before each check. */
 let beforeEach = () => {};
-const freshSaves = (support) => () => {
-  for (const name of ['licence-test.json', 'licence.json']) rmSync(join(support, name), { force: true });
-};
 async function check(id, area, what, run, shotOf) {
   if (ONLY && !ONLY.has(id)) return;
   beforeEach();
@@ -248,7 +245,6 @@ function writeReport() {
   const c = await startChrome({ out, host: HOST, build: BUILD, space: { name: 'Inspiration', folder: 'inspiration', colour: 'blue' } });
   uiOf = c.ui;
   addSpace(c.library, 'Moodboard', 'moodboard');
-  beforeEach = freshSaves(join(out, 'support'));
   const page = await c.context.newPage();
   const lib = c.library;
   try {
@@ -885,7 +881,7 @@ function writeReport() {
   }
 }
 
-// Session B: the real host, one space: a pick saves at once, Shift asks where; then the free saves run out.
+// Session B: the real host, one space: a pick saves at once, Shift asks where; saving has no limit.
 {
   const out = join(OUT, 'one-space');
   rmSync(out, { recursive: true, force: true });
@@ -911,17 +907,16 @@ function writeReport() {
     }, () => page);
     await quiet(page);
 
-    await check('trial-ended', 'Errors', 'The 20 free saves used', async () => {
-      for (const name of ['licence-test.json', 'licence.json']) writeFileSync(join(out, 'support', name), `${JSON.stringify({ savesMade: 20 })}\n`);
+    await check('no-limit', 'Save to', 'Saving has no limit: no count, no trial, no price', async () => {
       await goto(page, FIX('landing.html'));
       const popup = await c.popup(page);
       const status = text(await popup.text('[data-testid="status"]').catch(() => ''));
-      const note = text(await popup.text('[data-testid="host-warning"]').catch(() => ''));
+      const words = text(await popup.text('#app').catch(() => ''));
       const start = await popup.visible('[data-testid="pick"]').catch(() => false);
-      await popup.screenshot(join(SHOTS, 'trial-ended-popup.jpg')).catch(() => undefined);
+      await popup.screenshot(join(SHOTS, 'no-limit-popup.jpg')).catch(() => undefined);
       await popup.close();
-      if (!/free saves/i.test(note) || start) throw new Error(`Popup: "${status}" "${note}"${start ? ', with Start capturing' : ''}`);
-      return `Popup: "${status}"; in place of Start capturing: "${note}"`;
+      if (!start || /free saves?|unlock|licen[cs]e|\bbuy\b|purchase|€/i.test(words)) throw new Error(`Popup: "${status}" "${words}"${start ? '' : ', without Start capturing'}`);
+      return `Popup: "${status}", with Start capturing and no count`;
     }, () => page);
   } finally {
     writeReport();

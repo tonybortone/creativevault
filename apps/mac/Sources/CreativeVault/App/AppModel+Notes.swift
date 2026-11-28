@@ -20,12 +20,11 @@ extension AppModel {
         }
     }
 
-    /// Makes the note and opens it with the caret in its first line. Notes are not counted as
-    /// saves, so this works on any licence.
+    /// Makes the note and opens it with the caret in its first line.
     func createNote(in space: Space, folder: String?) {
         guard let store else { return }
         do {
-            let note = try countedWrites(store).createNote(inSpace: space.folder, subfolder: folder)
+            let note = try store.createNote(inSpace: space.folder, subfolder: folder)
             showMade(note)
             focusNoteID = note.id
             open(note)

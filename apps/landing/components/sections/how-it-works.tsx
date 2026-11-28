@@ -54,7 +54,7 @@ export function HowItWorks() {
           <Reveal delay={staggerDelay(1)} className={SPAN.small}>
             <BentoCard
               size="small"
-              title="Yours, on up to 3 Macs"
+              title="Yours, on every Mac"
               line="Plain files in a folder you own, in iCloud Drive if you like."
               visual={<YourMacs />}
             />

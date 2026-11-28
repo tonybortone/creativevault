@@ -15,10 +15,6 @@ struct DialogView: View {
     private var content: some View {
         switch dialog {
         case .deleteAll: DeleteAllDialog()
-        case .trialEnded: TrialEndedDialog()
-        case .restorePurchase(let afterUnlock): RestorePurchaseDialog(afterUnlock: afterUnlock)
-        case .deactivateMac: DeactivateMacDialog()
-        case .licenceTurnedOff: LicenceTurnedOffDialog()
         case .newSpace: SpaceNameDialog(space: nil)
         case .renameSpace(let space): SpaceNameDialog(space: space)
         case .addPost: AddPostDialog()
@@ -36,11 +32,6 @@ struct DialogView: View {
     }
 
     private func close() {
-        // Restore purchase or Deactivate waiting for Polar stays until the answer lands.
-        switch dialog {
-        case .restorePurchase, .deactivateMac: if model.dialogBusy { return }
-        default: break
-        }
         withCVAnimation { model.dialog = nil }
     }
 }

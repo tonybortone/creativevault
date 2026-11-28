@@ -12,7 +12,7 @@ const ready = (over: Partial<PopupState> = {}): PopupState => ({
   favicon: null,
   capturable: true,
   reason: null,
-  host: { ok: true, version: '1', freeSavesLeft: 12 } as PopupState['host'],
+  host: { ok: true, version: '1' } as PopupState['host'],
   firstRun: false,
   ...over,
 });
@@ -23,7 +23,6 @@ describe('popupView', () => {
     expect(popupView(ready({ favicon: 'https://www.w3schools.com/favicon.ico' }), '⌃⇧C')).toEqual({
       site: { title: 'w3schools.com', mark: 'favicon', favicon: 'https://www.w3schools.com/favicon.ico' },
       status: { tone: 'ok', text: 'Ready to capture' },
-      freeSaves: null,
       main: { kind: 'start', shortcut: '⌃⇧C' },
       help: true,
       app: true,
@@ -32,18 +31,20 @@ describe('popupView', () => {
     expect(popupView(ready(), null).main).toEqual({ kind: 'start', shortcut: null });
   });
 
-  it('says how many free saves are left only when few are', () => {
-    expect(popupView(ready({ host: { ok: true, version: '1', freeSavesLeft: 6 } as PopupState['host'] }), null).freeSaves).toBeNull();
-    expect(popupView(ready({ host: { ok: true, version: '1', freeSavesLeft: 5 } as PopupState['host'] }), null).freeSaves).toBe('5 free saves left');
-    expect(popupView(ready({ host: { ok: true, version: '1', freeSavesLeft: 1 } as PopupState['host'] }), null).freeSaves).toBe('1 free save left');
-    // Licensed: the app reports no count.
-    expect(popupView(ready({ host: { ok: true, version: '1' } as PopupState['host'] }), null).freeSaves).toBeNull();
+  it('saving has no limit: an older app that still sends freeSavesLeft never blocks capturing or shows a count', () => {
+    for (const left of [0, 1, 5, 20, 100]) {
+      const v = popupView(ready({ host: { ok: true, version: '1', freeSavesLeft: left } as unknown as PopupState['host'] }), '⌃⇧C');
+      expect(v.status).toEqual({ tone: 'ok', text: 'Ready to capture' });
+      expect(v.main).toEqual({ kind: 'start', shortcut: '⌃⇧C' });
+      expect(v).not.toHaveProperty('freeSaves');
+      expect(JSON.stringify(v)).not.toMatch(/free saves?|unlock|licen[cs]e|buy|purchase|trial|49/i);
+    }
   });
 
-  it('the 20 free saves used: the line and Open CreativeVault instead of the button', () => {
-    const v = popupView(ready({ host: { ok: true, version: '1', freeSavesLeft: 0 } as PopupState['host'] }), '⌃⇧C');
-    expect(v.status).toEqual({ tone: 'warn', text: 'Free saves used' });
-    expect(v.main).toEqual({ kind: 'note', testid: 'host-warning', text: 'You’ve used your 20 free saves', hint: null, action: { label: 'Open CreativeVault', does: 'open-library' } });
+  it('an older app that answers trial_ended gets the general words, never a buy or trial state', () => {
+    const v = popupView(failing('trial_ended'), '⌃⇧C');
+    expect(v.main).toMatchObject({ kind: 'note', testid: 'host-warning', action: { label: 'Open CreativeVault', does: 'open-library' } });
+    expect(JSON.stringify(v)).not.toMatch(/free saves?|unlock|licen[cs]e|buy|purchase|trial|49/i);
   });
 
   it.each([
@@ -92,7 +93,7 @@ describe('popupView', () => {
   });
 
   it('keeps every line short enough for one line at 320 px', () => {
-    const states = [ready(), failing('not_installed'), failing('other_copy'), failing('library_missing'), failing('disconnected'), ready({ host: { ok: true, version: '1', freeSavesLeft: 0 } as PopupState['host'] })];
+    const states = [ready(), failing('not_installed'), failing('other_copy'), failing('library_missing'), failing('disconnected'), failing('trial_ended')];
     for (const s of states) {
       const v = popupView(s, '⌃⇧C');
       expect(v.status.text.length).toBeLessThanOrEqual(34);

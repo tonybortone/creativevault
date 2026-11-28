@@ -1,7 +1,7 @@
 name: Mac app
 
 # Runs swift build and swift test on macOS, then the distribution build (release, universal) and its
-# guard, which fails on an owner build or a binary that is not universal. A small Ubuntu job looks for
+# guard, which fails when a binary is not universal or does not answer with its version. A small Ubuntu job looks for
 # apps/mac/Package.swift first, so no macOS runner starts while the folder has no code.
 # A job compiles apps/mac/Icon/AppIcon.icon with the Xcode named in Icon/xcode-major when the
 # committed Assets.car is missing or out of date, and uploads it as AppIcon-Assets to commit.
