@@ -14,6 +14,10 @@ import WebKit
 @Suite("Visual check", .serialized, .enabled(if: ProcessInfo.processInfo.environment["CV_VISUAL_DIR"] != nil))
 @MainActor
 struct VisualCheckTests {
+    /// Its own renderer: snapshots read the web view after a job, so no other suite may load a
+    /// document into it in between.
+    static let renderer = DesignRenderer(rules: RenderSupport.rules)
+
     static var out: URL {
         let url = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CV_VISUAL_DIR"] ?? NSTemporaryDirectory(), isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -29,7 +33,7 @@ struct VisualCheckTests {
         ]
         for (name, folder) in cases {
             let item = try RenderSupport.sample(folder)
-            let layout = try await RenderSupport.renderer.layout(try RenderSupport.sampleInput(item))
+            let layout = try await Self.renderer.layout(try RenderSupport.sampleInput(item))
             let render = try await snapshotPart(layout)
             let result = try LayeredSVG.make(item: item, layout: layout)
             try await compare(name, reference: render, svg: result.svg, layout: layout)
@@ -44,7 +48,7 @@ struct VisualCheckTests {
             let shown = html.replacingOccurrences(of: #"src="https://example\.com/[^"]+""#, with: "src=\"\(Self.photo)\"", options: .regularExpression)
             let viewport = CGSize(width: 1280, height: 900)
             let pageInput = DesignRenderInput(html: shown, css: css, viewport: viewport, forceWidth: force > 0 ? force : nil, page: false, cutHeight: DesignWalker.maxCutHeight)
-            let shownLayout = try await RenderSupport.renderer.layout(pageInput)
+            let shownLayout = try await Self.renderer.layout(pageInput)
             let screenshot = try await snapshot(CGRect(origin: .zero, size: viewport))
 
             // A save of that part, its screenshot the page, its code with the pictures remote.
@@ -61,8 +65,8 @@ struct VisualCheckTests {
                             files: .init(screenshot: "screenshot.png", html: "code/index.html", css: "code/styles.css"), box: box)
             let item = SavedItem(save: save, folderURL: folder, spaceFolder: "design")
 
-            let result = try await RenderSupport.renderer.layeredSVG(for: item, html: html, css: css)
-            let layout = try await RenderSupport.renderer.layout(try RenderSupport.sampleInput(item))
+            let result = try await Self.renderer.layeredSVG(for: item, html: html, css: css)
+            let layout = try await Self.renderer.layout(try RenderSupport.sampleInput(item))
             print("\(name): placeholders \(result.placeholders), untrusted \(result.cropsUntrusted)")
             let reference = try #require(crop(screenshot, CGRect(origin: shownLayout.originPoint, size: CGSize(width: shownLayout.width, height: shownLayout.height)), viewportWidth: 1280))
             try await compare(name, reference: reference, svg: result.svg, layout: layout)
@@ -90,7 +94,7 @@ struct VisualCheckTests {
 
     /// A picture of the renderer's last document.
     private func snapshot(_ rect: CGRect) async throws -> CGImage {
-        let view = try #require(RenderSupport.renderer.webView)
+        let view = try #require(Self.renderer.webView)
         let configuration = WKSnapshotConfiguration()
         configuration.rect = rect
         configuration.snapshotWidth = NSNumber(value: Double(rect.width) * 2)
@@ -99,16 +103,19 @@ struct VisualCheckTests {
     }
 
     private func snapshotPart(_ layout: DesignLayout) async throws -> CGImage {
-        let view = try #require(RenderSupport.renderer.webView)
+        let view = try #require(Self.renderer.webView)
         let needed = CGSize(width: max(view.frame.width, layout.originPoint.x + layout.width), height: max(view.frame.height, layout.originPoint.y + layout.height))
         if needed != view.frame.size { view.frame = CGRect(origin: .zero, size: needed) }
         return try await snapshot(CGRect(origin: layout.originPoint, size: CGSize(width: layout.width, height: layout.height)))
     }
 
-    /// The SVG drawn by the same locked WebKit render.
+    /// The SVG drawn by the same locked WebKit render. A family this Mac lacks (Inter in the
+    /// samples) is drawn in Helvetica, as the render of the code fell back to it, so the two
+    /// compare letter for letter. Design apps get the family the save names.
     private func drawSVG(_ svg: String, size: CGSize) async throws -> CGImage {
-        let input = DesignRenderInput(html: "<div style=\"line-height:0\">\(svg)</div>", css: "body{margin:0;background:#fff}", viewport: size, forceWidth: nil, page: true, cutHeight: 100)
-        _ = try await RenderSupport.renderer.run(input, script: "return 1", arguments: [:])
+        let css = "body{margin:0;background:#fff} text[font-family=Inter],text[font-family=Inter] tspan{font-family:Helvetica}"
+        let input = DesignRenderInput(html: "<div style=\"line-height:0\">\(svg)</div>", css: css, viewport: size, forceWidth: nil, page: true, cutHeight: 100)
+        _ = try await Self.renderer.run(input, script: "return 1", arguments: [:])
         return try await snapshot(CGRect(origin: .zero, size: size))
     }
 
