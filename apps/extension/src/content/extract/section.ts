@@ -8,6 +8,7 @@ import { backdropColour, computedCss, cssHeader, loadSheets, rulesCss, type CssS
 import { scrubUrl } from '@creativevault/core';
 import { ancestorsOf, buildDocument, cleanCopy } from './html';
 import { readMotion, type MotionReport } from './motion';
+import { isMediaControlLabel, pageTitleWords, postAround } from '../post';
 
 /** Below this share of classed elements with a matching rule, use computed values. */
 export const MIN_RULE_COVERAGE = 0.7;
@@ -59,10 +60,50 @@ export function readableFileName(file: string): string | null {
 
 const siteName = () => location.hostname.replace(/^www\./, '') || 'this page';
 
-/** A short, human title for a captured part. */
+/**
+ * A video, a player around one (a video and little else: no heading, a few
+ * words at most beside its buttons), or one of a player's buttons. A hero
+ * with a video behind its words is not one: it keeps its own name.
+ */
+function isVideoPart(el: Element, control: boolean): boolean {
+  if (control || el.matches('video')) return true;
+  if (!el.querySelector('video') || el.querySelector('h1,h2,h3,h4,h5,h6')) return false;
+  const said = clean(el.textContent).split(' ').filter((w) => /\p{L}/u.test(w) && !isMediaControlLabel(w));
+  return said.length < 4;
+}
+
+/** The heading nearest a part: in it, else the last one before it a few levels up. */
+function nearestHeading(el: Element): string | null {
+  const inside = clean(el.querySelector('h1,h2,h3,h4,h5,h6')?.textContent);
+  if (inside) return inside;
+  let up = el.parentElement;
+  for (let i = 0; up && up !== el.ownerDocument.documentElement && i < 6; i++, up = up.parentElement) {
+    const before = [...up.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter((h) => !el.contains(h) && h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const text = clean(before.at(-1)?.textContent);
+    if (text) return text;
+  }
+  return null;
+}
+
+const clean = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * A short, human title for a captured part. A Motion save, or any save of a
+ * video, is never named after a player's button or time (Play, 0:05): in a
+ * post it is the author and the post's first words; else the nearest
+ * heading, the page's title without its site, or "Video from" the site.
+ */
 export function titleFor(el: Element, kind: string): string {
-  const label = el.getAttribute('aria-label') ?? el.getAttribute('title');
+  const own = el.getAttribute('aria-label') ?? el.getAttribute('title');
+  const control = Boolean(own?.trim() && isMediaControlLabel(own));
+  const video = isVideoPart(el, control);
+  if (kind === 'motion' || video) {
+    const post = postAround(el);
+    if (post?.title) return post.title;
+  }
+  const label = control ? null : own;
   if (label?.trim()) return words(label, 8);
+  if (video) return words(nearestHeading(el) ?? '', 8) || words(pageTitleWords(document.title), 10) || `Video from ${siteName()}`;
   if (kind === 'icon' || el.tagName.toLowerCase() === 'svg') {
     const own = el.querySelector('title')?.textContent?.trim();
     if (own) return words(own, 8);
@@ -90,7 +131,7 @@ export function titleFor(el: Element, kind: string): string {
   if (headingText) return part && part !== 'Card' ? `${part}: ${words(headingText, 6)}` : words(headingText, 8);
   if (part) return `${part} section`;
   const text = (el as HTMLElement).innerText?.trim();
-  if (text) return words(text, 6);
+  if (text && !isMediaControlLabel(text)) return words(text, 6);
   return `${el.tagName.toLowerCase()} section`;
 }
 

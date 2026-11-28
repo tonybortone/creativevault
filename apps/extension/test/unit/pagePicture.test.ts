@@ -54,3 +54,12 @@ describe('page picture', () => {
     expect(pictureCandidates('https://example.com/', [])).toEqual([]);
   });
 });
+
+describe('a post’s video cover', () => {
+  it('comes after the pictures the page names for sharing, and is enough when it names none', () => {
+    const cover = 'https://pbs.example.com/thumb/cover.jpg';
+    expect(pictureCandidates('https://x.com/a/status/1', [], [cover])).toEqual([cover]);
+    expect(pictureCandidates('https://x.com/a/status/1', [{ key: 'og:image', content: 'https://x.example/og.png' }], [cover])).toEqual(['https://x.example/og.png', cover]);
+    expect(pictureCandidates('https://x.com/a/status/1', [], ['blob:https://x.com/123', 'data:image/png;base64,AA'])).toEqual([]);
+  });
+});

@@ -22,7 +22,7 @@ import { cleanCopy } from './extract/html';
 import { watchScriptedMotion } from './extract/motion';
 import { capturePage } from './extract/page';
 import { captureSection, titleFor } from './extract/section';
-import { buildCodeSave, buildColoursSave, buildFontsSave, buildImageSave, buildLinkSave, buildPageSave, buildPartSave, buildPromptSave, sendSave, type Built } from './saves';
+import { buildCodeSave, buildColoursSave, buildFontsSave, buildImageSave, buildLinkSave, buildPageSave, buildPartSave, buildPromptSave, recordingShot, sendSave, type Built } from './saves';
 import { codeBlockFor, readCodeBlock, type CodeBlockCapture } from './extract/codeBlock';
 import { readSelection, type SelectionCapture } from './selection';
 import { fitResults, picturesNear } from './results';
@@ -30,6 +30,7 @@ import { pageFavicon } from './favicon';
 import { collectFontFiles } from './fontFiles';
 import { originalImageFile, originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
 import { linkKind } from '../shared/pagePicture';
+import { postAround, postCover } from './post';
 import { onPage, pageSize, screenshotArea, screenshotElement, screenshotView, screenshotViewport, type WindowPicture } from './screenshot';
 import { CaptureBar, type BarItem } from './ui/captureBar';
 import { FoundPanel } from './ui/foundPanel';
@@ -1096,8 +1097,10 @@ export class Controller {
     return document.body ?? document.documentElement;
   }
 
-  /** The nearest heading inside the area, else "Area on <domain>". */
-  private areaTitle(container: Element, area: Rect): string {
+  /** The nearest heading inside the area, else "Area on <domain>". A recorded area in a post is named after the post. */
+  private areaTitle(container: Element, area: Rect, kind: 'section' | 'motion' = 'section'): string {
+    const post = kind === 'motion' ? postAround(container)?.title : null;
+    if (post) return post;
     const headings = [...container.querySelectorAll('h1, h2, h3, h4, h5, h6')]
       .map((el) => {
         const r = el.getBoundingClientRect();
@@ -1676,7 +1679,7 @@ export class Controller {
     const part = t.el?.isConnected ? t.el : null;
     const el = part && contains(r, t.area) ? part : null;
     const container = part ?? this.areaContainer(r);
-    const title = part ? titleFor(part, 'motion') : this.areaTitle(container, r);
+    const title = part ? titleFor(part, 'motion') : this.areaTitle(container, r, 'motion');
     const card = this.startCard([
       { id: 'part', kind: 'section', label: title },
       { id: 'motion', kind: 'motion', label: `Video · ${clock(video.ms)}` },
@@ -1686,15 +1689,20 @@ export class Controller {
     try {
       const capture = await captureSection(container, { kind: 'motion', ...(el ? {} : { within: toClient(r, this.scroll) }) });
       card.setProgress(30);
-      const shot = el ? await screenshotElement(el, this.shotOptions(card)) : await screenshotArea(r, this.shotOptions(card));
+      // Its pictures are a frame of the recording itself, never a screenshot taken
+      // now, after Save to, when the page may have scrolled or the player changed.
+      // Only a recorder that kept no frame leaves it to a screenshot.
+      const own = recordingShot(video.poster, r);
+      const shot = own ?? (el ? await screenshotElement(el, this.shotOptions(card)) : await screenshotArea(r, this.shotOptions(card)));
       card.partDone('part');
       card.partDone('motion');
       const built = buildPartSave({
         kind: 'motion',
         space: space.folder,
-        capture: { ...capture, title, ...(el ? {} : { box: { width: r.width, height: r.height } }) },
+        capture: { ...capture, title, ...(el && !own ? {} : { box: { width: r.width, height: r.height } }) },
         shot: okShot(shot),
         motion: { ...(capture.motion.main ?? {}) },
+        part: part ?? container,
       });
       built.files.video = video.data;
       built.save.files = { ...built.save.files, video: `motion.${video.type === 'video/mp4' ? 'mp4' : 'webm'}` };
@@ -1725,7 +1733,7 @@ export class Controller {
       card.partDone('part');
       const capture = await captureSection(container, { kind: 'section', within: toClient(area, this.scroll) });
       card.setProgress(40);
-      const built = buildPartSave({ kind: 'section', space: space.folder, capture: { ...capture, title, box: { width: area.width, height: area.height } }, shot: okShot(shot) });
+      const built = buildPartSave({ kind: 'section', space: space.folder, capture: { ...capture, title, box: { width: area.width, height: area.height } }, shot: okShot(shot), part: container });
       await this.deliver(card, [built], space.name, { from: container, resume: 'area' });
     } catch (e) {
       this.escapeStops();
@@ -2213,7 +2221,7 @@ export class Controller {
         else if (!shot?.ok) shot = crop ?? (await screenshotElement(el, options(30, 70), view ?? undefined));
         // An image save also keeps the original file, as the page serves it.
         const image = kind === 'image' ? await originalImageFile(el) : null;
-        built = buildImageSave({ kind: kind!, space: space.folder, title, shot: okShot(shot), html, image, box: { width: r.width, height: r.height } });
+        built = buildImageSave({ kind: kind!, space: space.folder, title, shot: okShot(shot), html, image, box: { width: r.width, height: r.height }, part: el });
       } else {
         const shot = await this.withPictures(card, () => screenshotElement(el, options(5, 25)));
         okShot(shot);
@@ -2242,7 +2250,7 @@ export class Controller {
         // Motion mode on a part that does not move: saved, but as a section, and the card says so.
         withParts.partDone('motion', undefined, mode === 'motion' && !motion ? 'info' : 'done');
         const saveKind = mode === 'motion' && motion ? 'motion' : 'section';
-        built = buildPartSave({ kind: saveKind, space: space.folder, capture, shot: okShot(shot), motion: saveKind === 'motion' ? motion : undefined });
+        built = buildPartSave({ kind: saveKind, space: space.folder, capture, shot: okShot(shot), motion: saveKind === 'motion' ? motion : undefined, part: el });
         await this.deliver(withParts, [built], space.name, saved(mode === 'motion' && !motion ? { note: 'Saved as a section: no motion found' } : {}));
         return;
       }
@@ -2296,7 +2304,8 @@ export class Controller {
     card.setSubtitle(`to ${space.name}`);
     card.setProgress(20);
     try {
-      const picture = pagePictureShot(location.href, metas);
+      // A post's page may name no picture (x.com): its video's own cover then, never the video.
+      const picture = pagePictureShot(location.href, metas, kind === 'post' || kind === 'video' ? postCover(document, location.href) : []);
       const view = await this.withPictures(card, () => screenshotViewport(this.shotOptions(card, 20, 30, false)));
       // The picture the site chose for sharing; the screenshot of the page only when none loads.
       const shot = (await picture) ?? view;

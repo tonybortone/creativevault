@@ -1353,3 +1353,44 @@ test.describe('a page whose layout follows the window’s height, when the view 
     await cdp.send('Emulation.clearDeviceMetricsOverride');
   });
 });
+
+test.describe('a Motion save’s picture', () => {
+  test.skip(!hasFfmpeg, 'Reading the pictures needs ffmpeg.');
+
+  test('is a frame of the recording itself, not a screenshot of the page taken after Save to', async ({ context, worker, page, server, startPicker, library }) => {
+    // The stand in's area is three bands, red, blue and yellow from the top; the
+    // page itself shows red and blue side by side there, and turns grey before Save to.
+    await standInRecorder(context, worker);
+    await page.goto(`${server.origin}/record-area.html`);
+    await page.bringToFront();
+    await startPicker(page);
+    await page.getByTestId('cv-bar').locator('[data-item="motion"]').click();
+    await drawArea(page, { x: 100, y: 120, width: 400, height: 300 });
+    await page.keyboard.press('r');
+    await expect(page.getByTestId('cv-motion-bar').locator('[data-item="stop"]')).toBeVisible();
+    await page.mouse.move(900, 500);
+    await page.waitForTimeout(1000);
+    await page.keyboard.press('Escape');
+    const picker = page.getByTestId('cv-space-picker');
+    await expect(picker.getByRole('option').first()).toBeVisible();
+    await page.evaluate(() => document.getElementById('box')!.replaceChildren(Object.assign(document.createElement('div'), { style: 'flex:1;background:#808080' })));
+    await page.keyboard.press('1');
+    await expect(page.getByTestId('cv-progress')).toHaveAttribute('data-state', 'saved');
+    const [item] = readLibrary(library);
+    expect(item!.save.kind).toBe('motion');
+    // The recorded rectangle is the whole of screenshot.png, as for an Area.
+    expect(item!.save.box).toEqual({ x: 0, y: 0, width: 400, height: 300, scrollX: 100, scrollY: 120, viewportWidth: 400, viewportHeight: 300 });
+    const video = join(item!.dir, item!.files.find((f) => /^motion\.(mp4|webm)$/.test(f))!);
+    const size = videoSize(video);
+    // The same as the video shows: a frame of it.
+    const [videoTop, videoMiddle, videoBottom] = frameAt(video, 0.5, size, [[0.9, 0.12], [0.5, 0.5], [0.1, 0.75]]);
+    expect([isRed(videoTop!), isBlue(videoMiddle!), isYellow(videoBottom!)]).toEqual([true, true, true]);
+    for (const file of ['preview.webp', 'screenshot.png']) {
+      expect(item!.files).toContain(file);
+      const [topRight, middle, bottomLeft] = frameAt(join(item!.dir, file), 0, size, [[0.9, 0.12], [0.5, 0.5], [0.1, 0.75]]);
+      expect(isRed(topRight!), `${file} top right ${topRight}`).toBe(true);
+      expect(isBlue(middle!), `${file} middle ${middle}`).toBe(true);
+      expect(isYellow(bottomLeft!), `${file} bottom left ${bottomLeft}`).toBe(true);
+    }
+  });
+});

@@ -293,11 +293,18 @@ let lastCaptureAt = 0;
  * is out of view while the background waits. `paced` is false for the full
  * size capture, which goes through the debugger instead.
  */
-async function captureWith<T>(options: ShotOptions, avoid: Rect[] | undefined, run: () => Promise<T>, paced = true): Promise<T> {
+async function captureWith<T>(options: ShotOptions, avoid: Rect[] | (() => Rect[]) | undefined, run: () => Promise<T>, paced = true): Promise<T> {
   const gap = lastCaptureAt + CAPTURE_GAP_MS - Date.now();
   if (paced && gap > 0) await wait(gap);
   try {
-    await options.hide(avoid);
+    // Measured after the wait, not before: the page may have moved meanwhile.
+    const first = typeof avoid === 'function' ? avoid() : avoid;
+    await options.hide(first);
+    // And again once our UI left, which takes a few frames: a page still moving moves what leaves too.
+    if (typeof avoid === 'function' && first) {
+      const now = avoid();
+      if (!sameRects(now, first)) await options.hide(now);
+    }
     return await run();
   } finally {
     if (paced) lastCaptureAt = Date.now();
@@ -322,6 +329,10 @@ async function viewWith(el: Element, options: ShotOptions): Promise<WindowPictur
 
 /** A rectangle of the page in window coordinates, at the scroll now. */
 const inWindow = (r: Rect): Rect => ({ x: r.x - window.scrollX, y: r.y - window.scrollY, width: r.width, height: r.height });
+
+/** The same rectangle, give or take half a pixel. */
+const sameRect = (a: Rect, b: Rect) => Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5;
+const sameRects = (a: Rect[], b: Rect[]) => a.length === b.length && a.every((r, i) => sameRect(r, b[i]!));
 
 /**
  * What the preview crops to: the border box plus the reach of its box
@@ -401,15 +412,33 @@ export async function screenshotElement(el: Element, options: ShotOptions, given
       }
       options.onProgress?.(1);
       const clip = () => centredClip(borderBox(), pad, { width: vw, height: vh });
-      const box = placeOnView(el);
+      /**
+       * One capture of the part, cut where it is as the picture is taken: the
+       * crop and the box are measured after the wait between captures and
+       * after our UI left, never before (a feed may scroll meanwhile). When
+       * the part moved while Chrome took the picture, it is taken once more.
+       */
+      const shoot = async (avoidPart: boolean, view: boolean): Promise<ShotReply> => {
+        let shot: ShotReply = { ok: false, error: 'Capture failed' };
+        for (let attempt = 0; attempt < 2; attempt++) {
+          let at = clip();
+          let box = placeOnView(el);
+          shot = await captureWith(options, avoidPart ? () => [clip()] : undefined, () => {
+            at = clip();
+            box = placeOnView(el);
+            return send<ShotReply>({ type: 'shot:single', clip: at, dpr: window.devicePixelRatio, viewportWidth: windowWidth, radii, ...(view ? { view: true } : {}) });
+          });
+          if (!shot.ok || left) return shot;
+          shot = { ...shot, box };
+          if (sameRect(clip(), at)) return shot;
+        }
+        return shot;
+      };
       // Nothing fixed over the part: one capture is both the screenshot and the preview.
       if (!covering(floatingElements(el, false), boxOf()).length) {
-        const at = clip();
         // Only the UI over the part leaves this capture, so screenshot.png comes from it only when none of ours is left on screen.
-        const shot = await captureWith(options, given ? [at] : undefined, () =>
-          send<ShotReply>({ type: 'shot:single', clip: at, dpr: window.devicePixelRatio, viewportWidth: windowWidth, radii, ...(given ? {} : { view: true }) }),
-        );
-        if (!shot.ok || !given) return shot.ok ? { ...shot, box } : shot;
+        const shot = await shoot(Boolean(given), !given);
+        if (!shot.ok || !given) return shot;
         return { ...shot, ...(given.screenshot ? { screenshot: given.screenshot, bytes: shot.bytes + given.bytes } : {}), box: given.box };
       }
       // A fixed or sticky header over the part: the screenshot shows the page
@@ -420,8 +449,7 @@ export async function screenshotElement(el: Element, options: ShotOptions, given
       // Let the page paint without them before the capture.
       await nextFrame();
       await nextFrame();
-      const at = clip();
-      const shot = await captureWith(options, [at], () => send<ShotReply>({ type: 'shot:single', clip: at, dpr: window.devicePixelRatio, viewportWidth: windowWidth, radii }));
+      const shot = await shoot(true, false);
       return shot.ok ? { ...shot, ...(page.screenshot ? { screenshot: page.screenshot, bytes: shot.bytes + page.bytes } : {}), box: page.box } : shot;
     }
 
@@ -589,8 +617,25 @@ export async function screenshotArea(drawn: Rect, options: ShotOptions): Promise
       }
       if (left) return tabLeft;
       options.onProgress?.(1);
-      const clip = inWindow(area);
-      const shot = await captureWith(options, [clip], () => send<ShotReply>({ type: 'shot:single', clip, dpr: window.devicePixelRatio, viewportWidth: windowWidth, whole: true }));
+      // Cut where the area shows as the picture is taken. A page that scrolled
+      // while the capture waited is put back first, as the person framed it;
+      // one that moved while Chrome took the picture is taken once more.
+      let shot: ShotReply = { ok: false, error: 'Capture failed' };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let at = inWindow(area);
+        shot = await captureWith(options, () => [inWindow(area)], async () => {
+          if (window.scrollX !== x || window.scrollY !== y) {
+            window.scrollTo({ left: x, top: y, behavior: 'instant' as ScrollBehavior });
+            await nextFrame();
+            await nextFrame();
+            await options.hide([inWindow(area)]);
+          }
+          at = inWindow(area);
+          return send<ShotReply>({ type: 'shot:single', clip: at, dpr: window.devicePixelRatio, viewportWidth: windowWidth, whole: true });
+        });
+        if (!shot.ok || left || sameRect(inWindow(area), at)) break;
+      }
+      if (left) return tabLeft;
       return shot.ok ? { ...shot, box } : shot;
     }
 

@@ -12,7 +12,7 @@
 // when every frame at the start was black (dark), and the background then
 // looks at the tab another way, to tell a black page from a black picture.
 
-import { recordTab, type TabVideo } from '../shared/tabVideo';
+import { posterReply, readDataUrl, recordTab, type RecordingPoster, type TabVideo } from '../shared/tabVideo';
 import type { Rect } from '../shared/messages';
 import type { FrameMark } from '../shared/calibrate';
 
@@ -23,7 +23,7 @@ export type RecorderMessage =
   | { target: 'offscreen'; type: 'rec:stop' }
   | { target: 'offscreen'; type: 'rec:cancel' };
 
-export type RecordingReply = { ok: true; data: string; type: string; bytes: number; ms: number } | { ok: false; error: string };
+export type RecordingReply = { ok: true; data: string; type: string; bytes: number; ms: number; poster?: RecordingPoster } | { ok: false; error: string };
 
 let session: TabVideo | null = null;
 /** Each start, so a start that ends after a newer one began leaves it alone. */
@@ -74,13 +74,9 @@ async function stop(): Promise<RecordingReply> {
     console.warn('CreativeVault:', video.error);
     return video;
   }
-  const data = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(video.blob);
-  });
-  return { ok: true, data, type: video.type, bytes: video.blob.size, ms: video.ms };
+  const data = await readDataUrl(video.blob);
+  const poster = video.poster ? await posterReply(video.poster).catch(() => undefined) : undefined;
+  return { ok: true, data, type: video.type, bytes: video.blob.size, ms: video.ms, ...(poster ? { poster } : {}) };
 }
 
 function cancel() {

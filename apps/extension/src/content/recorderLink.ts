@@ -8,7 +8,7 @@
 // permission of the extension's is needed for that.
 
 import { send } from './instance';
-import { NO_PICTURE, recordTab } from '../shared/tabVideo';
+import { NO_PICTURE, posterReply, readDataUrl, recordTab } from '../shared/tabVideo';
 import { endReason, recordingBitrate, recordingSize, type RecordingEnd } from '../shared/recording';
 import type { Rect } from '../shared/messages';
 import type { FrameMark } from '../shared/calibrate';
@@ -99,13 +99,9 @@ export async function recordSharedTab(crop: Rect, dpr: number, lost: (error?: st
       stop: async () => {
         const done = await video.stop();
         if (!done.ok) return { ...done, reason: endReason(done.error) };
-        const data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(done.blob);
-        });
-        return { ok: true, data, type: done.type, bytes: done.blob.size, ms: done.ms };
+        const data = await readDataUrl(done.blob);
+        const poster = done.poster ? await posterReply(done.poster).catch(() => undefined) : undefined;
+        return { ok: true, data, type: done.type, bytes: done.blob.size, ms: done.ms, ...(poster ? { poster } : {}) };
       },
       cancel: () => video.cancel(),
     },

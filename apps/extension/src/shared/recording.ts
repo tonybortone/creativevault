@@ -698,3 +698,50 @@ export function endWords(reason: RecordingEnd): { title: string; detail: string 
       return { title: 'Couldn’t keep the recording', detail: 'Something went wrong, so nothing was kept. Record it again.' };
   }
 }
+
+/** Below this spread of brightness (standard deviation, 0 to 255) a frame is one colour: blank. */
+export const BLANK_SPREAD = 4;
+
+/**
+ * True when a picture (RGBA, as getImageData gives it, small) is one colour,
+ * give or take a video encoder's noise: a page still painting, a player still black.
+ */
+export function nearSolid(data: Uint8ClampedArray, spread = BLANK_SPREAD): boolean {
+  let n = 0;
+  let sum = 0;
+  let squares = 0;
+  for (let i = 0; i + 2 < data.length; i += 4) {
+    const v = 0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!;
+    n++;
+    sum += v;
+    squares += v * v;
+  }
+  if (!n) return true;
+  const mean = sum / n;
+  return Math.sqrt(Math.max(0, squares / n - mean * mean)) < spread;
+}
+
+/**
+ * Which frame of a recording is its picture (preview.webp and screenshot.png
+ * of a Motion save): the first frame written into the video, kept at once so
+ * there is always one, then replaced by the first that is not blank when it
+ * was. Each frame is offered as a small picture of itself; true means "keep
+ * this frame as the poster".
+ */
+export class PosterChoice {
+  /** A poster is kept. */
+  taken = false;
+  /** The poster shows something: later frames are not looked at. */
+  done = false;
+
+  offer(small: Uint8ClampedArray): boolean {
+    if (this.done) return false;
+    const blank = nearSolid(small);
+    if (!this.taken || !blank) {
+      this.taken = true;
+      this.done = !blank;
+      return true;
+    }
+    return false;
+  }
+}
