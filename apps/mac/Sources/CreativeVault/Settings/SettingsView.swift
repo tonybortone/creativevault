@@ -303,9 +303,9 @@ private struct CopyForAISettingsPage: View {
             // its video instead. `CopyForAISettings.motion` stays so older settings still read.
             SettingsGroup(title: "Include by default") {
                 toggleRow("Code", "The HTML and CSS of sections, pages and icons. Code saves always include their code", \.code)
-                toggleRow("Screenshot", "A picture of the part, page or post. Images and animations always attach their own file", \.screenshot)
+                toggleRow("Screenshot", "Pictures of parts, pages, posts and links, prompt results and board sheets. Images and animations always attach their own file", \.screenshot)
                 toggleRow("Fonts and colours", "Names, weights and hex values", \.fontsAndColours)
-                toggleRow("Source link", "Where it came from. Links, posts, images and animations always include theirs", \.sourceLink, divider: false)
+                toggleRow("Source link", "Where it came from. Links, posts, videos, images and animations always include theirs", \.sourceLink, divider: false)
             }
             SettingsGroup(title: "Format") {
                 SettingsRow(title: "Copy as", subtitle: "Markdown works in every AI chat", showsDivider: false) {

@@ -47,7 +47,7 @@ export function HowItWorks() {
             <BentoCard
               size="small"
               title="Copy for AI"
-              line="Copies the code, fonts, colours and a screenshot. Paste it into any AI chat."
+              line="Code and colours for a website part, the video for an animation, the link and picture for a post. Paste it into any AI chat."
               visual={<CopyForAi />}
             />
           </Reveal>
