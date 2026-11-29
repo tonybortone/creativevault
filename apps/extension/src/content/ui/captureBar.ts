@@ -244,7 +244,8 @@ export class CaptureBar {
     this.tipKey.textContent = key === 'Escape' ? 'Esc' : (key ?? '');
     this.tipKey.hidden = !key;
     // Centred over the button. A tip that is showing glides to the next one; a new one appears in place.
-    this.tip.toggleAttribute('data-instant', this.tip.hidden);
+    // Any hidden value but false (hidden until found too) means the tip is not showing yet.
+    this.tip.toggleAttribute('data-instant', this.tip.hidden !== false);
     this.tip.style.setProperty('--cv-tip-x', `${Math.round(centreOf(b, this.el))}px`);
     this.tip.hidden = false;
     this.tipFor = b;
