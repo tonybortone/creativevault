@@ -36,7 +36,7 @@ struct VisualCheckTests {
             let layout = try await Self.renderer.layout(try RenderSupport.sampleInput(item))
             let render = try await snapshotPart(layout)
             let result = try LayeredSVG.make(item: item, layout: layout)
-            try await compare(name, reference: render, svg: result.svg, layout: layout)
+            try await compare(name, reference: render, svg: result.svg, size: CGSize(width: layout.width, height: layout.height))
         }
     }
 
@@ -67,9 +67,11 @@ struct VisualCheckTests {
 
             let result = try await Self.renderer.layeredSVG(for: item, html: html, css: css)
             let layout = try await Self.renderer.layout(try RenderSupport.sampleInput(item))
-            print("\(name): placeholders \(result.placeholders), untrusted \(result.cropsUntrusted)")
-            let reference = try #require(crop(screenshot, CGRect(origin: shownLayout.originPoint, size: CGSize(width: shownLayout.width, height: shownLayout.height)), viewportWidth: 1280))
-            try await compare(name, reference: reference, svg: result.svg, layout: layout)
+            print("\(name): placeholders \(result.placeholders), untrusted \(result.cropsUntrusted), picture \(result.picture?.rawValue ?? "none")")
+            // A picture is the save's own image at its box's size; layers are at the render's size.
+            let size = result.picture == nil ? CGSize(width: layout.width, height: layout.height) : CGSize(width: box.width ?? layout.width, height: box.height ?? layout.height)
+            let reference = try #require(crop(screenshot, CGRect(origin: shownLayout.originPoint, size: result.picture == nil ? CGSize(width: shownLayout.width, height: shownLayout.height) : size), viewportWidth: 1280))
+            try await compare(name, reference: reference, svg: result.svg, size: size)
         }
     }
 
@@ -124,9 +126,9 @@ struct VisualCheckTests {
         return image.cropping(to: CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale).integral)
     }
 
-    private func compare(_ name: String, reference: CGImage, svg: String, layout: DesignLayout) async throws {
+    /// `size` is the drawing's own size: the render's for layers, the saved box's for a picture.
+    private func compare(_ name: String, reference: CGImage, svg: String, size: CGSize) async throws {
         try svg.write(to: Self.out.appendingPathComponent("\(name).svg"), atomically: true, encoding: .utf8)
-        let size = CGSize(width: layout.width, height: layout.height)
         let layers = try await drawSVG(svg, size: size)
         try write(reference, to: Self.out.appendingPathComponent("\(name)-render.png"))
         try write(layers, to: Self.out.appendingPathComponent("\(name)-layers.png"))

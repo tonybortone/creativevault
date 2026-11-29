@@ -207,6 +207,10 @@ struct DesignExportCacheTests {
         #expect(try manifest(.init(drag: .svg("<svg/>"), placeholders: 2)).figmaMessage == "Layers copied for Figma. Images not in the screenshot are grey boxes.")
         #expect(try manifest(.init(drag: .svg("<svg/>"), placeholders: 2, cropsUntrusted: true)).figmaMessage == "Layers copied. The layout differs from the screenshot, so images are grey boxes.")
         #expect(try manifest(.init(drag: .svg("<svg/>"), cropsUntrusted: true)).figmaMessage == "Layers copied for Figma")
+        #expect(try manifest(.init(drag: .svg("<svg/>"), picture: .media)).figmaMessage == "Picture copied for Figma. This save is mostly images, video or embeds, which can\u{2019}t become layers.")
+        #expect(try manifest(.init(drag: .svg("<svg/>"), truncated: true, cropsUntrusted: true, picture: .layout)).figmaMessage == "Picture copied for Figma. Away from its website this code lays out differently, so its layers would be wrong.")
+        // The reason is kept in the manifest a later copy reads.
+        #expect(cache.entry(for: item)?.manifest.picture == .layout)
         #expect(try manifest(.init(drag: .svg("<svg/>"), webflow: "{}")).webflowMessage == "Copied for Webflow. Paste it in the Webflow Designer in Chrome, Arc, Dia or Edge.")
         #expect(try manifest(.init(drag: .svg("<svg/>"), webflow: "{}", webflowTruncated: true)).webflowMessage == "Copied for Webflow. The save is large, so only its first part is there.")
     }

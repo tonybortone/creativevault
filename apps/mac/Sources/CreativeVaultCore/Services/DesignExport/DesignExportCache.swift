@@ -5,16 +5,16 @@ import Foundation
 /// (`DesignExport/<save id>/`, `CREATIVEVAULT_SUPPORT_DIR` in debug builds), never in the
 /// library. The library folder stays the truth: this is a cache, safe to delete.
 ///
-/// A folder holds the drag file (the layers `.svg`, the cleaned SVG of an icon or SVG image,
-/// the swatches `.svg`, or a copy of an image's original named after the save), the Webflow
-/// copy when there is one, and `manifest.json`. The manifest's fingerprint names the files the
+/// A folder holds the drag file (the layers `.svg` or the save's picture as one, the cleaned
+/// SVG of an icon or SVG image, the swatches `.svg`, or a copy of an image's original named
+/// after the save), the Webflow copy when there is one, and `manifest.json`. The manifest's fingerprint names the files the
 /// export read, by size and date: when one changes, the entry is stale and is never used.
 ///
 /// Every file is written under a temporary name and then renamed, so a drag never sees half a
 /// file. The 60 folders used last stay, within 300 MB.
 public struct DesignExportCache: Sendable {
     /// Goes up when the output changes, so older entries are made again.
-    public static let generator = 2
+    public static let generator = 3
     static let manifestName = "manifest.json"
     static let webflowName = "webflow.json"
 
@@ -50,6 +50,8 @@ public struct DesignExportCache: Sendable {
         /// What could not go across to Webflow.
         public var dropped: [String]
         public var made: Date
+        /// Set when the drag file is the save's own picture as one image, not layers.
+        public var picture: LayeredSVG.PictureReason? = nil
     }
 
     /// A valid entry: its manifest and its files.
@@ -87,9 +89,10 @@ public struct DesignExportCache: Sendable {
         public var placeholders = 0
         public var cropsUntrusted = false
         public var dropped: [String] = []
+        public var picture: LayeredSVG.PictureReason?
 
         public init(drag: Drag, webflow: String? = nil, truncated: Bool = false, webflowTruncated: Bool = false,
-                    placeholders: Int = 0, cropsUntrusted: Bool = false, dropped: [String] = []) {
+                    placeholders: Int = 0, cropsUntrusted: Bool = false, dropped: [String] = [], picture: LayeredSVG.PictureReason? = nil) {
             self.drag = drag
             self.webflow = webflow
             self.truncated = truncated
@@ -97,6 +100,7 @@ public struct DesignExportCache: Sendable {
             self.placeholders = placeholders
             self.cropsUntrusted = cropsUntrusted
             self.dropped = dropped
+            self.picture = picture
         }
     }
 
@@ -184,7 +188,7 @@ public struct DesignExportCache: Sendable {
                                 webflow: output.webflow != nil, truncated: output.truncated, webflowTruncated: output.webflowTruncated,
                                 placeholders: output.placeholders, cropsUntrusted: output.cropsUntrusted, dropped: output.dropped,
                                 // Whole seconds, as the manifest's ISO 8601 date keeps them.
-                                made: Date(timeIntervalSince1970: made.timeIntervalSince1970.rounded(.down)))
+                                made: Date(timeIntervalSince1970: made.timeIntervalSince1970.rounded(.down)), picture: output.picture)
         try Self.write(try Self.encoder.encode(manifest), to: dir.appendingPathComponent(Self.manifestName))
         // Files of an older title, and temporary files a crash left behind.
         let current: Set<String> = [name, Self.webflowName, Self.manifestName]
@@ -320,7 +324,7 @@ extension DesignExportCache {
         let webflow = try? WebflowXscp.make(layout, saveID: item.id, title: item.title, background: background)
         return Output(drag: .svg(layers.svg), webflow: webflow?.json, truncated: layers.truncated,
                       webflowTruncated: webflow?.truncated ?? false, placeholders: layers.placeholders,
-                      cropsUntrusted: layers.cropsUntrusted, dropped: webflow?.dropped ?? [])
+                      cropsUntrusted: layers.cropsUntrusted, dropped: webflow?.dropped ?? [], picture: layers.picture)
     }
 }
 
@@ -329,6 +333,11 @@ extension DesignExportCache {
 extension DesignExportCache.Manifest {
     /// The toast after Copy for Figma.
     public var figmaMessage: String {
+        switch picture {
+        case .media?: return "Picture copied for Figma. This save is mostly images, video or embeds, which can\u{2019}t become layers."
+        case .layout?: return "Picture copied for Figma. Away from its website this code lays out differently, so its layers would be wrong."
+        case nil: break
+        }
         if truncated { return "Layers copied for Figma. The save is large, so only its first part is there." }
         if cropsUntrusted && placeholders > 0 { return "Layers copied. The layout differs from the screenshot, so images are grey boxes." }
         if placeholders > 0 { return "Layers copied for Figma. Images not in the screenshot are grey boxes." }

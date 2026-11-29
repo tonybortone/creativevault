@@ -42,10 +42,22 @@ struct DesignExportPipelineTests {
             #expect(DragFileChoice.choose(kind: item.kind, optionHeld: false, readyFile: ready, folderURL: item.folderURL) == entry.dragFile)
             #expect(DragFileChoice.choose(kind: item.kind, optionHeld: true, readyFile: ready, folderURL: item.folderURL) == item.folderURL)
         }
-        // The area save's code is a larger element reflowed to the rectangle: its render is
-        // far shorter than its box, so its picture cannot be placed and becomes a grey box.
+        // The hero, the page and the animation hold text and nothing from the website: they stay layers.
+        for item in saves[0...2] {
+            let entry = try #require(cache.entry(for: item), "\(item.title)")
+            #expect(entry.manifest.picture == nil, "\(item.title)")
+            let svg = try #require(entry.figmaSVG(), "\(item.title)")
+            #expect(svg.contains("<text"), "\(item.title)")
+            #expect(!svg.contains("id=\"Picture\""), "\(item.title)")
+        }
+        // The area save's code is a larger element reflowed to the rectangle: its render does
+        // not fit its box, so its layers would be wrong, and the save's own picture goes across.
         let area = try #require(cache.entry(for: saves[3]))
         #expect(area.manifest.cropsUntrusted)
-        #expect(area.manifest.placeholders >= 1)
+        #expect(area.manifest.picture == .layout)
+        #expect(area.manifest.placeholders == 0)
+        let picture = try #require(area.figmaSVG())
+        #expect(picture.components(separatedBy: "<image ").count == 2)
+        #expect(!picture.contains("<text") && !picture.contains("Image placeholder"))
     }
 }

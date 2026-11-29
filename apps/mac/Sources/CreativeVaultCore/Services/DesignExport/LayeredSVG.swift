@@ -29,6 +29,16 @@ public enum LayeredSVG {
         }
     }
 
+    /// Why a save went across as one picture instead of layers.
+    public enum PictureReason: String, Codable, Sendable {
+        /// The save is mostly images, video or embeds, which load from the website (so the
+        /// render never shows them) or lie past its own pictures.
+        case media
+        /// The render has text but did not come out like the page (it lacks the website's
+        /// images, fonts and scripts), so its layers would be wrong.
+        case layout
+    }
+
     public struct Result: Sendable {
         public var svg: String
         /// The walk stopped at a limit: only the first part is there.
@@ -37,12 +47,29 @@ public enum LayeredSVG {
         public var placeholders: Int
         /// The render did not match the pictures, so every image is a grey box.
         public var cropsUntrusted: Bool
+        /// Set when the SVG is the save's own picture as one image, not layers.
+        public var picture: PictureReason? = nil
     }
+
+    /// Layers that are mostly grey boxes, or nothing at all, help nobody: then the save's own
+    /// picture goes across instead, when it has one. The grey share is the part of the saved
+    /// part that grey boxes cover where the picture would fill them.
+    static let greyShareForPicture = 0.5
+    /// With a render that does not match the pictures, a smaller grey share is enough.
+    static let untrustedGreyShareForPicture = 0.1
 
     public static func make(_ layout: DesignLayout, title: String, crops: CropSources?, background: RGBA?, options: Options = .init()) throws -> Result {
         let page = background ?? crops?.pageBackground(layout) ?? CropSources.pageBackground(layout)
         let builder = SVGBuilder(layout: layout, crops: crops, page: page, options: options)
         let body = builder.document(title: title)
+        if let crops {
+            let size = crops.part ?? CGSize(width: layout.width, height: layout.height)
+            if let picture = crops.picture(size: size), let reason = builder.pictureReason(picture: picture.rect, part: size),
+               let svg = pictureSVG(title: title, size: size, image: picture.image, rect: picture.rect, page: page, maxBytes: options.maxBytes) {
+                guard (try? SafeXML.parse(svg)) != nil else { throw DesignExportError.invalidOutput }
+                return Result(svg: svg, truncated: false, placeholders: 0, cropsUntrusted: crops.cropsUntrusted, picture: reason)
+            }
+        }
         var placeholdersFromBudget = Set<Int>()
         var level = 0
         var svg = builder.serialise(body, level: level, placeholders: placeholdersFromBudget)
@@ -62,6 +89,31 @@ public enum LayeredSVG {
         guard (try? SafeXML.parse(svg)) != nil else { throw DesignExportError.invalidOutput }
         let placeholders = builder.slots.indices.filter { builder.slots[$0].isPlaceholder || placeholdersFromBudget.contains($0) }.count
         return Result(svg: svg, truncated: layout.truncated, placeholders: placeholders, cropsUntrusted: crops?.cropsUntrusted ?? false)
+    }
+
+    /// The save's own picture of the part as one image layer at `rect`, over the page colour
+    /// where the picture does not reach. Nil when it does not fit `maxBytes`.
+    static func pictureSVG(title: String, size: CGSize, image: CGImage, rect: CGRect, page: RGBA, maxBytes: Int) -> String? {
+        func n(_ value: Double) -> String { SVGNumber.format(value) }
+        var names = LayerNames()
+        let group = title.isEmpty ? "Layers" : title
+        _ = names.unique(group)
+        let cssLongest = max(rect.width, rect.height)
+        // The same ladder as the layers' images: quality 0.85 at up to twice the CSS size, then
+        // 0.7, then the CSS size itself.
+        for (quality, factor) in [(0.85, 2.0), (0.7, 2.0), (0.7, 1.0)] {
+            guard let jpeg = ImageFiles.jpeg(image, quality: quality, background: page, maxPixelSide: min(4096, factor * cssLongest)) else { return nil }
+            var out = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"\(n(size.width))\" height=\"\(n(size.height))\" viewBox=\"0 0 \(n(size.width)) \(n(size.height))\">\n"
+            out += "<g id=\"\(SafeXML.escapeAttribute(group))\">"
+            if rect != CGRect(origin: .zero, size: size) {
+                out += "<rect id=\"\(SafeXML.escapeAttribute(names.unique("Page background")))\" width=\"\(n(size.width))\" height=\"\(n(size.height))\" fill=\"\(page.hex)\"/>\n"
+            }
+            out += "<image id=\"\(SafeXML.escapeAttribute(names.unique("Picture")))\" x=\"\(n(rect.minX))\" y=\"\(n(rect.minY))\" width=\"\(n(rect.width))\" height=\"\(n(rect.height))\""
+            out += " preserveAspectRatio=\"none\" xlink:href=\"data:image/jpeg;base64,\(jpeg.base64EncodedString())\"/>\n"
+            out += "</g>\n</svg>\n"
+            if out.utf8.count <= maxBytes { return out }
+        }
+        return nil
     }
 }
 
@@ -126,6 +178,10 @@ final class SVGBuilder {
     var defs: [String] = []
     var slots: [ImageSlot] = []
     private var gradients = 0, clips = 0, shadows = 0
+    /// For `pictureReason`: text layers, nested SVGs and painted boxes made; media met (an
+    /// image, video, embed or `url()` background, loaded or not); media that collapsed in the
+    /// render, as an image or video from the website does when it cannot load.
+    private(set) var texts = 0, vectors = 0, shapes = 0, media = 0, collapsed = 0
 
     static let replaced: Set<String> = ["img", "video", "iframe", "canvas", "object", "embed"]
     static let placeholderFill = "#D9D9D9"
@@ -161,6 +217,43 @@ final class SVGBuilder {
         let canvas = CGRect(x: 0, y: 0, width: layout.width, height: layout.height)
         children += element(root, Context(clip: layout.truncated ? canvas : nil))
         return [.group(id: title.isEmpty ? "Layers" : title, attributes: "", children: children)]
+    }
+
+    /// Why the layers should give way to the save's own picture, after `document`, or nil to
+    /// keep them. `picture` is where the picture lands on the part of size `part`.
+    ///
+    /// The picture wins when the render is empty; when nothing in it can be edited and it met
+    /// media (shapes alone, such as CSS art, stay layers); when its render does not fit and
+    /// media collapsed in it; or when grey boxes would cover much of the part where the picture
+    /// fills them (less is enough when the render does not fit). With text and a render that
+    /// does not fit, the layout came out wrong; otherwise the save is media.
+    func pictureReason(picture: CGRect, part: CGSize) -> LayeredSVG.PictureReason? {
+        let canvas = CGRect(x: 0, y: 0, width: layout.width, height: layout.height)
+        let reason: LayeredSVG.PictureReason = texts > 0 && untrusted ? .layout : .media
+        guard canvas.width >= 1, canvas.height >= 1, part.width > 0, part.height > 0 else { return reason }
+        let pictures = slots.filter { !$0.isPlaceholder }.count
+        if texts == 0 && pictures == 0 && vectors == 0 && (shapes == 0 || media > 0) { return reason }
+        if untrusted && collapsed > 0 { return reason }
+        // Grey boxes often repeat one box (an element and its wrapper): each box counts once.
+        // With a render that fits, a box counts only where the picture would fill it: grey past
+        // the picture's edge stays grey either way. A render that does not fit has no such map.
+        let k = crops?.k ?? 1
+        var seen = Set<[Double]>()
+        var grey = 0.0
+        for slot in slots where slot.isPlaceholder {
+            var box = slot.rect.intersection(canvas)
+            guard !box.isNull, seen.insert([box.minX, box.minY, box.width, box.height]).inserted else { continue }
+            if untrusted {
+                grey += box.width * box.height / (canvas.width * canvas.height)
+            } else {
+                box = CGRect(x: box.minX, y: box.minY * k, width: box.width, height: box.height * k).intersection(picture)
+                if !box.isNull { grey += box.width * box.height / (part.width * part.height) }
+            }
+        }
+        let share = min(1, grey)
+        if share >= LayeredSVG.greyShareForPicture { return reason }
+        if untrusted && share >= LayeredSVG.untrustedGreyShareForPicture { return reason }
+        return nil
     }
 
     func serialise(_ layers: [SVGLayer], level: Int, placeholders: Set<Int>) -> String {
@@ -241,7 +334,15 @@ final class SVGBuilder {
         if isGradientText(e), let gradient = gradientFill(e) { childContext.textGradient = gradient }
 
         if Self.replaced.contains(e.tag) {
-            if e.isVisible, let image = replacedImage(e, name: name, ctx: ctx) { own.append(image) }
+            media += 1
+            if e.isVisible {
+                let box = inset(inset(e.rect, e.borderWidths), e.paddings)
+                if box.width < 0.5 || box.height < 0.5 {
+                    collapsed += 1
+                } else if let image = replacedImage(e, name: name, ctx: ctx) {
+                    own.append(image)
+                }
+            }
             return wrap(name: name, opacity: opacity, own: own, kids: [], clip: nil)
         }
         if e.tag == "svg" {
@@ -408,6 +509,7 @@ final class SVGBuilder {
     }
 
     private func textElement(_ segments: [Segment]) -> SVGLayer {
+        texts += 1
         let first = segments[0]
         let name = names.unique(LayerNames.text(segments.map(\.text).joined(separator: " ")))
         let base = textAttributes(first)
@@ -511,6 +613,7 @@ final class SVGBuilder {
     /// A `url()`, conic, repeating or unknown background: the picture of the padding box when no
     /// text lies on it, else its average colour, so the text is not baked into a second copy.
     private func backgroundPicture(_ e: Element, name: String, ctx: Context) -> SVGLayer? {
+        media += 1
         let box = paddingBox(e)
         guard let visible = visibleRect(box, ctx) else { return nil }
         if untrusted || crops == nil {
@@ -665,8 +768,10 @@ final class SVGBuilder {
     private func nestedSVG(_ e: Element, name: String, ctx: Context) -> SVGLayer? {
         let rect = e.rect
         guard rect.width >= 0.5, rect.height >= 0.5, ctx.clip.map({ $0.intersects(rect) }) ?? true else { return nil }
+        // An svg the cleaner emptied (a sprite or picture from outside that it dropped) draws
+        // nothing: it goes like one it refused.
         guard let markup = e.svg, let clean = SVGSanitizer.clean(markup, mode: .nested),
-              let document = try? SafeXML.parse(clean), let root = document.rootElement() else {
+              let document = try? SafeXML.parse(clean), let root = document.rootElement(), Self.paints(root) else {
             return imageLayer(name: name, rect: rect, ctx: ctx)
         }
         let colour = (CSSColour.parse(e.style("color")) ?? RGBA(r: 0, g: 0, b: 0)).hex
@@ -684,7 +789,22 @@ final class SVGBuilder {
         root.addAttribute(SVGSanitizer.attribute("y", n(rect.minY)))
         root.addAttribute(SVGSanitizer.attribute("width", n(rect.width)))
         root.addAttribute(SVGSanitizer.attribute("height", n(rect.height)))
+        vectors += 1
         return .markup(root.xmlString(options: [.nodeCompactEmptyElement]))
+    }
+
+    /// What draws on its own in an svg, and what never does.
+    private static let painting: Set<String> = ["path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "image", "use"]
+    private static let unpainted: Set<String> = ["defs", "clippath", "mask", "symbol", "pattern", "lineargradient", "radialgradient", "filter", "title", "desc", "metadata", "style"]
+
+    /// True when something in the cleaned svg draws.
+    static func paints(_ element: XMLElement) -> Bool {
+        for case let child as XMLElement in element.children ?? [] {
+            let tag = SVGSanitizer.local(child)
+            if painting.contains(tag) { return true }
+            if !unpainted.contains(tag), paints(child) { return true }
+        }
+        return false
     }
 
     private func replaceCurrentColor(_ element: XMLElement, with colour: String) {
@@ -751,6 +871,13 @@ final class SVGBuilder {
     /// A box as a rect, a rect with equal corners, or a path, cut to the context's clip.
     private func boxShape(name: String, box: CGRect, radii: CSSRadii, attributes: String, ctx: Context) -> SVGLayer? {
         guard let visible = visibleRect(box, ctx) else { return nil }
+        // A plain fill over about the whole canvas is a backdrop, not something drawn: a section
+        // whose media collapsed is just that.
+        let canvas = CGRect(x: 0, y: 0, width: layout.width, height: layout.height)
+        let covered = visible.intersection(canvas)
+        let backdrop = !attributes.contains("url(#") && !attributes.contains("stroke=")
+            && !covered.isNull && covered.width * covered.height >= 0.9 * canvas.width * canvas.height
+        if !backdrop { shapes += 1 }
         let id = names.unique(name)
         // A square clip that cuts the box drops its corners.
         let corners = visible == box ? radii : .zero

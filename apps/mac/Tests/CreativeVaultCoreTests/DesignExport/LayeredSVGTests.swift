@@ -171,14 +171,184 @@ struct LayeredSVGTests {
         #expect(abs((x + width) - square.rect.maxX) < 0.01)
     }
 
-    @Test("an area save whose render does not fit gives only grey boxes and says so")
+    @Test("an area save whose render does not fit, with no picture of the whole part, keeps grey boxes and says so")
     func areaMismatch() throws {
+        // The picture holds less than half of the part, so it cannot stand in for it.
         let source = CropSource(image: DesignFixtures.quadrants(width: 200, height: 200), scale: 1, origin: .zero, kind: .screenshot)
         let (result, svg, _) = try make("area-mismatch", crops: CropSources(sources: [source], k: 1, cropsUntrusted: true))
         #expect(result.cropsUntrusted)
+        #expect(result.picture == nil)
         #expect(svg.all("image").isEmpty)
         #expect(result.placeholders >= 1)
         #expect(svg.all("text").count == 2)
+    }
+
+    @Test("a render that does not fit gives the save's own picture at the part's size, and no grey box")
+    func pictureWhenUntrusted() throws {
+        let layout = try DesignFixtures.layout("area-mismatch")
+        let source = CropSource(image: DesignFixtures.quadrants(width: 896, height: 600), scale: 2, origin: .zero, kind: .preview)
+        let crops = CropSources(sources: [source], k: 1, cropsUntrusted: true, part: CGSize(width: 448, height: 300))
+        let result = try LayeredSVG.make(layout, title: "Story", crops: crops, background: nil)
+        #expect(result.picture == .layout)
+        #expect(result.placeholders == 0 && !result.truncated)
+        let svg = try ParsedSVG(result.svg)
+        #expect(svg.root[attribute: "width"] == "448" && svg.root[attribute: "height"] == "300")
+        #expect(svg.all("text").isEmpty && svg.all("rect").isEmpty)
+        #expect(svg.all("image").count == 1)
+        let image = try #require(svg.all("image").first)
+        #expect(image[attribute: "id"] == "Picture")
+        #expect([image[attribute: "x"], image[attribute: "y"], image[attribute: "width"], image[attribute: "height"]] == ["0", "0", "448", "300"])
+        #expect(image[attribute: "xlink:href"]?.hasPrefix("data:image/jpeg;base64,") == true)
+        #expect(svg.all("g").first?[attribute: "id"] == "Story")
+        Self.onlyLocalAddresses(svg)
+    }
+
+    @Test("an empty render, media that never loaded, gives the picture as media")
+    func pictureWhenEmpty() throws {
+        let layout = DesignLayout(size: [450, 0], viewport: [1308, 996], root: DesignLayout.Element(tag: "img", r: [0, 0, 450, 0]))
+        let source = CropSource(image: DesignFixtures.quadrants(width: 450, height: 817), scale: 1, origin: .zero, kind: .preview)
+        let crops = CropSources(sources: [source], k: 1, cropsUntrusted: true, part: CGSize(width: 450, height: 817))
+        let result = try LayeredSVG.make(layout, title: "Pin", crops: crops, background: nil)
+        #expect(result.picture == .media)
+        let svg = try ParsedSVG(result.svg)
+        #expect(svg.root[attribute: "height"] == "817")
+        #expect(svg.all("image").count == 1)
+    }
+
+    @Test("a part that runs past its picture gives the part that is there, over the page colour")
+    func partialPicture() throws {
+        // An embed fills the part, and the window it was saved from shows only its top 300 of 400.
+        var root = DesignLayout.Element(tag: "section", r: [0, 0, 400, 400])
+        root.k = [.element(DesignLayout.Element(tag: "iframe", r: [0, 0, 400, 400]))]
+        let layout = DesignLayout(size: [400, 400], viewport: [1000, 500], root: root)
+        let shot = CropSource(image: DesignFixtures.quadrants(width: 1000, height: 500), scale: 1, origin: CGPoint(x: 100, y: 200), kind: .screenshot)
+        let crops = CropSources(sources: [shot], part: CGSize(width: 400, height: 400))
+        let result = try LayeredSVG.make(layout, title: "Embed", crops: crops, background: RGBA(r: 1, g: 1, b: 1))
+        #expect(result.picture == .media)
+        let svg = try ParsedSVG(result.svg)
+        let image = try #require(svg.all("image").first)
+        #expect([image[attribute: "x"], image[attribute: "y"], image[attribute: "width"], image[attribute: "height"]] == ["0", "0", "400", "300"])
+        #expect(svg.element(id: "Page background")?[attribute: "fill"] == "#FFFFFF")
+    }
+
+    // MARK: When the picture goes across, and when the layers stay
+
+    /// A visible element with a plain block style, black text in Helvetica 16.
+    private func element(_ tag: String, _ r: [Double], _ style: [String: String] = [:], _ k: [DesignLayout.Node] = []) -> DesignLayout.Element {
+        var s = ["visibility": "visible", "display": "block", "color": "rgb(0, 0, 0)", "font-family": "Helvetica", "font-size": "16px",
+                 "font-weight": "400", "font-style": "normal"]
+        s.merge(style) { $1 }
+        return DesignLayout.Element(tag: tag, r: r, s: s, k: k)
+    }
+
+    private func text(_ string: String, _ r: [Double]) -> DesignLayout.Node {
+        .text(DesignLayout.TextRun(l: [DesignLayout.Line(s: string, r: r, b: r[1] + r[3] - 4)]))
+    }
+
+    /// A 400 by 400 section: a caption on top and one image at `image`.
+    private func captioned(image: [Double]) -> DesignLayout {
+        let root = element("section", [0, 0, 400, 400], [:], [
+            .element(element("p", [0, 0, 400, 20], [:], [text("Caption", [0, 0, 60, 20])])),
+            .element(element("img", image)),
+        ])
+        return DesignLayout(size: [400, 400], viewport: [1280, 900], root: root)
+    }
+
+    @Test("shapes alone, such as CSS art, stay editable layers")
+    func shapesStayLayers() throws {
+        let root = element("section", [0, 0, 400, 200], [:], [
+            .element(element("div", [20, 20, 120, 120], ["background-color": "rgb(255, 0, 0)"])),
+            .element(element("div", [200, 40, 160, 80], ["background-image": "linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255))"])),
+        ])
+        let layout = DesignLayout(size: [400, 200], viewport: [1280, 900], root: root)
+        let preview = CropSource(image: DesignFixtures.quadrants(width: 400, height: 200), scale: 1, origin: .zero, kind: .preview)
+        let result = try LayeredSVG.make(layout, title: "Art", crops: CropSources(sources: [preview], part: CGSize(width: 400, height: 200)), background: nil)
+        #expect(result.picture == nil)
+        let svg = try ParsedSVG(result.svg)
+        #expect(svg.all("image").isEmpty)
+        #expect(svg.all("rect").count == 3) // the page colour and both boxes
+    }
+
+    @Test("a lone backdrop with media that collapsed is not art: the picture goes")
+    func backdropWithCollapsedMedia() throws {
+        let root = element("section", [0, 0, 400, 200], ["background-color": "rgb(0, 0, 0)"], [.element(element("video", [0, 0, 400, 0]))])
+        let layout = DesignLayout(size: [400, 200], viewport: [1280, 900], root: root)
+        let preview = CropSource(image: DesignFixtures.quadrants(width: 400, height: 200), scale: 1, origin: .zero, kind: .preview)
+        let result = try LayeredSVG.make(layout, title: "Clip", crops: CropSources(sources: [preview], part: CGSize(width: 400, height: 200)), background: nil)
+        #expect(result.picture == .media)
+    }
+
+    @Test("an inline SVG alone stays a layer, and one the cleaner emptied draws nothing")
+    func vectorsStay() throws {
+        let logo = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h10v10z" fill="red"/></svg>"#
+        var svgElement = element("svg", [20, 20, 40, 40])
+        svgElement.svg = logo
+        let layout = DesignLayout(size: [400, 200], viewport: [1280, 900], root: element("section", [0, 0, 400, 200], [:], [.element(svgElement)]))
+        let preview = CropSource(image: DesignFixtures.quadrants(width: 400, height: 200), scale: 1, origin: .zero, kind: .preview)
+        let result = try LayeredSVG.make(layout, title: "Logo", crops: CropSources(sources: [preview], part: CGSize(width: 400, height: 200)), background: nil)
+        #expect(result.picture == nil)
+        #expect(try ParsedSVG(result.svg).all("path").count == 1)
+
+        func root(_ markup: String) throws -> XMLElement { try #require(try SafeXML.parse(markup).rootElement()) }
+        #expect(SVGBuilder.paints(try root(logo)))
+        #expect(SVGBuilder.paints(try root(#"<svg xmlns="http://www.w3.org/2000/svg"><g><g><circle r="2"/></g></g></svg>"#)))
+        #expect(!SVGBuilder.paints(try root(#"<svg xmlns="http://www.w3.org/2000/svg"><defs><path d="M0 0h1v1z"/></defs><title>Empty</title></svg>"#)))
+        #expect(!SVGBuilder.paints(try root(#"<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>"#)))
+    }
+
+    @Test("a render that fits keeps its text when its grey boxes are small, or lie past the picture")
+    func trustedKeepsText() throws {
+        // The window showed the top 300 of the 400: an image reaching past it cannot be cut out.
+        let shot = CropSource(image: DesignFixtures.quadrants(width: 400, height: 300), scale: 1, origin: .zero, kind: .screenshot)
+        let crops = CropSources(sources: [shot], part: CGSize(width: 400, height: 400))
+        // Grey over 220 of the canvas, but the picture would fill only its top 120 (30%).
+        let kept = try LayeredSVG.make(captioned(image: [0, 180, 400, 220]), title: "Card", crops: crops, background: nil)
+        #expect(kept.picture == nil)
+        #expect(kept.placeholders == 1)
+        #expect(try ParsedSVG(kept.svg).all("text").count == 1)
+        // Grey the picture would fill over half of the part: the picture is the save.
+        let swapped = try LayeredSVG.make(captioned(image: [0, 100, 400, 300]), title: "Card", crops: crops, background: nil)
+        #expect(swapped.picture == .media)
+    }
+
+    @Test("a render that does not fit gives way at a tenth of grey, or as soon as its media collapsed")
+    func untrustedThresholds() throws {
+        let preview = CropSource(image: DesignFixtures.quadrants(width: 400, height: 400), scale: 1, origin: .zero, kind: .preview)
+        let crops = CropSources(sources: [preview], k: 1, cropsUntrusted: true, part: CGSize(width: 400, height: 400))
+        #expect(try LayeredSVG.make(captioned(image: [0, 100, 400, 44]), title: "Card", crops: crops, background: nil).picture == .layout) // 11%
+        let small = try LayeredSVG.make(captioned(image: [0, 100, 400, 36]), title: "Card", crops: crops, background: nil) // 9%
+        #expect(small.picture == nil)
+        #expect(small.placeholders == 1)
+        // An image that never loaded collapses to nothing: no grey box, but the render lost it.
+        #expect(try LayeredSVG.make(captioned(image: [0, 100, 400, 0]), title: "Card", crops: crops, background: nil).picture == .layout)
+        // The same in a render that fits keeps the text.
+        let fits = CropSources(sources: [preview], part: CGSize(width: 400, height: 400))
+        #expect(try LayeredSVG.make(captioned(image: [0, 100, 400, 0]), title: "Card", crops: fits, background: nil).picture == nil)
+    }
+
+    @Test("a page whose render came out empty gives its whole screenshot, from its top left corner")
+    func pageEmptyRender() throws {
+        let folder = try DesignFixtures.tempFolder()
+        try DesignFixtures.writePNG(DesignFixtures.quadrants(width: 800, height: 3000), to: folder.appendingPathComponent("screenshot.png"))
+        let item = DesignFixtures.save(kind: .page, folder: folder, files: .init(screenshot: "screenshot.png"), box: Save.Box(width: 400, height: 1500))
+        // The body's default margin puts the layers at 8, 8; with scripts off it holds nothing.
+        let layout = DesignLayout(size: [400, 0], origin: [8, 8], viewport: [400, 900], root: element("body", [8, 8, 384, 0]))
+        let result = try LayeredSVG.make(item: item, layout: layout)
+        #expect(result.picture == .media)
+        let svg = try ParsedSVG(result.svg)
+        #expect(svg.root[attribute: "width"] == "400" && svg.root[attribute: "height"] == "1500")
+        let image = try #require(svg.all("image").first)
+        #expect([image[attribute: "x"], image[attribute: "y"], image[attribute: "width"], image[attribute: "height"]] == ["0", "0", "400", "1500"])
+        #expect(svg.element(id: "Page background") == nil)
+    }
+
+    @Test("a picture over the byte budget leaves the layers as they were")
+    func pictureOverBudget() throws {
+        let source = CropSource(image: DesignFixtures.quadrants(width: 896, height: 800), scale: 2, origin: .zero, kind: .preview)
+        let crops = CropSources(sources: [source], k: 1, cropsUntrusted: true, part: CGSize(width: 448, height: 400))
+        let result = try LayeredSVG.make(try DesignFixtures.layout("area-mismatch"), title: "Story", crops: crops, background: nil, options: .init(maxBytes: 3000))
+        #expect(result.picture == nil)
+        #expect(result.placeholders >= 1)
     }
 
     @Test("with a trusted picture, images are JPEG crops in place")
@@ -193,6 +363,7 @@ struct LayeredSVGTests {
         #expect(image[attribute: "preserveAspectRatio"] == "none")
         #expect(image[attribute: "id"] == "Card image")
         #expect(result.placeholders == 0)
+        #expect(result.picture == nil)
         Self.onlyLocalAddresses(svg)
     }
 

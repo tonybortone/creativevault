@@ -35,6 +35,24 @@ struct DesignImagesTests {
             #expect(DesignFixtures.close(crops.averageColour(rect), colour))
         }
         #expect(crops.crop(CGRect(x: 150, y: 50, width: 100, height: 100)) == nil) // out of bounds
+        #expect(crops.part == CGSize(width: 200, height: 100))
+    }
+
+    @Test("the picture of a whole part: from the preview inside its pad, else the part of the screenshot that is there")
+    func wholePicture() throws {
+        let preview = CropSource(image: DesignFixtures.quadrants(width: 240, height: 140), scale: 2, origin: CGPoint(x: 10, y: 10), kind: .preview)
+        let full = try #require(CropSources(sources: [preview]).picture(size: CGSize(width: 100, height: 50)))
+        #expect(full.rect == CGRect(x: 0, y: 0, width: 100, height: 50))
+        #expect(full.image.width == 200 && full.image.height == 100)
+        // Saved scrolled: the part starts 40 px above the window, which shows its other 60.
+        let shot = CropSource(image: DesignFixtures.quadrants(width: 300, height: 200), scale: 1, origin: CGPoint(x: 20, y: -40), kind: .screenshot)
+        let lower = try #require(CropSources(sources: [shot]).picture(size: CGSize(width: 100, height: 100)))
+        #expect(lower.rect == CGRect(x: 0, y: 40, width: 100, height: 60))
+        #expect(lower.image.width == 100 && lower.image.height == 60)
+        // Less than half of the part in the picture: none.
+        let edge = CropSource(image: DesignFixtures.quadrants(width: 300, height: 200), scale: 1, origin: CGPoint(x: 20, y: 160), kind: .screenshot)
+        #expect(CropSources(sources: [edge]).picture(size: CGSize(width: 100, height: 100)) == nil)
+        #expect(CropSources(sources: [preview]).picture(size: .zero) == nil)
     }
 
     @Test("a placement offsets the part on the page screenshot")
@@ -142,6 +160,9 @@ struct DesignImagesTests {
         #expect(source.scale == 1)
         #expect(!crops.cropsUntrusted)
         #expect(DesignFixtures.close(crops.averageColour(CGRect(x: 250, y: 900, width: 100, height: 100)), RGBA.white))
+        // Its picture is the page as saved, from the screenshot's top left corner.
+        #expect(crops.part == CGSize(width: 400, height: 1500))
+        #expect(crops.pictureOrigin == .zero)
     }
 
     @Test("pictures decode by skipping pixels: a power of two up to 8 that still covers the size asked for")

@@ -32,11 +32,21 @@ public final class CropSources: @unchecked Sendable {
     /// Source y is the layout's y times `k`.
     public let k: Double
     public let cropsUntrusted: Bool
+    /// The saved part's own size in CSS pixels, for `picture`: its box, or for a page its
+    /// stitched screenshot. Nil when the save records neither. Never the render's size, which is
+    /// what is wrong when the picture is needed.
+    public let part: CGSize?
+    /// Where the part starts on the pictures, in CSS pixels, when that is not each source's own
+    /// origin: a page's picture starts at the top left of its screenshot, while its layers start
+    /// at its body.
+    public let pictureOrigin: CGPoint?
 
-    public init(sources: [CropSource], k: Double = 1, cropsUntrusted: Bool = false) {
+    public init(sources: [CropSource], k: Double = 1, cropsUntrusted: Bool = false, part: CGSize? = nil, pictureOrigin: CGPoint? = nil) {
         self.sources = sources
         self.k = k
         self.cropsUntrusted = cropsUntrusted
+        self.part = part
+        self.pictureOrigin = pictureOrigin
     }
 
     /// The sources of a save, decoded at the size the export needs.
@@ -47,6 +57,8 @@ public final class CropSources: @unchecked Sendable {
         let H = box?.height ?? layout.height
         let fit = FitCheck.k(boxHeight: H, layoutHeight: layout.height, page: isPage)
         var sources: [CropSource] = []
+        var part = !isPage && W > 0 && H > 0 ? CGSize(width: W, height: H) : nil
+        var pictureOrigin: CGPoint?
 
         // 1. The preview: the part alone, with an even pad for its shadow. Only `files.preview`:
         // an older save's `previewURL` falls back to its screenshot, which has no pad.
@@ -68,6 +80,10 @@ public final class CropSources: @unchecked Sendable {
                 let cssSize = max(W, size.height / fullScale)
                 if let image = ImageFiles.decode(url, maxPixelSize: cssSize) {
                     sources.append(CropSource(image: image, scale: Double(image.width) / W, origin: layout.originPoint, kind: .screenshot))
+                    // The whole page as saved: as long as its box and its screenshot both reach.
+                    let shotHeight = size.height / fullScale
+                    part = CGSize(width: W, height: min(DesignWalker.maxCutHeight, shotHeight, (box?.height).flatMap { $0 > 0 ? $0 : nil } ?? shotHeight))
+                    pictureOrigin = .zero
                 }
             }
         } else if let placement = item.placement, let url = item.pageScreenshotURL, let size = ImageFiles.pixelSize(url) {
@@ -83,7 +99,36 @@ public final class CropSources: @unchecked Sendable {
                   let image = ImageFiles.decode(url, maxPixelSize: 2 * max(W, H)) {
             sources.append(CropSource(image: image, scale: Double(image.width) / W, origin: .zero, kind: .screenshot))
         }
-        self.init(sources: sources, k: fit ?? 1, cropsUntrusted: fit == nil)
+        self.init(sources: sources, k: fit ?? 1, cropsUntrusted: fit == nil, part: part, pictureOrigin: pictureOrigin)
+    }
+
+    /// The save's own picture of a whole part of `size` CSS pixels, read straight from the
+    /// preview or the screenshot and never through the render, so it holds whatever the render
+    /// could not show: images, video and embeds that load from the website. A part that runs
+    /// past the edge of its picture (a section taller than the window it was saved from) gives
+    /// the part that is there, at its place. Nil when no source holds at least half of it.
+    public func picture(size: CGSize) -> (image: CGImage, rect: CGRect)? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        var best: (image: CGImage, rect: CGRect, share: Double)?
+        for source in sources {
+            let origin = pictureOrigin ?? source.origin
+            let target = CGRect(x: origin.x * source.scale, y: origin.y * source.scale,
+                                width: size.width * source.scale, height: size.height * source.scale)
+            let bounds = CGRect(x: 0, y: 0, width: source.image.width, height: source.image.height)
+            let pixels = target.intersection(bounds).integral.intersection(bounds)
+            guard !pixels.isNull, pixels.width >= 1, pixels.height >= 1, let image = source.image.cropping(to: pixels) else { continue }
+            // Rounding to whole pixels loses at most a pixel or two on a side: that is the whole part.
+            if target.width - pixels.width <= 2, target.height - pixels.height <= 2 {
+                return (image, CGRect(origin: .zero, size: size))
+            }
+            let rect = CGRect(x: pixels.minX / source.scale - origin.x, y: pixels.minY / source.scale - origin.y,
+                              width: pixels.width / source.scale, height: pixels.height / source.scale)
+                .intersection(CGRect(origin: .zero, size: size))
+            guard !rect.isNull, rect.width > 0, rect.height > 0 else { continue }
+            let share = (rect.width * rect.height) / (size.width * size.height)
+            if share >= 0.5, share > (best?.share ?? 0) { best = (image, rect, share) }
+        }
+        return best.map { ($0.image, $0.rect) }
     }
 
     /// Where a rectangle of the layout lands on a source, in image pixels.

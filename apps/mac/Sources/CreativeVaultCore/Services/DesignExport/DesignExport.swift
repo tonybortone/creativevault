@@ -6,7 +6,8 @@ import Foundation
 ///
 /// What a save offers depends on its kind and its files:
 /// - A section, page or animation with code: layers made from an offscreen render, for Figma,
-///   Webflow and the drag.
+///   Webflow and the drag. When the layers would be empty or mostly grey boxes, the save's own
+///   picture goes to Figma and the drag instead, as one image layer (`LayeredSVG.PictureReason`).
 /// - An icon whose code is an SVG: that SVG, cleaned, for Figma, Webflow and the drag.
 /// - An image whose original is an SVG file: that SVG, cleaned, for Figma and the drag.
 /// - Any other image: a copy of the original for the drag.
