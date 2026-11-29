@@ -297,7 +297,15 @@ test.describe('capture', () => {
     await expect(picker.getByRole('combobox')).toBeFocused();
     // A real label, and a clear button with a 24 px target, measured once the picker has risen in.
     await expect(picker.getByLabel('Save to space')).toBeFocused();
-    await picker.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+    // A cancelled animation (a transition that restarts) rejects its finished promise and is over all
+    // the same. New ones can start meanwhile, so wait until none is left.
+    await picker.evaluate(async (el) => {
+      for (let round = 0; round < 10; round++) {
+        const running = el.getAnimations({ subtree: true });
+        if (!running.length) return;
+        await Promise.all(running.map((a) => a.finished.catch(() => undefined)));
+      }
+    });
     // Nothing to clear yet, so no clear button; it comes with the first letter.
     await expect(picker.getByRole('button', { name: 'Clear search' })).toBeHidden();
     await page.keyboard.type('I');
