@@ -48,8 +48,11 @@ jobs:
 
   e2e:
     name: End to end tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # On macOS, like the people who use the extension with the Mac app. Every test runs there,
+    # and Chrome's tab and window behaviour matches theirs; on Linux some tests are skipped
+    # and the tab switch tests time differently.
+    runs-on: macos-26
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
