@@ -109,7 +109,7 @@ public final class CropSources: @unchecked Sendable {
     /// the part that is there, at its place. Nil when no source holds at least half of it.
     public func picture(size: CGSize) -> (image: CGImage, rect: CGRect)? {
         guard size.width > 0, size.height > 0 else { return nil }
-        var best: (image: CGImage, rect: CGRect, share: Double)?
+        var best: (image: CGImage, rect: CGRect, share: CGFloat)?
         for source in sources {
             let origin = pictureOrigin ?? source.origin
             let target = CGRect(x: origin.x * source.scale, y: origin.y * source.scale,
