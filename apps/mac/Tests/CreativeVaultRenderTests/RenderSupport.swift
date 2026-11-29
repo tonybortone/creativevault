@@ -164,18 +164,23 @@ final class Once: @unchecked Sendable {
 }
 
 /// The first place where two JSON values differ, as a path, or nil when they are equal.
-func firstDifference(_ a: Any, _ b: Any, path: String = "$") -> String? {
+/// Numbers may differ by up to `tolerance`: another macOS rounds text metrics to other half
+/// pixels (a baseline of 224 here is 224.5 on the CI's macOS).
+func firstDifference(_ a: Any, _ b: Any, path: String = "$", tolerance: Double = 1) -> String? {
+    if let x = a as? NSNumber, let y = b as? NSNumber, CFGetTypeID(x) != CFBooleanGetTypeID(), CFGetTypeID(y) != CFBooleanGetTypeID() {
+        return abs(x.doubleValue - y.doubleValue) <= tolerance ? nil : "\(path): \(x) is not \(y)"
+    }
     switch (a, b) {
     case let (x as [String: Any], y as [String: Any]):
         for key in Set(x.keys).union(y.keys).sorted() {
             guard let left = x[key], let right = y[key] else { return "\(path).\(key) is only on one side" }
-            if let difference = firstDifference(left, right, path: "\(path).\(key)") { return difference }
+            if let difference = firstDifference(left, right, path: "\(path).\(key)", tolerance: tolerance) { return difference }
         }
         return nil
     case let (x as [Any], y as [Any]):
         guard x.count == y.count else { return "\(path) has \(x.count) items, not \(y.count)" }
         for (i, (left, right)) in zip(x, y).enumerated() {
-            if let difference = firstDifference(left, right, path: "\(path)[\(i)]") { return difference }
+            if let difference = firstDifference(left, right, path: "\(path)[\(i)]", tolerance: tolerance) { return difference }
         }
         return nil
     case let (x as NSObject, y as NSObject):

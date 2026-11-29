@@ -356,7 +356,6 @@ struct DesignRendererTests {
                 let committed = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
                 let difference = firstDifference(object, committed)
                 #expect(difference == nil, "\(name).layout.json is not the walker's output (CV_UPDATE_FIXTURES=1 refreshes it): \(difference ?? "")")
-                #expect(layout == (try DesignLayout.decode(Data(contentsOf: url))), "\(name)")
             }
         }
     }

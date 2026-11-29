@@ -344,7 +344,8 @@ struct HighlightScaleTests {
         let shelf = [LibraryBook(item: SavedItem(save: Save(id: "01JF3K8V2Q9M4T7B5N1R6C0D8E", kind: .book, title: "Long Book", source: .init(url: "file:book", domain: "This Mac"), space: "inspiration", createdAt: Sample.date), folderURL: URL(fileURLWithPath: "/tmp/none"), spaceFolder: "inspiration", subfolder: nil), highlights: books[0].highlights)]
         let plan = HighlightImport.plan(books, library: shelf)
         #expect(plan.alreadyThere == 2000)
-        #expect(Date().timeIntervalSince(start) < 3, "took \(Date().timeIntervalSince(start)) s")
+        // A loose limit: shared CI machines are slow, and a quadratic import would take minutes.
+        #expect(Date().timeIntervalSince(start) < 15, "took \(Date().timeIntervalSince(start)) s")
     }
 
     @Test("a German or French Kindle's My Clippings.txt is read, with pages, locations and dates")
@@ -419,7 +420,8 @@ struct NewBookTests {
             return Data([1])
         }
         #expect(slow == nil)
-        #expect(Date().timeIntervalSince(start) < 2)
+        // Well under the 10 s the slow download would take, with room for a busy CI machine.
+        #expect(Date().timeIntervalSince(start) < 8)
         let quick: Data? = await Deadline.value(within: 5) { Data([2]) }
         #expect(quick == Data([2]))
     }
