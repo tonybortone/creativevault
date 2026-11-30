@@ -173,7 +173,7 @@ if (!crops.folderPocket) stop('crops.folderPocket is missing in targets.json');
 picture(join(RAW, 'space-inspiration.png'), 'folder-pocket', 480, 300, { crop: crops.folderPocket });
 
 // The kinds browser: the app's detail view of each save.
-const KINDS = { animations: 'kind-animation', colours: 'kind-colours', fonts: 'kind-fonts', images: 'kind-images', links: 'kind-links', posts: 'kind-posts' };
+const KINDS = { animations: 'kind-animation', colours: 'kind-colours', fonts: 'kind-fonts', images: 'kind-images', links: 'kind-links' };
 for (const name of Object.values(KINDS)) {
   picture(join(RAW, `${name}.png`), name, 1440, 900);
   picture(join(RAW, `${name}.png`), `${name}-1x`, 720, 450);
@@ -192,7 +192,6 @@ const alt = {
   fonts: `The detail of a font save from ${fromSite('fonts')}: ${list(fonts)}.`,
   images: `The detail of an image save from ${fromSite('photo')}.`,
   links: `The detail of a link save from ${fromSite('link')}: its address and its picture of the page.`,
-  posts: `The detail of a post save from ${fromSite('post')}.`,
 };
 
 // The Open Graph image: the hero still on the page colour with the flat light app icon, no text.

@@ -252,13 +252,19 @@ struct LandingStop: Error, CustomStringConvertible {
 
 /// Where a landing run may read and write: inside `NSTemporaryDirectory()` only.
 enum LandingFence {
-    /// Real folders a landing run never uses, whatever the temporary folder is.
+    /// Real folders a landing run never uses, whatever the temporary folder is. Built from the user's real home, never
+    /// from `AppPaths`: the capture's env.sh sets CREATIVEVAULT_HOME to a temporary home, which `AppPaths` follows in
+    /// debug builds, so its libraries would be the temporary ones and the real folders would go unguarded.
     static var forbidden: [String] {
+        let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        let mobileDocuments = home.appendingPathComponent("Library/Mobile Documents", isDirectory: true)
         var urls = [
-            AppPaths.defaultLibrary,
-            AppPaths.localLibrary,
-            // iCloud Drive and every other synced app folder.
-            AppPaths.defaultLibrary.deletingLastPathComponent().deletingLastPathComponent(),
+            // The real AppPaths.defaultLibrary and AppPaths.localLibrary.
+            mobileDocuments.appendingPathComponent("com~apple~CloudDocs/CreativeVault", isDirectory: true),
+            home.appendingPathComponent("CreativeVault", isDirectory: true),
+            // iCloud Drive and every other synced app folder, and Dropbox and the other cloud storage folders.
+            mobileDocuments,
+            home.appendingPathComponent("Library/CloudStorage", isDirectory: true),
         ]
         if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
             urls.append(support.appendingPathComponent("CreativeVault", isDirectory: true))
