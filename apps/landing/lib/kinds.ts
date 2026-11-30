@@ -2,8 +2,9 @@ import type { Kind } from "@/components/ui/kind-tag";
 
 /**
  * The rows of the kinds browser (specs/landing-bento.md 4.2): one tab per kind of save, each with one real preview.
- * Sections is the page's only video: the real Chrome extension picking a real page. The others are stills of the
- * app's detail of a real save. Their alt text comes from lib/captured.json (it names what the capture holds).
+ * Sections and Animations are videos of the real Chrome extension on a real page: picking a section, and recording
+ * the moving ticker with Motion › Record (the founder asked on 30 Nov 2026 for an animation that moves). The others are
+ * stills of the app's detail of a real save. Their alt text comes from lib/captured.json (it names what the capture holds).
  * Each row says what that kind of save keeps in the released app and extension: Motion records video up to
  * 30 seconds (docs/spec.md, section 3) and a link keeps its title and sharing picture. The kind chip is the app's
  * own kind for the save shown (SaveKind.displayName). There is no Posts and videos tab: its only real example was a
@@ -36,9 +37,14 @@ export const KIND_ROWS: KindRow[] = [
     id: "animations",
     label: "Animations",
     kind: "animation",
-    title: "Animations, with their timing",
-    line: "Duration, delay and easing when CSS or the Web Animations API runs them, or a short video of up to 30 seconds.",
-    media: { type: "still", name: "kind-animation" },
+    title: "Animations, as short videos",
+    line: "Record any part of a page for up to 30 seconds. CSS animations keep their duration, delay and easing too.",
+    media: {
+      type: "video",
+      name: "kind-animation",
+      label:
+        "The CreativeVault Chrome extension on designcheer.com: the moving ticker is outlined in Motion, recorded for a few seconds, then saved to Motion as a video.",
+    },
   },
   {
     id: "colours",

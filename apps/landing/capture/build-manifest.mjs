@@ -173,7 +173,8 @@ if (!crops.folderPocket) stop('crops.folderPocket is missing in targets.json');
 picture(join(RAW, 'space-inspiration.png'), 'folder-pocket', 480, 300, { crop: crops.folderPocket });
 
 // The kinds browser: the app's detail view of each save.
-const KINDS = { animations: 'kind-animation', colours: 'kind-colours', fonts: 'kind-fonts', images: 'kind-images', links: 'kind-links' };
+// Animations is a video of its own (record-motion.mjs), like Sections.
+const KINDS = { colours: 'kind-colours', fonts: 'kind-fonts', images: 'kind-images', links: 'kind-links' };
 for (const name of Object.values(KINDS)) {
   picture(join(RAW, `${name}.png`), name, 1440, 900);
   picture(join(RAW, `${name}.png`), `${name}-1x`, 720, 450);
@@ -182,12 +183,9 @@ for (const name of Object.values(KINDS)) {
 // Alt text, from the saves themselves.
 const list = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 const fromSite = (target) => byTarget(target).save.source?.domain ?? 'the web';
-const motion = byTarget('start').save.motion ?? {};
-const timing = [motion.duration, motion.easing].filter(Boolean).map(String);
 const fonts = (byTarget('fonts').save.fonts ?? []).map((f) => [f.family, ...(f.weights ?? (f.weight ? [f.weight] : []))].join(' '));
 const alt = {
   hero: `The CreativeVault library on a Mac in dark mode: All saves as cards, each with its preview, its kind and its source, such as ${list(saves.slice(-3).reverse().map((s) => s.title))}.`,
-  animations: `The detail of an animation save from ${fromSite('start')}${timing.length ? `: ${timing.join(', ')}` : ''}.`,
   colours: `The detail of a colour save from ${fromSite('palette')}: ${palette.length} colours, ${list(palette)}.`,
   fonts: `The detail of a font save from ${fromSite('fonts')}: ${list(fonts)}.`,
   images: `The detail of an image save from ${fromSite('photo')}.`,

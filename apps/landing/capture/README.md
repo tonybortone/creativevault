@@ -40,6 +40,7 @@ From `apps/landing`:
 |   | `capture/shoot-app.sh kind-<name> --open <save id>` | The detail view of a save: `kind-animation` (start), `kind-colours` (palette), `kind-fonts` (fonts), `kind-images` (photo), `kind-links` (link) |
 | 5 | `capture/claims.sh` | What the real search finds for each candidate in `claims.json`, and the hero's Copy for AI lines |
 | 6 | `capture/record-pick.sh` | The Sections loop: the real pick of the DesignCheer hero, recorded with Chrome's screencast, then `encode.sh` |
+|   | `capture/record-motion.sh` | The Animations loop: the real Motion › Record of the moving ticker, saved to Motion, recorded the same way, then `encode.sh motion kind-animation`. Its Chrome may take the tab's picture without the toolbar button (`--allowlisted-extension-id`, this temporary profile only), and its page keeps the window's own size, or the recorded area comes out 45 px too high |
 | 7 | Measure `crops` in `targets.json` | Card rectangles in the raw hero still (`cards`, `previews`) and the top of the space still (`folderPocket`), in pixels of the raw stills: measure again after a retake at another scale |
 | 8 | `capture/build-manifest.sh` | `lib/captured.json`, the pictures, the Open Graph image |
 | 9 | `rm -rf "$CV"` | Once the assets are checked |
@@ -90,3 +91,5 @@ targets again.
   one set of fonts everywhere, and the Start button's code carries the whole font stack, so with it in the grid every
   font query lit five of the six saves; the Old TV photo holds no fonts. #2A2A2F, #55555B and #8E8E95 are colour
   candidates for the same reason.
+- encode.sh keeps the page's real time: before 30 Nov it gave every screencast frame at least 1/30 s, which slowed a
+  loop down whenever Chrome sent more than 30 frames a second (the Sections loop played 10.2 s of the page in 13.7 s).

@@ -31,7 +31,7 @@ Five sections, in this order (`app/page.tsx`):
 | --- | --- | --- |
 | Hero | `top` | The moving sentence, the buttons and the real still of the library; each new kind in the sentence rings its card with the app's arrival ring |
 | How it works (the bento) | `how-it-works` | Two wide moving cards (find by colour, font or words; save from any page) over three calm small ones (Copy for AI; yours to keep; keyboard first) |
-| What you can save | `what-you-can-save` | The kinds browser: one tab per kind, one real preview each; Sections is a short real video. No Posts tab: its only example was someone else's work |
+| What you can save | `what-you-can-save` | The kinds browser: one tab per kind, one real preview each; Sections and Animations are short real videos of the extension at work. No Posts tab: its only example was someone else's work |
 | Open source | `open-source` | Free and open source under the GNU GPL, and the closing call |
 | Questions | `questions` | The FAQ, built from the feature list |
 

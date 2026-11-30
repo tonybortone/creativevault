@@ -75,12 +75,16 @@ const ASSETS = [
   ["images/real/sticker-section.avif", 4],
   ["images/real/sticker-animation.avif", 4],
   ["images/real/folder-pocket.avif", 15],
-  ...["animation", "colours", "fonts", "images", "links"].map((k) => [`images/real/kind-${k}.avif`, 80]),
+  ...["colours", "fonts", "images", "links"].map((k) => [`images/real/kind-${k}.avif`, 80]),
   // The 720 x 450 stills phones get through srcset (Picture with hasHalf in kind-tabs.tsx).
-  ...["animation", "colours", "fonts", "images", "links"].map((k) => [`images/real/kind-${k}-1x.avif`, 25]),
+  ...["colours", "fonts", "images", "links"].map((k) => [`images/real/kind-${k}-1x.avif`, 25]),
   ["media/kind-section.mp4", 1200],
   ["media/kind-section.webm", 900],
   ["media/kind-section-poster.webp", 90],
+  // The Animations loop: a band that moves in every frame compresses less than the Sections loop.
+  ["media/kind-animation.mp4", 1200],
+  ["media/kind-animation.webm", 1100],
+  ["media/kind-animation-poster.webp", 90],
 ];
 
 test("the real capture exists and every captured file is within its budget", { skip }, () => {
