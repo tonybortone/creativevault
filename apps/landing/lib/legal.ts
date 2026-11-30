@@ -116,7 +116,7 @@ export const TERMS: LegalDoc = {
       heading: "This website",
       paragraphs: [
         ["The examples on the home page are saves of designcheer.com, which DesignCheer owns, shown as the app writes them, to show what it does."],
-        ["Names of other products on this website, such as Chrome, macOS, Figma, Webflow and the AI apps, belong to their owners. CreativeVault is not made or endorsed by them."],
+        ["Names and marks of other products on this website, such as Chrome, macOS, Figma, Webflow, Claude, Gemini and Cursor, belong to their owners. CreativeVault is not made or endorsed by them."],
         ["The website is given as it is, and DesignCheer may change it or stop it at any time."],
       ],
     },

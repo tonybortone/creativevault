@@ -2,6 +2,12 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
 /**
+ * The one object a small card's stage holds, centred: a panel with the card's own edge and a soft drop, so the three
+ * small cards read as one set (Copy for AI, Yours to keep, and the key caps of Keyboard first beside them).
+ */
+export const STAGE_PANEL = "rounded-[14px] border border-line bg-card shadow-[0_12px_28px_-16px_rgba(0,0,0,0.75)]";
+
+/**
  * A bento card: the landing's card shell (28 px corners, hairline, 8 px padding), a stage on the soft panel on
  * top, and the text bottom left, as on marked.dev. A small card's text starts right under its stage instead, so the
  * titles in a row line up whatever the length of each line. The stage is decorative (aria-hidden); a moving card
@@ -41,7 +47,7 @@ export function BentoCard({
         aria-hidden="true"
         className={cn(
           "relative overflow-hidden rounded-[20px] bg-elevated/55",
-          size === "wide" ? "h-[232px] lg:h-[248px]" : "h-[152px]",
+          size === "wide" ? "h-[232px] lg:h-[248px]" : "h-[172px]",
           stageClassName,
         )}
       >

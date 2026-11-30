@@ -17,7 +17,9 @@ import { useHero } from "./hero-state";
  * opacity within 60 ms and gone over 1600 ms. Card rectangles come from lib/captured.json (heroCards).
  * Reduced motion: no clock, so no ring. Until the capture runs, the frame keeps its size and shows nothing.
  */
-const KIND_CARD = ["section", "animation", "colour"] as const;
+/** The card each kind of the moving sentence rings, in its order (SENTENCE_KINDS); links has no card in view. */
+const KIND_CARD = ["section", "animation", "colour", "font", "image", null] as const;
+const RING_CARDS = KIND_CARD.filter((card) => card !== null);
 /** The still is a 1280 x 800 pt window at 2000 x 1250 px. */
 const WINDOW_PT = 1280;
 
@@ -51,7 +53,9 @@ export function HeroShot() {
   useEffect(() => {
     if (kind === lastKind.current) return;
     lastKind.current = kind;
-    const ring = rings.current?.querySelector(`[data-card="${KIND_CARD[kind]}"]`);
+    const card = KIND_CARD[kind];
+    if (!card) return;
+    const ring = rings.current?.querySelector(`[data-card="${card}"]`);
     if (!ring || reduce) return;
     // Guarded like every Web Animations call on the page: a refused animation never throws into React.
     animateSafely(
@@ -87,7 +91,7 @@ export function HeroShot() {
               priority
             />
             <div ref={rings} aria-hidden="true" className="pointer-events-none absolute inset-0">
-              {KIND_CARD.map((card) => (
+              {RING_CARDS.map((card) => (
                 <span
                   key={card}
                   data-card={card}

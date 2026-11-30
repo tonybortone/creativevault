@@ -161,11 +161,25 @@ const [hw, hh] = size(hero);
 picture(hero, 'hero-library', 2000, 1250, { avif: 55 });
 picture(hero, 'hero-library-1x', 1000, 625, { avif: 55 });
 const frac = (rect) => ({ x: rect[0] / hw, y: rect[1] / hh, w: rect[2] / hw, h: rect[3] / hh });
-for (const name of ['hero', 'start', 'palette']) if (!crops.cards?.[name]) stop(`crops.cards.${name} is missing in targets.json`);
-const heroCards = { section: frac(crops.cards.hero), animation: frac(crops.cards.start), colour: frac(crops.cards.palette) };
+for (const name of ['hero', 'start', 'palette', 'fonts', 'photo']) if (!crops.cards?.[name]) stop(`crops.cards.${name} is missing in targets.json`);
+// The cards the hero's arrival ring can find, one per kind of the moving sentence that has a card in the still.
+const heroCards = {
+  section: frac(crops.cards.hero),
+  animation: frac(crops.cards.start),
+  colour: frac(crops.cards.palette),
+  font: frac(crops.cards.fonts),
+  image: frac(crops.cards.photo),
+};
 for (const box of Object.values(heroCards)) if ([box.x, box.y, box.w, box.h].some((v) => v < 0 || v > 1) || box.x + box.w > 1 || box.y + box.h > 1) stop('a hero card is outside the still');
+// The pill stickers of the moving sentence, one per kind: a save's own preview, or its card as the app draws it in
+// the library still (crops.stickers), where the preview would not read at sticker size (the wide Start button) or
+// there is none (fonts).
+for (const name of ['start', 'fonts']) if (!crops.stickers?.[name]) stop(`crops.stickers.${name} is missing in targets.json`);
 picture(file(byTarget('hero'), 'preview'), 'sticker-section', 120, 76);
-picture(file(byTarget('start'), 'preview'), 'sticker-animation', 120, 76);
+picture(hero, 'sticker-animation', 120, 76, { crop: crops.stickers.start });
+picture(hero, 'sticker-font', 120, 76, { crop: crops.stickers.fonts });
+picture(file(byTarget('photo'), 'preview'), 'sticker-image', 120, 76);
+picture(file(byTarget('link'), 'preview'), 'sticker-link', 120, 76);
 const palette = (byTarget('palette').save.colours ?? []).map((c) => c.hex.toUpperCase()).slice(0, 5);
 
 // Card D: the folder pocket, cut from the Inspiration space still.

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { AI_MARKS } from "@/lib/ai-marks";
 import { useRotation } from "@/lib/use-rotation";
 
 /**
@@ -10,15 +11,16 @@ import { useRotation } from "@/lib/use-rotation";
 export const HERO_STEP_SECONDS = 2.5;
 
 /** The kinds the sentence scrolls through, in order. */
-export const SENTENCE_KINDS = ["sections", "animations", "colours"] as const;
-export const AI_APP_COUNT = 4;
+export const SENTENCE_KINDS = ["sections", "animations", "colours", "fonts", "images", "links"] as const;
+/** The AI apps whose marks the sentence shows (lib/ai-marks.ts). */
+export const AI_APP_COUNT = AI_MARKS.length;
 const STEPS = SENTENCE_KINDS.length * AI_APP_COUNT;
 
 type HeroState = {
   titleRef: RefObject<HTMLHeadingElement | null>;
   /** Index into SENTENCE_KINDS. */
   kind: number;
-  /** Index of the AI app, 0 to 3. */
+  /** Index of the AI app in AI_MARKS. */
   ai: number;
   /** True after the visitor pressed Pause (WCAG 2.2.2). */
   paused: boolean;

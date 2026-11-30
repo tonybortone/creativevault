@@ -56,10 +56,17 @@ test("every image referenced from code exists in public", () => {
   assert.deepEqual(missing, []);
 });
 
-test("the page shows no third party logos", () => {
-  // The AI apps are named in text. Their logos are trademarks of their owners and are not ours to ship.
+test("the only other companies' marks are the AI apps' marks in the hero, from Simple Icons", () => {
+  // The founder's one exception (30 Nov 2026, CLAUDE.md): the hero shows the marks of the AI apps it works with,
+  // from Simple Icons (CC0), in the page's own colour. No favicons of sites, no other logos.
   assert.ok(!existsSync(path.join(root, "public/images/fav")), "public/images/fav is gone");
   assert.ok(!existsSync(path.join(root, "components/ui/favicon.tsx")), "components/ui/favicon.tsx is gone");
+  const marks = readFileSync(path.join(root, "lib/ai-marks.ts"), "utf8");
+  assert.match(marks, /Simple Icons 16\.37\.0 \(CC0 1\.0/, "the marks name their source and licence");
+  assert.deepEqual([...marks.matchAll(/name: "([^"]+)"/g)].map((m) => m[1]), ["Claude", "Gemini", "Cursor"]);
+  assert.doesNotMatch(marks, /#[0-9A-Fa-f]{6}/, "drawn in the page's colour, never the brands' colours");
+  const notices = readFileSync(path.join(root, "../../THIRD_PARTY_NOTICES.md"), "utf8");
+  assert.match(notices, /apps\/landing\/lib\/ai-marks\.ts/, "THIRD_PARTY_NOTICES.md records them");
 });
 
 test("the downloads and the source link go to the public GitHub repository", () => {
@@ -170,10 +177,11 @@ test("hero pills loop on one clock, never pause for hover or focus, and have a P
   // The only thing that stops the clock on screen is the visitor's own Pause (WCAG 2.2.2).
   assert.match(state, /paused: userPaused \}\)/);
   assert.match(sentence, /aria-label=\{paused \? "Play the moving words" : "Pause the moving words"\}/);
-  // The still has no pointer picker, and the AI apps are named in text, with no logo.
+  // The still has no pointer picker; the AI pill shows the apps' marks from lib/ai-marks.ts, and the clock counts them.
   assert.doesNotMatch(state, /setPointed/);
   assert.doesNotMatch(sentence, /\/images\/fav\/|<Favicon/);
-  assert.match(sentence, /const AI_APPS = \["Claude", "ChatGPT", "Gemini", "Cursor"\] as const;/);
+  assert.match(sentence, /AI_MARKS\[index\]/);
+  assert.match(state, /export const AI_APP_COUNT = AI_MARKS\.length;/);
 });
 
 test("one feature status list: versions come only from lib/features.ts, and every coming feature is tagged", () => {

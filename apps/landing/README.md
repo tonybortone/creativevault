@@ -29,8 +29,8 @@ Five sections, in this order (`app/page.tsx`):
 
 | Section | id | What it shows |
 | --- | --- | --- |
-| Hero | `top` | The moving sentence, the buttons and the real still of the library; each new kind in the sentence rings its card with the app's arrival ring |
-| How it works (the bento) | `how-it-works` | Two wide moving cards (find by colour, font or words; save from any page) over three calm small ones (Copy for AI; yours to keep; keyboard first) |
+| Hero | `top` | The moving sentence, the buttons and the real still of the library. The kind pill steps through the six kinds, each with its real sticker, its icon and its word together; the AI pill steps through the marks of Claude, Gemini and Cursor (`lib/ai-marks.ts`). Each kind with a card in the still rings it with the app's arrival ring |
+| How it works (the bento) | `how-it-works` | Two wide moving cards (find by colour, font or words; save from any page) over three calm small ones (Copy for AI; yours to keep; keyboard first), each holding one centred panel (`STAGE_PANEL`) |
 | What you can save | `what-you-can-save` | The kinds browser: one tab per kind, one real preview each; Sections and Animations are short real videos of the extension at work. No Posts tab: its only example was someone else's work |
 | Open source | `open-source` | Free and open source under the GNU GPL, and the closing call |
 | Questions | `questions` | The FAQ, built from the feature list |
@@ -53,7 +53,7 @@ Five sections, in this order (`app/page.tsx`):
 | `lib/features.ts` | What ships in which version: the one list the tags, the FAQ and the description read |
 | `lib/captured.json`, `lib/captured.ts` | What the real capture recorded; the stub `{ "capturedAt": null }` until it runs |
 | `lib/kinds.ts`, `lib/faq.ts`, `lib/site.ts` | The kinds browser rows, the questions, site settings and links |
-| `public/images` | Real captures in `real/`, from the capture. The page shows no third party logos: the AI apps are named in text |
+| `public/images` | Real captures in `real/`, from the capture. No third party logos, except the AI apps' marks in the hero (`lib/ai-marks.ts`, from Simple Icons, in the page's own colour) |
 | `public/_headers` | The security headers (see Hosting) |
 | `scripts` | The site's address (`site-url.mjs`), the CSP hashes (`csp-hashes.mjs`), the Vercel output (`vercel-output.mjs`) and the local preview (`preview.mjs`) |
 

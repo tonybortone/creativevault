@@ -74,6 +74,9 @@ const ASSETS = [
   ["images/real/receipt-fonts-aa.avif", 3],
   ["images/real/sticker-section.avif", 4],
   ["images/real/sticker-animation.avif", 4],
+  ["images/real/sticker-font.avif", 4],
+  ["images/real/sticker-image.avif", 4],
+  ["images/real/sticker-link.avif", 4],
   ["images/real/folder-pocket.avif", 15],
   ...["colours", "fonts", "images", "links"].map((k) => [`images/real/kind-${k}.avif`, 80]),
   // The 720 x 450 stills phones get through srcset (Picture with hasHalf in kind-tabs.tsx).

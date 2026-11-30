@@ -5,6 +5,8 @@ import * as m from "motion/react-m";
 import { Pause, Play } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type Key, type ReactNode } from "react";
 import { FlipGroup } from "@/components/motion/flip";
+import { KindIcon, type Kind } from "@/components/ui/kind-tag";
+import { AI_MARKS, type AiMark } from "@/lib/ai-marks";
 import { CAPTURED } from "@/lib/captured";
 import { cn } from "@/lib/cn";
 import { springs, staggers } from "@/lib/motion";
@@ -52,18 +54,12 @@ function PillShape({ className }: { className: string }) {
  * Landing / Inline chip. The pill is drawn in three parts so its width can follow the word with transforms
  * only: the right end slides and the bar scales, the round ends never stretch (see FlipGroup). The brighter
  * hover pill from Figma is a second shape on top that fades in.
- * The round end next to the picture is tighter than the one next to the word. A kind shows its sticker first;
- * the AI pill (`pictureLast`, `wide` for the larger tag of the moving sentence) shows its words first, its tag last.
+ * Every pill leads with its picture (a kind's sticker, or the AI app's mark), so the round end next to the picture
+ * is tighter than the one next to the word.
  */
-function Pill({ children, wide = false, pictureLast = false }: { children: ReactNode; wide?: boolean; pictureLast?: boolean }) {
+function Pill({ children }: { children: ReactNode }) {
   return (
-    <span
-      data-pill=""
-      className={cn(
-        "group/chip relative inline-flex items-center whitespace-nowrap py-[3px] leading-[1.18] md:py-1",
-        pictureLast ? (wide ? "pl-5 pr-3 md:pl-9 md:pr-4" : "pl-4 pr-2 md:pl-7 md:pr-3") : "pl-2 pr-4 md:pl-3 md:pr-7",
-      )}
-    >
+    <span data-pill="" className="group/chip relative inline-flex items-center whitespace-nowrap py-[3px] pl-2 pr-4 leading-[1.18] md:py-1 md:pl-3 md:pr-7">
       <PillShape className="bg-elevated" />
       <span className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-[380ms] ease-snappy group-hover/chip:opacity-100">
         <PillShape className="bg-line-strong" />
@@ -75,23 +71,20 @@ function Pill({ children, wide = false, pictureLast = false }: { children: React
 
 /**
  * A word with its small picture, the content of a pill. The picture is a tilted sticker that straightens on hover.
- * Without a picture (before the capture) the pill holds the word alone.
- * `pictureLast` puts the picture after the word, so the AI pill reads "your AI" and then names the app on its tag:
- * the line stays a sentence ("ready for your AI, Claude"), never "ready for Claude your AI".
+ * A kind's word leads with its icon, in its accent colour, as the tabs of the kinds browser show it, so the sticker,
+ * the icon and the word change together. Without a picture (before the capture) the pill holds the icon and word.
  */
 function PillItem({
   tilt,
   picture,
   label,
-  wide = false,
-  pictureLast = false,
+  icon,
   pictureClassName,
 }: {
   tilt: number;
   picture: ReactNode;
   label: string;
-  wide?: boolean;
-  pictureLast?: boolean;
+  icon?: ReactNode;
   pictureClassName?: string;
 }) {
   const shown = picture ? (
@@ -107,10 +100,12 @@ function PillItem({
     </span>
   ) : null;
   return (
-    <span className={cn("relative inline-flex items-center", wide ? "gap-3 md:gap-4" : "gap-2.5 md:gap-3.5")}>
-      {pictureLast ? null : shown}
-      <span>{label}</span>
-      {pictureLast ? shown : null}
+    <span className="relative inline-flex items-center gap-2.5 md:gap-3.5">
+      {shown}
+      <span className="inline-flex items-center gap-[0.18em]">
+        {icon}
+        <span>{label}</span>
+      </span>
     </span>
   );
 }
@@ -176,58 +171,69 @@ function PaletteSticker({ colours }: { colours: string[] }) {
 }
 
 /**
- * Below 360 px the moving sentence shows the kinds without their stickers. With its sticker the widest kind
- * (animations) no longer fits on the line of "Save" there, so that line would wrap at every third step and move the
- * page. The still sentence keeps them: it never changes, so its lines never move.
+ * Below 375 px the moving sentence shows the kinds as words alone, without their stickers and icons. With them, the
+ * widest kind (animations) no longer fits on the line of "Save" there, so that line would wrap at every sixth step and
+ * move the page (measured from 320 to 368 px; from 375 px it fits). Tailwind's max-[375px] means narrower than 375.
+ * The still sentence keeps them: it never changes, so its lines never move.
  */
-const STICKER_FROM_360 = "max-[360px]:hidden";
+const PICTURES_FROM_375 = "max-[375px]:hidden";
 
-/** The kinds the sentence scrolls through. Their stickers come from the capture (L3); before it, the words alone. */
-const KINDS = [
-  { label: "sections", tilt: 6, picture: CAPTURED ? <ImageSticker name="sticker-section" /> : null },
-  { label: "animations", tilt: -5, picture: CAPTURED ? <ImageSticker name="sticker-animation" /> : null },
-  { label: "colours", tilt: 4, picture: CAPTURED ? <PaletteSticker colours={CAPTURED.palette} /> : null },
+/**
+ * The kinds the sentence scrolls through, in the order of SENTENCE_KINDS (hero-state): the six tabs of the kinds
+ * browser, each with its sticker from the capture (L3) and its icon. Before the capture, the icons and words alone.
+ */
+const KINDS: { label: string; kind: Kind; tilt: number; picture: ReactNode }[] = [
+  { label: "sections", kind: "section", tilt: 6, picture: CAPTURED ? <ImageSticker name="sticker-section" /> : null },
+  { label: "animations", kind: "animation", tilt: -5, picture: CAPTURED ? <ImageSticker name="sticker-animation" /> : null },
+  { label: "colours", kind: "colour", tilt: 4, picture: CAPTURED ? <PaletteSticker colours={CAPTURED.palette} /> : null },
+  { label: "fonts", kind: "font", tilt: -4, picture: CAPTURED ? <ImageSticker name="sticker-font" /> : null },
+  { label: "images", kind: "image", tilt: 5, picture: CAPTURED ? <ImageSticker name="sticker-image" /> : null },
+  { label: "links", kind: "link", tilt: -6, picture: CAPTURED ? <ImageSticker name="sticker-link" /> : null },
 ];
 
-/** The AI apps the sentence names, in the order of the clock (AI_APP_COUNT in hero-state). Names only, no logos. */
-const AI_APPS = ["Claude", "ChatGPT", "Gemini", "Cursor"] as const;
+/** A kind's icon at the size of the word around it. */
+function WordIcon({ kind, className }: { kind: Kind; className?: string }) {
+  return <KindIcon kind={kind} className={cn("[&>svg]:size-[0.62em]", className)} />;
+}
 
-/** One AI app's name, centred on its tag. */
-function AiName({ name }: { name: string }) {
+/** One AI app's mark (lib/ai-marks.ts), in the text colour, at the size of the word next to it. */
+function Mark({ mark, className }: { mark: AiMark; className?: string }) {
   return (
-    <span className="flex h-full w-full items-center justify-center text-[12px] font-semibold leading-none tracking-normal text-on-inverse md:text-[15px] lg:text-[18px]">
-      {name}
-    </span>
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={cn("block size-[0.7em] fill-current", className)}>
+      <path d={mark.path} />
+    </svg>
   );
 }
 
-/** The still sentence names the first AI app on the same tag. */
+/** The still sentence shows every app's mark, side by side. */
 function AiStill() {
   return (
-    <span className="relative block h-6 w-[60px] overflow-hidden rounded-[5px] bg-inverse md:h-8 md:w-[76px] md:rounded-[7px]">
-      <AiName name={AI_APPS[0]} />
+    <span className="flex items-center gap-[0.14em] text-fg">
+      {AI_MARKS.map((mark) => (
+        <Mark key={mark.name} mark={mark} className="size-[0.56em]" />
+      ))}
     </span>
   );
 }
 
 /**
- * The AI app names as a vertical strip inside their small tag, scrolling up one app per step. The tag keeps one
- * width for every name, so the line and the Pause control never move.
+ * The AI apps' marks as a vertical strip in a square slot, scrolling up one app per step, as the kind's word does.
+ * The slot keeps one size for every mark, so the line and the Pause control never move.
  */
 function AiScroller({ index }: { index: number }) {
-  const name = AI_APPS[index];
+  const mark = AI_MARKS[index];
   return (
-    <span className="relative block h-8 w-[68px] overflow-hidden rounded-[8px] bg-inverse shadow-[0_4px_10px_rgba(0,0,0,0.35)] md:h-[38px] md:w-[84px] md:rounded-[10px] lg:h-[46px] lg:w-[100px] lg:rounded-[12px]">
+    <span className="relative block size-[0.7em] overflow-hidden text-fg">
       <AnimatePresence initial={false}>
         <m.span
-          key={name}
+          key={mark.name}
           className="absolute inset-0"
           initial={{ y: "100%" }}
           animate={{ y: 0 }}
           exit={{ y: "-100%" }}
           transition={springs.gentle}
         >
-          <AiName name={name} />
+          <Mark mark={mark} />
         </m.span>
       </AnimatePresence>
     </span>
@@ -319,7 +325,9 @@ export function HeroSentence() {
         id="hero-title"
         className="type-hero mx-auto overflow-x-clip text-center text-fg leading-[48px] md:leading-[86px]"
       >
-        <span className="sr-only">Save sections, animations and colours from any website, ready for your AI.</span>
+        <span className="sr-only">
+          Save sections, animations, colours, fonts, images and links from any website, ready for your AI, such as Claude, Gemini or Cursor.
+        </span>
 
         <span aria-hidden="true" className="block motion-reduce:hidden">
           <FlipGroup className="block" spring="gentle">
@@ -328,7 +336,7 @@ export function HeroSentence() {
               <ChipSlot i={1}>
                 <Pill>
                   <ScrollWindow id={k.label}>
-                    <PillItem tilt={k.tilt} picture={k.picture} label={k.label} pictureClassName={STICKER_FROM_360} />
+                    <PillItem tilt={k.tilt} picture={k.picture} label={k.label} icon={<WordIcon kind={k.kind} className={PICTURES_FROM_375} />} pictureClassName={PICTURES_FROM_375} />
                   </ScrollWindow>
                 </Pill>
               </ChipSlot>
@@ -339,8 +347,8 @@ export function HeroSentence() {
             <span className="block">
               <Word i={5}>ready</Word> <Word i={6}>for</Word>{" "}
               <ChipSlot i={7} anchor>
-                <Pill wide pictureLast>
-                  <PillItem tilt={0} picture={<AiScroller index={aiShown} />} label="your AI" wide pictureLast />
+                <Pill>
+                  <PillItem tilt={0} picture={<AiScroller index={aiShown} />} label="your AI" />
                 </Pill>
               </ChipSlot>
             </span>
@@ -353,7 +361,7 @@ export function HeroSentence() {
           <span className="whitespace-nowrap">
             <ChipSlot i={1}>
               <Pill>
-                <PillItem tilt={KINDS[0].tilt} picture={KINDS[0].picture} label="sections" />
+                <PillItem tilt={KINDS[0].tilt} picture={KINDS[0].picture} label="sections" icon={<WordIcon kind={KINDS[0].kind} />} />
               </Pill>
             </ChipSlot>
             <span className="intro-word ml-1.5 md:ml-3.5" style={at(2)}>
@@ -362,20 +370,20 @@ export function HeroSentence() {
           </span>{" "}
           <ChipSlot i={3}>
             <Pill>
-              <PillItem tilt={KINDS[1].tilt} picture={KINDS[1].picture} label="animations" />
+              <PillItem tilt={KINDS[1].tilt} picture={KINDS[1].picture} label="animations" icon={<WordIcon kind={KINDS[1].kind} />} />
             </Pill>
           </ChipSlot>{" "}
           <Word i={4}>and</Word>{" "}
           <ChipSlot i={5}>
             <Pill>
-              <PillItem tilt={KINDS[2].tilt} picture={KINDS[2].picture} label="colours" />
+              <PillItem tilt={KINDS[2].tilt} picture={KINDS[2].picture} label="colours" icon={<WordIcon kind={KINDS[2].kind} />} />
             </Pill>
           </ChipSlot>{" "}
           <Word i={6}>from</Word> <Word i={7}>any</Word> <Word i={8}>website,</Word> <Word i={9}>ready</Word>{" "}
           <Word i={10}>for</Word>{" "}
           <ChipSlot i={11}>
-            <Pill pictureLast>
-              <PillItem tilt={0} picture={<AiStill />} label="your AI" pictureLast />
+            <Pill>
+              <PillItem tilt={0} picture={<AiStill />} label="your AI" />
             </Pill>
           </ChipSlot>
         </span>
