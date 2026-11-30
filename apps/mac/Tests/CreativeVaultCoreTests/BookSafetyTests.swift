@@ -412,16 +412,16 @@ struct NewBookTests {
         #expect(results.pick(for: "dune") == nil)
     }
 
-    @Test("a slow download gives up at its deadline; a quick one comes back")
+    @Test("a slow download gives up at its deadline; a quick one comes back", .timeLimit(.minutes(1)))
     func deadline() async {
-        let start = Date()
+        // No wall clock: on a busy CI machine the deadline's own timer can start seconds late.
+        // The slow download would take 10 minutes, so it ends early only when the deadline
+        // cancels it; a deadline that let it run would pass the time limit and fail.
         let slow: Data? = await Deadline.value(within: 0.2) {
-            try? await Task.sleep(for: .seconds(10))
+            do { try await Task.sleep(for: .seconds(600)) } catch { return nil }
             return Data([1])
         }
         #expect(slow == nil)
-        // Well under the 10 s the slow download would take, with room for a busy CI machine.
-        #expect(Date().timeIntervalSince(start) < 8)
         let quick: Data? = await Deadline.value(within: 5) { Data([2]) }
         #expect(quick == Data([2]))
     }
