@@ -32,7 +32,6 @@ import {
   recordingBitrate,
   recordingLabel,
   recordingSize,
-  recordingType,
   recordingTypes,
   timeIsUp,
 } from '../../src/shared/recording';
@@ -697,13 +696,13 @@ describe('the first frame', () => {
 
 describe('the format', () => {
   it('records MP4 first, which the Mac plays, then WebM', () => {
-    expect(recordingType(() => true)).toBe('video/mp4;codecs=avc1.42E01F');
+    expect(recordingTypes(() => true)[0]).toBe('video/mp4;codecs=avc1.42E01F');
     // A video past what H.264 level 3.1 allows (about 1280 × 720) asks for a level that fits it.
-    expect(recordingType(() => true, { width: 1600, height: 1000 })).toBe('video/mp4;codecs=avc1.42E032');
-    expect(recordingType((t) => t !== 'video/mp4;codecs=avc1.42E032', { width: 1600, height: 1000 })).toBe('video/mp4');
-    expect(recordingType(() => true, { width: 800, height: 600 })).toBe('video/mp4;codecs=avc1.42E01F');
-    expect(recordingType((t) => t.startsWith('video/webm'))).toBe('video/webm;codecs=vp9');
-    expect(recordingType(() => false)).toBeNull();
+    expect(recordingTypes(() => true, { width: 1600, height: 1000 })[0]).toBe('video/mp4;codecs=avc1.42E032');
+    expect(recordingTypes((t) => t !== 'video/mp4;codecs=avc1.42E032', { width: 1600, height: 1000 })[0]).toBe('video/mp4');
+    expect(recordingTypes(() => true, { width: 800, height: 600 })[0]).toBe('video/mp4;codecs=avc1.42E01F');
+    expect(recordingTypes((t) => t.startsWith('video/webm'))[0]).toBe('video/webm;codecs=vp9');
+    expect(recordingTypes(() => false)).toEqual([]);
     expect(fileType('video/mp4;codecs=avc1.42E01F')).toBe('video/mp4');
   });
 

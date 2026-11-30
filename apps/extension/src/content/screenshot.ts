@@ -196,8 +196,6 @@ export function onPage(area: Rect, doc: Document = document, win: Window = windo
   return { x, y, width: Math.max(0, Math.min(area.x + area.width, width) - x), height: Math.max(0, Math.min(area.y + area.height, height) - y) };
 }
 
-const PLACE = ['position', 'top', 'right', 'bottom', 'left'] as const;
-
 /** Sets inline styles for a capture; the undo puts back exactly what the element had, attribute and all. */
 function holdStyles(el: HTMLElement, values: Partial<Record<string, string>>): () => void {
   const hadStyle = el.hasAttribute('style');
@@ -704,15 +702,4 @@ export async function screenshotArea(drawn: Rect, options: ShotOptions): Promise
     showScrollbars();
     options.show();
   }
-}
-
-export function clipToViewport(r: Rect, vw: number, vh: number): Rect {
-  const x = Math.max(0, r.x);
-  const y = Math.max(0, r.y);
-  return {
-    x,
-    y,
-    width: Math.max(1, Math.min(r.x + r.width, vw) - x),
-    height: Math.max(1, Math.min(r.y + r.height, vh) - y),
-  };
 }

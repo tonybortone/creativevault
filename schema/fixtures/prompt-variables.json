@@ -1,5 +1,5 @@
 {
-  "about": "promptVariables and fillPrompt (packages/core/src/prompt.ts, PromptText.swift). variables: key, name, count in the order they first appear. fill: the values by key and the text it gives.",
+  "about": "promptVariables (packages/core/src/prompt.ts) and PromptText.swift. variables: key, name, count in the order they first appear. fill: the values by key and the text it gives, checked in Swift only, since only the Mac app fills a prompt.",
   "cases": [
     {
       "name": "single braces",

@@ -342,11 +342,6 @@ public struct CSSRadii: Equatable, Sendable {
                  bottomRight: CGSize(width: max(0, bottomRight.width - right), height: max(0, bottomRight.height - bottom)),
                  bottomLeft: CGSize(width: max(0, bottomLeft.width - left), height: max(0, bottomLeft.height - bottom)))
     }
-
-    /// The largest corner, to know how far in a corner reaches.
-    public var largest: Double {
-        [topLeft, topRight, bottomRight, bottomLeft].map { max($0.width, $0.height) }.max() ?? 0
-    }
 }
 
 /// One box shadow.

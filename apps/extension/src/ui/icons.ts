@@ -5,13 +5,10 @@
 
 import { SPACE_COLOURS } from '@creativevault/core';
 import appIcon from './icons/app-icon.svg?raw';
-import arrowUpRight from './icons/arrow-up-right.svg?raw';
 import check from './icons/check.svg?raw';
 import chevronDown from './icons/chevron-down.svg?raw';
 import code from './icons/code.svg?raw';
-import crosshair from './icons/crosshair.svg?raw';
 import cursorArrow from './icons/cursor-arrow.svg?raw';
-import download from './icons/download.svg?raw';
 import droplet from './icons/droplet.svg?raw';
 import folder from './icons/folder.svg?raw';
 import help from './icons/help.svg?raw';
@@ -46,12 +43,9 @@ import phTextAa from './icons/phosphor/text-aa.svg?raw';
 import phWarning from './icons/phosphor/warning.svg?raw';
 
 const LINE_ICONS = {
-  'arrow-up-right': arrowUpRight,
   check,
   'chevron-down': chevronDown,
   code,
-  crosshair,
-  download,
   droplet,
   help,
   image,

@@ -111,23 +111,6 @@ extension Save {
         /// The first two authors and how many more, or "Unknown author": what a List row names.
         public var authorsText: String { shortAuthorLine ?? "Unknown author" }
 
-        /// A grid card's line under the title, like "linear.app · Link" for a link: the first
-        /// author, then the status. "James Clear · Reading 27%". The card draws the two parts
-        /// apart, so a long name gives way before the status does.
-        public var cardLine: String {
-            "\(firstAuthorText) \u{00B7} \(statusText)"
-        }
-
-        /// A List row's subtitle: the authors, then the status. "James Clear · Reading 27%".
-        public var rowLine: String {
-            "\(authorsText) \u{00B7} \(statusText)"
-        }
-
-        /// What search says after the title: "by David Thomas, Andrew Hunt". Nil with no author.
-        public var byLine: String? {
-            shortAuthorLine.map { "by \($0)" }
-        }
-
         /// Where the book is on Open Library, for its Open Library id.
         public var openLibraryURL: URL? {
             openLibrary.flatMap { id in URL(string: "https://openlibrary.org/\(id.hasSuffix("M") ? "books" : "works")/\(id)") }

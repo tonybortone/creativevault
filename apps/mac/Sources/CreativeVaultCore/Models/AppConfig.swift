@@ -138,13 +138,6 @@ public enum AppPaths {
         return (["…"] + parts.suffix(2)).joined(separator: " › ")
     }
 
-    /// True under `<home>/Library/Mobile Documents/`, from the path alone (no disk reads).
-    /// `LibraryLocation.of` also knows Desktop and Documents in iCloud.
-    public static func isInICloudDrive(_ url: URL) -> Bool {
-        let base = homeDirectory.standardizedFileURL.appendingPathComponent("Library/Mobile Documents").path + "/"
-        return url.standardizedFileURL.path.hasPrefix(base)
-    }
-
     /// The library that stays on this Mac: `~/CreativeVault`. The home folder itself is never
     /// synced by iCloud (unlike Desktop and Documents, which can be).
     public static var localLibrary: URL {

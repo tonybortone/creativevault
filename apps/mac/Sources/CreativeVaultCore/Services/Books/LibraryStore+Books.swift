@@ -114,11 +114,6 @@ extension LibraryStore {
         item.textURL ?? item.folderURL.appendingPathComponent(item.save.files?.text ?? TextFiles.highlights)
     }
 
-    /// Whether the highlights can be changed now: on this Mac, and whole.
-    public func highlightsAvailability(_ item: SavedItem) -> HighlightsAvailability {
-        highlightsState(item).availability
-    }
-
     /// The highlights for the book page, read once, and whether they can be changed. A file
     /// too long to change still shows what a read finds; one not on this Mac shows none.
     public func highlightsState(_ item: SavedItem) -> (highlights: [Highlight], availability: HighlightsAvailability) {

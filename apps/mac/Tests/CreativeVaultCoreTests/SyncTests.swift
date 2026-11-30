@@ -231,7 +231,7 @@ struct LibraryLocationTests {
         #expect(LibraryLocation(kind: .thisMac).providerName == nil)
     }
 
-    @Test("isInICloudDrive agrees with the path rule and reads nothing")
+    @Test("the path rule finds iCloud Drive from the path alone and reads nothing")
     func pathOnly() {
         let home = AppPaths.homeDirectory
         let token = UUID().uuidString
@@ -246,7 +246,6 @@ struct LibraryLocationTests {
             let url = home.appendingPathComponent(path, isDirectory: true)
             #expect(!fm.fileExists(atPath: url.path))
             let rule = LibraryLocation.pathKind(url.standardizedFileURL.path, home: home.standardizedFileURL.path) == .iCloudDrive
-            #expect(AppPaths.isInICloudDrive(url) == rule, "\(path)")
             #expect(rule == path.hasPrefix("Library/Mobile Documents/"), "\(path)")
         }
     }

@@ -124,13 +124,13 @@ Each part keeps its own `package-lock.json` for now. A part joins the npm worksp
 
 ## CI
 
-One GitHub Actions workflow per part, in `.github/workflows`. Each one runs on pushes to `main` and on pull requests into `main`, only when its folder (or something it depends on) changes, and calls the same `scripts/check.mjs` as your Mac does. A newer push to a pull request cancels its older run. A part with no code yet passes with a skip notice. The Mac app workflow does not start a macOS runner until `apps/mac/Package.swift` exists.
+One GitHub Actions workflow per part, in `.github/workflows`. Each one runs on pushes to `main` and on pull requests into `main`, only when its folder (or something it depends on) changes, and calls the same `scripts/check.mjs` as your Mac does. A newer push to a pull request cancels its older run. A part with no code yet passes with a skip notice.
 
 | Workflow | Part | Runner |
 | --- | --- | --- |
 | `tokens.yml` | Root, tokens, schema, docs | Ubuntu |
 | `core.yml` | `packages/core` | Ubuntu |
-| `extension.yml` | Two jobs side by side: `packages/core` and `apps/extension` (typecheck, build, unit tests), and the end to end tests (`e2e`) | Ubuntu |
+| `extension.yml` | Two jobs side by side: `packages/core` and `apps/extension` (typecheck, build, unit tests), and the end to end tests (`e2e`) | Ubuntu for the unit tests, macOS 26 for `e2e` |
 | `mcp.yml` | `packages/core`, then `packages/mcp` | Ubuntu |
 | `landing.yml` | `apps/landing` | Ubuntu |
 | `mac.yml` | `apps/mac` (`mac`), then the distribution build and its guard (`mac-release`) once the tests pass | macOS 26 |

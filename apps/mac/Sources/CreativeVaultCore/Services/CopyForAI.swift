@@ -176,10 +176,6 @@ public enum CopyForAI {
         return ["\(fence)\(language)", code.trimmingCharacters(in: .newlines), fence]
     }
 
-    static func formatNumber(_ value: Double) -> String {
-        value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
-    }
-
     /// The toast after a copy says what went along: "Copied for AI: code, 4 colours and a
     /// screenshot". `attached` is whether a picture made it onto the clipboard.
     public static func summary(_ input: Input, settings: CopyForAISettings, attached: Bool) -> String {

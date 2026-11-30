@@ -1,6 +1,8 @@
 # Scope
 
-## Step 0: technical test (about one week)
+## Step 0: technical test (done)
+
+Done on 14 November 2026. The notes and results are in `apps/extension/TECH-TEST.md`.
 
 Prove the risky part before building the rest. A rough Chrome extension that:
 
@@ -12,15 +14,19 @@ What we learn: how clean the captured code is, which animations can be read as a
 ## Version 1 (first release)
 
 Chrome extension
-- Pick an element on any page (⌥ C), see it highlighted, click to save.
+- Pick an element on any page (⌃ ⇧ C), see it highlighted, click to save.
 - Save a section with its code and screenshot.
 - Save an image, all fonts of the page, all colours of the page, or just the link.
+- Record an area as a short video in Motion, with its timing recipe (duration, easing, delay) when it is a CSS transition or animation.
+- Posts and videos from X, Instagram, Threads, LinkedIn, YouTube, TikTok and other sites, saved as ideas with their link.
 - Choose the space it goes to.
 
 Mac app
 - Setup flow: library folder, first space, extension, optional AI.
 - Library: grid and list, spaces, kinds filter, search, starred, recent.
 - Save detail: preview, source, type, Copy for AI, export colours and fonts.
+- Websites page: every site saved from, and everything taken from each one.
+- Drag and drop files into the library.
 - Settings: general, library and storage, capture, Copy for AI, about.
 - Light and dark mode.
 
@@ -33,11 +39,7 @@ Price
 
 ## Version 1.1
 
-- Motion recording with its timing recipe.
 - MCP connection for Claude, ChatGPT, Gemini and Cursor.
-- Content pages: posts and videos from X, Substack, LinkedIn, Threads, Instagram, YouTube, TikTok, saved as ideas.
-- Websites page.
-- Drag and drop files into the library.
 
 ## Prompt, Code and Board saves
 

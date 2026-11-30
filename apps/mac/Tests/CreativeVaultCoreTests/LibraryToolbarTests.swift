@@ -1,14 +1,12 @@
 import Testing
 @testable import CreativeVaultCore
 
-/// The library toolbar: two groups, every button says what it does, and the words fold
-/// back to icons in a fixed order when the window is narrow.
+/// The library toolbar: wider gaps between groups, every button says what it does, and the
+/// words fold back to icons in a fixed order when the window is narrow.
 @Suite("Library toolbar")
 struct LibraryToolbarTests {
-    @Test("the view group, then the make group with Open Chrome last")
+    @Test("the gap between two groups is wider than the gap inside one")
     func groups() {
-        #expect(LibraryToolbar.viewGroup == [.sort, .viewMode])
-        #expect(LibraryToolbar.makeGroup == [.newNote, .newBook, .capture])
         #expect(LibraryToolbar.groupGap > LibraryToolbar.itemGap)
     }
 

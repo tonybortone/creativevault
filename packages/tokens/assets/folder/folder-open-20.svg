@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
-  <!-- CreativeVault folder, open, the same shape as the Mac app's FolderGlyph. Colour it by space: .back the soft tone, .flap the solid tone, .edge the text tone at 30 percent. Blue by default. -->
-  <path class="back" style="fill: var(--cv-accent-blue-soft, #B2D7FF)" d="M0 5.60L0 4.84C0 3.16 1.36 1.80 3.04 1.80L5.64 1.80C8 1.80 8 4.42 10.36 4.42L16.20 4.42C18.30 4.42 20 6.13 20 8.22L20 14.40C20 16.50 18.30 18.20 16.20 18.20L3.80 18.20C1.70 18.20 0 16.50 0 14.40Z"/>
-  <rect class="flap" style="fill: var(--cv-accent-blue-solid, #007AFF)" x="0" y="8.36" width="20" height="9.84" rx="3.80"/>
-  <rect class="edge" style="fill: none; stroke: var(--cv-accent-blue-text, #0060DF)" stroke-opacity="0.3" stroke-width="0.5" x="0.25" y="8.61" width="19.50" height="9.34" rx="3.55"/>
-</svg>

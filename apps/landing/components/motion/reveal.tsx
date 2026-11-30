@@ -74,7 +74,7 @@ export function Reveal({
 
 /**
  * A group that reveals its RevealItem children in order, once, when `amount` of it is in view:
- * 70 ms apart, each with the preset of its role. Used by section headers (eyebrow, then title, then lead).
+ * 70 ms apart, each with the preset of its role. Used by section headers (title, then lead).
  */
 export function RevealGroup({
   children,

@@ -17,12 +17,8 @@ import {
   colourDistance,
   copyForAI,
   createSave,
-  decodeTime,
   describeUsage,
   domainOf,
-  isUlid,
-  isValidSave,
-  luminance,
   nameColour,
   parseColour,
   parseListSpacesReply,
@@ -47,14 +43,17 @@ import {
   HOST_ERROR_CODES,
 } from '../src/index';
 
+/** 26 characters of Crockford base 32, time first. */
+const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+
 describe('ulid', () => {
   it('makes 26 character ids that sort by time', () => {
     const a = ulid(1_700_000_000_000);
     const b = ulid(1_700_000_000_001);
     expect(a).toHaveLength(26);
-    expect(isUlid(a)).toBe(true);
+    expect(a).toMatch(ULID);
     expect(a < b).toBe(true);
-    expect(decodeTime(a)).toBe(1_700_000_000_000);
+    expect(a.slice(0, 10)).toBe('01HF7YAT00');
   });
 
   it('uses the random source it is given', () => {
@@ -120,11 +119,6 @@ describe('colour', () => {
     expect(colourDistance(red, { r: 255, g: 0, b: 0 })).toBeLessThan(8);
     const white = parseColour('lab(100 0 0)')!;
     expect(toHex(white)).toBe('#FFFFFF');
-  });
-
-  it('measures luminance like WCAG', () => {
-    expect(luminance({ r: 255, g: 255, b: 255 })).toBeCloseTo(1, 5);
-    expect(luminance({ r: 0, g: 0, b: 0 })).toBe(0);
   });
 
   it('names colours in plain words', () => {
@@ -202,7 +196,7 @@ describe('save', () => {
     expect(save.colours).toEqual([{ hex: '#5E6AD2', coverage: 1 }]);
     expect(save.fonts).toEqual([{ family: 'Inter', weights: [400, 600] }]);
     expect(save.createdAt).toBe('2026-11-13T10:00:00.000Z');
-    expect(isUlid(save.id)).toBe(true);
+    expect(save.id).toMatch(ULID);
     expect(validateSave(save)).toEqual([]);
   });
 
@@ -279,7 +273,7 @@ describe('save', () => {
     const errors = validateSave({ schemaVersion: 2, id: 1, kind: 'gif', title: 'x', source: { url: 'nope' }, space: 's', createdAt: 'today', extra: true });
     const paths = errors.map((e) => e.path).sort();
     expect(paths).toEqual(['createdAt', 'extra', 'id', 'kind', 'schemaVersion', 'source.domain', 'source.url'].sort());
-    expect(isValidSave(null)).toBe(false);
+    expect(validateSave(null)).toEqual([{ path: '', message: 'must be an object' }]);
   });
 });
 

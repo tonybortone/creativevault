@@ -436,7 +436,3 @@ function validateBook(b: unknown, err: Report) {
   if ('openLibrary' in b && !(isString(b.openLibrary) && OPEN_LIBRARY.test(b.openLibrary))) err('book.openLibrary', 'must be an Open Library id such as OL1W');
   if ('year' in b && !Number.isInteger(b.year)) err('book.year', 'must be a whole number');
 }
-
-export function isValidSave(value: unknown): value is Save {
-  return validateSave(value).length === 0;
-}

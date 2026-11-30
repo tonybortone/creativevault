@@ -407,11 +407,6 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-title-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .cv-headline { font: var(--cv-text-headline); letter-spacing: -0.11px; color: var(--cv-text-primary); }
 .cv-sub { font: var(--cv-text-caption); color: var(--cv-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cv-round {
-  width: 36px; height: 36px; border-radius: 18px; flex: none;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--cv-accent-green-strong); color: var(--cv-on-accent);
-}
 /* The save fill: one rounded bar, moved by transform alone (progress.ts), blue while saving and
    green once the save has landed. Then a check draws in beside the headline. */
 .cv-meter { position: relative; height: 8px; border-radius: 4px; overflow: hidden; background: var(--cv-surface-control); }

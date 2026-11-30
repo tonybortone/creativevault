@@ -1,10 +1,8 @@
-// Design tokens from packages/tokens (generated from Figma). The popup uses
-// them as they are; the in-page overlay lives in a shadow root, where :root
-// does not match, so the selectors are moved to :host.
+// Design tokens from packages/tokens (generated from Figma). The popup imports
+// them as they are (popup.css); the in-page overlay lives in a shadow root,
+// where :root does not match, so the selectors are moved to :host.
 
 import tokensCss from '../../../../packages/tokens/dist/tokens.css?raw';
-
-export const TOKENS_CSS = tokensCss;
 
 export function tokensForShadow(css: string = tokensCss): string {
   return css

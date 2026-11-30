@@ -47,31 +47,14 @@
   --color-fg-3: var(--cv-text-tertiary);
   --color-control: var(--cv-surface-control);
   --color-raised: var(--cv-surface-raised);
-  --color-toast: var(--cv-surface-toast);
   --color-hairline: var(--cv-line-hairline);
   --color-inverse: var(--cv-surface-inverse);
   --color-on-inverse: var(--cv-text-on-inverse);
 
-  --color-blue: var(--cv-accent-blue-solid);
-  --color-blue-tint: var(--cv-accent-blue-tint);
   --color-green: var(--cv-accent-green-solid);
-  --color-green-tint: var(--cv-accent-green-tint);
-  --color-orange: var(--cv-accent-orange-solid);
-  --color-orange-tint: var(--cv-accent-orange-tint);
-  --color-pink: var(--cv-accent-pink-solid);
-  --color-pink-tint: var(--cv-accent-pink-tint);
-  --color-purple: var(--cv-accent-purple-solid);
-  --color-purple-tint: var(--cv-accent-purple-tint);
-  --color-indigo: var(--cv-accent-indigo-text);
-  --color-indigo-tint: var(--cv-accent-indigo-tint);
-  --color-yellow: var(--cv-accent-yellow-solid);
-  --color-yellow-tint: var(--cv-accent-yellow-tint);
-  --color-teal: var(--cv-accent-teal-solid);
-  --color-teal-tint: var(--cv-accent-teal-tint);
 
-  /* Accent colours for text on a tint: darker in light mode so small text passes AA. */
+  /* Accent colours for small text and icons: darker in light mode so small text passes AA. */
   --color-blue-text: var(--cv-accent-blue-text);
-  --color-green-text: var(--cv-accent-green-text);
   --color-orange-text: var(--cv-accent-orange-text);
   --color-pink-text: var(--cv-accent-pink-text);
   --color-purple-text: var(--cv-accent-purple-text);
@@ -96,8 +79,6 @@
   --ease-gentle: linear(0, 0.0196, 0.0658, 0.1284, 0.1998, 0.2748, 0.3497, 0.4219, 0.4899, 0.5528, 0.6101, 0.6617, 0.7079, 0.7487, 0.7846, 0.8159, 0.8432, 0.8668, 0.8872, 0.9047, 0.9196, 0.9324, 0.9432, 0.9524, 0.9602, 0.9668, 0.9723, 0.9769, 0.9809, 0.9841, 0.9868, 0.9891, 0.991, 0.9926, 0.9939, 0.995, 0.9959, 0.9966, 0.9972, 0.9977, 0.9982, 0.9985, 0.9988, 1);
   /* float 170 / 22: following a pointer. */
   --ease-float: linear(0, 0.0224, 0.0759, 0.1513, 0.2353, 0.3259, 0.4132, 0.499, 0.5763, 0.6484, 0.7105, 0.7664, 0.8131, 0.8538, 0.8869, 0.915, 0.9372, 0.9555, 0.9695, 0.9807, 0.989, 0.9953, 0.9997, 1.0029, 1.0049, 1.0061, 1.0067, 1.0068, 1.0067, 1.0063, 1.0058, 1.0052, 1.0045, 1.0039, 1.0034, 1.0028, 1.0024, 1.0019, 1.0016, 1.0012, 1);
-  /* Older name for pop. */
-  --ease-bounce: var(--ease-pop);
   /* Fades: arrive on an ease out that ends with the travel, leave on a shorter ease in. */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
@@ -250,11 +231,6 @@
     transform: perspective(1400px) translate3d(0, var(--rise, 56px), 0) rotateX(14deg) scale(0.96);
   }
 }
-@keyframes intro-appear {
-  from {
-    scale: 1.06;
-  }
-}
 
 .intro-word {
   display: inline-block;
@@ -295,19 +271,13 @@
     --rise: 32px;
   }
 }
-.intro-appear {
-  animation:
-    intro-fade 0.32s var(--ease-out) var(--d, 0s) both,
-    intro-appear 0.55s var(--ease-pop) var(--d, 0s) both;
-}
 
 @media (prefers-reduced-motion: reduce) {
   .intro-word,
   .intro-chip,
   .intro-rise,
   .intro-rise-blur,
-  .intro-set,
-  .intro-appear {
+  .intro-set {
     animation: intro-fade 0.12s linear both;
   }
 }

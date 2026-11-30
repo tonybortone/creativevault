@@ -10,8 +10,8 @@ public struct PromptVariable: Hashable, Sendable {
     public var count: Int
 }
 
-/// The rules for a prompt's text, the twin of `promptVariables`, `fillPrompt`,
-/// `readFrontMatter` and `promptTitle` in `packages/core/src/prompt.ts`. Both read the cases
+/// The rules for a prompt's text, the twin of `promptVariables`, `readFrontMatter`
+/// and `promptTitle` in `packages/core/src/prompt.ts`. Both read the cases
 /// in `schema/fixtures/prompt-variables.json`, `front-matter.json` and `text-titles.json`.
 public enum PromptText {
     public static let maxVariables = 40

@@ -1,6 +1,6 @@
 name: Extension
 
-# Runs when the extension or something it depends on changes. Passes with a skip notice while the folder has no code.
+# Runs when the extension or something it depends on changes.
 # Two jobs side by side: unit tests and build (fast), and the Playwright suite in Chrome for Testing (slow),
 # so a slow browser test never holds up the unit tests.
 on:

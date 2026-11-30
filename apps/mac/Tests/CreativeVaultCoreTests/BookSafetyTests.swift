@@ -28,7 +28,7 @@ struct HighlightSafetyTests {
         let before = try Data(contentsOf: file)
         probe.set(.notDownloaded, for: file)
 
-        #expect(store.highlightsAvailability(book) == .notOnThisMac)
+        #expect(store.highlightsState(book).availability == .notOnThisMac)
         #expect(probe.requests(for: file) >= 1, "the file is asked for")
         #expect(throws: LibraryError.notOnThisMac("Atomic Habits")) {
             try store.editHighlights(book, .add(Highlight(text: "New.")))
@@ -49,7 +49,7 @@ struct HighlightSafetyTests {
         #expect(store.load().items.filter { $0.kind == .book }.count == 1, "no second book is made for it")
 
         probe.set(.local, for: file)
-        #expect(store.highlightsAvailability(book) == .ready)
+        #expect(store.highlightsState(book).availability == .ready)
         let change = try store.editHighlights(book, .add(Highlight(text: "New.")))
         #expect(change.after.map(\.text) == ["One.", "Two.", "Three.", "New."])
     }
@@ -62,7 +62,7 @@ struct HighlightSafetyTests {
         try Data(long.utf8).write(to: file)
         #expect(long.utf8.count > Save.Limits.highlightsText)
 
-        #expect(store.highlightsAvailability(book) == .tooLong)
+        #expect(store.highlightsState(book).availability == .tooLong)
         #expect(throws: LibraryError.self) { try store.editHighlights(book, .add(Highlight(text: "New."))) }
         // A new title changes save.json, and leaves the file whole.
         var info = try #require(book.save.book)

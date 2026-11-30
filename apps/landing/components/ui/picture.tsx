@@ -14,7 +14,6 @@ export function Picture({
   sizes,
   priority = false,
   className,
-  imgClassName,
 }: {
   name: string;
   alt: string;
@@ -25,7 +24,6 @@ export function Picture({
   sizes?: string;
   priority?: boolean;
   className?: string;
-  imgClassName?: string;
 }) {
   const src = (ext: string) =>
     hasHalf
@@ -45,7 +43,7 @@ export function Picture({
         fetchPriority={priority ? "high" : "auto"}
         decoding="async"
         draggable={false}
-        className={cn("block h-auto w-full", imgClassName)}
+        className="block h-auto w-full"
       />
     </picture>
   );

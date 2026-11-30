@@ -14,8 +14,7 @@ import {
 } from '../../src/content/extract/cssText';
 import { absoluteCssUrls, absoluteSrcset, absoluteUrl, ancestorsOf, buildDocument, cleanCopy } from '../../src/content/extract/html';
 import { readableFileName, titleFor } from '../../src/content/extract/section';
-import { clipToViewport } from '../../src/content/screenshot';
-import { formatBytes, h, matchParts, plural } from '../../src/ui/dom';
+import { h, matchParts, plural } from '../../src/ui/dom';
 
 describe('titles from file names', () => {
   it('keeps words and drops sizes, hashes and file words', () => {
@@ -202,14 +201,6 @@ describe('titles', () => {
   });
 });
 
-describe('screenshot clip', () => {
-  it('keeps the clip inside the window', () => {
-    expect(clipToViewport({ x: -10, y: 20, width: 100, height: 50 }, 1280, 800)).toEqual({ x: 0, y: 20, width: 90, height: 50 });
-    expect(clipToViewport({ x: 1200, y: 700, width: 200, height: 200 }, 1280, 800)).toEqual({ x: 1200, y: 700, width: 80, height: 100 });
-    expect(clipToViewport({ x: 1300, y: 0, width: 10, height: 10 }, 1280, 800).width).toBe(1);
-  });
-});
-
 describe('DOM helpers', () => {
   it('builds elements with attributes, events and text', () => {
     let clicked = 0;
@@ -219,12 +210,9 @@ describe('DOM helpers', () => {
     expect(clicked).toBe(1);
   });
 
-  it('formats counts, sizes and matches', () => {
+  it('formats counts and matches', () => {
     expect(plural(1, 'font')).toBe('1 font');
     expect(plural(3, 'family', 'families')).toBe('3 families');
-    expect(formatBytes(512)).toBe('512 B');
-    expect(formatBytes(2048)).toBe('2 KB');
-    expect(formatBytes(3.5 * 1024 * 1024)).toBe('3.5 MB');
     expect(matchParts('Brand moodboard', 'MOOD')).toEqual([
       { text: 'Brand ', match: false },
       { text: 'mood', match: true },

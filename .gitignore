@@ -10,8 +10,6 @@ DerivedData/
 .swiftpm/
 coverage/
 .next/
-.astro/
-.vercel/
 *.tsbuildinfo
 packages/tokens/assets/icon/export/
 

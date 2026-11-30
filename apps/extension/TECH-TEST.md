@@ -2,7 +2,7 @@
 
 Step 0 of `docs/scope.md`: prove the risky part before building the rest. Can the extension save one section of a page with its HTML, the CSS that applies to it and a screenshot, and can it read the timing of an animation?
 
-Short answer: yes for sections and for CSS and Web Animations motion. JavaScript driven motion needs the video recording planned for 1.1. The main risks left are web fonts and layout when a site blocks its CSS, and the size of PNG screenshots.
+Short answer: yes for sections and for CSS and Web Animations motion. JavaScript driven motion needs video recording, which the extension now has. The main risks left are web fonts and layout when a site blocks its CSS, and the size of PNG screenshots.
 
 ## How to run it
 

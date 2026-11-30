@@ -72,7 +72,7 @@ public struct Highlight: Codable, Hashable, Sendable {
 /// Added 2026-11-24
 /// ```
 ///
-/// `packages/core/src/highlights.ts` reads and writes the same text, and
+/// `packages/core/src/highlights.ts` reads the same text, and
 /// `schema/fixtures/highlights-markdown.json` holds the cases both agree on.
 public enum HighlightsMarkdown {
     /// Between the parts of a details line.
