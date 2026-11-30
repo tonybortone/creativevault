@@ -64,7 +64,7 @@ test("Download and Add to Chrome point to real pages in a production build", { s
 
 /** The real captures and their budgets in kB (specs/landing-bento.md 6.1). Each picture also has a WebP twin. */
 const KB = 1024;
-const TARGETS = ["hero", "palette", "start", "fonts", "contact", "steps"];
+const TARGETS = ["hero", "palette", "photo", "fonts", "contact", "steps"];
 const ASSETS = [
   ["images/real/hero-library.avif", 110],
   ["images/real/hero-library-1x.avif", 45],

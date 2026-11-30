@@ -1,1 +1,601 @@
-{ "capturedAt": null }
+{
+  "capturedAt": "2026-11-30T18:55:46.217Z",
+  "saves": [
+    {
+      "id": "01M8PPZYAFXRA5K9ZVMD6GPW62",
+      "target": "link",
+      "title": "DesignCheer link",
+      "kind": "link",
+      "space": "Inspiration",
+      "domain": "designcheer.com"
+    },
+    {
+      "id": "01M8PQ0B6SXZ1BCAQEDNAEWGA0",
+      "target": "contact",
+      "title": "DesignCheer contact",
+      "kind": "section",
+      "space": "Inspiration",
+      "domain": "designcheer.com"
+    },
+    {
+      "id": "01M8PQ0R9YF083TF1WMEHB686D",
+      "target": "steps",
+      "title": "How it works steps",
+      "kind": "section",
+      "space": "Inspiration",
+      "domain": "designcheer.com"
+    },
+    {
+      "id": "01M8PQ1461KA5GJGT8XQ9A3EEA",
+      "target": "spark",
+      "title": "Spark icon",
+      "kind": "icon",
+      "space": "Inspiration",
+      "domain": "designcheer.com"
+    },
+    {
+      "id": "01M8PQ2AG20M03Z2S0774GWRMH",
+      "target": "photo",
+      "title": "Old TV photo",
+      "kind": "image",
+      "space": "Inspiration",
+      "domain": "designcheer.com"
+    },
+    {
+      "id": "01M8PQ2P3FFJFPPDB8A1XVWXYR",
+      "target": "fonts",
+      "title": "DesignCheer fonts",
+      "kind": "font",
+      "space": "Type studies",
+      "domain": "designcheer.com"
+    },
+    {
+      "id": "01M8PQ3136VACEDXD30FYHC4QF",
+      "target": "palette",
+      "title": "DesignCheer palette",
+      "kind": "colours",
+      "space": "Brand, DesignCheer",
+      "domain": "designcheer.com"
+    },
+    {
+      "id": "01M8PQ3EB95P1SVD7S1E6PZ4AE",
+      "target": "start",
+      "title": "Start button",
+      "kind": "motion",
+      "space": "Motion",
+      "domain": "designcheer.com"
+    },
+    {
+      "id": "01M8PQ3TZ310G7BVB6BXTVA87D",
+      "target": "hero",
+      "title": "DesignCheer hero",
+      "kind": "section",
+      "space": "Inspiration",
+      "domain": "designcheer.com"
+    }
+  ],
+  "search": {
+    "grid": [
+      "01M8PQ3TZ310G7BVB6BXTVA87D",
+      "01M8PQ3136VACEDXD30FYHC4QF",
+      "01M8PQ2AG20M03Z2S0774GWRMH",
+      "01M8PQ2P3FFJFPPDB8A1XVWXYR",
+      "01M8PQ0B6SXZ1BCAQEDNAEWGA0",
+      "01M8PQ0R9YF083TF1WMEHB686D"
+    ],
+    "phone": [
+      "01M8PQ3136VACEDXD30FYHC4QF",
+      "01M8PQ2P3FFJFPPDB8A1XVWXYR",
+      "01M8PQ0B6SXZ1BCAQEDNAEWGA0",
+      "01M8PQ0R9YF083TF1WMEHB686D"
+    ],
+    "steps": [
+      {
+        "kind": "colour",
+        "query": "#FE4A34",
+        "icon": [
+          [
+            420,
+            "#FFEE44"
+          ],
+          [
+            530,
+            null
+          ],
+          [
+            585,
+            "#FE4A34"
+          ]
+        ],
+        "hits": [
+          {
+            "id": "01M8PQ0B6SXZ1BCAQEDNAEWGA0",
+            "title": "DesignCheer contact",
+            "reason": "colour 99%",
+            "hex": "#FE4A34"
+          },
+          {
+            "id": "01M8PQ3136VACEDXD30FYHC4QF",
+            "title": "DesignCheer palette",
+            "reason": "colour 100%",
+            "hex": "#FE4A34"
+          },
+          {
+            "id": "01M8PQ3EB95P1SVD7S1E6PZ4AE",
+            "title": "Start button",
+            "reason": "colour 100%",
+            "hex": "#FE4A34"
+          },
+          {
+            "id": "01M8PQ0R9YF083TF1WMEHB686D",
+            "title": "How it works steps",
+            "reason": "colour 100%",
+            "hex": "#FE4A34"
+          },
+          {
+            "id": "01M8PQ3TZ310G7BVB6BXTVA87D",
+            "title": "DesignCheer hero",
+            "reason": "colour 100%",
+            "hex": "#FE4A34"
+          }
+        ],
+        "lit": [
+          "01M8PQ0B6SXZ1BCAQEDNAEWGA0",
+          "01M8PQ3136VACEDXD30FYHC4QF",
+          "01M8PQ0R9YF083TF1WMEHB686D",
+          "01M8PQ3TZ310G7BVB6BXTVA87D"
+        ]
+      },
+      {
+        "kind": "font",
+        "query": "Anton",
+        "icon": [],
+        "hits": [
+          {
+            "id": "01M8PQ3TZ310G7BVB6BXTVA87D",
+            "title": "DesignCheer hero",
+            "reason": "font Anton 400"
+          },
+          {
+            "id": "01M8PQ2P3FFJFPPDB8A1XVWXYR",
+            "title": "DesignCheer fonts",
+            "reason": "font Anton 400"
+          },
+          {
+            "id": "01M8PQ0R9YF083TF1WMEHB686D",
+            "title": "How it works steps",
+            "reason": "font Anton 400"
+          },
+          {
+            "id": "01M8PQ0B6SXZ1BCAQEDNAEWGA0",
+            "title": "DesignCheer contact",
+            "reason": "font Anton 400"
+          },
+          {
+            "id": "01M8PQ3EB95P1SVD7S1E6PZ4AE",
+            "title": "Start button",
+            "reason": "in code"
+          }
+        ],
+        "lit": [
+          "01M8PQ3TZ310G7BVB6BXTVA87D",
+          "01M8PQ2P3FFJFPPDB8A1XVWXYR",
+          "01M8PQ0R9YF083TF1WMEHB686D",
+          "01M8PQ0B6SXZ1BCAQEDNAEWGA0"
+        ]
+      },
+      {
+        "kind": "text",
+        "query": "no surprises",
+        "icon": [],
+        "hits": [
+          {
+            "id": "01M8PQ0R9YF083TF1WMEHB686D",
+            "title": "How it works steps",
+            "reason": "text in image"
+          }
+        ],
+        "lit": [
+          "01M8PQ0R9YF083TF1WMEHB686D"
+        ]
+      }
+    ]
+  },
+  "receipts": [
+    {
+      "target": "hero",
+      "space": "Inspiration",
+      "parts": [
+        "Code",
+        "5 colours",
+        "3 fonts",
+        "Screenshot"
+      ],
+      "swatches": [
+        "#0E0E0E",
+        "#F6F1E6",
+        "#FE4A34",
+        "#FAF7F0",
+        "#000000"
+      ],
+      "thumb": {
+        "kind": "image",
+        "src": "/images/real/receipt-hero"
+      },
+      "inputs": [
+        {
+          "save": {
+            "kind": "section",
+            "colours": [
+              {
+                "coverage": 0.724,
+                "hex": "#0E0E0E",
+                "name": "Black",
+                "role": "background"
+              },
+              {
+                "coverage": 0.256,
+                "hex": "#F6F1E6",
+                "name": "Light yellow",
+                "role": "text"
+              },
+              {
+                "coverage": 0.014,
+                "hex": "#FE4A34",
+                "name": "Red",
+                "role": "text"
+              },
+              {
+                "coverage": 0.005,
+                "hex": "#FAF7F0",
+                "name": "Light yellow",
+                "role": "text"
+              },
+              {
+                "coverage": 0.001,
+                "hex": "#000000",
+                "name": "Black",
+                "role": "fill"
+              }
+            ],
+            "fonts": [
+              {
+                "family": "Geist",
+                "usage": "Headings, body and buttons and links",
+                "weights": [
+                  400,
+                  500,
+                  600,
+                  650
+                ]
+              },
+              {
+                "family": "Anton",
+                "usage": "Headings",
+                "weights": [
+                  400
+                ]
+              },
+              {
+                "family": "Instrument Serif",
+                "usage": "Headings",
+                "weights": [
+                  400
+                ]
+              }
+            ]
+          },
+          "files": {
+            "css": "code/styles.css",
+            "html": "code/index.html",
+            "preview": "preview.webp",
+            "screenshot": "screenshot.png"
+          }
+        }
+      ]
+    },
+    {
+      "target": "palette",
+      "space": "Brand, DesignCheer",
+      "parts": [
+        "12 colours"
+      ],
+      "swatches": [
+        "#0E0E0E",
+        "#F6F1E6",
+        "#FE4A34",
+        "#E6E2DF",
+        "#FFFFFF"
+      ],
+      "thumb": {
+        "kind": "colours",
+        "colours": [
+          "#0E0E0E",
+          "#F6F1E6",
+          "#FE4A34",
+          "#E6E2DF"
+        ]
+      },
+      "inputs": [
+        {
+          "save": {
+            "kind": "colours",
+            "colours": [
+              {
+                "coverage": 0.355,
+                "hex": "#0E0E0E",
+                "name": "Black",
+                "role": "background"
+              },
+              {
+                "coverage": 0.332,
+                "hex": "#F6F1E6",
+                "name": "Light yellow",
+                "role": "background"
+              },
+              {
+                "coverage": 0.188,
+                "hex": "#FE4A34",
+                "name": "Red",
+                "role": "background"
+              },
+              {
+                "coverage": 0.074,
+                "hex": "#E6E2DF",
+                "name": "Light orange",
+                "role": "background"
+              },
+              {
+                "coverage": 0.034,
+                "hex": "#FFFFFF",
+                "name": "White",
+                "role": "text"
+              },
+              {
+                "coverage": 0.01,
+                "hex": "#F9F9F8",
+                "name": "White",
+                "role": "background"
+              },
+              {
+                "coverage": 0.002,
+                "hex": "#6E6E6E",
+                "name": "Grey",
+                "role": "text"
+              },
+              {
+                "coverage": 0.002,
+                "hex": "#2A2A2F",
+                "name": "Dark grey",
+                "role": "fill"
+              },
+              {
+                "coverage": 0.001,
+                "hex": "#ECECEC",
+                "name": "Light grey",
+                "role": "border"
+              },
+              {
+                "coverage": 0.001,
+                "hex": "#55555B",
+                "name": "Grey",
+                "role": "fill"
+              },
+              {
+                "coverage": 0.001,
+                "hex": "#7C7C83",
+                "name": "Grey",
+                "role": "fill"
+              },
+              {
+                "coverage": 0.001,
+                "hex": "#8E8E95",
+                "name": "Grey",
+                "role": "fill"
+              }
+            ]
+          },
+          "files": {}
+        }
+      ]
+    },
+    {
+      "target": "fonts",
+      "space": "Type studies",
+      "parts": [
+        "4 fonts",
+        "Font files"
+      ],
+      "swatches": [],
+      "thumb": {
+        "kind": "fonts",
+        "src": "/images/real/receipt-fonts-aa"
+      },
+      "inputs": [
+        {
+          "save": {
+            "kind": "font",
+            "fonts": [
+              {
+                "family": "Geist",
+                "usage": "Headings, body and buttons and links",
+                "weights": [
+                  400,
+                  500,
+                  600,
+                  650
+                ]
+              },
+              {
+                "family": "Anton",
+                "usage": "Headings and body",
+                "weights": [
+                  400
+                ]
+              },
+              {
+                "family": "Instrument Serif",
+                "usage": "Headings and body",
+                "weights": [
+                  400
+                ]
+              },
+              {
+                "family": "Geist Mono",
+                "usage": "Body and buttons and links",
+                "weights": [
+                  400
+                ]
+              }
+            ]
+          },
+          "files": {
+            "fonts": [
+              "fonts/Anton-Regular-2.woff2",
+              "fonts/Anton-Regular-3.woff2",
+              "fonts/Anton-Regular.woff2",
+              "fonts/Geist-Variable-2.woff2",
+              "fonts/Geist-Variable-3.woff2",
+              "fonts/Geist-Variable-4.woff2",
+              "fonts/Geist-Variable.woff2",
+              "fonts/GeistMono-Variable.woff2",
+              "fonts/InstrumentSerif-Italic.woff2",
+              "fonts/InstrumentSerif-Regular.woff2"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "target": "start",
+      "space": "Motion",
+      "parts": [
+        "Code",
+        "3 colours",
+        "1 font",
+        "Animation",
+        "Screenshot"
+      ],
+      "swatches": [
+        "#FFFFFF",
+        "#FE4A34",
+        "#0E0E0E"
+      ],
+      "thumb": {
+        "kind": "image",
+        "src": "/images/real/receipt-start"
+      },
+      "inputs": [
+        {
+          "save": {
+            "kind": "motion",
+            "colours": [
+              {
+                "coverage": 0.764,
+                "hex": "#FFFFFF",
+                "name": "White",
+                "role": "background"
+              },
+              {
+                "coverage": 0.132,
+                "hex": "#FE4A34",
+                "name": "Red",
+                "role": "background"
+              },
+              {
+                "coverage": 0.104,
+                "hex": "#0E0E0E",
+                "name": "Black",
+                "role": "text"
+              }
+            ],
+            "fonts": [
+              {
+                "family": "Geist",
+                "usage": "Buttons and links",
+                "weights": [
+                  500
+                ]
+              }
+            ],
+            "motion": true
+          },
+          "files": {
+            "css": "code/styles.css",
+            "html": "code/index.html",
+            "preview": "preview.webp",
+            "screenshot": "screenshot.png"
+          }
+        }
+      ]
+    },
+    {
+      "target": "spark",
+      "space": "Inspiration",
+      "parts": [
+        "Code",
+        "Screenshot"
+      ],
+      "swatches": [],
+      "thumb": {
+        "kind": "image",
+        "src": "/images/real/receipt-spark",
+        "contain": true
+      },
+      "inputs": [
+        {
+          "save": {
+            "kind": "icon"
+          },
+          "files": {
+            "html": "code/index.html",
+            "preview": "preview.webp",
+            "screenshot": "screenshot.png"
+          }
+        }
+      ]
+    }
+  ],
+  "copyForAI": {
+    "lines": [
+      "## DesignCheer hero (section)",
+      "Source: https://designcheer.com/",
+      "Fonts: Geist 400, Geist 500, Geist 600, Geist 650, Anton 400, Instrument Serif 400"
+    ]
+  },
+  "palette": [
+    "#0E0E0E",
+    "#F6F1E6",
+    "#FE4A34",
+    "#E6E2DF",
+    "#FFFFFF"
+  ],
+  "heroCards": {
+    "section": {
+      "x": 0.21953125,
+      "y": 0.26875,
+      "w": 0.228125,
+      "h": 0.30375
+    },
+    "animation": {
+      "x": 0.47421875,
+      "y": 0.26875,
+      "w": 0.22734375,
+      "h": 0.30375
+    },
+    "colour": {
+      "x": 0.728125,
+      "y": 0.26875,
+      "w": 0.228125,
+      "h": 0.30375
+    }
+  },
+  "alt": {
+    "hero": "The CreativeVault library on a Mac in dark mode: All saves as cards, each with its preview, its kind and its source, such as DesignCheer hero, Start button and DesignCheer palette.",
+    "animations": "The detail of an animation save from designcheer.com: 250, cubic-bezier(0.22, 1, 0.36, 1).",
+    "colours": "The detail of a colour save from designcheer.com: 5 colours, #0E0E0E, #F6F1E6, #FE4A34, #E6E2DF and #FFFFFF.",
+    "fonts": "The detail of a font save from designcheer.com: Geist 400 500 600 650, Anton 400, Instrument Serif 400 and Geist Mono 400.",
+    "images": "The detail of an image save from designcheer.com.",
+    "links": "The detail of a link save from designcheer.com: its address and its picture of the page."
+  }
+}

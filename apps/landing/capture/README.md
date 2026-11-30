@@ -36,11 +36,11 @@ From `apps/landing`:
 | 2 | `capture/save-targets.sh` | Saves every target in `targets.json` with the extension (headless Chrome), checks that each save is in its space, and keeps each receipt as a reference |
 | 3 | `capture/prepare.sh` | Titles and folders, with the app's own Rename and Move to (`LandingClaimsTests/prepare`) |
 | 4 | `capture/shoot-app.sh hero-library --page all` | Runs the app (it reads every save and writes its derived records), then one still of its window |
-|   | `capture/shoot-app.sh space-inspiration --page space/inspiration` | The space with the heroes folder pocket |
+|   | `capture/shoot-app.sh space-inspiration --page space/inspiration` | The Inspiration space with its Heroes folder (card D) |
 |   | `capture/shoot-app.sh kind-<name> --open <save id>` | The detail view of a save: `kind-animation` (start), `kind-colours` (palette), `kind-fonts` (fonts), `kind-images` (photo), `kind-links` (link) |
 | 5 | `capture/claims.sh` | What the real search finds for each candidate in `claims.json`, and the hero's Copy for AI lines |
 | 6 | `capture/record-pick.sh` | The Sections loop: the real pick of the DesignCheer hero, recorded with Chrome's screencast, then `encode.sh` |
-| 7 | Measure `crops` in `targets.json` | Card rectangles in the raw hero still (`cards`, `previews`) and the folder pocket in the space still, in pixels |
+| 7 | Measure `crops` in `targets.json` | Card rectangles in the raw hero still (`cards`, `previews`) and the top of the space still (`folderPocket`), in pixels of the raw stills: measure again after a retake at another scale |
 | 8 | `capture/build-manifest.sh` | `lib/captured.json`, the pictures, the Open Graph image |
 | 9 | `rm -rf "$CV"` | Once the assets are checked |
 
@@ -80,3 +80,13 @@ targets again.
   words, whose words are in no title, kind, space, domain or note, so only the picture can match.
 - `receipt-rules.mjs`: a line by line copy of the extension's receipt rules; the extension's receipt test keeps them
   equal.
+
+## The run of 30 November 2026
+
+- The app stills were taken on a 1x display (the OMEN 24), as the founder chose for this run, so the hero still and
+  the kinds stills are 1280 by 800 pixels scaled up. For sharper pictures, make the built in Retina display the main
+  one and run steps 4, 7 and 8 again (the crops are in pixels of the raw stills, so they change with the scale).
+- Card A's grid is hero, palette, photo, fonts, contact and steps (`claims.json`). designcheer.com uses one palette and
+  one set of fonts everywhere, and the Start button's code carries the whole font stack, so with it in the grid every
+  font query lit five of the six saves; the Old TV photo holds no fonts. #2A2A2F, #55555B and #8E8E95 are colour
+  candidates for the same reason.

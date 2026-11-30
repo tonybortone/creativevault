@@ -5,8 +5,8 @@ import { Picture } from "@/components/ui/picture";
 import { CAPTURED } from "@/lib/captured";
 
 /**
- * Card D: Yours to keep. The real folder pocket card of the Inspiration space's heroes folder, captured
- * from the app (its three newest saves peek out), scaled to fit the 152 px stage. Under it, the place the app shows
+ * Card D: Yours to keep. The real top of the Inspiration space in the app, captured: its name, its counts and its
+ * Heroes folder (public/images/real/folder-pocket, cut by crops.folderPocket), scaled to fit the 152 px stage. Under it, the place the app shows
  * for its default library. That text is not captured (a temporary library shows a temporary path); it is the app's
  * own unit test expectation, ModelTests.swift: AppPaths.shortDisplayName(for: AppPaths.defaultLibrary). A test
  * keeps the two equal. Still: only the card's reveal moves.

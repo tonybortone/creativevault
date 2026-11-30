@@ -11,5 +11,10 @@
     { "id": "start", "url": "https://designcheer.com/", "mode": "motion", "selector": "section#studio a[class*=startButton]", "space": "Motion", "title": "Start button" },
     { "id": "hero", "url": "https://designcheer.com/", "mode": "section", "selector": "section#top", "space": "Inspiration", "title": "DesignCheer hero", "folder": "heroes" }
   ],
-  "crops": {}
+  "crops": {
+    "about": "Measured on 30 Nov 2026 from the raw stills of a 1x display (the OMEN 24; the founder chose it over the built in Retina display for this run), so every rectangle is in 1x pixels of the 1280 by 800 window: retake at 2x and measure again for sharper pictures. cards: whole cards in hero-library.png, border included. previews: the picture area inside the border of the colour and font cards, which have no preview file. folderPocket: the top of the Inspiration space in space-inspiration.png, with its name, its counts and the Heroes folder (the app no longer draws a folder pocket card).",
+    "cards": { "hero": [281, 215, 292, 243], "start": [607, 215, 291, 243], "palette": [932, 215, 292, 243] },
+    "previews": { "palette": [933, 216, 290, 183], "fonts": [282, 487, 291, 183] },
+    "folderPocket": [268, 62, 298, 186]
+  }
 }

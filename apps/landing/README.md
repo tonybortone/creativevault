@@ -71,7 +71,7 @@ Five sections, in this order (`app/page.tsx`):
 
 ## Real content
 
-`lib/captured.json` is written by the capture (`capture/`) from the real app, extension and search, never by hand. Every example is a save of designcheer.com, which DesignCheer owns, photographs included; no other site appears (the repository's licence rules in `CLAUDE.md`). Every example is the save exactly as the app wrote it. Until it runs, cards A and B, the hero still, the kinds previews, the folder pocket and the pill stickers keep their size and show nothing in a build (a dashed placeholder under `npm run dev`). A production build fails until the capture exists (`test/launch.test.mjs`).
+`lib/captured.json` is written by the capture (`capture/`) from the real app, extension and search, never by hand. Every example is a save of designcheer.com, which DesignCheer owns, photographs included; no other site appears (the repository's licence rules in `CLAUDE.md`). Every example is the save exactly as the app wrote it. Until it runs, cards A and B, the hero still, the kinds previews, card D's space picture and the pill stickers keep their size and show nothing in a build (a dashed placeholder under `npm run dev`). A production build fails until the capture exists (`test/launch.test.mjs`).
 
 ## Budget
 
