@@ -194,10 +194,11 @@ const alt = {
   links: `The detail of a link save from ${fromSite('link')}: its address and its picture of the page.`,
 };
 
-// The Open Graph image: the hero still on the page colour with the flat light app icon, no text.
+// The Open Graph image: the hero still on the page colour with the flat light app icon, no text. 8 bits per channel:
+// the 16 bit PNG ImageMagick writes by default is over the 300 kB budget for the same picture.
 const og = join(LANDING, 'app/opengraph-image.png');
 const icon = join(ROOT, 'packages/tokens/assets/icon/icon-flat-light.svg');
-magick('-size', '1200x630', 'xc:#121212', '(', hero, '-resize', '1040x', ')', '-geometry', '+80+140', '-composite', '(', '-background', 'none', '-density', '300', icon, '-resize', '44x44', ')', '-geometry', '+80+72', '-composite', '-strip', og);
+magick('-size', '1200x630', 'xc:#121212', '(', hero, '-resize', '1040x', ')', '-geometry', '+80+140', '-composite', '(', '-background', 'none', '-density', '300', icon, '-resize', '44x44', ')', '-geometry', '+80+72', '-composite', '-depth', '8', '-strip', og);
 writeFileSync(join(LANDING, 'app/opengraph-image.alt.txt'), 'The CreativeVault library on a Mac in dark mode, with real saves as cards.\n');
 
 const captured = {

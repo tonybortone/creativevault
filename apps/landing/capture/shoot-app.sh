@@ -42,11 +42,13 @@ done
 WID=$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])["id"])' "$WINDOW")
 
 # Every save gets a derived record with its text read (DerivedIndexer.update); an empty folder never passes.
-DERIVED=$(cv_derived_dir)
 SAVES=$(find "$CREATIVEVAULT_LIBRARY/spaces" -name save.json | wc -l | tr -d ' ')
 for _ in $(seq 1 600); do
-  RECORDS=$(find "$DERIVED" -name '*.json' 2>/dev/null | wc -l | tr -d ' ')
-  READ=$(grep -l '"textRead" *: *true' "$DERIVED"/*.json 2>/dev/null | wc -l | tr -d ' ')
+  # The folder appears with the app's first record, so it is looked up on every pass, and a missing folder counts
+  # as no records (set -e and pipefail would otherwise end the script here without a word).
+  DERIVED=$(cv_derived_dir)
+  RECORDS=$( (find "$DERIVED" -name '*.json' 2>/dev/null || true) | wc -l | tr -d ' ')
+  READ=$( (grep -l '"textRead" *: *true' "$DERIVED"/*.json 2>/dev/null || true) | wc -l | tr -d ' ')
   [ "$SAVES" -gt 0 ] && [ "$RECORDS" -ge "$SAVES" ] && [ "$READ" -ge "$SAVES" ] && break
   sleep 1
 done
