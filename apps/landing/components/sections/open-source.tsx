@@ -5,7 +5,8 @@ import * as m from "motion/react-m";
 import { CircleCheck } from "lucide-react";
 import { useRef } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
-import { ChromeCta, DownloadCta, InstallNote } from "@/components/ui/cta";
+import { ChromeCta, DownloadCta } from "@/components/ui/cta";
+import { InstallCommand } from "@/components/ui/install-command";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
 import { duration, ease, reducedFade, springs } from "@/lib/motion";
@@ -19,7 +20,8 @@ const INCLUDED = ["No save limit", "No account, no analytics", "Install it on ev
  * closing call (it absorbs Get started). The card rises from 98 percent on the gentle spring (a big surface moves
  * slower); the app icon drops in turned and settles upright on the pop spring, as it did in Get started; then the
  * checks pop in 50 ms apart. Reduced motion: everything fades in 120 ms.
- * Download for Mac opens the latest GitHub release, Get the Chrome extension the install steps, InstallNote the first open steps, and the link under them the source.
+ * Download for Mac opens the latest GitHub release and Get the Chrome extension the install steps. Under them the install
+ * box (InstallCommand, id "install", which the hero's note links to) gives the one line installer, then a link to the source.
  */
 export function OpenSource() {
   const card = useRef<HTMLDivElement>(null);
@@ -88,11 +90,12 @@ export function OpenSource() {
           ))}
         </ul>
 
+        {/* The two buttons share the card's width exactly, so their edges line up with the install box under them. */}
         <div className="flex flex-col gap-2.5 md:flex-row md:gap-3">
-          <DownloadCta />
-          <ChromeCta />
+          <DownloadCta className="md:flex-1" />
+          <ChromeCta className="md:flex-1" label="Chrome extension" />
         </div>
-        <InstallNote className="-mt-2 md:-mt-4" />
+        <InstallCommand />
 
         <a
           href={LINKS.source}

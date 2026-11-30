@@ -83,6 +83,73 @@ test("the downloads and the source link go to the public GitHub repository", () 
   assert.match(footer, /LINKS\.author/);
 });
 
+/** The one line installer the founder approved (30 Nov 2026), exactly as scripts/install.sh is run. */
+const INSTALL_SCRIPT = "https://raw.githubusercontent.com/tonybortone/creativevault/main/scripts/install.sh";
+const INSTALL_COMMAND = `curl -fsSL ${INSTALL_SCRIPT} | sh`;
+
+/** The exported page, when a build is newer than every given source; an older export is left to the next build. */
+function freshExport(...sources) {
+  const exported = path.join(root, "out/index.html");
+  if (!existsSync(exported)) return null;
+  const built = statSync(exported).mtimeMs;
+  return sources.every((s) => statSync(path.join(root, s)).mtimeMs <= built) ? readFileSync(exported, "utf8") : null;
+}
+
+test("the install command is in lib/site.ts exactly as approved", () => {
+  const site = readFileSync(path.join(root, "lib/site.ts"), "utf8");
+  assert.ok(site.includes(`command: "${INSTALL_COMMAND}",`), "INSTALL.command is the approved command, as a plain string");
+  assert.ok(site.includes(`script: "${INSTALL_SCRIPT}",`), "INSTALL.script is the script it runs");
+  assert.match(site, /anchor: "install",/, "INSTALL.anchor is the install box's id");
+});
+
+test("the open source card holds the install box, and the hero's note links to it", () => {
+  const section = readFileSync(path.join(root, "components/sections/open-source.tsx"), "utf8");
+  assert.match(section, /import \{ InstallCommand \} from "@\/components\/ui\/install-command";/);
+  assert.match(section, /<InstallCommand \/>/, "the box is in the card");
+  assert.ok(section.indexOf("<ChromeCta />") < section.indexOf("<InstallCommand />"), "under the two buttons");
+  assert.ok(section.indexOf("<InstallCommand />") < section.indexOf("LINKS.source"), "above the link to the code");
+  assert.doesNotMatch(section, /InstallNote/, "the card's old note is gone");
+
+  const box = readFileSync(path.join(root, "components/ui/install-command.tsx"), "utf8");
+  assert.match(box, /^"use client";/, "a client component");
+  assert.match(box, /id=\{INSTALL\.anchor\}/, "the box carries the id the hero links to");
+  assert.match(box, /\{INSTALL\.command\}/, "it shows the command from lib/site.ts");
+  assert.match(box, /navigator\.clipboard\.writeText\(INSTALL\.command\)/, "Copy uses the Clipboard API");
+  assert.match(box, /selection\.addRange\(range\)/, "and selects the command where that is refused");
+  assert.match(box, /aria-label=\{label\.name\}/, "the button has a name");
+  assert.match(box, /data-needs-js=""/, "Copy is hidden without JavaScript");
+  assert.match(box, /min-h-11/, "a 44 px target on phones");
+  assert.match(box, /RESET_MS = 2000;/, "Copied shows for 2 s");
+  assert.match(box, /whitespace-nowrap|w-max/, "the command stays on one line");
+  assert.match(box, /overflow-x-auto/, "and scrolls inside the box, never the page");
+  assert.match(box, />Install with one command</);
+
+  const note = readFileSync(path.join(root, "components/ui/cta.tsx"), "utf8");
+  assert.match(note, /href=\{`#\$\{INSTALL\.anchor\}`\}/, "the hero's note links to the box");
+  assert.match(note, /href=\{LINKS\.installSteps\}/, "and still to the README's steps");
+
+  const html = freshExport("components/ui/install-command.tsx", "components/sections/open-source.tsx", "components/ui/cta.tsx", "lib/site.ts");
+  if (!html) return;
+  const card = html.slice(html.indexOf('aria-labelledby="open-source-title"'), html.indexOf('aria-labelledby="questions-title"'));
+  assert.match(card, /id="install"/, "the exported open source section holds the box");
+  assert.ok(card.includes(INSTALL_COMMAND), "with the command");
+  assert.match(html, /href="#install"/, "the exported hero links to it");
+});
+
+test("the FAQ answers whether an AI can install it, near the top", () => {
+  const faq = readFileSync(path.join(root, "lib/faq.ts"), "utf8");
+  const questions = [...faq.matchAll(/^ {4}q: "([^"]+)",$/gm)].map((m) => m[1]);
+  const at = questions.indexOf("Can my AI install it for me?");
+  assert.ok(at > -1, "the question is in lib/faq.ts");
+  assert.ok(at < 3, `it is near the top of the list (position ${at + 1})`);
+  const answer = faq.slice(faq.indexOf('q: "Can my AI install it for me?"')).match(/a: "([^"]+)",\n {4}shown: true,/)?.[1] ?? "";
+  for (const part of ["Claude Code, Codex or Cursor", "Terminal", "checksums", "Applications", "Chrome extension still needs one step"]) {
+    assert.ok(answer.includes(part), `the answer says ${part}`);
+  }
+  const html = freshExport("lib/faq.ts");
+  if (html) assert.ok(html.includes("Can my AI install it for me?"), "the exported page asks it");
+});
+
 test("Privacy and Terms are real pages of the site, linked from the footer and listed in the sitemap", () => {
   const site = readFileSync(path.join(root, "lib/site.ts"), "utf8");
   assert.match(site, /privacy: "\/privacy"/);

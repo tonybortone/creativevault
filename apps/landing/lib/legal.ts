@@ -4,6 +4,9 @@
  * origins (out/_headers), the app and the extension have no account, no server and no analytics, the extension reads
  * a page only once capturing starts (activeTab), saves reach the app through Chrome's native messaging, and the
  * app's only own request is Open Library for books (apps/mac/Sources/CreativeVaultCore/Services/Books/OpenLibrary.swift).
+ * The extension's storage is shared/storage.ts (firstRunDone, lastSpace), content/controller.ts (pickSessions) and
+ * background/recording.ts (the recording tab, in session storage). The Limited Use sentence is the one the Chrome Web
+ * Store's User Data Policy asks for.
  * Drafted for the founder's review on 30 Nov 2026; not legal advice.
  */
 import { LINKS } from "./site";
@@ -66,6 +69,9 @@ export const PRIVACY: LegalDoc = {
           "The extension reads a page only after you start capturing on it. It saves the part you choose, with the files that part uses (pictures, fonts and styles), fetched from the addresses the page names: the website itself, or the services it loads them from, such as its image or font hosts. Those requests carry none of your cookies and not the address of the page you are on. A link save also fetches the picture the page names for sharing, such as a video's thumbnail.",
         ],
         ["The extension hands each save to the CreativeVault app on the same Mac through Chrome's native messaging."],
+        ["Each save keeps the address and title of the page it came from and the time you saved it, and most saves keep a screenshot of the part you chose, so you can always find where it came from. All of it stays in your library."],
+        ["The extension keeps a few small settings in Chrome's own storage on your Mac: whether its first run is done, the space you saved to last and how many times you have started picking. While a Motion recording runs, it also keeps which tab is recording, until the recording ends."],
+        ["CreativeVault's use of information received through Chrome's extension APIs adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements."],
         ["The app goes online by itself for one thing only: when you look up a book, it asks Open Library (openlibrary.org) for the book's details and cover."],
         ["Copy for AI puts a save on your clipboard. What you paste into an AI chat goes to that service under its own terms; CreativeVault never sends anything to an AI service by itself."],
       ],

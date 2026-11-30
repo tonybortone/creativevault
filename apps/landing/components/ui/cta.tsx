@@ -1,7 +1,7 @@
 import { Download, Puzzle } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { LINKS } from "@/lib/site";
+import { INSTALL, LINKS } from "@/lib/site";
 
 type Variant = "primary" | "secondary";
 type Size = "lg" | "sm";
@@ -60,7 +60,8 @@ export function Cta({
 /**
  * The two actions used across the page: Download for Mac (primary) and Get the Chrome extension (secondary). The
  * labels say what happens (founder, 30 Nov 2026): the app comes from the GitHub release and is not notarised, and the
- * extension is not in the Chrome Web Store, so it loads in Developer mode (InstallNote says so next to the buttons).
+ * extension is not in the Chrome Web Store, so it loads in Developer mode. InstallNote, under the hero's buttons, offers
+ * the one line installer and the README's steps for the first open.
  */
 export function DownloadCta({ size = "lg", className, onClick }: { size?: Size; className?: string; onClick?: () => void }) {
   return (
@@ -85,12 +86,15 @@ export function ChromeCta({
   size = "lg",
   className,
   onClick,
-  label = "Get the Chrome extension",
+  label,
 }: {
   size?: Size;
   className?: string;
   onClick?: () => void;
-  /** The nav's small button reads "Chrome extension", which fits its row. */
+  /**
+   * A shorter label where the row is narrow: "Chrome extension" in the nav and in the open source card. By default it
+   * reads "Get the Chrome extension", and "Chrome extension" below 375 px, where the longer label would touch the pill.
+   */
   label?: string;
 }) {
   return (
@@ -106,21 +110,34 @@ export function ChromeCta({
         </span>
       }
     >
-      {label}
+      {label ?? (
+        <span>
+          <span className="max-[375px]:hidden">Get the </span>Chrome extension
+        </span>
+      )}
     </Cta>
   );
 }
 
+const noteLink = "underline underline-offset-4 transition-colors duration-200 hover:text-fg-2 focus-visible:text-fg-2";
+
 /**
- * The line next to the two actions: what the download needs, and that macOS asks once before the first open, because
- * the app is signed ad hoc and not notarised (README, Open the app the first time).
+ * The line under the hero's two actions: what the download needs, and both ways in. Install with one command jumps to
+ * the install box in the open source card (INSTALL in lib/site.ts); a copy downloaded in a browser is signed ad hoc and
+ * not notarised, so macOS stops its first open, and the second link opens the README's steps to allow it (README, Open
+ * the app the first time). One line from 768 px and two at most on phones: below 375 px the note drops "and open
+ * source", which would push it to a third line (the open source section says it in full).
  */
 export function InstallNote({ className, style }: { className?: string; style?: CSSProperties }) {
   return (
     <p className={cn("type-caption text-pretty text-center text-fg-3", className)} style={style}>
-      Free and open source, for macOS 14 or later. macOS asks once before the first open:{" "}
-      <a href={LINKS.installSteps} className="underline underline-offset-4 transition-colors duration-200 hover:text-fg-2 focus-visible:text-fg-2">
-        see how
+      Free<span className="max-[374px]:hidden"> and open source</span>, for macOS 14 or later.{" "}
+      <a href={`#${INSTALL.anchor}`} className={noteLink}>
+        Install with one command
+      </a>
+      , or{" "}
+      <a href={LINKS.installSteps} className={noteLink}>
+        see how to allow the download
       </a>
       .
     </p>

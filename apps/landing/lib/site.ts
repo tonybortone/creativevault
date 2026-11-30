@@ -42,6 +42,21 @@ export const LINKS = {
   contact: "mailto:hello@designcheer.com",
 } as const;
 
+/**
+ * The one line installer, scripts/install.sh in the repository (founder, 30 Nov 2026). The app is signed ad hoc and
+ * not notarised, so macOS stops a copy downloaded in a browser at its first open. The script checks for macOS 14 or
+ * later, downloads the latest release's Mac zip and SHA256SUMS.txt with curl, checks the zip against it, puts
+ * CreativeVault.app in /Applications and opens it, never with sudo. A download made with curl carries no quarantine
+ * flag, so macOS does not stop that first open. The Chrome extension still needs one step in Chrome.
+ * The install box in the open source card (components/ui/install-command.tsx) shows the command, and the hero's note
+ * links to it by `anchor`. Plain strings, so test/landing.test.mjs can read them.
+ */
+export const INSTALL = {
+  anchor: "install",
+  script: "https://raw.githubusercontent.com/tonybortone/creativevault/main/scripts/install.sh",
+  command: "curl -fsSL https://raw.githubusercontent.com/tonybortone/creativevault/main/scripts/install.sh | sh",
+} as const;
+
 /** Sections linked from the nav, in page order. */
 export const NAV_LINKS = [
   { href: "#how-it-works", label: "How it works" },

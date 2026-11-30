@@ -10,7 +10,8 @@ import { comingPhrase, isComing } from "./features";
  * (apps/extension/src/shared/restricted.ts, and its help text "Works on most websites"); the browsers are the ones
  * the app names when none is installed (apps/mac AppModel.openChrome); the search answer follows SearchIndex.swift
  * and its reason labels; Copy for AI follows docs/spec.md, section 4; Copy for Figma and Copy for Webflow follow docs/spec.md, section 4
- * (shown on the founder's word, 30 Nov 2026).
+ * (shown on the founder's word, 30 Nov 2026). The install answer follows scripts/install.sh as INSTALL in lib/site.ts
+ * describes it, and the extension's step follows the README, Add the extension to Chrome.
  */
 
 /** Said once the AI connection ships; until then it is named only in "What is coming next?". */
@@ -35,6 +36,11 @@ const QUESTIONS: Array<{ q: string; a: string; shown: boolean }> = [
   {
     q: "Is it a way to copy websites?",
     a: "It keeps the real code of the sections you save, so you can learn from it. What you publish should be your own work.",
+    shown: true,
+  },
+  {
+    q: "Can my AI install it for me?",
+    a: "Yes. Ask Claude Code, Codex or Cursor to run the install command on this page, or paste it in Terminal yourself. It downloads the latest release from GitHub, checks it against the release's checksums, puts CreativeVault in Applications and opens it. The Chrome extension still needs one step in Chrome, which the app's setup walks you through.",
     shown: true,
   },
   {
