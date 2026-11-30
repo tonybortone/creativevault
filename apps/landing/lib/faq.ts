@@ -1,19 +1,25 @@
 import { comingPhrase, isComing } from "./features";
 
 /**
- * Questions. Only the first answer is written in Figma; the others are drafted from docs/scope.md and docs/spec.md
+ * Questions. The first answer started in Figma; the others are drafted from docs/scope.md and docs/spec.md
  * and need a final read before launch (see the app README).
  * Answers describe what ships today. Anything that depends on a version reads it from the feature status list
  * (lib/features.ts), so the FAQ and the page always say the same thing, and nothing writes a version by hand.
  * The answer about more than one Mac claims only what is true today: plain files in a folder, which can live in iCloud Drive.
+ * Where the facts come from: the pages that cannot be captured are the extension's own list
+ * (apps/extension/src/shared/restricted.ts, and its help text "Works on most websites"); the browsers are the ones
+ * the app names when none is installed (apps/mac AppModel.openChrome); the search answer follows SearchIndex.swift
+ * and its reason labels; Copy for AI follows docs/spec.md, section 4; Copy for Figma and Copy for Webflow follow docs/spec.md, section 4
+ * (shown on the founder's word, 30 Nov 2026).
  */
 
 /** Said once the AI connection ships; until then it is named only in "What is coming next?". */
 const AI_APPS_SHIPPED = isComing("connectAi") ? "" : "You can also connect them to your library once.";
 
+/** Motion records the part of the page or the area picked, as video (docs/spec.md, section 3). */
 const MOTION = isComing("motionTiming")
-  ? `Animations, with their timing, are ${comingPhrase("motionTiming")}.`
-  : "Animations keep their timing when they are CSS animations or transitions.";
+  ? `Saving animations is ${comingPhrase("motionTiming")}.`
+  : "Animations save as a short video of the part of the page you choose, up to 30 seconds, and keep their duration, delay and easing when CSS or the Web Animations API runs them.";
 
 /** What is still to come, one sentence per feature, in this order. Empty once everything has shipped. */
 const COMING_NEXT = [
@@ -28,7 +34,12 @@ const join = (...parts: string[]) => parts.filter(Boolean).join(" ");
 const QUESTIONS: Array<{ q: string; a: string; shown: boolean }> = [
   {
     q: "Is it a way to copy websites?",
-    a: "No. It is a reference library for your own work. Save what inspires you, learn from it and make something new.",
+    a: "It keeps the real code of the sections you save, so you can learn from it. What you publish should be your own work.",
+    shown: true,
+  },
+  {
+    q: "Can I paste a save into Figma or Webflow?",
+    a: "Yes. Copy for Figma and Copy for Webflow turn a section, a page or an animation into layers you can edit: boxes and real text. Copy for Figma cuts the pictures from the save's own screenshot; Copy for Webflow keeps them as links to the website they came from, so Webflow loads them from there. When a save cannot make good layers, Copy for Figma pastes its picture instead and says why. Copy for Webflow works in the Webflow Designer in Chrome, Arc, Edge or Brave.",
     shown: true,
   },
   {
@@ -43,15 +54,20 @@ const QUESTIONS: Array<{ q: string; a: string; shown: boolean }> = [
   },
   {
     q: "What can I search for?",
-    a: "Words in titles, notes, code and pictures, a colour as a hex code such as #FE4A34 or a word such as red, or a font such as Anton. Each result says why it matched.",
+    a: "Words in titles, notes, code and pictures, a colour as a hex code such as #FE4A34 or a word such as red, or a font such as Anton. A save found by its colour, a font or the words in a picture carries a small chip that says why, such as colour 96% or text in image.",
     shown: !isComing("search"),
   },
   {
     q: "Which AI apps does it work with?",
     a: join(
-      "Any of them. Copy for AI puts a save on your clipboard as what it is, ready to paste into Claude, ChatGPT, Gemini or Cursor. A section comes with its code, fonts, colours and a screenshot. An animation comes as its video and link, and a post or an article as its title, link and picture.",
+      "Any of them. Copy for AI puts a save on your clipboard, ready to paste into Claude, ChatGPT, Gemini or Cursor. A section comes with its code, fonts, colours and a screenshot. An animation comes as its video file and its link, and some chats keep only the video. Links, posts and videos come as their title, link and picture.",
       AI_APPS_SHIPPED,
     ),
+    shown: true,
+  },
+  {
+    q: "Which browsers does it work with?",
+    a: "Chrome, Arc, Brave and Edge on a Mac. Safari and Firefox are not supported.",
     shown: true,
   },
   {
@@ -61,7 +77,10 @@ const QUESTIONS: Array<{ q: string; a: string; shown: boolean }> = [
   },
   {
     q: "Can it save every website?",
-    a: join("Most of them. Sections, fonts, colours, images and links save from any page you can open in Chrome.", MOTION),
+    a: join(
+      "Almost all of them. Sections, fonts, colours, images and links save from the websites you visit. Chrome's own pages, the Chrome Web Store and PDFs cannot be captured, and neither can some protected videos.",
+      MOTION,
+    ),
     shown: true,
   },
   {
@@ -71,7 +90,7 @@ const QUESTIONS: Array<{ q: string; a: string; shown: boolean }> = [
   },
   {
     q: "Does it work on Windows?",
-    a: "Not yet. CreativeVault is a Mac app with a helper for Chrome.",
+    a: "No. CreativeVault is a Mac app with a Chrome extension.",
     shown: true,
   },
 ];

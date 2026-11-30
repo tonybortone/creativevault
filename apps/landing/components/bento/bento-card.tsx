@@ -3,9 +3,10 @@ import { cn } from "@/lib/cn";
 
 /**
  * A bento card: the landing's card shell (28 px corners, hairline, 8 px padding), a stage on the soft panel on
- * top, and the text bottom left, as on marked.dev. The stage is decorative (aria-hidden); a moving card passes an
- * `srOnly` sentence that says what its loop shows. An optional `tag` (a ComingTag) sits above the title, in the
- * text block, so it never covers the stage. No card is a link or a tab stop, and nothing inside is focusable.
+ * top, and the text bottom left, as on marked.dev. A small card's text starts right under its stage instead, so the
+ * titles in a row line up whatever the length of each line. The stage is decorative (aria-hidden); a moving card
+ * passes an `srOnly` sentence that says what its loop shows. An optional `tag` (a ComingTag) sits above the title,
+ * in the text block, so it never covers the stage. No card is a link or a tab stop, and nothing inside is focusable.
  * Hover brightens the edge with a ring layer that fades in.
  */
 export function BentoCard({
@@ -47,7 +48,12 @@ export function BentoCard({
         {visual}
       </div>
       {srOnly ? <p className="sr-only">{srOnly}</p> : null}
-      <div className="flex flex-1 flex-col justify-end gap-2 px-5 pb-5 pt-4 md:px-6 md:pb-6">
+      <div
+        className={cn(
+          "flex flex-1 flex-col gap-2 px-5 pb-5 pt-4 md:px-6 md:pb-6",
+          size === "wide" ? "justify-end" : "justify-start",
+        )}
+      >
         {tag}
         <h3 className="type-card-title text-fg">{title}</h3>
         <p className="type-card-body max-w-[44ch] text-pretty text-fg-2">{line}</p>

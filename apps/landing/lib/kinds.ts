@@ -2,8 +2,12 @@ import type { Kind } from "@/components/ui/kind-tag";
 
 /**
  * The rows of the kinds browser (specs/landing-bento.md 4.2): one tab per kind of save, each with one real preview.
- * Sections is the page's only video: the real helper picking a real page. The others are stills of the app's
- * detail of a real save. Their alt text comes from lib/captured.json (it names what the capture holds).
+ * Sections is the page's only video: the real Chrome extension picking a real page. The others are stills of the
+ * app's detail of a real save. Their alt text comes from lib/captured.json (it names what the capture holds).
+ * Each row says what that kind of save keeps in the released app and extension: Motion records video up to
+ * 30 seconds (docs/spec.md, section 3) and a link keeps its title and sharing picture. The kind chip is the app's
+ * own kind for the save shown (SaveKind.displayName). There is no Posts and videos tab: its only real example was a
+ * Dribbble shot, someone else's work, so the founder left it out on 30 Nov 2026 (the FAQ still names posts).
  */
 export type KindRow = {
   id: string;
@@ -25,15 +29,15 @@ export const KIND_ROWS: KindRow[] = [
       type: "video",
       name: "kind-section",
       label:
-        "The CreativeVault helper in Chrome on designcheer.com: the hero is outlined, then saved to Inspiration with its code, colours and fonts.",
+        "The CreativeVault Chrome extension on designcheer.com: the hero is outlined, then saved to Inspiration with its code, colours and fonts.",
     },
   },
   {
     id: "animations",
     label: "Animations",
     kind: "animation",
-    title: "Motion, with its timing",
-    line: "The timing of CSS animations and transitions: duration, delay and easing.",
+    title: "Animations, with their timing",
+    line: "Duration, delay and easing when CSS or the Web Animations API runs them, or a short video of up to 30 seconds.",
     media: { type: "still", name: "kind-animation" },
   },
   {
@@ -55,7 +59,7 @@ export const KIND_ROWS: KindRow[] = [
   {
     id: "images",
     label: "Images and icons",
-    kind: "icon",
+    kind: "image",
     title: "Images and icons",
     line: "Pictures as the page serves them, and icons as SVG files.",
     media: { type: "still", name: "kind-images" },
@@ -64,16 +68,8 @@ export const KIND_ROWS: KindRow[] = [
     id: "links",
     label: "Links",
     kind: "link",
-    title: "Links, nothing more",
-    line: "Just the address, when that is all you need.",
+    title: "Links, with their picture",
+    line: "The address, with the page's title and its picture.",
     media: { type: "still", name: "kind-links" },
-  },
-  {
-    id: "posts",
-    label: "Posts and videos",
-    kind: "post",
-    title: "Posts and videos, as ideas",
-    line: "Posts and videos kept as ideas, each with its link.",
-    media: { type: "still", name: "kind-posts" },
   },
 ];

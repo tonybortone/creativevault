@@ -1,5 +1,5 @@
 import { Download, Puzzle } from "lucide-react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { LINKS } from "@/lib/site";
 
@@ -57,7 +57,11 @@ export function Cta({
   );
 }
 
-/** The two actions used across the page: Download for Mac (primary) and Add to Chrome (secondary). */
+/**
+ * The two actions used across the page: Download for Mac (primary) and Get the Chrome extension (secondary). The
+ * labels say what happens (founder, 30 Nov 2026): the app comes from the GitHub release and is not notarised, and the
+ * extension is not in the Chrome Web Store, so it loads in Developer mode (InstallNote says so next to the buttons).
+ */
 export function DownloadCta({ size = "lg", className, onClick }: { size?: Size; className?: string; onClick?: () => void }) {
   return (
     <Cta
@@ -77,7 +81,18 @@ export function DownloadCta({ size = "lg", className, onClick }: { size?: Size; 
   );
 }
 
-export function ChromeCta({ size = "lg", className, onClick }: { size?: Size; className?: string; onClick?: () => void }) {
+export function ChromeCta({
+  size = "lg",
+  className,
+  onClick,
+  label = "Get the Chrome extension",
+}: {
+  size?: Size;
+  className?: string;
+  onClick?: () => void;
+  /** The nav's small button reads "Chrome extension", which fits its row. */
+  label?: string;
+}) {
   return (
     <Cta
       href={LINKS.addToChrome}
@@ -91,7 +106,23 @@ export function ChromeCta({ size = "lg", className, onClick }: { size?: Size; cl
         </span>
       }
     >
-      Add to Chrome
+      {label}
     </Cta>
+  );
+}
+
+/**
+ * The line next to the two actions: what the download needs, and that macOS asks once before the first open, because
+ * the app is signed ad hoc and not notarised (README, Open the app the first time).
+ */
+export function InstallNote({ className, style }: { className?: string; style?: CSSProperties }) {
+  return (
+    <p className={cn("type-caption text-pretty text-center text-fg-3", className)} style={style}>
+      Free and open source, for macOS 14 or later. macOS asks once before the first open:{" "}
+      <a href={LINKS.installSteps} className="underline underline-offset-4 transition-colors duration-200 hover:text-fg-2 focus-visible:text-fg-2">
+        see how
+      </a>
+      .
+    </p>
   );
 }

@@ -52,14 +52,16 @@ function PillShape({ className }: { className: string }) {
  * Landing / Inline chip. The pill is drawn in three parts so its width can follow the word with transforms
  * only: the right end slides and the bar scales, the round ends never stretch (see FlipGroup). The brighter
  * hover pill from Figma is a second shape on top that fades in.
+ * The round end next to the picture is tighter than the one next to the word. A kind shows its sticker first;
+ * the AI pill (`pictureLast`, `wide` for the larger tag of the moving sentence) shows its words first, its tag last.
  */
-function Pill({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+function Pill({ children, wide = false, pictureLast = false }: { children: ReactNode; wide?: boolean; pictureLast?: boolean }) {
   return (
     <span
       data-pill=""
       className={cn(
         "group/chip relative inline-flex items-center whitespace-nowrap py-[3px] leading-[1.18] md:py-1",
-        wide ? "pl-3 pr-5 md:pl-4 md:pr-9" : "pl-2 pr-4 md:pl-3 md:pr-7",
+        pictureLast ? (wide ? "pl-5 pr-3 md:pl-9 md:pr-4" : "pl-4 pr-2 md:pl-7 md:pr-3") : "pl-2 pr-4 md:pl-3 md:pr-7",
       )}
     >
       <PillShape className="bg-elevated" />
@@ -74,20 +76,41 @@ function Pill({ children, wide = false }: { children: ReactNode; wide?: boolean 
 /**
  * A word with its small picture, the content of a pill. The picture is a tilted sticker that straightens on hover.
  * Without a picture (before the capture) the pill holds the word alone.
+ * `pictureLast` puts the picture after the word, so the AI pill reads "your AI" and then names the app on its tag:
+ * the line stays a sentence ("ready for your AI, Claude"), never "ready for Claude your AI".
  */
-function PillItem({ tilt, picture, label, wide = false }: { tilt: number; picture: ReactNode; label: string; wide?: boolean }) {
+function PillItem({
+  tilt,
+  picture,
+  label,
+  wide = false,
+  pictureLast = false,
+  pictureClassName,
+}: {
+  tilt: number;
+  picture: ReactNode;
+  label: string;
+  wide?: boolean;
+  pictureLast?: boolean;
+  pictureClassName?: string;
+}) {
+  const shown = picture ? (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-flex shrink-0 rotate-[var(--tilt)] transition-transform duration-[550ms] ease-pop group-hover/chip:rotate-0 motion-reduce:transition-none",
+        pictureClassName,
+      )}
+      style={{ "--tilt": `${tilt}deg` } as CSSProperties}
+    >
+      {picture}
+    </span>
+  ) : null;
   return (
     <span className={cn("relative inline-flex items-center", wide ? "gap-3 md:gap-4" : "gap-2.5 md:gap-3.5")}>
-      {picture ? (
-        <span
-          aria-hidden="true"
-          className="inline-flex shrink-0 rotate-[var(--tilt)] transition-transform duration-[550ms] ease-pop group-hover/chip:rotate-0 motion-reduce:transition-none"
-          style={{ "--tilt": `${tilt}deg` } as CSSProperties}
-        >
-          {picture}
-        </span>
-      ) : null}
+      {pictureLast ? null : shown}
       <span>{label}</span>
+      {pictureLast ? shown : null}
     </span>
   );
 }
@@ -152,6 +175,13 @@ function PaletteSticker({ colours }: { colours: string[] }) {
   );
 }
 
+/**
+ * Below 360 px the moving sentence shows the kinds without their stickers. With its sticker the widest kind
+ * (animations) no longer fits on the line of "Save" there, so that line would wrap at every third step and move the
+ * page. The still sentence keeps them: it never changes, so its lines never move.
+ */
+const STICKER_FROM_360 = "max-[360px]:hidden";
+
 /** The kinds the sentence scrolls through. Their stickers come from the capture (L3); before it, the words alone. */
 const KINDS = [
   { label: "sections", tilt: 6, picture: CAPTURED ? <ImageSticker name="sticker-section" /> : null },
@@ -205,30 +235,36 @@ function AiScroller({ index }: { index: number }) {
 }
 
 /**
- * The quiet Pause and Play control for the hero pills (WCAG 2.2.2: moving content needs a way to stop it).
- * It sits just after the "your AI" pill and stays invisible until the mouse is over the sentence or it
- * has keyboard focus, so the loop looks the same for anyone who never uses it. Once paused it stays visible,
- * so the way back is always in sight. Reduced motion: hidden, nothing moves.
+ * The Pause and Play control for the hero pills (WCAG 2.2.2: moving content needs a way to stop it).
+ * Phones: in the flow, centred under the sentence, 44 px and always visible, so a touch screen shows it and it can
+ * never reach past the edge of the page. From md it sits just after the "your AI" pill and stays quiet: invisible
+ * until the mouse is over the sentence or it has keyboard focus, so the loop looks the same for anyone who never
+ * uses it, and always visible on screens without hover (tablets). It shows only once it is in place, so it never
+ * jumps. Once paused it stays visible, so the way back is always in sight. Reduced motion: hidden, nothing moves.
  */
 function HeroPause() {
   const { paused, setPaused, titleRef } = useHero();
   const button = useRef<HTMLButtonElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number } | null>(null);
 
-  // Sit 12 px after the "your AI" pill. Its line never changes width, so the control never jumps with the loop.
+  // From md, sit 12 px after the "your AI" pill. Its line never changes width, so the control never jumps with the
+  // loop, and it is held inside the sentence's box, so it can never widen the page. On phones the control is in the
+  // flow: the spot is unused there and only marks it ready.
   useLayoutEffect(() => {
     const title = titleRef.current;
     const anchor = title?.querySelector<HTMLElement>("[data-pause-anchor]");
-    const parent = button.current?.offsetParent;
-    if (!title || !anchor || !parent) return;
+    if (!title || !anchor) return;
     const place = () => {
+      const self = button.current;
+      const parent = self?.offsetParent;
+      if (!self || !parent) return;
       let left = anchor.offsetWidth + 12;
       let top = anchor.offsetHeight / 2;
       for (let n: HTMLElement | null = anchor; n && n !== parent; n = n.offsetParent as HTMLElement | null) {
         left += n.offsetLeft;
         top += n.offsetTop;
       }
-      setSpot({ left, top });
+      setSpot({ left: Math.min(left, parent.clientWidth - self.offsetWidth), top });
     };
     place();
     const ro = new ResizeObserver(place);
@@ -242,9 +278,17 @@ function HeroPause() {
       type="button"
       onClick={() => setPaused(!paused)}
       aria-label={paused ? "Play the moving words" : "Pause the moving words"}
+      data-needs-js=""
       data-paused={paused}
+      data-placed={spot ? "" : undefined}
       style={spot ? { left: spot.left, top: spot.top } : undefined}
-      className="absolute bottom-2 right-0 flex size-8 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-card text-fg-2 opacity-0 transition-[opacity,scale] duration-[380ms] ease-snappy hover:text-fg focus-visible:opacity-100 active:scale-[0.92] group-hover/hero:opacity-100 data-[paused=true]:opacity-100 motion-reduce:hidden [&[style]]:bottom-auto [&[style]]:right-auto"
+      className={cn(
+        "flex items-center justify-center rounded-full border border-line bg-card text-fg-2 opacity-0 transition-[opacity,scale] duration-[380ms] ease-snappy hover:text-fg focus-visible:opacity-100 active:scale-[0.92] group-hover/hero:opacity-100 data-[paused=true]:opacity-100 motion-reduce:hidden [@media(hover:none)]:data-placed:opacity-100",
+        // Phones: under the sentence, 44 px, shown once ready.
+        "mx-auto mt-2 size-11 max-md:data-placed:opacity-100",
+        // From md: after the "your AI" pill.
+        "md:absolute md:bottom-2 md:right-0 md:mt-0 md:size-8 md:-translate-y-1/2 md:data-placed:bottom-auto md:data-placed:right-auto",
+      )}
     >
       {paused ? <Play size={13} strokeWidth={2.25} fill="currentColor" aria-hidden="true" /> : <Pause size={13} strokeWidth={2.25} fill="currentColor" aria-hidden="true" />}
     </button>
@@ -257,7 +301,9 @@ function HeroPause() {
  * Moving: "Save [one kind] from any website, ready for [your AI]". Both pills scroll like small vertical strips
  * on one clock (HERO_STEP_SECONDS in hero-state): the kind scrolls up to the next one, the AI app follows 180 ms
  * later, then they hold. The loop never rewinds and never pauses for hover or focus; it stops off screen,
- * in a hidden tab, or when the visitor presses the quiet Pause control next to it. The pill width follows the word and the line re-centres with transforms (FlipGroup).
+ * in a hidden tab, or when the visitor presses the Pause control next to it. The pill width follows the word and the line re-centres with transforms (FlipGroup).
+ * The first two lines join into one from 1100 px, not from lg: in bold, the line with the widest kind (animations,
+ * with its sticker) needs about 970 px, and below that it would wrap at every third step and move the page.
  * Reduced motion: the full still sentence from Figma with every chip.
  * Screen readers always get the full sentence once, from the visually hidden copy.
  */
@@ -271,30 +317,30 @@ export function HeroSentence() {
       <h1
         ref={titleRef}
         id="hero-title"
-        className="type-hero mx-auto overflow-x-clip text-center text-fg leading-[48px] md:leading-[76px] lg:leading-[86px]"
+        className="type-hero mx-auto overflow-x-clip text-center text-fg leading-[48px] md:leading-[86px]"
       >
         <span className="sr-only">Save sections, animations and colours from any website, ready for your AI.</span>
 
         <span aria-hidden="true" className="block motion-reduce:hidden">
           <FlipGroup className="block" spring="gentle">
-            <span className="block lg:inline">
+            <span className="block min-[1100px]:inline">
               <Word i={0}>Save</Word>{" "}
               <ChipSlot i={1}>
                 <Pill>
                   <ScrollWindow id={k.label}>
-                    <PillItem tilt={k.tilt} picture={k.picture} label={k.label} />
+                    <PillItem tilt={k.tilt} picture={k.picture} label={k.label} pictureClassName={STICKER_FROM_360} />
                   </ScrollWindow>
                 </Pill>
               </ChipSlot>
             </span>{" "}
-            <span className="block lg:inline">
+            <span className="block min-[1100px]:inline">
               <Word i={2}>from</Word> <Word i={3}>any</Word> <Word i={4}>website,</Word>
             </span>{" "}
             <span className="block">
               <Word i={5}>ready</Word> <Word i={6}>for</Word>{" "}
               <ChipSlot i={7} anchor>
-                <Pill wide>
-                  <PillItem tilt={0} picture={<AiScroller index={aiShown} />} label="your AI" wide />
+                <Pill wide pictureLast>
+                  <PillItem tilt={0} picture={<AiScroller index={aiShown} />} label="your AI" wide pictureLast />
                 </Pill>
               </ChipSlot>
             </span>
@@ -328,8 +374,8 @@ export function HeroSentence() {
           <Word i={6}>from</Word> <Word i={7}>any</Word> <Word i={8}>website,</Word> <Word i={9}>ready</Word>{" "}
           <Word i={10}>for</Word>{" "}
           <ChipSlot i={11}>
-            <Pill>
-              <PillItem tilt={0} picture={<AiStill />} label="your AI" />
+            <Pill pictureLast>
+              <PillItem tilt={0} picture={<AiStill />} label="your AI" pictureLast />
             </Pill>
           </ChipSlot>
         </span>

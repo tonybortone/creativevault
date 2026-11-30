@@ -16,6 +16,7 @@
     "dev": "next dev --port 4310",
     "prebuild": "node --test test/launch.test.mjs",
     "build": "next build && node scripts/csp-hashes.mjs",
+    "build:vercel": "npm run build && node scripts/vercel-output.mjs",
     "start": "node scripts/preview.mjs",
     "typecheck": "node node_modules/@typescript/native/bin/tsc --noEmit",
     "lint": "eslint .",

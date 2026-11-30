@@ -11,7 +11,9 @@ import { NAV_LINKS } from "@/lib/site";
 /**
  * Sticky frosted nav. 76 px on desktop, 60 px on mobile.
  * Canvas at 82 percent with a 24 px blur; after the hero it turns to 72 percent with a 20 px blur.
- * Below 1100 px the links move into a menu sheet that opens from the top.
+ * Below 1100 px the links move into a menu sheet that opens from the top. The sheet is never taller than the window
+ * and scrolls on short screens (a phone on its side), so every item stays reachable. Without JavaScript the menu
+ * button is hidden (data-needs-js); every section is still reached by scrolling.
  * Motion: the blur never animates (it is expensive and the change is invisible); only a canvas layer fades.
  * Links grow an underline from the centre on hover and keyboard focus. The menu sheet drops in with its links
  * 40 ms apart and lifts away on close instead of vanishing.
@@ -126,7 +128,7 @@ export function SiteNav() {
 
         <div className="flex items-center gap-2">
           <div className="hidden items-center gap-2 md:flex">
-            <ChromeCta size="sm" />
+            <ChromeCta size="sm" label="Chrome extension" />
             <DownloadCta size="sm" />
           </div>
           <button
@@ -135,6 +137,7 @@ export function SiteNav() {
             aria-expanded={open}
             aria-controls="mobile-menu"
             aria-label="Open menu"
+            data-needs-js=""
             onClick={() => setOpen(true)}
             className="flex size-11 items-center justify-center rounded-full border border-line text-fg transition-[background-color,scale] duration-[380ms] ease-snappy hover:bg-elevated focus-visible:bg-elevated active:scale-[0.92] min-[1100px]:hidden"
           >
@@ -162,7 +165,7 @@ export function SiteNav() {
         />
         <div
           ref={sheet}
-          className="menu-sheet absolute inset-x-0 top-0 flex flex-col gap-1 rounded-b-[24px] border-b border-line bg-card pb-6 pl-5 pr-3 pt-2 shadow-[0_24px_48px_rgba(0,0,0,0.5)] md:pl-10 md:pr-7"
+          className="menu-sheet absolute inset-x-0 top-0 flex max-h-dvh flex-col gap-1 overflow-y-auto overscroll-contain rounded-b-[24px] border-b border-line bg-card pb-6 pl-5 pr-3 pt-2 shadow-[0_24px_48px_rgba(0,0,0,0.5)] md:pl-10 md:pr-7"
         >
           <div className="flex h-11 items-center justify-between">
             <span className="flex items-center gap-2">

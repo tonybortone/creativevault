@@ -1,7 +1,7 @@
 "use client";
 
 import { Component, createRef, type ReactNode } from "react";
-import { cssSprings, prefersReducedMotion, type SpringName } from "@/lib/motion";
+import { animateSafely, prefersReducedMotion, springTiming, type SpringName } from "@/lib/motion";
 
 type Box = { lx: number; ly: number; vx: number; vy: number };
 type Width = { layout: number; visual: number };
@@ -67,8 +67,7 @@ export class FlipGroup extends Component<{ children: ReactNode; className?: stri
   componentDidUpdate(_: unknown, __: unknown, snap: Snapshot | null) {
     const root = this.root.current;
     if (!root || !snap || prefersReducedMotion()) return;
-    const { easing, duration } = cssSprings[this.props.spring ?? "smooth"];
-    const timing: KeyframeAnimationOptions = { duration, easing };
+    const timing: KeyframeAnimationOptions = springTiming(this.props.spring ?? "smooth");
 
     snap.boxes.forEach((before, el) => {
       if (!el.isConnected) return;
@@ -102,10 +101,12 @@ export class FlipGroup extends Component<{ children: ReactNode; className?: stri
     });
   }
 
+  /** Runs in componentDidUpdate, so it must never throw: a refused animation only snaps the element into place. */
   private play(el: HTMLElement, keyframes: Keyframe[], timing: KeyframeAnimationOptions) {
     this.running.get(el)?.forEach((a) => a.cancel());
-    const a = el.animate(keyframes, timing);
-    this.running.set(el, [a]);
+    const a = animateSafely(el, keyframes, timing);
+    if (a) this.running.set(el, [a]);
+    else this.running.delete(el);
   }
 
   render() {

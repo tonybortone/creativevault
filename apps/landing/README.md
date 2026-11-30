@@ -12,13 +12,16 @@ Run them in `apps/landing`.
 | --- | --- |
 | `npm ci` | Installs the exact versions from `package-lock.json` |
 | `npm run dev` | Development server on port 4310; content still waiting for the capture shows as dashed placeholders |
-| `npm run build` | Static export into `out/`, with the inline script hashes added to `out/_headers` |
+| `npm run build` | The launch guard (`test/launch.test.mjs`), then the static export into `out/`, with the inline script hashes added to `out/_headers` |
+| `npm run build:vercel` | `npm run build`, then the Vercel Build Output in `.vercel/output` (`scripts/vercel-output.mjs`); Vercel runs this |
 | `npm start` | Serves `out/` on port 4311 with the headers from `out/_headers`, so the preview runs under the real CSP (plain Node, no dependencies) |
-| `npm test` | Copy, content and structure checks; after a build it also checks the exported page |
+| `npm test` | Copy, content and structure checks; after a build it also checks the exported pages |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript |
 
-Set `NEXT_PUBLIC_SITE_URL` at build time once the domain is known. It feeds the canonical link, the sitemap and the Open Graph URLs, and it marks a production build: `test/launch.test.mjs` then requires the real links and the capture.
+The site's address feeds the canonical link, the sitemap and the Open Graph URLs. `scripts/site-url.mjs` finds it: `NEXT_PUBLIC_SITE_URL` when it is set, otherwise on Vercel the address Vercel gives the deployment, otherwise none, and `lib/site.ts` uses its own fallback. `next.config.ts` hands the result to the page.
+
+A build is a production build when it has an address or runs on a static host (`VERCEL`, `CF_PAGES` or `NETLIFY` set). `test/launch.test.mjs` then requires the real links and the capture, and it fails a host build that has no address. A plain CI build, as on GitHub, is not a production build.
 
 ## The page
 
@@ -27,8 +30,8 @@ Five sections, in this order (`app/page.tsx`):
 | Section | id | What it shows |
 | --- | --- | --- |
 | Hero | `top` | The moving sentence, the buttons and the real still of the library; each new kind in the sentence rings its card with the app's arrival ring |
-| How it works (the bento) | `how-it-works` | Two wide moving cards (find by colour, font or words; save from any page) over three calm small ones (Copy for AI; yours, on every Mac; keyboard first) |
-| What you can save | `what-you-can-save` | The kinds browser: one tab per kind, one real preview each; Sections is a short real video |
+| How it works (the bento) | `how-it-works` | Two wide moving cards (find by colour, font or words; save from any page) over three calm small ones (Copy for AI; yours to keep; keyboard first) |
+| What you can save | `what-you-can-save` | The kinds browser: one tab per kind, one real preview each; Sections is a short real video. No Posts tab: its only example was someone else's work |
 | Open source | `open-source` | Free and open source under the GNU GPL, and the closing call |
 | Questions | `questions` | The FAQ, built from the feature list |
 
@@ -37,7 +40,9 @@ Five sections, in this order (`app/page.tsx`):
 | Path | Contents |
 | --- | --- |
 | `app/page.tsx` | Page order, skip link and structured data (product and questions) |
-| `app/layout.tsx` | Metadata, viewport, the no JavaScript fallback for reveals |
+| `app/layout.tsx` | Metadata, viewport, the no JavaScript fallback (reveals shown, FAQ answers and kinds rows listed, controls that need scripts hidden) |
+| `app/privacy`, `app/terms`, `components/legal`, `lib/legal.ts` | The Privacy and Terms pages: one reading page, its text in `lib/legal.ts` |
+| `app/not-found.tsx` | The 404 page, served for every address the site does not have |
 | `app/globals.css` | Tailwind theme mapped to the tokens, type styles, the springs as CSS easings, the hero intro, the bento caret and mask |
 | `components/hero` | The sentence, its state and clock, and the still (`hero-shot.tsx`) |
 | `components/bento` | The bento cards, their loops (`loops.ts`) and the copies of real screens (the search field, reason chip, receipt) |
@@ -49,20 +54,24 @@ Five sections, in this order (`app/page.tsx`):
 | `lib/captured.json`, `lib/captured.ts` | What the real capture recorded; the stub `{ "capturedAt": null }` until it runs |
 | `lib/kinds.ts`, `lib/faq.ts`, `lib/site.ts` | The kinds browser rows, the questions, site settings and links |
 | `public/images` | Real captures in `real/`, from the capture. The page shows no third party logos: the AI apps are named in text |
+| `public/_headers` | The security headers (see Hosting) |
+| `scripts` | The site's address (`site-url.mjs`), the CSP hashes (`csp-hashes.mjs`), the Vercel output (`vercel-output.mjs`) and the local preview (`preview.mjs`) |
 
 ## Rules this page keeps
 
-* **Brand.** System font only (SF Pro on Apple devices; SF Mono for the kind chips and tags). Colours come from `packages/tokens/dist/tokens.css` plus the five Landing surfaces, declared once in `globals.css`. Raw colours appear only in the favicon (`app/icon.svg`) and in `lib/captured.json` (the colours of real saves). The app icon is the Kept card, drawn from the shapes of `packages/tokens/assets/icon/icon-compact.svg` with token colours; `npm test` checks both.
+* **Brand.** System font only (SF Pro on Apple devices; SF Mono for the kind chips and tags). Colours come from `packages/tokens/dist/tokens.css` plus the five Landing surfaces, declared once in `globals.css`. Raw colours appear only in the favicon (`app/icon.svg`, and `app/favicon.ico` drawn from it at 16 and 32 px) and in `lib/captured.json` (the colours of real saves). The app icon is the Kept card, drawn from the shapes of `packages/tokens/assets/icon/icon-compact.svg` with token colours; `npm test` checks both.
 * **Real things only.** Every example is a real save of a real website, exactly as the app and the extension write it: its screenshot, its files and its data. Nothing redrawn, mocked or invented. CreativeVault's own UI (the search field, the reason chip, the receipt, the key caps) is drawn in HTML only as a value for value copy of a real screen, named in a comment next to it, with every deviation written there too. No drawn wireframes, invented sites or invented people.
-* **Never sell what is not built.** Every unbuilt thing reads its label from `lib/features.ts`. Search by colour, font and the words in pictures wears Coming soon until the founder sets its release. Connecting AI apps is named only in the FAQ, as coming in its version; the page never says MCP. Sync between Macs is not claimed. A test fails if copy writes a version number by hand.
-* **Copy.** English, no dashes in prose, never "we", "our" or "us". `npm test` checks the words of every string in `components` and `lib`.
-* **Motion.** Named springs in `lib/motion.ts`, the same curves in CSS (`npm test` keeps them in sync). The two wide cards loop on the Web Animations API: transform and opacity only, at most 14 s, nothing overshoots, they play only while 60 percent visible and start 0.7 s apart, a mouse over a card holds it, and one Pause under the bento stops both (WCAG 2.2.2). The small cards stay still apart from their reveal; Copy for AI presses once. The hero pills step every 2.5 s with their own quiet Pause. The Sections video has its own always visible Pause.
+* **Never sell what is not built.** Every unbuilt thing reads its label from `lib/features.ts`. Search by colour, font and the words in pictures has shipped: it wears no tag, and the FAQ and the description name it. Connecting AI apps is named only in the FAQ, as coming in its version; the page never says MCP. Sync between Macs is not claimed. A test fails if copy writes a version number by hand.
+* **Copy.** English, no dashes in prose, never "we", "our" or "us". `npm test` checks the words of every string in `app`, `components` and `lib`, including words joined by a hyphen in prose.
+* **Motion.** Named springs in `lib/motion.ts`, the same curves in CSS (`npm test` keeps them in sync). The two wide cards loop on the Web Animations API: transform and opacity only, at most 14 s, nothing overshoots, they play only while 60 percent visible and start 0.7 s apart, a mouse over a card holds it, and one Pause stops both (WCAG 2.2.2): under the two wide cards below 1024 px, under the whole bento from 1024 px. The small cards stay still apart from their reveal; Copy for AI presses once. The hero pills step every 2.5 s with their own Pause: under the sentence and always shown on phones and touch screens, quiet after the AI pill from 768 px. The FAQ room opens and closes without a tween; only the answer fades and moves. Engines without CSS linear() get cubic bezier stand ins (lib/motion.ts and globals.css), and every Web Animations call is guarded, so motion can never stop the page. The Sections video has its own always visible Pause.
 * **Reduced motion.** The still sentence, no clock and no ring; the bento loops start paused on their rest frame and Play runs opacity only versions; the caret is hidden; the video does not start by itself; everything else fades in 120 ms.
-* **Keyboard.** Skip link, focus ring on every control, the menu traps focus and closes on Escape, the kinds tabs take both arrow pairs with Home and End. Bento cards have no tab stops. Tap targets are 44 px or more on phones. No text under 12 px, except the 11 px esc key cap in card A's search field, which copies the app's ⌘K field at 0.85 scale.
+* **Buttons.** Download for Mac and Get the Chrome extension (Chrome extension in the nav) say what happens, and the note next to them says the app needs macOS 14 or later and that macOS asks once before the first open, linking to the README's steps (founder, 30 Nov 2026).
+* **Type.** The h1 is bold, 32 px on phones and 56 px from 768 px, so it is never smaller or lighter than a section title (Figma has it semibold, 30, 44 and 56 px). The first two hero lines join from 1100 px.
+* **Keyboard.** Skip link, focus ring on every control, the menu traps focus and closes on Escape, the kinds tabs take both arrow pairs with Home and End, the selected tab carries a bar, and the kinds panel is a tab stop. Bento cards have no tab stops. Tap targets are 44 px or more on phones. No text under 12 px, except the 11 px esc key cap in card A's search field, which copies the app's ⌘K field at 0.85 scale.
 
 ## Real content
 
-`lib/captured.json` is written by the capture (work item L3, `capture/`) from the real app, extension and search, never by hand. Any real site with good design may be saved, designcheer.com included; every example is the save exactly as the app wrote it. Until it runs, cards A and B, the hero still, the kinds previews, the folder pocket and the pill stickers keep their size and show nothing in a build (a dashed placeholder under `npm run dev`). A production build fails until the capture exists (`test/launch.test.mjs`).
+`lib/captured.json` is written by the capture (`capture/`) from the real app, extension and search, never by hand. Every example is a save of designcheer.com, which DesignCheer owns, photographs included; no other site appears (the repository's licence rules in `CLAUDE.md`). Every example is the save exactly as the app wrote it. Until it runs, cards A and B, the hero still, the kinds previews, the folder pocket and the pill stickers keep their size and show nothing in a build (a dashed placeholder under `npm run dev`). A production build fails until the capture exists (`test/launch.test.mjs`).
 
 ## Budget
 
@@ -84,14 +93,16 @@ Measured on a production build served by `npm start`, Lighthouse mobile (4x CPU,
 
 ## Checked
 
-* 15 November 2026, the redesign: lint, typecheck, build and `npm test` pass on CI. It has not been looked at in a browser yet (this Mac had no room for a local build); the visual check against marked.dev, Lighthouse and the budget above come once there is room, then again after the capture.
+* 30 November 2026: the export served by `npm start` was checked in Chromium on desktop and phone sizes, with reduced motion and with Lighthouse, before the capture. Lighthouse and the budget above are measured again after the capture.
+* 15 November 2026, the redesign: lint, typecheck, build and `npm test` pass on CI.
 * 14 November 2026, the page before the redesign: Lighthouse Accessibility, Best Practices and SEO 100; largest contentful paint 2.2 s on the phone profile; layout shift 0; 206 kB of JavaScript on first load.
 
-## Before launch
+## Hosting
 
-* **The capture** (L3): real saves of real sites, made through the extension in a temporary Chrome profile into a temporary library.
-* **Search.** Set `FEATURES.search.release` once the founder decides whether search by colour, font and words ships in the current release (open question 6); the tag, the FAQ and the description follow.
-* **Links.** `lib/site.ts`: Download for Mac opens the latest GitHub release, and Add to Chrome opens the install steps in the repository README. Privacy and Terms point to anchors that do not exist yet. The contact address and the domain are to be confirmed.
-* **Questions.** Only the first answer is from Figma; the others need a final read.
-* **Hosting.** Serve `out/` with compression and long cache headers for `/_next/static`, `/images` and `/media`. The page is not deployed.
-* **Security headers.** `public/_headers` (Cloudflare Pages and Netlify) sets a strict Content Security Policy, no framing, `nosniff`, a referrer policy and a permissions policy. `npm run build` adds the hashes of Next's inline scripts to it (`scripts/csp-hashes.mjs`), so deploy what `npm run build` makes, not a bare `next build`. Keep host script injection off (Cloudflare Rocket Loader, automatic Web Analytics). On another host, copy these headers into its config.
+The site is hosted on Vercel, on the founder's personal account, as a project whose Root Directory is `apps/landing`. `vercel.json` sets the install command (`npm ci`) and the build command, `npm run build:vercel`: the launch guard, the static export, the CSP hashes, then `scripts/vercel-output.mjs`, which turns `out/` into Vercel's Build Output. That output serves the headers of `out/_headers` on every response, a year of caching for the hashed files in `/_next/static`, each page without `.html` (`/privacy`) and `404.html` for every other address.
+
+No environment variable is needed until a domain is bought: on Vercel the site's address is the one Vercel gives the deployment (the project's production address for production, the deployment's own address for a preview). Once there is a domain, set `NEXT_PUBLIC_SITE_URL` in the Vercel project to its origin, exactly as the site answers on it (with or without `www`), and the canonical link, the sitemap and the Open Graph URLs follow.
+
+Every Vercel build is a production build, previews included, so it fails until the capture exists.
+
+**Security headers.** `public/_headers` sets a strict Content Security Policy, no framing, `nosniff`, a referrer policy, a permissions policy, HSTS and a cross origin opener policy. `npm run build` adds the hashes of Next's inline scripts to `out/_headers` (`scripts/csp-hashes.mjs`). Vercel serves these headers through `scripts/vercel-output.mjs` and the local preview through `scripts/preview.mjs`, so deploy what `npm run build:vercel` makes, never a bare `next build`: without the hashes the policy blocks the page's own scripts. Keep host features that inject scripts turned off (on Vercel, the Toolbar on preview deployments): the policy blocks them.

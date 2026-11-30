@@ -5,21 +5,21 @@ import * as m from "motion/react-m";
 import { CircleCheck } from "lucide-react";
 import { useRef } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
-import { ChromeCta, DownloadCta } from "@/components/ui/cta";
+import { ChromeCta, DownloadCta, InstallNote } from "@/components/ui/cta";
 import { Section } from "@/components/ui/section";
 import { SectionHeader } from "@/components/ui/section-header";
 import { duration, ease, reducedFade, springs } from "@/lib/motion";
 import { LINKS } from "@/lib/site";
 import { useReducedMotionLive } from "@/lib/use-reduced-motion";
 
-const INCLUDED = ["No save limit", "No account, no analytics", "On every Mac you use", "Open code under the GNU GPL"];
+const INCLUDED = ["No save limit", "No account, no analytics", "Install it on every Mac you use", "Open code under the GNU GPL"];
 
 /**
  * Open source: CreativeVault is free, and its code is open under the GNU GPL, version 3 or later. This is the page's
  * closing call (it absorbs Get started). The card rises from 98 percent on the gentle spring (a big surface moves
  * slower); the app icon drops in turned and settles upright on the pop spring, as it did in Get started; then the
  * checks pop in 50 ms apart. Reduced motion: everything fades in 120 ms.
- * Download for Mac opens the latest GitHub release, Add to Chrome the install steps, and the link under them the source.
+ * Download for Mac opens the latest GitHub release, Get the Chrome extension the install steps, InstallNote the first open steps, and the link under them the source.
  */
 export function OpenSource() {
   const card = useRef<HTMLDivElement>(null);
@@ -45,6 +45,7 @@ export function OpenSource() {
       >
         <div className="flex items-center gap-3.5">
           <m.span
+            data-reveal-item=""
             className="flex"
             initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.6, y: 16, rotate: -10 }}
             animate={inView ? { opacity: 1, scale: 1, y: 0, rotate: 0 } : undefined}
@@ -54,7 +55,7 @@ export function OpenSource() {
           </m.span>
           <div className="flex flex-col gap-0.5">
             <h3 className="type-headline text-fg">CreativeVault</h3>
-            <p className="type-caption text-fg-2">For Mac, with the helper for Chrome</p>
+            <p className="type-caption text-fg-2">For Mac, with the Chrome extension</p>
           </div>
         </div>
 
@@ -69,6 +70,7 @@ export function OpenSource() {
           {INCLUDED.map((item, i) => (
             <li key={item} className="flex items-center gap-3">
               <m.span
+                data-reveal-item=""
                 className="flex text-green"
                 initial={{ opacity: 0, scale: reduce ? 1 : 0.4, rotate: reduce ? 0 : -30 }}
                 animate={inView ? { opacity: 1, scale: 1, rotate: 0 } : undefined}
@@ -90,6 +92,7 @@ export function OpenSource() {
           <DownloadCta />
           <ChromeCta />
         </div>
+        <InstallNote className="-mt-2 md:-mt-4" />
 
         <a
           href={LINKS.source}

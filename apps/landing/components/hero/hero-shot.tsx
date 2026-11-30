@@ -5,6 +5,7 @@ import { preload } from "react-dom";
 import { ContentSlot } from "@/components/ui/content-slot";
 import { Picture } from "@/components/ui/picture";
 import { CAPTURED, type Box } from "@/lib/captured";
+import { animateSafely } from "@/lib/motion";
 import { useReducedMotionLive } from "@/lib/use-reduced-motion";
 import { useHero } from "./hero-state";
 
@@ -51,8 +52,10 @@ export function HeroShot() {
     if (kind === lastKind.current) return;
     lastKind.current = kind;
     const ring = rings.current?.querySelector(`[data-card="${KIND_CARD[kind]}"]`);
-    if (!ring || reduce || typeof ring.animate !== "function") return;
-    ring.animate(
+    if (!ring || reduce) return;
+    // Guarded like every Web Animations call on the page: a refused animation never throws into React.
+    animateSafely(
+      ring,
       [
         { opacity: 0, easing: "linear" },
         { opacity: 1, offset: 60 / 1660, easing: "cubic-bezier(0, 0, 0.2, 1)" },

@@ -37,7 +37,7 @@ export function useHero() {
  * Shared state of the hero, so the sentence and the still move as one.
  * One clock drives both pills: every HERO_STEP_SECONDS the kind scrolls to the next one and the AI app follows.
  * It never pauses for hover or focus; it stops while the sentence is off screen or the tab is hidden, where nobody
- * can see it stop, and when the visitor presses the quiet Pause control (HeroPause, for WCAG 2.2.2).
+ * can see it stop, and when the visitor presses the Pause control (HeroPause, for WCAG 2.2.2).
  * Reduced motion: no clock, the still sentence shows every item.
  * Each time the kind changes, the still rings the matching card (hero-shot.tsx).
  */

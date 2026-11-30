@@ -1,10 +1,11 @@
 // `npm start`: serves the static export in out/ on http://127.0.0.1:4311 with the headers from out/_headers,
-// the way Cloudflare Pages and Netlify serve them, so the local preview runs under the real Content Security Policy.
-// Plain Node, no dependencies. For local checks only; the host serves the site in production.
+// the way the host serves them (Vercel through scripts/vercel-output.mjs), so the local preview runs under the real
+// Content Security Policy. Plain Node, no dependencies. For local checks only; the host serves the site in production.
 import { readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readHeaders } from "./read-headers.mjs";
 
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "out");
 const port = Number(process.env.PORT ?? 4311);
@@ -22,23 +23,11 @@ const TYPES = {
   ".webp": "image/webp",
   ".woff2": "font/woff2",
   ".vtt": "text/vtt",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
 };
 
-/** The headers of the "/*" block in out/_headers (the only block the site uses). */
-function headers() {
-  const found = {};
-  let inBlock = false;
-  for (const line of readFileSync(path.join(out, "_headers"), "utf8").split("\n")) {
-    if (!line.trim() || line.startsWith("#")) continue;
-    if (!/^\s/.test(line)) {
-      inBlock = line.trim() === "/*";
-      continue;
-    }
-    const colon = line.indexOf(":");
-    if (inBlock && colon > 0) found[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
-  }
-  return found;
-}
+const headers = () => readHeaders(path.join(out, "_headers"));
 
 const isFile = (file) => statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
 

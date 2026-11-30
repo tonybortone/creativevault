@@ -7,9 +7,11 @@ import { prefersReducedMotion } from "@/lib/motion";
 
 /**
  * A short silent loop of the real product (specs/landing-bento.md 4.3). One element: the poster is the loop's first
- * frame, which is also its last, so nothing swaps when playback starts. The sources attach only once the video is
- * within a viewport of the screen; it plays while 60 percent of it is visible and the tab is visible, and pauses
- * otherwise. It never starts by itself under reduced motion or Save Data: the poster shows with Play.
+ * frame, which is also its last, so nothing swaps when playback starts. The poster and the sources attach only once the
+ * video is within a viewport of the screen (preload="none" does not hold back a poster, and the video sits far below
+ * the fold; its width and height keep its box, so nothing shifts when they arrive). It plays while 60 percent of it is
+ * visible and the tab is visible, and pauses otherwise. It never starts by itself under reduced motion or Save Data:
+ * the poster shows with Play.
  * The control is always visible (WCAG 2.2.2): the same quiet round button as the card loops, 44 px on phones.
  * Decorative (aria-hidden); the panel around it says the same thing in words.
  */
@@ -20,7 +22,7 @@ export function LoopVideo({ name, width, height, className }: { name: string; wi
   const [playing, setPlaying] = useState(false);
   const state = useRef({ visible: false, paused: false });
 
-  // Attach the sources once the video is within one viewport.
+  // Attach the poster and the sources once the video is within one viewport.
   useEffect(() => {
     const video = ref.current;
     if (!video) return;
@@ -78,6 +80,19 @@ export function LoopVideo({ name, width, height, className }: { name: string; wi
 
   return (
     <span className={cn("relative block", className)}>
+      {/* Without JavaScript nothing sets near, so the video stays empty: the poster still shows, as a picture. React
+          writes noscript contents only into the server HTML, so with scripts the poster still waits until near. */}
+      <noscript>
+        <img
+          src={`/media/${name}-poster.webp`}
+          alt=""
+          width={width}
+          height={height}
+          loading="lazy"
+          decoding="async"
+          className="absolute inset-0 size-full object-cover"
+        />
+      </noscript>
       <video
         ref={ref}
         muted
@@ -86,7 +101,7 @@ export function LoopVideo({ name, width, height, className }: { name: string; wi
         preload="none"
         width={width}
         height={height}
-        poster={`/media/${name}-poster.webp`}
+        poster={near ? `/media/${name}-poster.webp` : undefined}
         aria-hidden="true"
         className="block h-auto w-full"
       >
@@ -101,6 +116,7 @@ export function LoopVideo({ name, width, height, className }: { name: string; wi
         type="button"
         onClick={() => setUserPaused(playing)}
         aria-label={playing ? "Pause the video" : "Play the video"}
+        data-needs-js=""
         className="absolute bottom-3 right-3 flex size-11 items-center justify-center rounded-full border border-line bg-card text-fg-2 transition-[background-color,color,scale] duration-[380ms] ease-snappy hover:bg-elevated hover:text-fg focus-visible:bg-elevated focus-visible:text-fg active:scale-[0.92] md:size-9"
       >
         {playing ? (

@@ -1,16 +1,20 @@
-import { Droplet, Link, MessageCircle, PanelsTopLeft, Play, Shapes, Type } from "lucide-react";
+import { Droplet, ImageIcon, Link, MessageCircle, PanelsTopLeft, Play, Shapes, Type } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
-export type Kind = "animation" | "colour" | "section" | "font" | "icon" | "link" | "post";
+export type Kind = "animation" | "colour" | "section" | "font" | "image" | "icon" | "link" | "post";
 
 type KindStyle = { label: string; Icon: ComponentType<{ size?: number; strokeWidth?: number }>; accent: string };
 
+/**
+ * The app's kinds: its names (SaveKind.displayName) and tones (KindStyle.swift). Image is green, as in the app.
+ */
 const KINDS: Record<Kind, KindStyle> = {
   animation: { label: "Animation", Icon: Play, accent: "text-purple-text" },
   colour: { label: "Colour", Icon: Droplet, accent: "text-pink-text" },
   section: { label: "Section", Icon: PanelsTopLeft, accent: "text-blue-text" },
   font: { label: "Font", Icon: Type, accent: "text-indigo-text" },
+  image: { label: "Image", Icon: ImageIcon, accent: "text-green-text" },
   icon: { label: "Icon", Icon: Shapes, accent: "text-orange-text" },
   link: { label: "Link", Icon: Link, accent: "text-teal-text" },
   post: { label: "Post", Icon: MessageCircle, accent: "text-yellow-text" },
