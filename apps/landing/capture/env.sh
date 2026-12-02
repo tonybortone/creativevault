@@ -80,6 +80,17 @@ check_real_untouched() {
 }
 
 # Where the app keeps the derived records of the captured library (LibraryStore.cacheURL/derived).
+# The app keeps a library's derived records in the support folder (AppPaths.libraryCacheDirectory:
+# support/Libraries/<id>/derived); older builds kept them in the library itself. Prints the first that exists, else the
+# support folder's Libraries folder, which holds nothing yet (the app makes the folder on its first record).
 cv_derived_dir() {
-  echo "$CREATIVEVAULT_LIBRARY/.creativevault/derived"
+  local found
+  found=$(ls -d "$CREATIVEVAULT_SUPPORT_DIR"/Libraries/*/derived 2>/dev/null | head -1 || true)
+  if [ -n "$found" ]; then
+    echo "$found"
+  elif [ -d "$CREATIVEVAULT_LIBRARY/.creativevault/derived" ]; then
+    echo "$CREATIVEVAULT_LIBRARY/.creativevault/derived"
+  else
+    echo "$CREATIVEVAULT_SUPPORT_DIR/Libraries"
+  fi
 }

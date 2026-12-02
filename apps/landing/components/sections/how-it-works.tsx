@@ -12,15 +12,16 @@ import { SectionHeader } from "@/components/ui/section-header";
 import { staggerDelay } from "@/lib/motion";
 
 /*
- * How it works: the bento, on marked.dev's split (specs/landing-bento.md 3). Six columns from 1024 px: two wide
- * cards that carry the motion (finding and saving), then three calm small ones (Copy for AI, your Macs, the
- * keyboard). Two columns from 768 px, one below. Every picture in a card is a real capture or a value for value copy
- * of a real screen; until the capture runs, the moving cards keep their stage empty.
+ * How it works: the bento, on marked.dev's split (specs/landing-bento.md 3). Two rows, each its own grid with the same
+ * gaps: the two wide cards that carry the motion (finding and saving), side by side from 1024 px and stacked below;
+ * then three calm small ones (Copy for AI, plain files, the keyboard), three across from 1024 px, two from 768 px,
+ * one below. Every picture in a card is a real capture or a value for value copy of a real screen; until the capture
+ * runs, the moving cards keep their stage empty.
  */
 const SPAN = {
-  wide: "h-full md:col-span-2 lg:col-span-3",
-  small: "h-full lg:col-span-2",
-  smallLast: "h-full md:col-span-2 lg:col-span-2",
+  wide: "h-full",
+  small: "h-full",
+  smallLast: "h-full md:col-span-2 lg:col-span-1",
 };
 
 export function HowItWorks() {
@@ -29,7 +30,7 @@ export function HowItWorks() {
       <SectionHeader id="how-title" title="Keep the real thing." subtitle="Find it in a second." />
 
       <div className="flex w-full flex-col items-end gap-3 md:gap-4">
-        <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 lg:grid-cols-6">
+        <div className="grid w-full grid-cols-1 gap-3 md:gap-4 lg:grid-cols-2">
           <Reveal delay={staggerDelay(0)} className={SPAN.wide}>
             <SearchCard
               title="Find it by colour, font or words"
@@ -43,18 +44,26 @@ export function HowItWorks() {
               line="Point at part of a page in Chrome and click. It lands in your library with its code, fonts and colours."
             />
           </Reveal>
+        </div>
+        {/*
+         * The two wide cards loop while they are on screen; this one Pause stops both (WCAG 2.2.2). Below 1024 px it
+         * sits right under the wide cards, so it is on screen while they move on a phone; from 1024 px it moves
+         * under the whole bento.
+         */}
+        <LoopsPause className="lg:order-last" />
+        <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 lg:grid-cols-3">
           <Reveal delay={staggerDelay(0)} className={SPAN.small}>
             <BentoCard
               size="small"
               title="Copy for AI"
-              line="Code and colours for a website part, the video for an animation, the link and picture for a post. Paste it into any AI chat."
+              line="A section pastes with its code and colours, an animation as its video. Paste it into any AI chat."
               visual={<CopyForAi />}
             />
           </Reveal>
           <Reveal delay={staggerDelay(1)} className={SPAN.small}>
             <BentoCard
               size="small"
-              title="Yours, on every Mac"
+              title="Yours to keep"
               line="Plain files in a folder you own, in iCloud Drive if you like."
               visual={<YourMacs />}
             />
@@ -63,8 +72,6 @@ export function HowItWorks() {
             <BentoCard size="small" title="Keyboard first" line="⌘K opens search. Space opens Quick Look." visual={<Keyboard />} />
           </Reveal>
         </div>
-        {/* The two wide cards loop while they are on screen; this stops both (WCAG 2.2.2). */}
-        <LoopsPause />
       </div>
     </Section>
   );

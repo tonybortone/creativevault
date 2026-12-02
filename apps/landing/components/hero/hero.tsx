@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
-import { ChromeCta, DownloadCta } from "@/components/ui/cta";
+import { ChromeCta, DownloadCta, InstallNote } from "@/components/ui/cta";
 import { HeroSentence } from "./hero-sentence";
 import { HeroShot } from "./hero-shot";
 import { HeroProvider } from "./hero-state";
@@ -24,22 +24,20 @@ export function Hero() {
                 style={delay(0)}
               >
                 <AppIcon size={22} />
-                <span className="type-caption text-fg-2 md:type-label">For Mac, with a helper for Chrome</span>
+                <span className="type-caption text-fg-2 md:type-label">For Mac, with a Chrome extension</span>
               </p>
               <HeroSentence />
               <p className="intro-rise-blur type-lead mx-auto max-w-[680px] text-pretty text-center text-fg-2" style={delay(0.42)}>
-                Each save keeps its code, its motion timing and where you found it, in a private library on your Mac.
+                Sections keep their code, animations their motion, and every save where you found it, in a private library on your Mac.
               </p>
             </div>
 
             <div className="flex w-full flex-col items-center gap-3 md:gap-4">
-              <div className="intro-rise flex w-full flex-col items-stretch gap-3 md:w-auto md:flex-row md:items-center" style={delay(0.55, 14)}>
+              <div className="intro-lift flex w-full flex-col items-stretch gap-3 md:w-auto md:flex-row md:items-center" style={delay(0.55, 14)}>
                 <DownloadCta />
                 <ChromeCta />
               </div>
-              <p className="intro-rise type-caption text-fg-3" style={delay(0.62)}>
-                Free and open source. Made for Mac.
-              </p>
+              <InstallNote className="intro-rise max-w-[420px] md:max-w-none" style={delay(0.62)} />
             </div>
           </div>
 

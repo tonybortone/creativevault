@@ -1,1 +1,1 @@
-CreativeVault: save any part of any website for your AI. Free and open source. Made for Mac.
+The CreativeVault library on a Mac in dark mode, with real saves as cards.

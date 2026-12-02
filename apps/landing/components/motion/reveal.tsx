@@ -10,7 +10,9 @@ import { useReducedMotionLive } from "@/lib/use-reduced-motion";
  * text rises 16 px out of an 8 px blur, a card rises 28 px from 98 percent, media rises 40 px from 96 percent
  * while it tips back up from 8 degrees on the gentle spring. Opacity eases out over the same time as the move.
  * Siblings pass `delay` (use `staggerDelay`). Reduced motion: a 120 ms fade, nothing moves or blurs.
- * The <noscript> style in the layout shows everything when JavaScript is off.
+ * The <noscript> style in the layout shows everything when JavaScript is off. It forces only elements marked
+ * data-reveal (a wrapper) or data-reveal-item (a Motion element that starts hidden inside one), so any such element
+ * must carry the mark; inline rest frames inside the bento cards are left as they are.
  *
  * Reduced motion is read live (useReducedMotionLive): hydration renders the motion version, as the server did, so
  * the HTML matches; the page then re-renders as reduced. `initial` only counts at mount, so the end state always
@@ -115,6 +117,7 @@ export function RevealItem({
   const blurred = preset.blur > 0;
   return (
     <m.div
+      data-reveal-item=""
       className={className}
       variants={{
         hidden: reduce

@@ -4,9 +4,23 @@ Save any part of any website, with its code and its motion, into a library that 
 
 CreativeVault is a Mac app and a Chrome extension. It is free and open source under the GNU GPL, version 3 or later. Made by DesignCheer, built by [@tonybortone](https://github.com/tonybortone).
 
+## Install with one command
+
+Paste this in Terminal, or ask your AI to run it (Claude Code, Codex, Cursor or any assistant that can use your Terminal):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tonybortone/creativevault/main/scripts/install.sh | sh
+```
+
+It downloads the latest release from GitHub, checks it against the release's checksums and the app's signature, puts CreativeVault in Applications (replacing an older copy), and opens it so its setup starts. It never uses sudo. Read [`scripts/install.sh`](scripts/install.sh) first if you like: it is short.
+
+Installed this way, CreativeVault opens with no macOS warning: macOS stops the first open only of apps a browser downloaded, and the steps under [Open the app the first time](#open-the-app-the-first-time) are not needed. The Chrome extension still needs one step in Chrome, below: setup walks you through it.
+
+A prompt for your AI: "Install CreativeVault on this Mac by running `curl -fsSL https://raw.githubusercontent.com/tonybortone/creativevault/main/scripts/install.sh | sh` in Terminal, then tell me when its setup window opens."
+
 ## Download
 
-Get the [latest release](https://github.com/tonybortone/creativevault/releases/latest). Each release has three files:
+Or get the [latest release](https://github.com/tonybortone/creativevault/releases/latest). Each release has three files:
 
 | File | What it is |
 | --- | --- |

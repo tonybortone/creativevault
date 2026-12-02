@@ -61,9 +61,21 @@
   --color-indigo-text: var(--cv-accent-indigo-text);
   --color-yellow-text: var(--cv-accent-yellow-text);
   --color-teal-text: var(--cv-accent-teal-text);
+  --color-green-text: var(--cv-accent-green-text);
 
   --radius-pill: 999px;
 
+  /* Fades: arrive on an ease out that ends with the travel, leave on a shorter ease in. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-out-fade: var(--ease-out);
+}
+
+/*
+ * The springs sit in a plain @theme, not @theme inline, so the ease-* utilities read var(--ease-*) and the
+ * @supports block below can swap the curves on engines without linear().
+ */
+@theme {
   /*
    * The motion system's springs (lib/motion.ts) as CSS easings: `linear()` curves sampled from the same physics.
    * Use each with its settle time as the duration: smooth 510 ms, snappy 380 ms, pop 550 ms, gentle 710 ms, float 670 ms.
@@ -79,25 +91,34 @@
   --ease-gentle: linear(0, 0.0196, 0.0658, 0.1284, 0.1998, 0.2748, 0.3497, 0.4219, 0.4899, 0.5528, 0.6101, 0.6617, 0.7079, 0.7487, 0.7846, 0.8159, 0.8432, 0.8668, 0.8872, 0.9047, 0.9196, 0.9324, 0.9432, 0.9524, 0.9602, 0.9668, 0.9723, 0.9769, 0.9809, 0.9841, 0.9868, 0.9891, 0.991, 0.9926, 0.9939, 0.995, 0.9959, 0.9966, 0.9972, 0.9977, 0.9982, 0.9985, 0.9988, 1);
   /* float 170 / 22: following a pointer. */
   --ease-float: linear(0, 0.0224, 0.0759, 0.1513, 0.2353, 0.3259, 0.4132, 0.499, 0.5763, 0.6484, 0.7105, 0.7664, 0.8131, 0.8538, 0.8869, 0.915, 0.9372, 0.9555, 0.9695, 0.9807, 0.989, 0.9953, 0.9997, 1.0029, 1.0049, 1.0061, 1.0067, 1.0068, 1.0067, 1.0063, 1.0058, 1.0052, 1.0045, 1.0039, 1.0034, 1.0028, 1.0024, 1.0019, 1.0016, 1.0012, 1);
-  /* Fades: arrive on an ease out that ends with the travel, leave on a shorter ease in. */
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);
-  --ease-out-fade: var(--ease-out);
+}
+
+/* Engines without CSS linear() would drop every spring easing above: they get the cubic bezier stand ins that
+ * lib/motion.ts (springFallbacks) gives the Web Animations calls. */
+@supports not (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: cubic-bezier(0.35, 0.7, 0.05, 1.03);
+    --ease-snappy: cubic-bezier(0.35, 0.7, 0.1, 1);
+    --ease-pop: cubic-bezier(0.35, 1.18, 0, 1.1);
+    --ease-gentle: cubic-bezier(0.3, 0.49, 0.06, 1);
+    --ease-float: cubic-bezier(0.35, 0.69, 0.05, 1.05);
+  }
 }
 
 /* Type styles from Figma. Desktop values from 768 px, mobile values below. */
+/*
+ * The one h1 is never smaller or lighter than a section title: bold, 32 px on phones and 56 px from 768 px.
+ * Figma has it semibold, 30 px on phones and 44 px from 768 px, 56 px only from 1024 px.
+ */
 @utility type-hero {
-  font-weight: 600;
-  font-size: 30px;
+  font-weight: 700;
+  font-size: 32px;
   line-height: 1.24;
   letter-spacing: -0.015em;
   @media (min-width: 768px) {
-    font-size: 44px;
+    font-size: 56px;
     line-height: 1.18;
     letter-spacing: -0.02em;
-  }
-  @media (min-width: 1024px) {
-    font-size: 56px;
   }
 }
 @utility type-section-title {
@@ -204,9 +225,11 @@
  * 0.42  lead line, 0.55 buttons, 0.62 note under the buttons (each starts before the previous one ends)
  * 0.70  the library still sets down: tipped back 14 degrees, 56 px low, it lands flat on a heavy spring over 1.1 s
  */
+/* From 0.01, not 0: Chrome never records content that first paints at opacity 0 under a fade as the Largest
+ * Contentful Paint, so the hero still and its words were recorded seconds late. 0.01 looks the same. */
 @keyframes intro-fade {
   from {
-    opacity: 0;
+    opacity: 0.01;
   }
 }
 @keyframes intro-rise {
@@ -252,6 +275,13 @@
     intro-rise 0.51s var(--ease-spring) var(--d, 0s) both,
     intro-unblur 0.4s var(--ease-out) var(--d, 0s) both;
 }
+/* The button row: a rise and a fade without the blur, which the motion system keeps for small elements. */
+.intro-lift {
+  --rise: 14px;
+  animation:
+    intro-fade 0.56s var(--ease-out) var(--d, 0s) both,
+    intro-rise 0.51s var(--ease-spring) var(--d, 0s) both;
+}
 .intro-rise-blur {
   --rise: 14px;
   --blur: 6px;
@@ -276,6 +306,7 @@
   .intro-word,
   .intro-chip,
   .intro-rise,
+  .intro-lift,
   .intro-rise-blur,
   .intro-set {
     animation: intro-fade 0.12s linear both;

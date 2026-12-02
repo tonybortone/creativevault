@@ -49,13 +49,16 @@ const spaceName = (folder) => JSON.parse(readFileSync(join(LIBRARY, 'spaces', fo
 const run = await launchChrome({ library: LIBRARY, support: SUPPORT, host: HOST, build: 'test', headless: true, size: [1440, 900] });
 const { context } = run;
 
-const { runFromPopup, saveTo, outcome, declineCookies, pick, found } = driver(run);
+const { link, saveTo, outcome, declineCookies, pick, found } = driver(run);
 
 const page = await context.newPage();
 await page.setViewportSize({ width: 1440, height: 900 });
 try {
   for (const target of targets) {
     if (ONLY.length ? !ONLY.includes(target.id) : saved[target.id]) continue;
+    // reducedMotion: "reduce" asks the site for reduced motion, which stops a moving band (the spark icon's ticker)
+    // so the picker can point at it. The saved file is the same either way.
+    await page.emulateMedia({ reducedMotion: target.reducedMotion ?? 'no-preference' });
     await page.goto(target.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForLoadState('load', { timeout: 20000 }).catch(() => undefined);
     await sleep(2000);
@@ -69,7 +72,7 @@ try {
       await declineCookies(page);
     }
     const before = new Set(saves().map((s) => s.id));
-    if (target.mode === 'link') await runFromPopup(page, 'link');
+    if (target.mode === 'link') await link(page);
     else if (target.mode === 'fonts' || target.mode === 'colours') await found(page, target);
     else await pick(page, target);
     await saveTo(page, target.space);
@@ -84,6 +87,7 @@ try {
       if (!made.length) await sleep(250);
     }
     if (made.length !== 1) throw new Error(`${target.id}: expected one new save, found ${made.length}`);
+    if (spaceName(made[0].space) !== target.space) throw new Error(`${target.id}: saved to ${spaceName(made[0].space)}, not ${target.space}`);
     saved[target.id] = { save: made[0].id, space: made[0].space, spaceName: spaceName(made[0].space), url: page.url(), receipt: text };
     writeFileSync(savedPath, `${JSON.stringify(saved, null, 2)}\n`);
     console.log(`saved ${target.id.padEnd(8)} ${made[0].id} in ${saved[target.id].spaceName}: ${text}`);

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { AI_MARKS } from "@/lib/ai-marks";
 import { useRotation } from "@/lib/use-rotation";
 
 /**
@@ -10,15 +11,16 @@ import { useRotation } from "@/lib/use-rotation";
 export const HERO_STEP_SECONDS = 2.5;
 
 /** The kinds the sentence scrolls through, in order. */
-export const SENTENCE_KINDS = ["sections", "animations", "colours"] as const;
-export const AI_APP_COUNT = 4;
+export const SENTENCE_KINDS = ["sections", "animations", "colours", "fonts", "images", "links"] as const;
+/** The AI apps whose marks the sentence shows (lib/ai-marks.ts). */
+export const AI_APP_COUNT = AI_MARKS.length;
 const STEPS = SENTENCE_KINDS.length * AI_APP_COUNT;
 
 type HeroState = {
   titleRef: RefObject<HTMLHeadingElement | null>;
   /** Index into SENTENCE_KINDS. */
   kind: number;
-  /** Index of the AI app, 0 to 3. */
+  /** Index of the AI app in AI_MARKS. */
   ai: number;
   /** True after the visitor pressed Pause (WCAG 2.2.2). */
   paused: boolean;
@@ -37,7 +39,7 @@ export function useHero() {
  * Shared state of the hero, so the sentence and the still move as one.
  * One clock drives both pills: every HERO_STEP_SECONDS the kind scrolls to the next one and the AI app follows.
  * It never pauses for hover or focus; it stops while the sentence is off screen or the tab is hidden, where nobody
- * can see it stop, and when the visitor presses the quiet Pause control (HeroPause, for WCAG 2.2.2).
+ * can see it stop, and when the visitor presses the Pause control (HeroPause, for WCAG 2.2.2).
  * Reduced motion: no clock, the still sentence shows every item.
  * Each time the kind changes, the still rings the matching card (hero-shot.tsx).
  */

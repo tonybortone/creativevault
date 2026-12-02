@@ -19,7 +19,7 @@ function JsonLd() {
       url: SITE_URL,
       description: SITE_DESCRIPTION,
       applicationCategory: "DesignApplication",
-      operatingSystem: "macOS",
+      operatingSystem: "macOS 14 or later",
       offers: { "@type": "Offer", price: "0", priceCurrency: "EUR", description: "Free and open source." },
       publisher: { "@type": "Organization", name: "DesignCheer" },
     },

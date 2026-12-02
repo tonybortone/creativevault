@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { animateSafely } from "@/lib/motion";
 import { useReducedMotionLive } from "@/lib/use-reduced-motion";
 
 /**
@@ -145,9 +146,11 @@ export function useLoop<T extends HTMLElement>(
     const loop = (reduce ? latest.current.reduced : latest.current.full)(root);
     if (!loop) return;
 
+    // A track the engine refuses stays on the rest frame the HTML draws; it never throws into React.
     const anims = loop.tracks
       .filter((t): t is Track & { el: Element } => Boolean(t.el) && t.frames.length > 0)
-      .map((t) => t.el.animate(toKeyframes(t.frames, loop.length), { duration: loop.length, iterations: Infinity, fill: "both" }));
+      .map((t) => animateSafely(t.el, toKeyframes(t.frames, loop.length), { duration: loop.length, iterations: Infinity, fill: "both" }))
+      .filter((a): a is Animation => a !== null);
     const texts = (loop.text ?? []).filter((t): t is TextTrack & { el: Element } => Boolean(t.el) && t.steps.length > 0);
     const time = () => Number(anims[0]?.currentTime ?? 0) % loop.length;
     const applyText = (ms: number) => {

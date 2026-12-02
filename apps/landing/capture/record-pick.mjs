@@ -51,7 +51,7 @@ try {
   const at = async (ms) => sleep(Math.max(0, ms - (Date.now() - begun)));
 
   await at(600); // the page at rest
-  await runFromPopup(page, 'pick'); // the capture bar appears
+  await runFromPopup(page); // the capture bar appears
   await page.getByTestId('cv-bar').waitFor({ timeout: 15000 });
   await at(900);
   await page.mouse.move(spot.x, spot.y, { steps: 40 }); // the outline follows the pointer to the hero

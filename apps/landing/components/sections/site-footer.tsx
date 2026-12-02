@@ -21,7 +21,8 @@ export function SiteFooter() {
             </a>
           </span>
         </p>
-        <ul className="flex flex-wrap items-center justify-center gap-x-4 md:gap-6">
+        {/* Wraps only in the stacked phone layout; in the row the credit gives way and breaks inside its own box. */}
+        <ul className="flex flex-wrap items-center justify-center gap-x-4 md:shrink-0 md:flex-nowrap md:gap-x-6">
           {FOOTER_LINKS.map((l) => (
             <li key={l.label}>
               <a

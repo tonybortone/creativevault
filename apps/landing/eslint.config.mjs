@@ -5,7 +5,7 @@ const config = [
   ...nextCoreWebVitals,
   ...nextTypescript,
   // node_modules may be a link to node_modules.nosync, which keeps iCloud Drive from syncing it.
-  { ignores: [".next/**", "out/**", "node_modules/**", "*.nosync/**", "next-env.d.ts"] },
+  { ignores: [".next/**", "out/**", ".vercel/**", "node_modules/**", "*.nosync/**", "next-env.d.ts"] },
   // Static export: pictures are plain <img> inside <picture> with AVIF and WebP files, not next/image.
   { rules: { "@next/next/no-img-element": "off" } },
 ];

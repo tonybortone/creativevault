@@ -161,11 +161,25 @@ const [hw, hh] = size(hero);
 picture(hero, 'hero-library', 2000, 1250, { avif: 55 });
 picture(hero, 'hero-library-1x', 1000, 625, { avif: 55 });
 const frac = (rect) => ({ x: rect[0] / hw, y: rect[1] / hh, w: rect[2] / hw, h: rect[3] / hh });
-for (const name of ['hero', 'start', 'palette']) if (!crops.cards?.[name]) stop(`crops.cards.${name} is missing in targets.json`);
-const heroCards = { section: frac(crops.cards.hero), animation: frac(crops.cards.start), colour: frac(crops.cards.palette) };
+for (const name of ['hero', 'start', 'palette', 'fonts', 'photo']) if (!crops.cards?.[name]) stop(`crops.cards.${name} is missing in targets.json`);
+// The cards the hero's arrival ring can find, one per kind of the moving sentence that has a card in the still.
+const heroCards = {
+  section: frac(crops.cards.hero),
+  animation: frac(crops.cards.start),
+  colour: frac(crops.cards.palette),
+  font: frac(crops.cards.fonts),
+  image: frac(crops.cards.photo),
+};
 for (const box of Object.values(heroCards)) if ([box.x, box.y, box.w, box.h].some((v) => v < 0 || v > 1) || box.x + box.w > 1 || box.y + box.h > 1) stop('a hero card is outside the still');
+// The pill stickers of the moving sentence, one per kind: a save's own preview, or its card as the app draws it in
+// the library still (crops.stickers), where the preview would not read at sticker size (the wide Start button) or
+// there is none (fonts).
+for (const name of ['start', 'fonts']) if (!crops.stickers?.[name]) stop(`crops.stickers.${name} is missing in targets.json`);
 picture(file(byTarget('hero'), 'preview'), 'sticker-section', 120, 76);
-picture(file(byTarget('start'), 'preview'), 'sticker-animation', 120, 76);
+picture(hero, 'sticker-animation', 120, 76, { crop: crops.stickers.start });
+picture(hero, 'sticker-font', 120, 76, { crop: crops.stickers.fonts });
+picture(file(byTarget('photo'), 'preview'), 'sticker-image', 120, 76);
+picture(file(byTarget('link'), 'preview'), 'sticker-link', 120, 76);
 const palette = (byTarget('palette').save.colours ?? []).map((c) => c.hex.toUpperCase()).slice(0, 5);
 
 // Card D: the folder pocket, cut from the Inspiration space still.
@@ -173,7 +187,8 @@ if (!crops.folderPocket) stop('crops.folderPocket is missing in targets.json');
 picture(join(RAW, 'space-inspiration.png'), 'folder-pocket', 480, 300, { crop: crops.folderPocket });
 
 // The kinds browser: the app's detail view of each save.
-const KINDS = { animations: 'kind-animation', colours: 'kind-colours', fonts: 'kind-fonts', images: 'kind-images', links: 'kind-links', posts: 'kind-posts' };
+// Animations is a video of its own (record-motion.mjs), like Sections.
+const KINDS = { colours: 'kind-colours', fonts: 'kind-fonts', images: 'kind-images', links: 'kind-links' };
 for (const name of Object.values(KINDS)) {
   picture(join(RAW, `${name}.png`), name, 1440, 900);
   picture(join(RAW, `${name}.png`), `${name}-1x`, 720, 450);
@@ -182,23 +197,20 @@ for (const name of Object.values(KINDS)) {
 // Alt text, from the saves themselves.
 const list = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 const fromSite = (target) => byTarget(target).save.source?.domain ?? 'the web';
-const motion = byTarget('start').save.motion ?? {};
-const timing = [motion.duration, motion.easing].filter(Boolean).map(String);
 const fonts = (byTarget('fonts').save.fonts ?? []).map((f) => [f.family, ...(f.weights ?? (f.weight ? [f.weight] : []))].join(' '));
 const alt = {
   hero: `The CreativeVault library on a Mac in dark mode: All saves as cards, each with its preview, its kind and its source, such as ${list(saves.slice(-3).reverse().map((s) => s.title))}.`,
-  animations: `The detail of an animation save from ${fromSite('start')}${timing.length ? `: ${timing.join(', ')}` : ''}.`,
   colours: `The detail of a colour save from ${fromSite('palette')}: ${palette.length} colours, ${list(palette)}.`,
   fonts: `The detail of a font save from ${fromSite('fonts')}: ${list(fonts)}.`,
   images: `The detail of an image save from ${fromSite('photo')}.`,
   links: `The detail of a link save from ${fromSite('link')}: its address and its picture of the page.`,
-  posts: `The detail of a post save from ${fromSite('post')}.`,
 };
 
-// The Open Graph image: the hero still on the page colour with the flat light app icon, no text.
+// The Open Graph image: the hero still on the page colour with the flat light app icon, no text. 8 bits per channel:
+// the 16 bit PNG ImageMagick writes by default is over the 300 kB budget for the same picture.
 const og = join(LANDING, 'app/opengraph-image.png');
 const icon = join(ROOT, 'packages/tokens/assets/icon/icon-flat-light.svg');
-magick('-size', '1200x630', 'xc:#121212', '(', hero, '-resize', '1040x', ')', '-geometry', '+80+140', '-composite', '(', '-background', 'none', '-density', '300', icon, '-resize', '44x44', ')', '-geometry', '+80+72', '-composite', '-strip', og);
+magick('-size', '1200x630', 'xc:#121212', '(', hero, '-resize', '1040x', ')', '-geometry', '+80+140', '-composite', '(', '-background', 'none', '-density', '300', icon, '-resize', '44x44', ')', '-geometry', '+80+72', '-composite', '-depth', '8', '-strip', og);
 writeFileSync(join(LANDING, 'app/opengraph-image.alt.txt'), 'The CreativeVault library on a Mac in dark mode, with real saves as cards.\n');
 
 const captured = {

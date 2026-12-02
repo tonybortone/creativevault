@@ -29,6 +29,7 @@ export type SpringName = keyof typeof springs;
 /**
  * The same springs as CSS `linear()` curves with their settle time in ms, for the Web Animations API.
  * Used for transform only moves that must work before the Motion features load, like the hero line.
+ * Components read them through `springTiming`, which hands engines without `linear()` the stand ins below.
  */
 export const cssSprings: Record<SpringName, { easing: string; duration: number }> = {
   smooth: {
@@ -57,6 +58,60 @@ export const cssSprings: Record<SpringName, { easing: string; duration: number }
       "linear(0, 0.0224, 0.0759, 0.1513, 0.2353, 0.3259, 0.4132, 0.499, 0.5763, 0.6484, 0.7105, 0.7664, 0.8131, 0.8538, 0.8869, 0.915, 0.9372, 0.9555, 0.9695, 0.9807, 0.989, 0.9953, 0.9997, 1.0029, 1.0049, 1.0061, 1.0067, 1.0068, 1.0067, 1.0063, 1.0058, 1.0052, 1.0045, 1.0039, 1.0034, 1.0028, 1.0024, 1.0019, 1.0016, 1.0012, 1)",
   },
 };
+
+/**
+ * Cubic bezier stand ins for the same springs, over the same durations, for engines that cannot read `linear()`
+ * (Safari before 17.2, Chrome before 113, Firefox before 112). There the Web Animations API throws on a `linear()`
+ * easing. Each curve is fitted to its spring: within 3.2 percent of it (pop within 5.4), and it never overshoots
+ * more than its spring does. `test/motion-fallback.test.mjs` checks both.
+ */
+export const springFallbacks: Record<SpringName, string> = {
+  smooth: "cubic-bezier(0.35, 0.7, 0.05, 1.03)",
+  snappy: "cubic-bezier(0.35, 0.7, 0.1, 1)",
+  pop: "cubic-bezier(0.35, 1.18, 0, 1.1)",
+  gentle: "cubic-bezier(0.3, 0.49, 0.06, 1)",
+  float: "cubic-bezier(0.35, 0.69, 0.05, 1.05)",
+};
+
+/** True when the given `CSS` object (the page's; none on the server) parses `linear()` easing. Never throws. */
+export function cssParsesLinear(css: { supports?: (property: string, value: string) => boolean } | undefined) {
+  try {
+    return typeof css?.supports === "function" && css.supports("transition-timing-function", "linear(0, 1)");
+  } catch {
+    return false;
+  }
+}
+
+let linearEasing: boolean | undefined;
+
+/**
+ * Whether this browser reads `linear()` easing, decided once, on the first call in the browser. Nothing animates
+ * on the server, so there it answers true and keeps no answer: the first call in the browser decides.
+ */
+export function supportsLinearEasing() {
+  if (typeof window === "undefined") return true;
+  linearEasing ??= cssParsesLinear(globalThis.CSS);
+  return linearEasing;
+}
+
+/** Duration in ms and easing of a spring for the Web Animations API, on this engine. */
+export function springTiming(name: SpringName, linear = supportsLinearEasing()) {
+  const { duration, easing } = cssSprings[name];
+  return { duration, easing: linear ? easing : springFallbacks[name] };
+}
+
+/**
+ * `el.animate` that never throws into React or a callback. When an engine refuses a keyframe or an easing, the
+ * element stays in its final, resting state (a FLIP move simply snaps into place). Returns null when nothing runs.
+ */
+export function animateSafely(el: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions): Animation | null {
+  if (typeof el.animate !== "function") return null;
+  try {
+    return el.animate(keyframes, options);
+  } catch {
+    return null;
+  }
+}
 
 /** Cubic bezier easings for opacity and blur. Entrances ease out, exits ease in and are shorter. */
 export const ease = {

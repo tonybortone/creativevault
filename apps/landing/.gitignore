@@ -1,6 +1,8 @@
 node_modules/
 .next/
 out/
+# Vercel: the Build Output (npm run build:vercel) and the local project link (vercel link).
+.vercel/
 next-env.d.ts
 *.tsbuildinfo
 .lighthouse/

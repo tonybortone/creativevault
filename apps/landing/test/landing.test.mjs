@@ -56,10 +56,17 @@ test("every image referenced from code exists in public", () => {
   assert.deepEqual(missing, []);
 });
 
-test("the page shows no third party logos", () => {
-  // The AI apps are named in text. Their logos are trademarks of their owners and are not ours to ship.
+test("the only other companies' marks are the AI apps' marks in the hero, from Simple Icons", () => {
+  // The founder's one exception (30 Nov 2026, CLAUDE.md): the hero shows the marks of the AI apps it works with,
+  // from Simple Icons (CC0), in the page's own colour. No favicons of sites, no other logos.
   assert.ok(!existsSync(path.join(root, "public/images/fav")), "public/images/fav is gone");
   assert.ok(!existsSync(path.join(root, "components/ui/favicon.tsx")), "components/ui/favicon.tsx is gone");
+  const marks = readFileSync(path.join(root, "lib/ai-marks.ts"), "utf8");
+  assert.match(marks, /Simple Icons 16\.37\.0 \(CC0 1\.0/, "the marks name their source and licence");
+  assert.deepEqual([...marks.matchAll(/name: "([^"]+)"/g)].map((m) => m[1]), ["Claude", "Gemini", "Cursor"]);
+  assert.doesNotMatch(marks, /#[0-9A-Fa-f]{6}/, "drawn in the page's colour, never the brands' colours");
+  const notices = readFileSync(path.join(root, "../../THIRD_PARTY_NOTICES.md"), "utf8");
+  assert.match(notices, /apps\/landing\/lib\/ai-marks\.ts/, "THIRD_PARTY_NOTICES.md records them");
 });
 
 test("the downloads and the source link go to the public GitHub repository", () => {
@@ -74,6 +81,127 @@ test("the downloads and the source link go to the public GitHub repository", () 
   const footer = readFileSync(path.join(root, "components/sections/site-footer.tsx"), "utf8");
   assert.match(footer, /LINKS\.source/);
   assert.match(footer, /LINKS\.author/);
+});
+
+/** The one line installer the founder approved (30 Nov 2026), exactly as scripts/install.sh is run. */
+const INSTALL_SCRIPT = "https://raw.githubusercontent.com/tonybortone/creativevault/main/scripts/install.sh";
+const INSTALL_COMMAND = `curl -fsSL ${INSTALL_SCRIPT} | sh`;
+
+/** The exported page, when a build is newer than every given source; an older export is left to the next build. */
+function freshExport(...sources) {
+  const exported = path.join(root, "out/index.html");
+  if (!existsSync(exported)) return null;
+  const built = statSync(exported).mtimeMs;
+  return sources.every((s) => statSync(path.join(root, s)).mtimeMs <= built) ? readFileSync(exported, "utf8") : null;
+}
+
+test("the install command is in lib/site.ts exactly as approved", () => {
+  const site = readFileSync(path.join(root, "lib/site.ts"), "utf8");
+  assert.ok(site.includes(`command: "${INSTALL_COMMAND}",`), "INSTALL.command is the approved command, as a plain string");
+  assert.ok(site.includes(`script: "${INSTALL_SCRIPT}",`), "INSTALL.script is the script it runs");
+  assert.match(site, /anchor: "install",/, "INSTALL.anchor is the install box's id");
+});
+
+test("the open source card holds the install box, and the hero's note links to it", () => {
+  const section = readFileSync(path.join(root, "components/sections/open-source.tsx"), "utf8");
+  assert.match(section, /import \{ InstallCommand \} from "@\/components\/ui\/install-command";/);
+  assert.match(section, /<InstallCommand \/>/, "the box is in the card");
+  assert.ok(section.indexOf("<ChromeCta />") < section.indexOf("<InstallCommand />"), "under the two buttons");
+  assert.ok(section.indexOf("<InstallCommand />") < section.indexOf("LINKS.source"), "above the link to the code");
+  assert.doesNotMatch(section, /InstallNote/, "the card's old note is gone");
+
+  const box = readFileSync(path.join(root, "components/ui/install-command.tsx"), "utf8");
+  assert.match(box, /^"use client";/, "a client component");
+  assert.match(box, /id=\{INSTALL\.anchor\}/, "the box carries the id the hero links to");
+  assert.match(box, /\{INSTALL\.command\}/, "it shows the command from lib/site.ts");
+  assert.match(box, /navigator\.clipboard\.writeText\(INSTALL\.command\)/, "Copy uses the Clipboard API");
+  assert.match(box, /selection\.addRange\(range\)/, "and selects the command where that is refused");
+  assert.match(box, /aria-label=\{label\.name\}/, "the button has a name");
+  assert.match(box, /data-needs-js=""/, "Copy is hidden without JavaScript");
+  assert.match(box, /min-h-11/, "a 44 px target on phones");
+  assert.match(box, /RESET_MS = 2000;/, "Copied shows for 2 s");
+  assert.match(box, /whitespace-nowrap|w-max/, "the command stays on one line");
+  assert.match(box, /overflow-x-auto/, "and scrolls inside the box, never the page");
+  assert.match(box, />Install with one command</);
+
+  const note = readFileSync(path.join(root, "components/ui/cta.tsx"), "utf8");
+  assert.match(note, /href=\{`#\$\{INSTALL\.anchor\}`\}/, "the hero's note links to the box");
+  assert.match(note, /href=\{LINKS\.installSteps\}/, "and still to the README's steps");
+
+  const html = freshExport("components/ui/install-command.tsx", "components/sections/open-source.tsx", "components/ui/cta.tsx", "lib/site.ts");
+  if (!html) return;
+  const card = html.slice(html.indexOf('aria-labelledby="open-source-title"'), html.indexOf('aria-labelledby="questions-title"'));
+  assert.match(card, /id="install"/, "the exported open source section holds the box");
+  assert.ok(card.includes(INSTALL_COMMAND), "with the command");
+  assert.match(html, /href="#install"/, "the exported hero links to it");
+});
+
+test("the FAQ answers whether an AI can install it, near the top", () => {
+  const faq = readFileSync(path.join(root, "lib/faq.ts"), "utf8");
+  const questions = [...faq.matchAll(/^ {4}q: "([^"]+)",$/gm)].map((m) => m[1]);
+  const at = questions.indexOf("Can my AI install it for me?");
+  assert.ok(at > -1, "the question is in lib/faq.ts");
+  assert.ok(at < 3, `it is near the top of the list (position ${at + 1})`);
+  const answer = faq.slice(faq.indexOf('q: "Can my AI install it for me?"')).match(/a: "([^"]+)",\n {4}shown: true,/)?.[1] ?? "";
+  for (const part of ["Claude Code, Codex or Cursor", "Terminal", "checksums", "Applications", "Chrome extension still needs one step"]) {
+    assert.ok(answer.includes(part), `the answer says ${part}`);
+  }
+  const html = freshExport("lib/faq.ts");
+  if (html) assert.ok(html.includes("Can my AI install it for me?"), "the exported page asks it");
+});
+
+test("Privacy and Terms are real pages of the site, linked from the footer and listed in the sitemap", () => {
+  const site = readFileSync(path.join(root, "lib/site.ts"), "utf8");
+  assert.match(site, /privacy: "\/privacy"/);
+  assert.match(site, /terms: "\/terms"/);
+  const footer = readFileSync(path.join(root, "components/sections/site-footer.tsx"), "utf8");
+  assert.match(footer, /LINKS\.privacy/);
+  assert.match(footer, /LINKS\.terms/);
+  for (const name of ["privacy", "terms"]) {
+    assert.ok(existsSync(path.join(root, `app/${name}/page.tsx`)), `app/${name}/page.tsx`);
+    assert.match(readFileSync(path.join(root, "app/sitemap.ts"), "utf8"), new RegExp(`SITE_URL\\}/${name}\``));
+  }
+  const legal = readFileSync(path.join(root, "lib/legal.ts"), "utf8");
+  assert.match(legal, /updated: UPDATED/);
+  assert.match(legal, /const contact: Inline = \{ text: "hello@designcheer\.com", href: LINKS\.contact \}/);
+});
+
+const legalPage = (name) => path.join(root, `out/${name}.html`);
+test("exported Privacy and Terms: one h1 each, their own canonical link, nothing from other origins", { skip: !existsSync(legalPage("privacy")) && "run npm run build first" }, () => {
+  for (const name of ["privacy", "terms"]) {
+    const html = readFileSync(legalPage(name), "utf8");
+    assert.equal((html.match(/<h1[\s>]/g) ?? []).length, 1, `${name}: one h1`);
+    assert.match(html, new RegExp(`<link rel="canonical" href="[^"]*/${name}"`), `${name}: canonical`);
+    assert.match(html, /<title>[^<]+ \| CreativeVault<\/title>/, `${name}: title`);
+    assert.match(html, /<meta property="og:locale" content="en_GB"\/>/, `${name}: og:locale`);
+    const isExternal = (u) => /^(?:https?:)?\/\//.test(u);
+    const urls = [...html.matchAll(/\s(?:src|srcset|imagesrcset|poster)="([^"]+)"/gi)].flatMap((m) => m[1].split(",").map((s) => s.trim().split(/\s+/)[0]));
+    const links = [...html.matchAll(/<link\b[^>]*>/g)]
+      .map((m) => m[0])
+      .filter((tag) => !/rel="(?:canonical|alternate)"/.test(tag))
+      .map((tag) => tag.match(/href="([^"]+)"/)?.[1] ?? "");
+    assert.deepEqual([...urls, ...links].filter(isExternal), [], `${name}: loads nothing from other origins`);
+  }
+});
+
+// The page every unknown address gets (scripts/vercel-output.mjs, scripts/preview.mjs). An export older than
+// app/not-found.tsx still holds Next's default page, so it waits for a build.
+const notFound = path.join(root, "out/404.html");
+const notFoundSkip = !existsSync(notFound)
+  ? "run npm run build first"
+  : statSync(notFound).mtimeMs < statSync(path.join(root, "app/not-found.tsx")).mtimeMs && "out/404.html is older than app/not-found.tsx: run npm run build";
+test("exported 404: a main with one h1, its own title, only Next's noindex, no canonical, a link home", { skip: notFoundSkip }, () => {
+  const html = readFileSync(notFound, "utf8");
+  assert.equal((html.match(/<main[\s>]/g) ?? []).length, 1, "one main landmark");
+  assert.equal((html.match(/<h1[\s>]/g) ?? []).length, 1, "one h1");
+  assert.deepEqual(html.match(/<title>[^<]*<\/title>/g), ["<title>Page not found | CreativeVault</title>"], "one title, its own");
+  assert.deepEqual(html.match(/<meta name="robots"[^>]*>/g), ['<meta name="robots" content="noindex"/>'], "one robots tag, noindex");
+  assert.doesNotMatch(html, /<link rel="canonical"/, "no canonical link to the home page");
+  assert.match(html, /<a [^>]*href="\/"/, "a link home");
+  assert.doesNotMatch(html, /background:#fff/, "not Next's default white page");
+  // Its own head: no share picture of the home page, and its own description.
+  assert.doesNotMatch(html, /property="og:image"|name="twitter:image"|summary_large_image/, "no share card with the home picture");
+  assert.match(html, /<meta name="description" content="There is nothing at this address\."\/>/, "its own description");
 });
 
 const page = path.join(root, "out/index.html");
@@ -116,10 +244,11 @@ test("hero pills loop on one clock, never pause for hover or focus, and have a P
   // The only thing that stops the clock on screen is the visitor's own Pause (WCAG 2.2.2).
   assert.match(state, /paused: userPaused \}\)/);
   assert.match(sentence, /aria-label=\{paused \? "Play the moving words" : "Pause the moving words"\}/);
-  // The still has no pointer picker, and the AI apps are named in text, with no logo.
+  // The still has no pointer picker; the AI pill shows the apps' marks from lib/ai-marks.ts, and the clock counts them.
   assert.doesNotMatch(state, /setPointed/);
   assert.doesNotMatch(sentence, /\/images\/fav\/|<Favicon/);
-  assert.match(sentence, /const AI_APPS = \["Claude", "ChatGPT", "Gemini", "Cursor"\] as const;/);
+  assert.match(sentence, /AI_MARKS\[index\]/);
+  assert.match(state, /export const AI_APP_COUNT = AI_MARKS\.length;/);
 });
 
 test("one feature status list: versions come only from lib/features.ts, and every coming feature is tagged", () => {
@@ -303,6 +432,53 @@ test("videos are silent, inline, looping, lazy and have a poster; WebM comes bef
 /** Code without its comments, so notes about sources (marked.dev, the Swift files) are not read as page content. */
 const withoutComments = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 
+/** Common English words: a string holding one of them as a whole word reads as a sentence, not as a class list. */
+const PROSE_WORDS = new Set(
+  "a an and any are as at be by can each every for from has have in into is it its no not of on one only or so than that the then this to with without you your".split(" "),
+);
+
+/**
+ * The words of a string that reads as prose, or [] for code. JSX text is always prose. A string literal is prose when
+ * it has a space, none of the marks of code (braces, brackets, an equals sign, a Tailwind variant such as md:flex, a
+ * call such as cubic-bezier(, a CSS unit such as 12px or 100vw), and something only sentences have: a capital first
+ * word, a common English word, or a comma or full stop before a space. Paths, addresses and file names are left out.
+ */
+function proseWords(text, jsx) {
+  if (!jsx && (!/\S\s+\S/.test(text) || /[{}[\]<>=]|\b[a-z]+:[a-z[!-]|[A-Za-z]\(|\d(?:px|vw|vh|ms|em|rem|fr|w|x)\b/.test(text))) return [];
+  const words = text
+    .split(/\s+/)
+    .filter((w) => w && !/[/@#.:]\w/.test(w))
+    .map((w) => w.replace(/^[("'‘“]+|[)"'’”,.;:!?]+$/g, ""));
+  const sentence = /^\s*[A-Z][a-z]/.test(text) || /[.,;!?]\s/.test(text) || words.some((w) => PROSE_WORDS.has(w.toLowerCase()));
+  return jsx || sentence ? words : [];
+}
+
+/** Words joined by a hyphen (open-source, real-time) among the prose words of a string. */
+const compoundsIn = (text, jsx = false) => proseWords(text, jsx).filter((w) => /^[A-Za-z]+(?:-[A-Za-z]+)+$/.test(w));
+
+test("prose detection: sentences are prose; class lists, CSS values, media queries and paths are not", () => {
+  for (const text of ["Free and open-source", "a real-time search", "Drag-and-drop any card.", "Save it, then copy-paste it"]) {
+    assert.notDeepEqual(compoundsIn(text), [], `${text} is prose with a compound`);
+  }
+  assert.deepEqual(compoundsIn("save in real-time", true), ["real-time"], "JSX text is always prose");
+  for (const text of [
+    "flex items-center justify-between gap-4",
+    "inline-flex shrink-0 items-center rounded-pill whitespace-nowrap select-none",
+    "h-full md:col-span-2 lg:col-span-3",
+    "transition-[opacity,scale] duration-[380ms] ease-in-out",
+    "cubic-bezier(0.22, 1, 0.36, 1)",
+    "(prefers-reduced-motion: reduce)",
+    "(min-width: 1080px) 1000px, 100vw",
+    "/images/real/hero-library-1x.avif 1000w, /images/real/hero-library.avif 2000w",
+    "[data-reveal],[data-reveal] [style]{opacity:1!important}",
+    "translate3d(0, 0, 0) scale(0.98)",
+  ]) {
+    assert.deepEqual(compoundsIn(text), [], `${text} is code`);
+  }
+  assert.deepEqual(compoundsIn("Your library is a folder at ~/CreativeVault/my-saves, every save in it"), [], "paths are left out");
+  assert.deepEqual(compoundsIn("The legal basis is a well-known rule (GDPR, article 6(1)(f))."), ["well-known"], "a cited article is not a call");
+});
+
 test("copy rules in every string: no we, our or us, no spaced hyphen, no hyphenated compounds", () => {
   const skipCalls = new Set(["cn", "matchMedia", "querySelector", "querySelectorAll", "closest", "getAttribute", "setAttribute"]);
   const rules = [
@@ -311,11 +487,16 @@ test("copy rules in every string: no we, our or us, no spaced hyphen, no hyphena
     [/\b(?:set-up|one-time|built-in|sign-up|e-mail)\b/i, "a hyphenated compound"],
   ];
   const found = [];
-  const files = ["components", "lib"].flatMap((p) => sourceFiles(path.join(root, p))).filter((f) => /\.tsx?$/.test(f));
+  const files = ["app", "components", "lib"].flatMap((p) => sourceFiles(path.join(root, p))).filter((f) => /\.tsx?$/.test(f));
   for (const file of files) {
     const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-    const check = (text, node) => {
-      for (const [rule, what] of rules) if (rule.test(text)) found.push(`${path.relative(root, file)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1} has ${what}: ${text.trim().slice(0, 60)}`);
+    const check = (text, node, jsx = false) => {
+      const where = `${path.relative(root, file)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+      const before = found.length;
+      for (const [rule, what] of rules) if (rule.test(text)) found.push(`${where} has ${what}: ${text.trim().slice(0, 60)}`);
+      // Any other words joined by a hyphen, in prose only: class lists and CSS values keep theirs.
+      const compounds = compoundsIn(text, jsx);
+      if (found.length === before && compounds.length) found.push(`${where} has a hyphenated compound (${compounds.join(", ")}): ${text.trim().slice(0, 60)}`);
     };
     const visit = (node) => {
       if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
@@ -326,7 +507,7 @@ test("copy rules in every string: no we, our or us, no spaced hyphen, no hyphena
         if (skipCalls.has(name)) return;
       }
       if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) check(node.text, node);
-      if (ts.isJsxText(node)) check(node.getText(source), node);
+      if (ts.isJsxText(node)) check(node.getText(source), node, true);
       ts.forEachChild(node, visit);
     };
     visit(source);
@@ -357,9 +538,12 @@ test("exported page: five sections in order, five bento cards, the kinds tabs, t
   const sections = [...html.matchAll(/<section\b[^>]*aria-labelledby="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(sections, ["hero-title", "how-title", "save-title", "open-source-title", "questions-title"]);
   assert.equal((html.match(/<article\b/g) ?? []).length, 5, "five bento cards");
-  assert.equal((html.match(/role="tablist"/g) ?? []).length, 1, "one tablist");
+  // The tabs semantics come with scripts (kind-tabs.tsx useLive): the HTML has the labelled list and one button per
+  // kind, with no tab roles, so a page without JavaScript announces no tabs that do nothing.
+  assert.equal((html.match(/aria-label="Kinds of saves"/g) ?? []).length, 1, "one kinds list");
+  assert.doesNotMatch(html, /role="tab(?:list|panel)?"/, "no tab roles before scripts run");
   const tabs = (readFileSync(path.join(root, "lib/kinds.ts"), "utf8").match(/^ {4}id: "/gm) ?? []).length;
-  assert.equal((html.match(/role="tab"/g) ?? []).length, tabs, `${tabs} kinds tabs`);
+  assert.equal((html.match(/id="[^"]*-tab-\d+"/g) ?? []).length, tabs, `${tabs} kinds tabs`);
   assert.equal((html.match(/aria-label="Pause the card animations"/g) ?? []).length, 1, "one Pause for the bento");
   assert.equal((html.match(/aria-label="Pause the moving words"/g) ?? []).length, 1, "the hero Pause");
   const unsized = [...html.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]).filter((tag) => !/\swidth="/.test(tag) || !/\sheight="/.test(tag));
@@ -371,6 +555,14 @@ test("the app icon and favicon carry no gradient", () => {
   for (const file of ["app/icon.svg", "components/ui/app-icon.tsx"]) {
     assert.doesNotMatch(readFileSync(path.join(root, file), "utf8"), /Gradient|gradient\(/, file);
   }
+});
+
+test("favicon.ico holds the icon at 16 and 32 px, for clients that ask for /favicon.ico", () => {
+  const ico = readFileSync(path.join(root, "app/favicon.ico"));
+  assert.equal(ico.readUInt16LE(0), 0, "reserved");
+  assert.equal(ico.readUInt16LE(2), 1, "an icon file");
+  const sizes = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => [ico[6 + i * 16] || 256, ico[7 + i * 16] || 256]);
+  assert.deepEqual(sizes.sort((a, b) => a[0] - b[0]), [[16, 16], [32, 32]]);
 });
 
 test("apple-icon.png is 180 by 180", () => {

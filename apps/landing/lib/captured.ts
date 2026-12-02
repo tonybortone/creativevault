@@ -50,7 +50,7 @@ export type Captured = {
   /** The first colours of the palette save, for the hero pill sticker. */
   palette: string[];
   /** The cards in the hero still that the sentence's kinds point at. */
-  heroCards: { section: Box; animation: Box; colour: Box };
+  heroCards: { section: Box; animation: Box; colour: Box; font: Box; image: Box };
   /** Alt text of the kinds browser stills, by tab id. */
   alt: Record<string, string>;
 };

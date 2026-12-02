@@ -8,10 +8,11 @@
  * chosen yet; its tag reads "Coming soon"). Versions follow the app's own: 0.1.0 is release "0.1".
  * Keep each feature on one line: the test reads them with a regular expression.
  *
- * Checked against the build on 14 Nov: motion saves read the timing of CSS animations and transitions (no video),
- * posts and videos save as ideas with their link, and connecting AI apps (MCP, packages/mcp) is not started.
- * Search by colour, font and the words in pictures exists in the app; whether it ships in the first release is
- * the founder's open question 6, so it stays "later" until answered.
+ * Checked against v0.1.1 on 30 Nov: motion saves keep the timing of CSS and Web Animations API animations, or record a
+ * short video of up to 30 seconds; posts and videos save as ideas with their link; connecting AI apps (MCP,
+ * packages/mcp) is not started.
+ * Search by colour, font and the words in pictures ships: it is in the released app (SearchIndex, the reason chips),
+ * and the founder marked it shipped on 30 Nov.
  */
 export const CURRENT_RELEASE = "0.1";
 
@@ -25,7 +26,7 @@ export const FEATURES = {
   posts: { name: "Posts and videos, as ideas with their link", release: "0.1" },
   copyForAi: { name: "Copy for AI, into any AI chat", release: "0.1" },
   connectAi: { name: "Connecting Claude, ChatGPT, Gemini and Cursor to your library", release: "later" },
-  search: { name: "Search by colour, font and the words in pictures", release: "later" },
+  search: { name: "Search by colour, font and the words in pictures", release: "0.1" },
 } as const satisfies Record<string, { name: string; release: `${number}.${number}` | "later" }>;
 
 export type FeatureId = keyof typeof FEATURES;
