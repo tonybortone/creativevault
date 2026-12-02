@@ -29,7 +29,7 @@ export function HowItWorks() {
     <Section id="how-it-works" labelledBy="how-title">
       <SectionHeader id="how-title" title="Keep the real thing." subtitle="Find it in a second." />
 
-      <div className="flex w-full flex-col items-end gap-3 md:gap-4">
+      <div className="relative flex w-full flex-col items-end gap-3 md:gap-4">
         <div className="grid w-full grid-cols-1 gap-3 md:gap-4 lg:grid-cols-2">
           <Reveal delay={staggerDelay(0)} className={SPAN.wide}>
             <SearchCard
@@ -46,11 +46,10 @@ export function HowItWorks() {
           </Reveal>
         </div>
         {/*
-         * The two wide cards loop while they are on screen; this one Pause stops both (WCAG 2.2.2). Below 1024 px it
-         * sits right under the wide cards, so it is on screen while they move on a phone; from 1024 px it moves
-         * under the whole bento.
+         * The two wide cards loop while they are on screen; this one Pause stops both (WCAG 2.2.2). It takes no room
+         * and is out of sight until it has keyboard focus, then it shows under the bento, at its right.
          */}
-        <LoopsPause className="lg:order-last" />
+        <LoopsPause className="absolute -bottom-14 right-0" />
         <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 lg:grid-cols-3">
           <Reveal delay={staggerDelay(0)} className={SPAN.small}>
             <BentoCard

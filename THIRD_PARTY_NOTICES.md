@@ -36,7 +36,7 @@ The static export bundles these npm packages. Each one ships its licence text in
 
 | What | Licence | Where |
 | --- | --- | --- |
-| [Simple Icons](https://simpleicons.org) 16.37.0: the Claude, Google Gemini and Cursor marks | CC0 1.0 | Path data in `apps/landing/lib/ai-marks.ts`, drawn in the page's own colour. See [`apps/mac/ThirdParty/simple-icons`](apps/mac/ThirdParty/simple-icons) and its disclaimer |
+| [Simple Icons](https://simpleicons.org) 16.37.0: the Claude, Google Gemini and Cursor marks | CC0 1.0 | Path data in `apps/landing/lib/ai-marks.ts`, drawn in their Simple Icons colours (Cursor's black is drawn in the page's text colour). See [`apps/mac/ThirdParty/simple-icons`](apps/mac/ThirdParty/simple-icons) and its disclaimer |
 
 Used only while building, not shipped: `caniuse-lite` (CC-BY-4.0 data), and `sharp` (Apache-2.0) with `@img/sharp-libvips` (LGPL-3.0-or-later), which Next.js may load to optimise images.
 

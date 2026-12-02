@@ -58,13 +58,14 @@ test("every image referenced from code exists in public", () => {
 
 test("the only other companies' marks are the AI apps' marks in the hero, from Simple Icons", () => {
   // The founder's one exception (30 Nov 2026, CLAUDE.md): the hero shows the marks of the AI apps it works with,
-  // from Simple Icons (CC0), in the page's own colour. No favicons of sites, no other logos.
+  // from Simple Icons (CC0), in their Simple Icons colours (2 Dec 2026). No favicons of sites, no other logos.
   assert.ok(!existsSync(path.join(root, "public/images/fav")), "public/images/fav is gone");
   assert.ok(!existsSync(path.join(root, "components/ui/favicon.tsx")), "components/ui/favicon.tsx is gone");
   const marks = readFileSync(path.join(root, "lib/ai-marks.ts"), "utf8");
   assert.match(marks, /Simple Icons 16\.37\.0 \(CC0 1\.0/, "the marks name their source and licence");
   assert.deepEqual([...marks.matchAll(/name: "([^"]+)"/g)].map((m) => m[1]), ["Claude", "Gemini", "Cursor"]);
-  assert.doesNotMatch(marks, /#[0-9A-Fa-f]{6}/, "drawn in the page's colour, never the brands' colours");
+  // Each colour is the one Simple Icons 16.37.0 gives the brand; Cursor's black would vanish, so it takes the text colour.
+  assert.deepEqual([...marks.matchAll(/color: (?:"(#[0-9A-F]{6})"|(null))/g)].map((m) => m[1] ?? m[2]), ["#D97757", "#8E75B2", "null"]);
   const notices = readFileSync(path.join(root, "../../THIRD_PARTY_NOTICES.md"), "utf8");
   assert.match(notices, /apps\/landing\/lib\/ai-marks\.ts/, "THIRD_PARTY_NOTICES.md records them");
 });
@@ -230,6 +231,14 @@ test("CSS spring easings match the motion system in lib/motion.ts", () => {
     const inTs = block.match(/easing:\s*"(linear\([^)]*\))"/)?.[1];
     assert.ok(inCss, `--ease-${cssName} in globals.css`);
     assert.equal(inCss, inTs, `${name} differs between globals.css and lib/motion.ts`);
+  }
+});
+
+test("the Pause controls are out of sight and out of the pointer's way until they have keyboard focus", () => {
+  const only = readFileSync(path.join(root, "lib/keyboard-only.ts"), "utf8");
+  assert.match(only, /export const KEYBOARD_ONLY = "pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100";/);
+  for (const file of ["components/hero/hero-sentence.tsx", "components/motion/loops-pause.tsx", "components/ui/loop-video.tsx"]) {
+    assert.match(readFileSync(path.join(root, file), "utf8"), /KEYBOARD_ONLY,/, `${file} uses KEYBOARD_ONLY`);
   }
 });
 

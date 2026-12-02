@@ -3,6 +3,7 @@
 import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { KEYBOARD_ONLY } from "@/lib/keyboard-only";
 import { prefersReducedMotion } from "@/lib/motion";
 
 /**
@@ -103,7 +104,8 @@ export function LoopVideo({ name, width, height, className }: { name: string; wi
         height={height}
         poster={near ? `/media/${name}-poster.webp` : undefined}
         aria-hidden="true"
-        className="block h-auto w-full"
+        onClick={() => setUserPaused(playing)}
+        className="block h-auto w-full cursor-pointer"
       >
         {near ? (
           <>
@@ -117,7 +119,10 @@ export function LoopVideo({ name, width, height, className }: { name: string; wi
         onClick={() => setUserPaused(playing)}
         aria-label={playing ? "Pause the video" : "Play the video"}
         data-needs-js=""
-        className="absolute bottom-3 right-3 flex size-11 items-center justify-center rounded-full border border-line bg-card text-fg-2 transition-[background-color,color,scale] duration-[380ms] ease-snappy hover:bg-elevated hover:text-fg focus-visible:bg-elevated focus-visible:text-fg active:scale-[0.92] md:size-9"
+        className={cn(
+          "absolute bottom-3 right-3 flex size-11 items-center justify-center rounded-full border border-line bg-card text-fg-2 transition-[background-color,color,scale,opacity] duration-[380ms] ease-snappy hover:bg-elevated hover:text-fg focus-visible:bg-elevated focus-visible:text-fg active:scale-[0.92] md:size-9",
+          KEYBOARD_ONLY,
+        )}
       >
         {playing ? (
           <Pause size={14} strokeWidth={2.25} fill="currentColor" aria-hidden="true" />
