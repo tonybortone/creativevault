@@ -41,7 +41,7 @@ Contracts change first, then every part that uses them, in one pull request: `sc
 - The project is GPL-3.0-or-later (`LICENSE`), copyright DesignCheer. Add no code, icons, fonts or media that cannot ship under it.
 - Record every third party notice in `THIRD_PARTY_NOTICES.md`. Never add font files (SF Pro may not be passed on) or copies of real websites: their copy, code, screenshots or pictures.
 - One exception: the landing's real examples (`apps/landing/capture`, `public/images/real`, `public/media`) are saves of designcheer.com, which DesignCheer owns, photographs included (the founder confirmed this on 30 Nov 2026). No other site appears there.
-- No logos of other companies. The exceptions are the Simple Icons brand marks listed in `THIRD_PARTY_NOTICES.md`: the ones the app draws to show where a save came from, and the Claude, Gemini and Cursor marks the landing's hero shows to say which AI apps CreativeVault works with (`apps/landing/lib/ai-marks.ts`, in the page's own colour; the founder asked for them on 30 Nov 2026).
+- No logos of other companies. The exceptions are the Simple Icons brand marks listed in `THIRD_PARTY_NOTICES.md`: the ones the app draws to show where a save came from, and the Claude, Gemini and Cursor marks the landing's hero shows to say which AI apps CreativeVault works with (`apps/landing/lib/ai-marks.ts`, in their Simple Icons colours; the founder asked for them on 30 Nov and 2 Dec 2026).
 - Fixtures and examples use invented people, handles and words (Northwind, `example.com`). A real site's name and address, or a book's title and author, may appear where a test needs one, but never their text.
 
 ## Git

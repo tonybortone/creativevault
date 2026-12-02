@@ -7,8 +7,8 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type Key, type R
 import { FlipGroup } from "@/components/motion/flip";
 import { KindIcon, type Kind } from "@/components/ui/kind-tag";
 import { AI_MARKS, type AiMark } from "@/lib/ai-marks";
-import { CAPTURED } from "@/lib/captured";
 import { cn } from "@/lib/cn";
+import { KEYBOARD_ONLY } from "@/lib/keyboard-only";
 import { springs, staggers } from "@/lib/motion";
 import { useLagged } from "@/lib/use-rotation";
 import { useHero } from "./hero-state";
@@ -54,12 +54,11 @@ function PillShape({ className }: { className: string }) {
  * Landing / Inline chip. The pill is drawn in three parts so its width can follow the word with transforms
  * only: the right end slides and the bar scales, the round ends never stretch (see FlipGroup). The brighter
  * hover pill from Figma is a second shape on top that fades in.
- * Every pill leads with its picture (a kind's sticker, or the AI app's mark), so the round end next to the picture
- * is tighter than the one next to the word.
+ * Every pill leads with its icon (a kind's icon, or the AI app's mark), then its word, with nearly even ends.
  */
 function Pill({ children }: { children: ReactNode }) {
   return (
-    <span data-pill="" className="group/chip relative inline-flex items-center whitespace-nowrap py-[3px] pl-2 pr-4 leading-[1.18] md:py-1 md:pl-3 md:pr-7">
+    <span data-pill="" className="group/chip relative inline-flex items-center whitespace-nowrap py-[3px] pl-3 pr-4 leading-[1.18] md:py-1 md:pl-5 md:pr-6">
       <PillShape className="bg-elevated" />
       <span className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-[380ms] ease-snappy group-hover/chip:opacity-100">
         <PillShape className="bg-line-strong" />
@@ -70,42 +69,16 @@ function Pill({ children }: { children: ReactNode }) {
 }
 
 /**
- * A word with its small picture, the content of a pill. The picture is a tilted sticker that straightens on hover.
- * A kind's word leads with its icon, in its accent colour, as the tabs of the kinds browser show it, so the sticker,
- * the icon and the word change together. Without a picture (before the capture) the pill holds the icon and word.
+ * The content of a pill: its icon (a kind's icon in its accent colour, as the tabs of the kinds browser show it, or
+ * the AI app's mark), then its word. The icon and the word change together.
  */
-function PillItem({
-  tilt,
-  picture,
-  label,
-  icon,
-  pictureClassName,
-}: {
-  tilt: number;
-  picture: ReactNode;
-  label: string;
-  icon?: ReactNode;
-  pictureClassName?: string;
-}) {
-  const shown = picture ? (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "inline-flex shrink-0 rotate-[var(--tilt)] transition-transform duration-[550ms] ease-pop group-hover/chip:rotate-0 motion-reduce:transition-none",
-        pictureClassName,
-      )}
-      style={{ "--tilt": `${tilt}deg` } as CSSProperties}
-    >
-      {picture}
-    </span>
-  ) : null;
+function PillItem({ picture, label, pictureClassName }: { picture: ReactNode; label: string; pictureClassName?: string }) {
   return (
     <span className="relative inline-flex items-center gap-2.5 md:gap-3.5">
-      {shown}
-      <span className="inline-flex items-center gap-[0.18em]">
-        {icon}
-        <span>{label}</span>
+      <span aria-hidden="true" className={cn("inline-flex shrink-0", pictureClassName)}>
+        {picture}
       </span>
+      <span>{label}</span>
     </span>
   );
 }
@@ -136,70 +109,41 @@ function ScrollWindow({ id, children }: { id: Key; children: ReactNode }) {
   );
 }
 
-/** A 60 x 38 sticker preview with a 2 px white edge and a soft shadow (36 x 23 on mobile). */
-function Sticker({ children }: { children: ReactNode }) {
-  return (
-    <span className="relative block h-[23px] w-9 overflow-hidden rounded-[6px] border-[1.5px] border-fg shadow-[0_4px_5px_rgba(0,0,0,0.45)] md:h-[38px] md:w-[60px] md:rounded-[10px] md:border-2 md:shadow-[0_6px_7px_rgba(0,0,0,0.45)]">
-      {children}
-    </span>
-  );
-}
-
-/** A sticker cut from a real save (120 x 76, AVIF and WebP), made by the capture. */
-function ImageSticker({ name }: { name: string }) {
-  return (
-    <Sticker>
-      <picture className="absolute inset-0 block">
-        <source type="image/avif" srcSet={`/images/real/${name}.avif`} />
-        <img src={`/images/real/${name}.webp`} alt="" width={120} height={76} className="h-full w-full object-cover" />
-      </picture>
-    </Sticker>
-  );
-}
-
-/** The first five colours of the real palette save, from lib/captured.json. */
-function PaletteSticker({ colours }: { colours: string[] }) {
-  return (
-    <Sticker>
-      <span className="absolute inset-0 flex">
-        {colours.slice(0, 5).map((c, i) => (
-          <span key={`${c}-${i}`} className="h-full flex-1" style={{ backgroundColor: c }} />
-        ))}
-      </span>
-    </Sticker>
-  );
-}
-
 /**
- * Below 375 px the moving sentence shows the kinds as words alone, without their stickers and icons. With them, the
- * widest kind (animations) no longer fits on the line of "Save" there, so that line would wrap at every sixth step and
- * move the page (measured from 320 to 368 px; from 375 px it fits). Tailwind's max-[375px] means narrower than 375.
- * The still sentence keeps them: it never changes, so its lines never move.
+ * Below 344 px the moving sentence shows the kinds as words alone, without their icons. With its icon the widest kind
+ * (animations) no longer fits on the line of "Save" there, so that line would wrap at every sixth step and move the
+ * page (measured at 320 px; from 344 px it fits). Tailwind's max-[344px] means narrower than 344. The still sentence
+ * keeps the icons: it never changes, so its lines never move.
  */
-const PICTURES_FROM_375 = "max-[375px]:hidden";
+const ICON_FROM_344 = "max-[344px]:hidden";
 
 /**
  * The kinds the sentence scrolls through, in the order of SENTENCE_KINDS (hero-state): the six tabs of the kinds
- * browser, each with its sticker from the capture (L3) and its icon. Before the capture, the icons and words alone.
+ * browser, each shown by its icon and its word (the founder chose icons over pictures on 2 Dec 2026).
  */
-const KINDS: { label: string; kind: Kind; tilt: number; picture: ReactNode }[] = [
-  { label: "sections", kind: "section", tilt: 6, picture: CAPTURED ? <ImageSticker name="sticker-section" /> : null },
-  { label: "animations", kind: "animation", tilt: -5, picture: CAPTURED ? <ImageSticker name="sticker-animation" /> : null },
-  { label: "colours", kind: "colour", tilt: 4, picture: CAPTURED ? <PaletteSticker colours={CAPTURED.palette} /> : null },
-  { label: "fonts", kind: "font", tilt: -4, picture: CAPTURED ? <ImageSticker name="sticker-font" /> : null },
-  { label: "images", kind: "image", tilt: 5, picture: CAPTURED ? <ImageSticker name="sticker-image" /> : null },
-  { label: "links", kind: "link", tilt: -6, picture: CAPTURED ? <ImageSticker name="sticker-link" /> : null },
+const KINDS: { label: string; kind: Kind }[] = [
+  { label: "sections", kind: "section" },
+  { label: "animations", kind: "animation" },
+  { label: "colours", kind: "colour" },
+  { label: "fonts", kind: "font" },
+  { label: "images", kind: "image" },
+  { label: "links", kind: "link" },
 ];
 
 /** A kind's icon at the size of the word around it. */
 function WordIcon({ kind, className }: { kind: Kind; className?: string }) {
-  return <KindIcon kind={kind} className={cn("[&>svg]:size-[0.62em]", className)} />;
+  return <KindIcon kind={kind} className={cn("[&>svg]:size-[0.7em]", className)} />;
 }
 
-/** One AI app's mark (lib/ai-marks.ts), in the text colour, at the size of the word next to it. */
+/** One AI app's mark (lib/ai-marks.ts), in its brand colour, at the size of the word next to it. */
 function Mark({ mark, className }: { mark: AiMark; className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={cn("block size-[0.7em] fill-current", className)}>
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className={cn("block size-[0.7em] fill-current", className)}
+      style={mark.color ? { color: mark.color } : undefined}
+    >
       <path d={mark.path} />
     </svg>
   );
@@ -241,21 +185,17 @@ function AiScroller({ index }: { index: number }) {
 }
 
 /**
- * The Pause and Play control for the hero pills (WCAG 2.2.2: moving content needs a way to stop it).
- * Phones: in the flow, centred under the sentence, 44 px and always visible, so a touch screen shows it and it can
- * never reach past the edge of the page. From md it sits just after the "your AI" pill and stays quiet: invisible
- * until the mouse is over the sentence or it has keyboard focus, so the loop looks the same for anyone who never
- * uses it, and always visible on screens without hover (tablets). It shows only once it is in place, so it never
- * jumps. Once paused it stays visible, so the way back is always in sight. Reduced motion: hidden, nothing moves.
+ * The Pause and Play control for the hero pills (WCAG 2.2.2: moving content needs a way to stop it). It is out of
+ * sight and out of the pointer's way (KEYBOARD_ONLY), and shows while it has keyboard focus, 12 px after the "your AI"
+ * pill. It never takes room in the page, on phones either. Reduced motion: hidden, nothing moves.
  */
 function HeroPause() {
   const { paused, setPaused, titleRef } = useHero();
   const button = useRef<HTMLButtonElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number } | null>(null);
 
-  // From md, sit 12 px after the "your AI" pill. Its line never changes width, so the control never jumps with the
-  // loop, and it is held inside the sentence's box, so it can never widen the page. On phones the control is in the
-  // flow: the spot is unused there and only marks it ready.
+  // Sit 12 px after the "your AI" pill. Its line never changes width, so the control never jumps with the loop, and
+  // it is held inside the sentence's box, so it can never widen the page.
   useLayoutEffect(() => {
     const title = titleRef.current;
     const anchor = title?.querySelector<HTMLElement>("[data-pause-anchor]");
@@ -289,11 +229,8 @@ function HeroPause() {
       data-placed={spot ? "" : undefined}
       style={spot ? { left: spot.left, top: spot.top } : undefined}
       className={cn(
-        "flex items-center justify-center rounded-full border border-line bg-card text-fg-2 opacity-0 transition-[opacity,scale] duration-[380ms] ease-snappy hover:text-fg focus-visible:opacity-100 active:scale-[0.92] group-hover/hero:opacity-100 data-[paused=true]:opacity-100 motion-reduce:hidden [@media(hover:none)]:data-placed:opacity-100",
-        // Phones: under the sentence, 44 px, shown once ready.
-        "mx-auto mt-2 size-11 max-md:data-placed:opacity-100",
-        // From md: after the "your AI" pill.
-        "md:absolute md:bottom-2 md:right-0 md:mt-0 md:size-8 md:-translate-y-1/2 md:data-placed:bottom-auto md:data-placed:right-auto",
+        "absolute bottom-2 right-0 flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-card text-fg-2 transition-[opacity,scale] duration-[380ms] ease-snappy hover:text-fg active:scale-[0.92] motion-reduce:hidden data-placed:bottom-auto data-placed:right-auto md:size-8",
+        KEYBOARD_ONLY,
       )}
     >
       {paused ? <Play size={13} strokeWidth={2.25} fill="currentColor" aria-hidden="true" /> : <Pause size={13} strokeWidth={2.25} fill="currentColor" aria-hidden="true" />}
@@ -308,8 +245,8 @@ function HeroPause() {
  * on one clock (HERO_STEP_SECONDS in hero-state): the kind scrolls up to the next one, the AI app follows 180 ms
  * later, then they hold. The loop never rewinds and never pauses for hover or focus; it stops off screen,
  * in a hidden tab, or when the visitor presses the Pause control next to it. The pill width follows the word and the line re-centres with transforms (FlipGroup).
- * The first two lines join into one from 1100 px, not from lg: in bold, the line with the widest kind (animations,
- * with its sticker) needs about 970 px, and below that it would wrap at every third step and move the page.
+ * The first two lines join into one from 1100 px, not from lg: in bold, the line with the widest kind (animations)
+ * needs most of a 1024 px window, and below 1100 px it could wrap mid cycle and move the page.
  * Reduced motion: the full still sentence from Figma with every chip.
  * Screen readers always get the full sentence once, from the visually hidden copy.
  */
@@ -336,7 +273,7 @@ export function HeroSentence() {
               <ChipSlot i={1}>
                 <Pill>
                   <ScrollWindow id={k.label}>
-                    <PillItem tilt={k.tilt} picture={k.picture} label={k.label} icon={<WordIcon kind={k.kind} className={PICTURES_FROM_375} />} pictureClassName={PICTURES_FROM_375} />
+                    <PillItem picture={<WordIcon kind={k.kind} />} label={k.label} pictureClassName={ICON_FROM_344} />
                   </ScrollWindow>
                 </Pill>
               </ChipSlot>
@@ -348,7 +285,7 @@ export function HeroSentence() {
               <Word i={5}>ready</Word> <Word i={6}>for</Word>{" "}
               <ChipSlot i={7} anchor>
                 <Pill>
-                  <PillItem tilt={0} picture={<AiScroller index={aiShown} />} label="your AI" />
+                  <PillItem picture={<AiScroller index={aiShown} />} label="your AI" />
                 </Pill>
               </ChipSlot>
             </span>
@@ -361,7 +298,7 @@ export function HeroSentence() {
           <span className="whitespace-nowrap">
             <ChipSlot i={1}>
               <Pill>
-                <PillItem tilt={KINDS[0].tilt} picture={KINDS[0].picture} label="sections" icon={<WordIcon kind={KINDS[0].kind} />} />
+                <PillItem picture={<WordIcon kind={KINDS[0].kind} />} label="sections" />
               </Pill>
             </ChipSlot>
             <span className="intro-word ml-1.5 md:ml-3.5" style={at(2)}>
@@ -370,20 +307,20 @@ export function HeroSentence() {
           </span>{" "}
           <ChipSlot i={3}>
             <Pill>
-              <PillItem tilt={KINDS[1].tilt} picture={KINDS[1].picture} label="animations" icon={<WordIcon kind={KINDS[1].kind} />} />
+              <PillItem picture={<WordIcon kind={KINDS[1].kind} />} label="animations" />
             </Pill>
           </ChipSlot>{" "}
           <Word i={4}>and</Word>{" "}
           <ChipSlot i={5}>
             <Pill>
-              <PillItem tilt={KINDS[2].tilt} picture={KINDS[2].picture} label="colours" icon={<WordIcon kind={KINDS[2].kind} />} />
+              <PillItem picture={<WordIcon kind={KINDS[2].kind} />} label="colours" />
             </Pill>
           </ChipSlot>{" "}
           <Word i={6}>from</Word> <Word i={7}>any</Word> <Word i={8}>website,</Word> <Word i={9}>ready</Word>{" "}
           <Word i={10}>for</Word>{" "}
           <ChipSlot i={11}>
             <Pill>
-              <PillItem tilt={0} picture={<AiStill />} label="your AI" />
+              <PillItem picture={<AiStill />} label="your AI" />
             </Pill>
           </ChipSlot>
         </span>

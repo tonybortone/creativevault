@@ -30,6 +30,9 @@ export class Overlay {
   constructor() {
     this.host = document.createElement('div');
     this.host.setAttribute('data-creativevault', '');
+    // Always dark, whatever the Mac or the page is set to (the founder's choice, 2 Dec 2026): the tokens' forced dark
+    // mode (:host([data-theme="dark"]) in tokens.ts and DERIVED_TOKENS).
+    this.host.setAttribute('data-theme', 'dark');
     this.host.style.cssText = [
       'all: initial',
       'position: fixed',

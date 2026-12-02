@@ -1,6 +1,6 @@
 /* Toolbar popup: the app's name, one card for the page in front (its site, a
    status line, then Start capturing or a short note), and a quiet footer.
-   Tokens only, light and dark. */
+   Tokens only, always dark, like the capture overlay (index.html sets data-theme="dark"). */
 @import '../../../../packages/tokens/dist/tokens.css';
 
 *,
@@ -10,7 +10,7 @@
 }
 
 html {
-  color-scheme: light dark;
+  color-scheme: dark;
   /* Chrome caps popups at 600 px tall; a vertical scrollbar must never add a sideways one. */
   overflow-x: hidden;
 }

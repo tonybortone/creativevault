@@ -18,7 +18,8 @@ const COMPONENTS = /* css */ `
   font: var(--cv-text-label);
   color: var(--cv-text-primary);
   -webkit-font-smoothing: antialiased;
-  color-scheme: light dark;
+  /* Always dark (overlay.ts sets data-theme="dark" on the host). */
+  color-scheme: dark;
 }
 *, *::before, *::after { box-sizing: border-box; }
 button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; cursor: pointer; }

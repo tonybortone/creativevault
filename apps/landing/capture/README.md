@@ -39,7 +39,7 @@ From `apps/landing`:
 |   | `capture/shoot-app.sh space-inspiration --page space/inspiration` | The Inspiration space with its Heroes folder (card D) |
 |   | `capture/shoot-app.sh kind-<name> --open <save id>` | The detail view of a save: `kind-animation` (start), `kind-colours` (palette), `kind-fonts` (fonts), `kind-images` (photo), `kind-links` (link) |
 | 5 | `capture/claims.sh` | What the real search finds for each candidate in `claims.json`, and the hero's Copy for AI lines |
-| 6 | `capture/record-pick.sh` | The Sections loop: the real pick of the DesignCheer hero, recorded with Chrome's screencast, then `encode.sh` |
+| 6 | `capture/record-pick.sh` | The Sections loop: the real pick of the DesignCheer hero, recorded with Chrome's screencast, then `encode.sh`. Its page keeps the window's own size and its Chrome shows no debugging bar (`--silent-debugger-extension-api`, this temporary profile only), so every frame is 1440 by 900; the run stops on any other size |
 |   | `capture/record-motion.sh` | The Animations loop: the real Motion › Record of the moving ticker, saved to Motion, recorded the same way, then `encode.sh motion kind-animation`. Its Chrome may take the tab's picture without the toolbar button (`--allowlisted-extension-id`, this temporary profile only), and its page keeps the window's own size, or the recorded area comes out 45 px too high |
 | 7 | Measure `crops` in `targets.json` | Card rectangles in the raw hero still (`cards`, `previews`) and the top of the space still (`folderPocket`), in pixels of the raw stills: measure again after a retake at another scale |
 | 8 | `capture/build-manifest.sh` | `lib/captured.json`, the pictures, the Open Graph image |
