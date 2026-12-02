@@ -1,6 +1,6 @@
 {
   "name": "@creativevault/extension",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "CreativeVault for Chrome: save any part of any website, with its code, into your library on the Mac.",
   "license": "GPL-3.0-or-later",
