@@ -20,6 +20,7 @@ Chrome extension
 - Record an area as a short video in Motion, with its timing recipe (duration, easing, delay) when it is a CSS transition or animation.
 - Posts and videos from X, Instagram, Threads, LinkedIn, YouTube, TikTok and other sites, saved as ideas with their link.
 - Choose the space it goes to.
+- Always dark: the capture interface on the page and the popup, whatever the Mac or the page is set to.
 
 Mac app
 - Setup flow: library folder, first space, extension, optional AI.
