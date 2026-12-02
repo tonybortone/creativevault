@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "CreativeVault",
   "short_name": "CreativeVault",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Save any part of any website, with its code, into your CreativeVault library on the Mac.",
   "homepage_url": "https://github.com/tonybortone/creativevault",
   "minimum_chrome_version": "120",
