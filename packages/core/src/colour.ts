@@ -226,12 +226,6 @@ export function flatten(top: Rgba, backdrop: Rgba = { r: 255, g: 255, b: 255, a:
   };
 }
 
-/** Relative luminance, WCAG 2. */
-export function luminance(c: Pick<Rgba, 'r' | 'g' | 'b'>): number {
-  const [r, g, b] = [c.r, c.g, c.b].map((v) => toLinear(v / 255)) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
 /** Distance in sRGB weighted for the eye ("redmean"). 0 to about 765. */
 export function colourDistance(a: Pick<Rgba, 'r' | 'g' | 'b'>, b: Pick<Rgba, 'r' | 'g' | 'b'>): number {
   const rm = (a.r + b.r) / 2;

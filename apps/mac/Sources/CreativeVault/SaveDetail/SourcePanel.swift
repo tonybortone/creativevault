@@ -15,10 +15,6 @@ extension SavedItem {
         let title = save.source.pageTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return title.isEmpty ? domain : title
     }
-    /// "linear.app · 14 Nov 2026 at 08:00", the site and when it was saved.
-    var sourceLine: String {
-        "\(domain) · \(createdAt.formatted(date: .abbreviated, time: .shortened))"
-    }
 }
 
 /// Where it came from, under every preview: one quiet line with the site and the page title

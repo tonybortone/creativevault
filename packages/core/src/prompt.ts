@@ -143,25 +143,6 @@ export function promptVariables(text: string, format: PromptFormat = 'text'): Pr
   return [...out.values()];
 }
 
-/**
- * The text with each variable filled in, both brace styles. A missing or
- * empty value leaves that variable as written, braces and all. Values are
- * looked up by key (lower case).
- */
-export function fillPrompt(text: string, format: PromptFormat, values: Record<string, string>): string {
-  const keys = new Set(promptVariables(text, format).map((v) => v.key));
-  const lookup = new Map(Object.entries(values).map(([k, v]) => [k.trim().replace(/\s+/g, ' ').toLowerCase(), v]));
-  let out = '';
-  let at = 0;
-  for (const f of findVariables(text, format)) {
-    const value = keys.has(f.key) ? lookup.get(f.key) : undefined;
-    if (!value) continue;
-    out += text.slice(at, f.start) + value;
-    at = f.end;
-  }
-  return out + text.slice(at);
-}
-
 /** Cut to at most `max` code points, the length JSON Schema counts. */
 const cutCodePoints = (s: string, max: number) => Array.from(s).slice(0, max).join('');
 

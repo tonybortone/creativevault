@@ -1,6 +1,7 @@
 // The prompt, code and board kinds (save-kinds 1 and 2). Every case in
-// schema/fixtures/*.json runs through its TypeScript function here; the Mac
-// app's SharedFixtureTests run the same cases in Swift, so the two agree.
+// schema/fixtures/*.json with a TypeScript function runs through it here; the
+// Mac app's SharedFixtureTests run the same cases in Swift, so the two agree.
+// The fill and render cases are for Mac app writers, so only Swift runs them.
 
 import { readFileSync } from 'node:fs';
 import {
@@ -11,7 +12,6 @@ import {
   describeHostError,
   detectLanguage,
   filesBytes,
-  fillPrompt,
   fitFiles,
   languageFromFileName,
   languageFromHint,
@@ -24,7 +24,6 @@ import {
   promptSkill,
   promptTitle,
   promptVariables,
-  renderHighlights,
   saveRequest,
   scrubUrl,
   secretSpans,
@@ -48,10 +47,9 @@ describe('shared fixtures', () => {
     expect(copyForAI(c.save, { html: c.html, css: c.css, screenshot: c.attached })).toBe(c.markdown);
   });
 
-  type VariableCase = { name: string; text: string; format: 'text' | 'markdown'; variables: { key: string; name: string; count: number }[]; fill?: { values: Record<string, string>; text: string } };
+  type VariableCase = { name: string; text: string; format: 'text' | 'markdown'; variables: { key: string; name: string; count: number }[] };
   it.each(fixture<VariableCase>('prompt-variables.json').map((c) => [c.name, c] as const))('prompt variables: %s', (_name, c) => {
     expect(promptVariables(c.text, c.format)).toEqual(c.variables);
-    if (c.fill) expect(fillPrompt(c.text, c.format, c.fill.values)).toBe(c.fill.text);
   });
 
   type LanguageCase = { name: string; check: 'hint' | 'fileName' | 'detect' | 'looksLikeCode' | 'languageName'; input: string; expected: string | boolean | null };
@@ -362,18 +360,10 @@ describe('books', () => {
   });
 
   type ParseCase = { name: string; markdown: string; highlights: unknown[] };
-  type RenderCase = { name: string; title: string; authors: string[]; highlights: Parameters<typeof renderHighlights>[2]; markdown: string };
-  const highlights = JSON.parse(readFileSync(new URL('../../../schema/fixtures/highlights-markdown.json', import.meta.url), 'utf8')) as { parse: ParseCase[]; render: RenderCase[] };
+  const highlights = JSON.parse(readFileSync(new URL('../../../schema/fixtures/highlights-markdown.json', import.meta.url), 'utf8')) as { parse: ParseCase[] };
 
   it.each(highlights.parse.map((c) => [c.name, c] as const))('highlights.md parse: %s', (_name, c) => {
     expect(parseHighlights(c.markdown)).toEqual(c.highlights);
-  });
-
-  it.each(highlights.render.map((c) => [c.name, c] as const))('highlights.md render: %s', (_name, c) => {
-    const markdown = renderHighlights(c.title, c.authors, c.highlights);
-    expect(markdown).toBe(c.markdown);
-    // What it writes reads back the same, with the page's dot made a space.
-    expect(parseHighlights(markdown).map((h) => h.text)).toEqual(c.highlights.map((h) => h.text));
   });
 
   type CopyCase = { name: string; title: string; book: Save['book']; text: string; markdown: string };

@@ -789,8 +789,6 @@ final class AppModel {
     /// How the extension last reached the app: connected only when seen in the last 24 hours.
     var extensionConnection: ExtensionConnection { ExtensionConnection(status: extensionStatus, now: Date()) }
 
-    var extensionConnected: Bool { extensionConnection.isConnected }
-
     func updateSettings(_ change: (inout LibrarySettings) -> Void) {
         guard let store else { return }
         var manifest = self.manifest

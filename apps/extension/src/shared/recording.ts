@@ -557,15 +557,11 @@ export const RECORDING_TYPES = ['video/mp4;codecs=avc1.42E01F', 'video/mp4', 'vi
 const LEVEL_31_BLOCKS = 3600;
 
 /**
- * The first format this browser records, or null. A video bigger than H.264
- * level 3.1 allows asks for level 5.0, which fits 1600 × 1600; an encoder
- * held to a level too small for the frames may refuse them.
+ * Every format this browser records, best first: what to try next when an
+ * encoder fails to start. A video bigger than H.264 level 3.1 allows asks for
+ * level 5.0, which fits 1600 × 1600; an encoder held to a level too small for
+ * the frames may refuse them.
  */
-export function recordingType(supported: (type: string) => boolean, size?: Size): string | null {
-  return recordingTypes(supported, size)[0] ?? null;
-}
-
-/** Every format this browser records, best first: what to try next when an encoder fails to start. */
 export function recordingTypes(supported: (type: string) => boolean, size?: Size): string[] {
   const blocks = size ? Math.ceil(size.width / 16) * Math.ceil(size.height / 16) : 0;
   const types: readonly string[] = blocks > LEVEL_31_BLOCKS ? ['video/mp4;codecs=avc1.42E032', ...RECORDING_TYPES.slice(1)] : RECORDING_TYPES;

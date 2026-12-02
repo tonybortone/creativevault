@@ -215,10 +215,11 @@ struct LibraryNameTests {
     @Test("the library that stays on this Mac is outside iCloud Drive and outside Documents")
     func localLibrary() {
         let local = AppPaths.localLibrary
-        #expect(!AppPaths.isInICloudDrive(local))
+        let home = AppPaths.homeDirectory.standardizedFileURL.path
+        #expect(LibraryLocation.pathKind(local.standardizedFileURL.path, home: home) != .iCloudDrive)
         #expect(local.deletingLastPathComponent().standardizedFileURL.path == URL(fileURLWithPath: NSHomeDirectory()).standardizedFileURL.path)
         #expect(local.lastPathComponent == "CreativeVault")
-        #expect(AppPaths.isInICloudDrive(AppPaths.defaultLibrary))
+        #expect(LibraryLocation.pathKind(AppPaths.defaultLibrary.standardizedFileURL.path, home: home) == .iCloudDrive)
     }
 
     @Test("an email left in an old config.json is dropped, never written again")

@@ -268,39 +268,6 @@ struct PreviewStage<Placeholder: View>: View {
     }
 }
 
-/// A file image, centred like `CenteredImage`, with a placeholder while it loads or when the
-/// file is missing.
-struct CenteredFileImage<Placeholder: View>: View {
-    let url: URL?
-    var cornerRadius: CGFloat = 9
-    var shadow = true
-    @ViewBuilder var placeholder: Placeholder
-    @ViewState private var image: NSImage?
-    @ViewState private var downloading = false
-
-    var body: some View {
-        ZStack {
-            if let image {
-                CenteredImage(image: image, cornerRadius: cornerRadius, shadow: shadow)
-            } else if downloading {
-                PreviewDownloading()
-            } else {
-                placeholder
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: "\(url?.path ?? "")#\(CloudDownloads.shared.token(for: url))") {
-            guard let url else { image = nil; downloading = false; return }
-            image = ImageCache.shared.cached(url)
-            if image == nil {
-                let loaded = await ImageCache.shared.load(url)
-                image = loaded.value
-                downloading = loaded.isDownloading
-            }
-        }
-    }
-}
-
 extension NSImage {
     /// The size of a capture on a Retina screen: half its pixels, since captures are 2x.
     /// A vector image (SVG) has no pixels and keeps its own size.

@@ -24,7 +24,6 @@
   "include": [
     "src",
     "test",
-    "scripts/**/*.ts",
     "*.config.ts",
     "../../packages/core/src",
     "../../packages/core/test"

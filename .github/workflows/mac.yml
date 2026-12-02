@@ -2,9 +2,9 @@ name: Mac app
 
 # Runs swift build and swift test on macOS, then the distribution build (the extension, then the app: release,
 # universal, signed ad hoc) and its guard, which fails when a binary is not universal or does not answer with its
-# version, the signature is broken, or the licence, the notices or the extension are missing. A small Ubuntu job looks for
-# apps/mac/Package.swift first, so no macOS runner starts while the folder has no code.
-# A job compiles apps/mac/Icon/AppIcon.icon with the Xcode named in Icon/xcode-major when the
+# version, the signature is broken, or the licence, the notices or the extension are missing.
+# A small Ubuntu job first checks whether the committed app icon is current. A job compiles
+# apps/mac/Icon/AppIcon.icon with the Xcode named in Icon/xcode-major when the
 # committed Assets.car is missing or out of date, and uploads it as AppIcon-Assets to commit.
 # GitHub sometimes finds no free macOS runner and cancels the job. On a push to main, the retry job then
 # starts this workflow once more on main, so a busy runner pool does not leave it red. Pull requests do not retry.
@@ -49,20 +49,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      has-code: ${{ steps.find.outputs.has-code }}
       icon-stale: ${{ steps.icon.outputs.stale }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: find
-        run: |
-          if [ -f apps/mac/Package.swift ]; then
-            echo "has-code=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has-code=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=mac skipped::apps/mac has no Package.swift yet"
-          fi
       - id: icon
         name: Is the committed app icon current
         run: |
@@ -112,7 +103,6 @@ jobs:
 
   check:
     needs: detect
-    if: needs.detect.outputs.has-code == 'true'
     runs-on: macos-26
     timeout-minutes: 45
     steps:

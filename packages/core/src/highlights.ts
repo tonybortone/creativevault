@@ -1,6 +1,7 @@
 // highlights.md, the highlights of a book (docs/spec.md, section 1). The Mac app's
 // HighlightsMarkdown.swift reads and writes the same text, and
-// schema/fixtures/highlights-markdown.json holds the cases both must agree on.
+// schema/fixtures/highlights-markdown.json holds the cases both must agree on when
+// reading the file.
 
 import type { Highlight } from './types';
 
@@ -88,33 +89,6 @@ export function parseHighlights(markdown: string): Highlight[] {
     flush();
   }
   return result;
-}
-
-/** One line, with no separator dot and no line break, for a details line. */
-function detail(value: string): string {
-  return value.replace(/[·\r\n]+/g, ' ').replace(/ {2,}/g, ' ').trim();
-}
-
-/** highlights.md for a book: the header, then each highlight, LF line ends, ending with one. */
-export function renderHighlights(title: string, authors: string[], highlights: Highlight[]): string {
-  const blocks: string[][] = [];
-  const header = [`# ${title.replace(/\s*[\r\n]+\s*/g, ' ').trim()}`];
-  if (authors.length) header.push(authors.map((a) => a.replace(/[\r\n]+/g, ' ').trim()).join(', '));
-  blocks.push(header);
-  for (const h of highlights) {
-    const lines: string[] = [];
-    const text = h.text.replace(/\r\n?/g, '\n').trim();
-    if (text) for (const line of text.split('\n')) lines.push(line ? `> ${line}` : '>');
-    const parts: string[] = [];
-    if (h.page && detail(h.page)) parts.push(`Page ${detail(h.page)}`);
-    if (h.location && detail(h.location)) parts.push(`Location ${detail(h.location)}`);
-    if (h.added && DAY.test(h.added)) parts.push(`Added ${h.added}`);
-    if (parts.length) lines.push(parts.join(DETAILS_SEPARATOR));
-    const note = (h.note ?? '').replace(/\r\n?/g, '\n').trim();
-    if (note) for (const line of note.split('\n')) lines.push(`Note: ${line}`.trimEnd());
-    if (lines.length) blocks.push(lines);
-  }
-  return `${blocks.map((b) => b.join('\n')).join('\n\n')}\n`;
 }
 
 /** The highlights part of a highlights.md: everything after its header block, trimmed. */

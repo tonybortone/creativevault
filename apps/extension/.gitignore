@@ -7,5 +7,3 @@ dist/
 dist-test/
 test-results/
 playwright-report/
-tech-test-results/
-.e2e/

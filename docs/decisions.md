@@ -4,13 +4,13 @@ Each entry: what we chose, why, and what would make us change it.
 
 ## Mac app: SwiftUI
 
-Native look and feel matches the Apple style of the design, small app size, direct access to iCloud Drive folders and the system share and file pickers. Swift 6 is installed. Xcode (free, from the App Store) is needed later to sign and notarise the app; until then the app builds with Swift Package Manager.
+Native look and feel matches the Apple style of the design, small app size, direct access to iCloud Drive folders and the system share and file pickers. Swift 6 is installed. The app builds with Swift Package Manager. Releases are signed ad hoc and not notarized, on purpose (see Distribution below).
 
 Change if: we need Windows soon. Then Tauri with a web UI is the fallback.
 
 ## Chrome extension: TypeScript, Manifest V3
 
-Required by Chrome. Uses `activeTab` and `scripting` to read the selected element, `tabs.captureVisibleTab` for screenshots, `tabCapture` and `offscreen` to record an area in Motion (cropped to the area, never the debugger's screencast, which would show the debugging bar for the whole recording), `debugger` for one full size capture of a part taller than the window (`Page.captureScreenshot` beyond the window, attached for that capture only, stitching when DevTools or another client is on the tab or Chrome refuses), and an offscreen document with `tabCapture` for motion recording in version 1.1.
+Required by Chrome. Uses `activeTab` and `scripting` to read the selected element, `tabs.captureVisibleTab` for screenshots, `tabCapture` and `offscreen` to record an area in Motion (cropped to the area, never the debugger's screencast, which would show the debugging bar for the whole recording), and `debugger` for one full size capture of a part taller than the window (`Page.captureScreenshot` beyond the window, attached for that capture only, stitching when DevTools or another client is on the tab or Chrome refuses).
 
 ## Extension to app: Chrome native messaging
 
@@ -24,7 +24,7 @@ One folder per space, one folder per save with a `save.json` and its files (see 
 
 ## Node parts: npm, one lockfile per part for now
 
-Every Node part (extension, landing, core, MCP server) uses npm and commits its own `package-lock.json`. The parts are built on separate branches, so separate lockfiles merge without conflicts. `npm run check` installs and checks each part on its own.
+The Node parts with dependencies (the extension and the landing) use npm and commit their own `package-lock.json`. The parts are built on separate branches, so separate lockfiles merge without conflicts. `npm run check` installs and checks each part on its own.
 
 `packages/core` is source only, with no dependencies. The extension imports it through a path alias (`tsconfig.json` paths and the Vite alias) and runs its tests, so it needs no install of its own.
 

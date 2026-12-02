@@ -214,24 +214,3 @@ struct RibbonShape: Shape {
         return p
     }
 }
-
-/// Initials in a round gradient, for the profile row.
-struct Avatar: View {
-    let name: String
-    var size: CGFloat = 44
-
-    private var initials: String {
-        let parts = name.split(separator: " ").prefix(2)
-        let letters = parts.compactMap(\.first).map(String.init).joined()
-        return letters.isEmpty ? "?" : letters.uppercased()
-    }
-
-    var body: some View {
-        Text(initials)
-            .font(.system(size: size * 0.36, weight: .semibold))
-            .foregroundStyle(Theme.markWhite)
-            .frame(width: size, height: size)
-            .background(LinearGradient(colors: [Theme.accentOrangeSolid, Theme.accentPinkSolid], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
-            .accessibilityHidden(true)
-    }
-}

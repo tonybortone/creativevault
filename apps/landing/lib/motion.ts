@@ -116,16 +116,3 @@ export const reducedFade = { duration: duration.instant, ease: "linear" } as con
 export function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
-
-/* Names kept for the section files written before this system. */
-
-/** The brand spring. Prefer `springs.smooth`. */
-export const spring = springs.smooth;
-/** A soft settle with overshoot. Prefer `springs.pop`. */
-export const softBounce = springs.pop;
-/** A fade that goes with a spring move. */
-export const fade = { duration: duration.base, ease: ease.out } as const;
-/** Default sibling stagger (`staggers.item`). */
-export const stagger = staggers.item;
-/** Card reveal distance and amount. Prefer `reveals.card`. */
-export const reveal = { y: reveals.card.y, amount: reveals.card.amount } as const;

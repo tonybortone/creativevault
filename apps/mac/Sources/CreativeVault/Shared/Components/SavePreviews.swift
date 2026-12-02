@@ -453,7 +453,6 @@ struct MotionPreview: View {
     let playing: Bool
     @ViewState private var poster: NSImage?
     @ViewState private var backdrop: NSImage?
-    @ViewState private var posterLoaded = false
     @ViewState private var downloading = false
 
     var body: some View {
@@ -498,7 +497,6 @@ struct MotionPreview: View {
                 poster = first
                 backdrop = soft
                 downloading = first == nil && (!videoHere || preview?.isDownloading == true)
-                posterLoaded = true
             }
         } else {
             CardPicture(url: item.previewURL, kind: item.kind, placeholder: item.savedColour)

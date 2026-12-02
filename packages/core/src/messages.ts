@@ -56,8 +56,6 @@ export const NATIVE_HOST = 'com.designcheer.creativevault';
 export const PROTOCOL_VERSION = '1';
 /** Chrome limit for one message from the extension to the host. */
 export const MAX_REQUEST_BYTES = 64 * 1024 * 1024;
-/** Chrome limit for one reply from the host. */
-export const MAX_REPLY_BYTES = 1024 * 1024;
 
 export const HOST_ERROR_CODES = ['library_missing', 'no_space', 'too_big', 'write_failed', 'bad_request'] as const;
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];

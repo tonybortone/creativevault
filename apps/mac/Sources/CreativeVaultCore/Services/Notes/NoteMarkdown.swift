@@ -23,8 +23,6 @@ public struct NoteRun: Equatable, Hashable, Sendable {
     func sameStyle(as other: NoteRun) -> Bool {
         bold == other.bold && italic == other.italic && underline == other.underline && strikethrough == other.strikethrough && link == other.link
     }
-
-    var isPlain: Bool { !bold && !italic && !underline && !strikethrough && link == nil }
 }
 
 /// One paragraph of a note: one line in the editor and one line in `note.md`.

@@ -147,7 +147,7 @@ test("one feature status list: versions come only from lib/features.ts, and ever
   const html = existsSync(page) ? readFileSync(page, "utf8").toLowerCase() : null;
   for (const { id, release } of features.filter((f) => f.release !== current)) {
     const inFaq = new RegExp(`isComing\\("${id}"\\)`).test(faq);
-    const tagged = new RegExp(`feature(?::|=) ?"${id}"`).test(tsx) || new RegExp(`features=\\{\\[[^\\]]*"${id}"`).test(tsx);
+    const tagged = new RegExp(`feature(?::|=) ?"${id}"`).test(tsx);
     assert.ok(inFaq || tagged, `${id} (${release}) is named as coming in the FAQ or by a Coming tag`);
     const label = release === "later" ? "Coming soon" : `Coming in ${release}`;
     if (html) assert.ok(html.includes(label.toLowerCase()), `the exported page says ${label}`);

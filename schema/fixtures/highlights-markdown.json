@@ -1,5 +1,5 @@
 {
-  "about": "highlights.md, the highlights of a book (docs/spec.md). parse: HighlightsMarkdown.parse in Swift, parseHighlights in packages/core. render: HighlightsMarkdown.render, renderHighlights. Missing fields are absent; text is always there, empty for a note on its own.",
+  "about": "highlights.md, the highlights of a book (docs/spec.md). parse: HighlightsMarkdown.parse in Swift, parseHighlights in packages/core. render: HighlightsMarkdown.render, in Swift only, since only the Mac app writes the file. Missing fields are absent; text is always there, empty for a note on its own.",
   "parse": [
     {
       "name": "a header, two highlights, details and a note",

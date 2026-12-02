@@ -3,8 +3,8 @@ import Foundation
 import Testing
 @testable import CreativeVaultCore
 
-/// How a book reads where saves are listed: the grid card's line, the List's subtitle, the
-/// search line, the cover inside a card's picture, and the ⌘K actions that find the books.
+/// How a book reads where saves are listed: the authors a grid card, a List row and search
+/// show, the cover inside a card's picture, and the ⌘K actions that find the books.
 @Suite("Books: how they show")
 struct BookDisplayTests {
     private func info(_ authors: [String]?, status: BookStatus? = nil, pages: Int? = nil, page: Int? = nil) -> Save.BookInfo {
@@ -21,29 +21,21 @@ struct BookDisplayTests {
         #expect(info(nil, status: .finished, pages: 100, page: 27).statusText == "Finished")
     }
 
-    @Test("a grid card says the first author, then the status, like linear.app · Link")
-    func cardLine() {
-        #expect(info(["James Clear"], status: .reading, pages: 100, page: 27).cardLine == "James Clear \u{00B7} Reading 27%")
-        #expect(info(["Daniel Kahneman", "Amos Tversky"]).cardLine == "Daniel Kahneman \u{00B7} To read")
-        #expect(info(nil, status: .finished).cardLine == "Unknown author \u{00B7} Finished")
-        #expect(info([]).cardLine == "Unknown author \u{00B7} To read")
+    @Test("the List names the first two authors, then how many more")
+    func rowAuthors() {
+        #expect(info(["James Clear"]).authorsText == "James Clear")
+        #expect(info(["David Thomas", "Andrew Hunt"]).authorsText == "David Thomas, Andrew Hunt")
+        #expect(info(["A", "B", "C", "D"]).authorsText == "A, B and 2 more")
+        #expect(info(nil).authorsText == "Unknown author")
     }
 
-    @Test("the List says the authors, then the status, never This Mac")
-    func rowLine() {
-        #expect(info(["James Clear"], status: .reading, pages: 100, page: 27).rowLine == "James Clear \u{00B7} Reading 27%")
-        #expect(info(["David Thomas", "Andrew Hunt"]).rowLine == "David Thomas, Andrew Hunt \u{00B7} To read")
-        #expect(info(["A", "B", "C", "D"]).rowLine == "A, B and 2 more \u{00B7} To read")
-        #expect(info(nil).rowLine == "Unknown author \u{00B7} To read")
-    }
-
-    @Test("search says by the first two authors, then how many more")
-    func byLine() {
-        #expect(info(["David Thomas", "Andrew Hunt"]).byLine == "by David Thomas, Andrew Hunt")
-        #expect(info(["James Clear"]).byLine == "by James Clear")
-        #expect(info(["A", "B", "C"]).byLine == "by A, B and 1 more")
-        #expect(info(nil).byLine == nil)
-        #expect(info([]).byLine == nil)
+    @Test("search names the first two authors, then how many more, and nothing with no author")
+    func searchAuthors() {
+        #expect(info(["David Thomas", "Andrew Hunt"]).shortAuthorLine == "David Thomas, Andrew Hunt")
+        #expect(info(["James Clear"]).shortAuthorLine == "James Clear")
+        #expect(info(["A", "B", "C"]).shortAuthorLine == "A, B and 1 more")
+        #expect(info(nil).shortAuthorLine == nil)
+        #expect(info([]).shortAuthorLine == nil)
     }
 
     @Test("a cover stands at 2 by 3 in the card's picture, centred, with a calm margin")
@@ -101,13 +93,11 @@ struct BookDisplayTests {
         #expect(PaletteAction.matching("   ").isEmpty)
     }
 
-    @Test("a card's line keeps the author and the status apart, so the status is never cut")
+    @Test("a card names the first author and a List row the first two, or Unknown author")
     func lineParts() {
         let reading = info(["Steven D. Levitt", "Stephen J. Dubner"], status: .reading, pages: 100, page: 62)
         #expect(reading.firstAuthorText == "Steven D. Levitt")
         #expect(reading.authorsText == "Steven D. Levitt, Stephen J. Dubner")
-        #expect(reading.cardLine == "\(reading.firstAuthorText) \u{00B7} \(reading.statusText)")
-        #expect(reading.rowLine == "\(reading.authorsText) \u{00B7} \(reading.statusText)")
         #expect(info(nil).firstAuthorText == "Unknown author")
         #expect(info([]).authorsText == "Unknown author")
     }

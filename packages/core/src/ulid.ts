@@ -40,14 +40,3 @@ export function encodeRandom(random: RandomBytes = defaultRandom): string {
 export function ulid(time: number = Date.now(), random: RandomBytes = defaultRandom): string {
   return encodeTime(time) + encodeRandom(random);
 }
-
-export function decodeTime(id: string): number {
-  if (!isUlid(id)) throw new TypeError(`Not a ULID: ${id}`);
-  let time = 0;
-  for (const char of id.slice(0, TIME_LENGTH)) time = time * 32 + ALPHABET.indexOf(char);
-  return time;
-}
-
-export function isUlid(value: string): boolean {
-  return /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
-}

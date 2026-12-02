@@ -112,24 +112,6 @@ enum SourceBrand: String, CaseIterable {
         default: []
         }
     }
-
-    /// The letter on the mark.
-    var letter: String { String(name.prefix(1)) }
-}
-
-/// The mark of a social or portfolio site: its letter on the inverse chip, as on the Content page.
-struct BrandMark: View {
-    let brand: SourceBrand
-    var size: CGFloat = 28
-
-    var body: some View {
-        Text(brand.letter)
-            .font(.system(size: size * 0.5, weight: .bold))
-            .foregroundStyle(Theme.textOnInverse)
-            .frame(width: size, height: size)
-            .background(Theme.surfaceInverse, in: RoundedRectangle(cornerRadius: size >= 28 ? 7 : max(3, size * 0.25), style: .continuous))
-            .accessibilityLabel(brand.name)
-    }
 }
 
 extension SourceBrand {

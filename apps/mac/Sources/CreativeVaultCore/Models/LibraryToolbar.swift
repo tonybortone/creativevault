@@ -1,19 +1,9 @@
 import CoreGraphics
 
-/// The library page's toolbar, as data: which controls sit in which group, what each one
-/// says, and in which order the words fold back to icons on a narrow window. The views in
+/// The library page's toolbar, as data: how far apart its controls sit, what each one says,
+/// and in which order the words fold back to icons on a narrow window. The views in
 /// `PanelChrome.swift` draw it.
 public enum LibraryToolbar {
-    public enum Control: Hashable, Sendable {
-        case sort, viewMode, newNote, newBook, capture
-    }
-
-    /// How the page is shown: Sort, then List, Grid and Stack.
-    public static let viewGroup: [Control] = [.sort, .viewMode]
-    /// What can be made from here: New note, New book, then Open Chrome, the primary one,
-    /// last on the right.
-    public static let makeGroup: [Control] = [.newNote, .newBook, .capture]
-
     /// The gap between two controls of one group, and the wider one between the groups.
     public static let itemGap: CGFloat = 8
     public static let groupGap: CGFloat = 24

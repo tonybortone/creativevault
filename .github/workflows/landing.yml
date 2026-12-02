@@ -1,6 +1,6 @@
 name: Landing
 
-# Runs when landing or something it depends on changes. Passes with a skip notice while the folder has no code.
+# Runs when landing or something it depends on changes.
 on:
   push:
     branches: [main]
