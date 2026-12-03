@@ -83,6 +83,8 @@ Every save is one folder, and `save.json` follows [`schema/save.schema.json`](sc
 - **Nothing is deleted for good.** Deleting a save, a folder or a space moves it to the macOS Trash, so you can put it back.
 - **Caches stay on each Mac.** Search data and caches live in `~/Library/Application Support/CreativeVault/Libraries`, never in the library, and are safe to delete. The folder above it also keeps your settings and the copy of the extension Chrome loads, so keep that folder while you use CreativeVault.
 
+The full privacy policy is [`PRIVACY.md`](PRIVACY.md).
+
 ## Install with one command
 
 Paste this in Terminal, or ask your AI to run it (Claude Code, Codex, Cursor or any assistant that can use your Terminal):
@@ -238,6 +240,8 @@ git push origin vX.Y.Z
 
 The Release workflow checks that the tag and every version agree, builds the app and the extension on macOS, and publishes the release with its three files and generated notes. If GitHub finds no macOS runner in time, the job is cancelled: run it again from the Actions tab.
 
+Once the Chrome Web Store item is set up ([`docs/chrome-web-store.md`](docs/chrome-web-store.md)), the same run then uploads the extension to the Store and submits it for review, once the release's app lets in the Store copy's id. Google reviews every version, usually within a few days, and Chrome then updates everyone's copy on its own.
+
 ## What is in this repository
 
 | Folder | What it is |
@@ -249,7 +253,7 @@ The Release workflow checks that the tag and every version agree, builds the app
 | [`packages/mcp`](packages/mcp) | The planned MCP server, so AI apps can search and read saves |
 | [`packages/tokens`](packages/tokens) | Colours, type and shadows exported from Figma |
 | [`schema`](schema) | `save.schema.json`, the contract between all parts |
-| [`docs`](docs) | Scope, spec, decisions, design and the messaging contract |
+| [`docs`](docs) | Scope, spec, decisions, design, the messaging contract and the Chrome Web Store guide |
 
 Read these in order to find your way:
 
@@ -264,7 +268,7 @@ Read these in order to find your way:
 Everything under [What it does](#what-it-does) is in the current release. What is not:
 
 - **Coming:** connecting Claude, ChatGPT, Gemini and Cursor to your library, through an MCP server ([`packages/mcp`](packages/mcp), not started yet).
-- **Not in the Chrome Web Store yet:** the extension ships inside the app and with each release, and Chrome loads it in Developer mode.
+- **Not in the Chrome Web Store yet:** the extension ships inside the app and with each release, and Chrome loads it in Developer mode. Each release can go to the Store once its listing passes review ([`docs/chrome-web-store.md`](docs/chrome-web-store.md)).
 - **Not notarized:** the app is signed ad hoc, so macOS asks once for each download made in a browser.
 - **Mac and Chromium only:** there is no Windows app, and no Safari or Firefox extension.
 - **Not planned:** accounts, a cloud of its own, and AI features inside the app.

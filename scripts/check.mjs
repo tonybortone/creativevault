@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { extensionIdProblems, extensionIds } from './extension-ids.mjs';
 import { releaseVersions, versionProblems } from './release-version.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,7 +22,7 @@ const NODE_SCRIPTS = ['lint', 'typecheck', 'build', 'test'];
 const OTHER_LOCKFILES = { 'pnpm-lock.yaml': 'pnpm', 'yarn.lock': 'yarn', 'bun.lock': 'bun', 'bun.lockb': 'bun' };
 
 const parts = [
-  { name: 'root', about: 'Every npm workspace in package.json has a package.json, and the app and the extension share one version', run: checkRoot },
+  { name: 'root', about: 'Every npm workspace in package.json has a package.json, the app and the extension share one version, and every place names the same extension ids', run: checkRoot },
   { name: 'tokens', about: 'packages/tokens/dist matches tokens.json', run: checkTokens },
   { name: 'schema', about: 'schema/save.schema.json is valid', run: checkSchema },
   { name: 'docs', about: 'Markdown links resolve, no em or en dashes', run: checkDocs },
@@ -60,6 +61,11 @@ function checkRoot() {
   const problems = versionProblems(versions);
   if (problems.length) return failed(problems.join('; '));
   console.log(`  version ${versions.app} (build ${versions.appBuild}) in the app, the extension manifest and its package.json`);
+  // The app lets in the ids the extension has: the unpacked one from the manifest key, and the Store one.
+  const ids = extensionIds(root);
+  const idProblems = extensionIdProblems(ids);
+  if (idProblems.length) return failed(idProblems.join('; '));
+  console.log(`  extension ids: unpacked ${Object.values(ids.unpacked)[0]}, Chrome Web Store ${Object.values(ids.store)[0] ?? 'none yet'}`);
   return passed();
 }
 

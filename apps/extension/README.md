@@ -96,7 +96,7 @@ popup ─┐                                   ┌─ content script (on demand,
 
 Defined in `packages/core/src/messages.ts`. Host name `com.designcheer.creativevault`. One request per `sendNativeMessage` call: `ping`, `listSpaces`, `save` (save.json plus files as text or data URLs). Error codes: `library_missing`, `no_space`, `too_big`, `write_failed`, `bad_request`; the extension adds `not_installed`, `not_allowed`, `other_copy`, `disconnected`, `timeout`, `bad_reply`, `update_app`, `update_extension`.
 
-The `key` in `public/manifest.json` fixes the extension ID to `mlpepodlbdlfobmbcnfmamochhhnohgg` (`EXTENSION_ID` in core). The app's host manifest lists `chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/` in `allowed_origins`, and the app writes that manifest on every launch.
+The `key` in `public/manifest.json` fixes the unpacked extension's ID to `mlpepodlbdlfobmbcnfmamochhhnohgg` (`EXTENSION_ID` in core). The Chrome Web Store copy has the ID the Store gave it (`STORE_EXTENSION_ID`), because its zip leaves the key out (`npm run store-zip`, see [`docs/chrome-web-store.md`](../../docs/chrome-web-store.md)). The app's host manifest lists both in `allowed_origins`, and the app writes that manifest on every launch.
 
 ### When Chrome cannot reach the app
 
@@ -107,12 +107,12 @@ What the popup and the Save to notice say, checked in real Chrome by `npm run te
 | App not installed | `Specified native messaging host not found.` | `not_installed` | App not found. Open the CreativeVault app once: opening it connects Chrome to your library. Not installed yet? Install CreativeVault on your Mac first, then open it |
 | App installed, never opened | the same | `not_installed` | the same: opening it writes Chrome's host manifest |
 | App opened once, then moved or deleted | the same (Chrome gives no other text when the manifest points at a host that is gone) | `not_installed` | the same: opening it from its new place points Chrome there |
-| Another copy of the extension, with another ID (an old copy loaded from another folder) | `Access to the specified native messaging host is forbidden.` | `other_copy` | App not connected. This copy of the extension can't reach the app: remove it in chrome://extensions, then click Add to Chrome in the app's setup. A button opens the extensions page |
-| This extension, but the manifest lost its ID | the same | `not_allowed` | App not connected. Open CreativeVault on your Mac once: the app adds the ID back on launch |
+| Another copy of the extension, with another ID (one built without the key) | `Access to the specified native messaging host is forbidden.` | `other_copy` | App not connected. This copy of the extension can't reach the app: remove it in chrome://extensions, then click Add to Chrome in the app's setup. A button opens the extensions page |
+| This extension, but the manifest lacks its ID (lost, or written by an app older than the Chrome Web Store copy) | the same | `not_allowed` | App not connected. Open CreativeVault on your Mac once: the app adds the ID back on launch. The Save to notice adds: Still not working? Update CreativeVault |
 | The host exits without answering | `Native host has exited.` | `disconnected` | App not answering. Open CreativeVault on your Mac, then try again |
 | App opened, no library chosen yet | `ping` answers, `listSpaces` says `library_missing` | `library_missing` | Setup not finished. Open the app and choose where your library lives. Then save again |
 
-The extension tells `other_copy` from `not_allowed` by its own ID: Chrome gives the same text for both.
+The extension tells `other_copy` from `not_allowed` by its own ID, against `EXTENSION_IDS` in core: Chrome gives the same text for both.
 
 ### Permissions
 

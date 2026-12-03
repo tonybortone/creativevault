@@ -81,8 +81,17 @@ public struct HostManifest: Codable, Hashable, Sendable {
 /// The app runs it on every launch and again in the setup Chrome step, so a normal install
 /// connects without any script, and moving the app rewrites the path.
 public enum HostInstaller {
-    /// The id the `key` in the extension's manifest gives, for the unpacked build and the store build.
-    public static let extensionIDs = ["mlpepodlbdlfobmbcnfmamochhhnohgg"]
+    /// The unpacked extension's id, fixed by the `key` in its manifest: the copy setup adds, the
+    /// release zip and a build of the source all have it (`EXTENSION_ID` in packages/core).
+    public static let unpackedExtensionID = "mlpepodlbdlfobmbcnfmamochhhnohgg"
+
+    /// The id the Chrome Web Store gave the CreativeVault item, nil until the item exists
+    /// (docs/chrome-web-store.md). The Store copy is built without the `key`, so its id differs.
+    /// Same as `STORE_EXTENSION_ID` in packages/core: `npm run check -- root` compares them.
+    public static let storeExtensionID: String? = nil
+
+    /// Every id the host manifest lets in, the unpacked copy's first.
+    public static let extensionIDs = [unpackedExtensionID] + [storeExtensionID].compactMap { $0 }
 
     public enum Outcome: Equatable, Sendable {
         case unchanged

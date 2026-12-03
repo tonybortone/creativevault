@@ -2,8 +2,9 @@
 //
 // Chrome starts it and talks over standard input and output with length prefixed JSON.
 // Usage outside Chrome:
-//   creativevault-host --install <extension-id> [<extension-id> …]   write the host manifest
-//   creativevault-host --print-manifest <extension-id>                print it instead
+//   creativevault-host --install [<extension-id> …]          write the host manifest, for these ids or,
+//                                                             with none, the ids the app lets in
+//   creativevault-host --print-manifest [<extension-id> …]   print it instead
 //   creativevault-host --version
 import CreativeVaultCore
 import Foundation
@@ -21,8 +22,9 @@ func executableURL() -> URL {
     return url.resolvingSymlinksInPath().standardizedFileURL
 }
 
-func manifest(for ids: [String]) -> HostManifest {
-    guard !ids.isEmpty else { fail("Give the Chrome extension id, for example: creativevault-host --install abcdefghijklmnopabcdefghijklmnop") }
+/// With no ids, the ones the app itself lets in (HostInstaller.extensionIDs).
+func manifest(for given: [String]) -> HostManifest {
+    let ids = given.isEmpty ? HostInstaller.extensionIDs : given
     for id in ids where !HostManifest.isValidExtensionID(id) {
         fail("\(id) is not a Chrome extension id (32 letters from a to p).")
     }

@@ -26,13 +26,15 @@ export type LegalDoc = {
 };
 
 const UPDATED = "30 November 2026";
+/** The Privacy page changed after the Terms: other tabs, fonts and stylesheet requests, and what a save's pictures show. */
+const PRIVACY_UPDATED = "3 December 2026";
 const contact: Inline = { text: "hello@designcheer.com", href: LINKS.contact };
 const repository: Inline = { text: "source repository on GitHub", href: LINKS.source };
 
 export const PRIVACY: LegalDoc = {
   title: "Privacy",
   description: "What the CreativeVault website, Mac app and Chrome extension do with information: no account, no analytics, and your saves stay on your Mac.",
-  updated: UPDATED,
+  updated: PRIVACY_UPDATED,
   intro: ["CreativeVault keeps your saves on your Mac. This page says, in plain words, what the website, the app and the Chrome extension do with information."],
   sections: [
     {
@@ -66,10 +68,10 @@ export const PRIVACY: LegalDoc = {
         ["There is no account and nothing to sign in to. CreativeVault has no server: it never sends your saves, your library or how you use them to DesignCheer or to anyone else. It collects no analytics and sends no crash reports."],
         ["Your saves are files in a folder on your Mac, your library. If you keep that folder in iCloud Drive or Dropbox, that service syncs it under its own terms."],
         [
-          "The extension reads a page only after you start capturing on it. It saves the part you choose, with the files that part uses (pictures, fonts and styles), fetched from the addresses the page names: the website itself, or the services it loads them from, such as its image or font hosts. Those requests carry none of your cookies and not the address of the page you are on. A link save also fetches the picture the page names for sharing, such as a video's thumbnail.",
+          "The extension reads a page only after you start capturing on it, and keeps nothing from your other tabs. Before a long screenshot, it asks Chrome whether DevTools is open on that tab; Chrome's answer lists your open tabs, and the extension keeps nothing from it. If a Motion recording stops because the tab reloaded or opened another page, the extension shows a notice on that next page to say nothing was kept. It saves the part you choose, with the files that part uses (pictures, fonts and styles), fetched from the addresses the page names: the website itself, or the services it loads them from, such as its image or font hosts. Those requests carry none of your cookies and not the address of the page you are on. Requests for fonts and stylesheets name the website you are on, without the page, as the page's own requests for them do. A link save also fetches the picture the page names for sharing, such as a video's thumbnail.",
         ],
         ["The extension hands each save to the CreativeVault app on the same Mac through Chrome's native messaging."],
-        ["Each save keeps the address and title of the page it came from and the time you saved it, and most saves keep a screenshot of the part you chose, so you can always find where it came from. All of it stays in your library."],
+        ["Each save keeps the address and title of the page it came from and the time you saved it, and most saves keep a picture of the part you chose and a screenshot of the page as you saw it, so you can always find where it came from. All of it stays in your library."],
         ["The extension keeps a few small settings in Chrome's own storage on your Mac: whether its first run is done, the space you saved to last and how many times you have started picking. While a Motion recording runs, it also keeps which tab is recording, until the recording ends."],
         ["CreativeVault's use of information received through Chrome's extension APIs adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements."],
         ["The app goes online by itself for one thing only: when you look up a book, it asks Open Library (openlibrary.org) for the book's details and cover."],
