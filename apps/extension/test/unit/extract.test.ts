@@ -598,7 +598,7 @@ describe('clean HTML', () => {
     expect(saved.querySelector('.e')!.getAttribute('mask')).toBe('left+1px url("https://example.com/m3")');
     expect(saved.querySelector('.f')!.getAttribute('values')).toBe('none;url("https://example.com/m")');
     expect(saved.querySelector('.g')!.getAttribute('data-bg')).toBe('center/cover url("https://example.com/bg-c")');
-    expect(saved.querySelector('.g')!.getAttribute('data-next')).toBe('https://example.com/blog/hero.png?crop=url%28face%29');
+    expect(saved.querySelector('.g')!.getAttribute('data-next')).toBe('hero.png?token=&crop=url(face)');
   });
 
   it('reads an animation value list item by item, and only CSS attributes of SVG as CSS', () => {
@@ -661,9 +661,10 @@ describe('clean HTML', () => {
     const saved = cleanCopy(page, 'https://example.com/app;jsessionid=AB12/dir/page').clone;
     expect(saved.outerHTML).not.toContain('SECRET');
     expect(saved.querySelector('.c')!.getAttribute('values')!.split(';')).toHaveLength(2);
-    expect(saved.querySelector('.d')!.getAttribute('to')).toBe('https://cdn.example.com/a.png');
-    expect(saved.querySelector('.e')!.getAttribute('values')).toBe('https://cdn.example.com/a.png;b');
-    expect(saved.querySelector('.f')!.getAttribute('cursor')).toBe('https://cdn.example.com/c.cur');
+    // An address nothing loads loses the value of its secret where it stands.
+    expect(saved.querySelector('.d')!.getAttribute('to')).toBe('https://cdn.example.com/a.png?token=');
+    expect(saved.querySelector('.e')!.getAttribute('values')).toBe('https://cdn.example.com/a.png?token=;b');
+    expect(saved.querySelector('.f')!.getAttribute('cursor')).toBe('https://cdn.example.com/c.cur?Signature=');
     // An escaped ";" in an address is written so that it splits nothing.
     expect(absoluteCssUrls('url(\\3bimage-set\\28)', base)).toContain(';');
     page.querySelector('.c')!.setAttribute('values', 'url(\\3bimage-set\\28)" 2x,"https://cdn.example/a.png?token=S"');
@@ -762,10 +763,10 @@ describe('clean HTML', () => {
     for (const [name, value] of values) p.setAttribute(name, value);
     const out = cleanCopy(document.querySelector('.box')!, base).clone.querySelector('.p, p')!;
     expect(out.outerHTML).not.toContain('SECRET');
-    // Against an https page, https:img.test is a path; http:img.test is another host.
-    expect(out.getAttribute('data-c')).toBe('https://example.com/blog/img.test/A.png');
-    expect(out.getAttribute('data-a')).toBe('http://img.test/C.png');
-    expect(out.getAttribute('data-d')).toBe('https://example.com/A.png');
+    // Only the value goes; the text stays as written around it.
+    expect(out.getAttribute('data-a')).toBe('http:img.test/C.png?token=');
+    expect(out.getAttribute('data-d')).toBe('/A.png?token=');
+    expect(out.getAttribute('title')).toBe('?token=');
     // On the wrappers around the saved part as well.
     const page = new DOMParser().parseFromString('<html><body class="/BO.png?token=SECRET"><div class="w"><p class="x">Hi</p></div></body></html>', 'text/html');
     const x = page.querySelector('.x')!;
@@ -804,7 +805,7 @@ describe('clean HTML', () => {
     set('.v', 'values', 'red;https://img.test/D.png?token=SECRET url(#g)');
     const out = cleanCopy(document.querySelector('.box')!, base).clone;
     expect(out.outerHTML).not.toContain('SECRET');
-    expect(out.querySelector('.s')!.getAttribute('style')).toBe('https://img.test/A.png');
+    expect(out.querySelector('.s')!.getAttribute('style')).toBe('https://img.test/A.png?token=');
     // An address with nothing to take out stays as written.
     set('.r', 'cursor', 'https://cdn.test/c.cur');
     expect(cleanCopy(document.querySelector('.box')!, base).clone.querySelector('.r')!.getAttribute('cursor')).toBe('https://cdn.test/c.cur');
@@ -844,6 +845,61 @@ describe('clean HTML', () => {
     expect(out.querySelector('p')!.getAttribute('title')).toBe('\\\\fileserver\\Finance\\Q3 report.xlsx');
     expect(out.querySelector('p')!.getAttribute('data-pattern')).toBe('\\\\d{3}-\\\\d{4}');
     expect(out.querySelector('input')!.getAttribute('placeholder')).toBe('https://yoursite.com');
+  });
+
+  it('takes the value of a secret parameter out where it stands, after a url( too', () => {
+    document.body.innerHTML = '<div class="box"><p class="p"></p><svg><rect class="r"></rect></svg></div>';
+    const p = document.querySelector('.p')!;
+    p.setAttribute('data-link', 'https://cdn.test/a.png?fit=url(x)&token=SECRET4');
+    p.setAttribute('data-a', '/img/url(a)/a17.png?token=SECRET17');
+    p.setAttribute('data-b', 'a12.png?w=1&image-set(x)&token=SECRET12');
+    p.setAttribute('data-clipboard-text', 'https://app.test/#/join?code=SECRET');
+    p.setAttribute('title', 'https://app.test/#/verify?otp=SECRET');
+    p.setAttribute('style', "--link:'https://app.test/#/join?code=SECRET';--r:/r?token=SECRET;color:red");
+    document.querySelector('.r')!.setAttribute('fill', 'https://cdn.test/f.png?w=1&image-set(x)&sig=SECRET');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.outerHTML).not.toContain('SECRET');
+    expect(out.querySelector('p')!.getAttribute('data-link')).toBe('https://cdn.test/a.png?fit=url(x)&token=');
+    expect(out.querySelector('p')!.getAttribute('data-clipboard-text')).toBe('https://app.test/#/join?code=');
+    // A style keeps every declaration: only the values of secrets go.
+    expect(out.querySelector('p')!.getAttribute('style')).toBe(`--link:'https://app.test/';--r:/r?token=;color:red`);
+    // In a stylesheet a hash route's parameters are read as well.
+    expect(absoluteCssUrls('--link:"https://app.test/#/join?code=SECRET"', base)).toBe('--link:"https://app.test/"');
+  });
+
+  it('takes secret parameters out of a link to a fragment, and keeps a plain anchor', () => {
+    document.body.innerHTML = '<div class="box"><a class="a">a</a><a class="b">b</a><a class="c">c</a></div>';
+    document.querySelector('.a')!.setAttribute('href', '#access_token=SECRET&token_type=bearer');
+    document.querySelector('.b')!.setAttribute('href', '#/reset?token=SECRET');
+    document.querySelector('.c')!.setAttribute('href', '#pricing');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.querySelector('.a')!.getAttribute('href')).toBe('#access_token=&token_type=');
+    expect(out.querySelector('.b')!.getAttribute('href')).toBe('#/reset?token=');
+    expect(out.querySelector('.c')!.getAttribute('href')).toBe('#pricing');
+  });
+
+  it('never rewrites a whole style, class list or JSON value as one address', () => {
+    document.body.innerHTML = '<div class="box"><p class="p"></p><button class="q"></button></div>';
+    const p = document.querySelector('.p')!;
+    // Removing a value never turns a broken url or a comment into one Chrome loads.
+    p.setAttribute('style', '--a:?token=SECRET#x;background:url(a b)/*;color:red*/');
+    p.setAttribute('data-props', '{"accent":"#2563eb","query":"tab=reviews&state=open"}');
+    p.setAttribute('data-tooltip', 'Need help?\nEmail us');
+    document.querySelector('.q')!.setAttribute('class', 'flex items-center text-[#0f172a] [&[data-state=open]>svg]:rotate-180');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.querySelector('p')!.getAttribute('style')).toBe('--a:?token=#x;background:url(a b)/*;color:red*/');
+    p.setAttribute('style', '--a:?token=SECRET/* x;background:url(//cdn.test/a.png) */');
+    const kept = cleanCopy(document.querySelector('.box')!, base).clone.querySelector('p')!;
+    expect(kept.getAttribute('style')).toBe('--a:?token=/* x;background:url(//cdn.test/a.png) */');
+    expect(out.querySelector('p')!.getAttribute('data-props')).toBe('{"accent":"#2563eb","query":"tab=reviews&state=open"}');
+    expect(out.querySelector('p')!.getAttribute('data-tooltip')).toBe('Need help?\nEmail us');
+    expect(out.querySelector('button')!.getAttribute('class')).toBe('flex items-center text-[#0f172a] [&[data-state=open]>svg]:rotate-180');
+  });
+
+  it('checks the strings in the declarations of a rule, and keeps those of its selectors', () => {
+    const rule = '.a[href*="?token="] { --slides: ["https://cdn.test/a.jpg?X-Amz-Signature=SECRET1"]; display: grid; & img[title="?token=x"] { width: 100%; } }';
+    expect(absoluteCssUrls(rule, base)).toBe('.a[href*="?token="] { --slides: ["https://cdn.test/a.jpg"]; display: grid; & img[title="?token=x"] { width: 100%; } }');
+    expect(absoluteCssUrls('@property --p { syntax: "*"; inherits: false; initial-value: ["https://cdn.test/p.png?token=SECRET"]; }', base)).not.toContain('SECRET');
   });
 
   it('trims long runs of spaces in linear time', () => {
@@ -898,22 +954,22 @@ describe('clean HTML', () => {
     set('.cell', 'data-x', '#session;url(a?b=1&token=SECRET)');
     set('.cell', 'data-next', 'a.png?token=1&crop=url(face.png?sig=SECRET)');
     set('.pic', 'data-src', 'hero.png?crop=url(face)');
-    // Whether it is an address is read before its first url: CSS after it never makes one.
+    // CSS around a parameter stays as written; only its value goes.
     set('.cell', 'data-y', 'url(#a)&token=1');
     const pageBase = 'https://example.com/settings/tokens/edit';
     const saved = cleanCopy(page, pageBase).clone;
     expect(saved.outerHTML).not.toContain('SECRET');
     const get = (sel: string, name: string) => saved.querySelector(sel)!.getAttribute(name);
     expect(get('.v1', 'values')).toBe('/;url("https://example.com/settings/tokens/m.svg#m")');
-    expect(get('.v2', 'values')).toBe('#a&token=1;url("https://example.com/settings/tokens/m.svg#m")');
+    expect(get('.v2', 'values')).toBe('#a&token=;url("https://example.com/settings/tokens/m.svg#m")');
     expect(get('.m', 'mask')).toBe('url("#a"),url("https://example.com/settings/tokens/b.svg?w=1")');
     expect(get('.label', 'value')).toBe('+ Add URL(s)');
     expect(get('.cell', 'data-label')).toBe('(Optional) URL(s)');
     expect(get('.cell', 'data-tpl')).toBe("`background-image: url('${image}')`");
     expect(get('.cell', 'data-bg')).toBe('#fff url("https://example.com/settings/tokens/hero.png") "&token=1"');
     expect(get('.cell', 'data-x')).toBe('#session;url("https://example.com/settings/tokens/a?b=1")');
-    expect(get('.cell', 'data-next')).toMatch(/^https:\/\/example\.com\/settings\/tokens\/a\.png\?crop=/);
-    expect(get('.cell', 'data-y')).toBe('url(#a)&token=1');
+    expect(get('.cell', 'data-next')).toBe('a.png?token=&crop=url("https://example.com/settings/tokens/face.png")');
+    expect(get('.cell', 'data-y')).toBe('url(#a)&token=');
     expect(get('.pic', 'data-src')).toBe('https://example.com/settings/tokens/hero.png?crop=url(face)');
   });
 

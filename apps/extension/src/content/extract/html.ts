@@ -102,7 +102,9 @@ export function absoluteUrl(value: string, base: string): string {
   // starts with a no break space is a path Chrome loads, with its secret.
   const v = trimWith(value, urlSpace)[1];
   if (scriptUrl(v)) return '#';
-  if (!v || v.startsWith('#') || /^(data|blob|mailto|tel):/i.test(v)) return v;
+  // A fragment keeps its anchor or route and loses its secret parameters (#access_token=S).
+  if (v.startsWith('#')) return withoutSecretParams(v);
+  if (!v || /^(data|blob|mailto|tel):/i.test(v)) return v;
   try {
     const url = new URL(v, base);
     if (url.protocol === 'javascript:' || url.protocol === 'vbscript:') return '#';
@@ -190,8 +192,14 @@ function secretAddress(text: string, base: string): string | null {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     // A fragment counts only with "=" in it, as scrubUrl reads it; a name with a space in it is
     // words ("Forgot? Password help"), not a parameter a server reads.
-    // Its own query only: a reference to a fragment ("#g") takes the page's.
-    const names = [...(address.includes('?') ? url.searchParams.keys() : []), ...(url.hash.includes('=') ? new URLSearchParams(url.hash.slice(1)).keys() : [])];
+    // Its own query only: a reference to a fragment ("#g") takes the page's. A fragment is read
+    // whole and, as a hash router reads it, from its own "?" (#/join?code=S).
+    const hash = url.hash.slice(1);
+    const names = [
+      ...(address.includes('?') ? url.searchParams.keys() : []),
+      ...(hash.includes('=') ? new URLSearchParams(hash).keys() : []),
+      ...(hash.includes('?') ? new URLSearchParams(hash.slice(hash.indexOf('?') + 1)).keys() : []),
+    ];
     return names.some((n) => !/\s/.test(n) && secretParam(n)) ? address : null;
   } catch {
     return null;
@@ -205,12 +213,28 @@ const CLOSERS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
  * Rewrites the addresses in CSS text to absolute URLs without their secrets: each url(...), and the
  * strings image-set("a.png" 1x, "b.png" 2x) takes as addresses. Any other string that reads as an
  * address with a secret loses it as well, except in an attribute selector ([href*="?token="]),
- * which it would change: selectors says the text can hold one (a rule, not declarations or an
- * attribute's text). Read token by token as Chrome reads CSS, so a comment, a string or a broken
- * url( that only mentions an address stays as it is, and an escaped url( is still one.
+ * which it would change. Read token by token as Chrome reads CSS, so a comment, a string or a
+ * broken url( that only mentions an address stays as it is, and an escaped url( is still one.
  */
-export function absoluteCssUrls(css: string, base: string, onlySecrets = false, selectors = !onlySecrets): string {
+export function absoluteCssUrls(css: string, base: string, onlySecrets = false): string {
   const tokens = tokenizeCss(css);
+  // The [ ] blocks of a selector: the text before a "{" of the same block of rules. Before a ";", a
+  // "}" or the end it is a declaration (--gallery: ["https://cdn.test/a.png?token=S"]).
+  const selectorSquares = new Set<number>();
+  const segments: number[][] = [[]];
+  tokens.forEach((t, i) => {
+    const segment = segments[segments.length - 1]!;
+    if (t.type === '[') segment.push(i);
+    else if (t.type === '{') {
+      for (const s of segment) selectorSquares.add(s);
+      segment.length = 0;
+      segments.push([]);
+    } else if (t.type === ';') segment.length = 0;
+    else if (t.type === '}') {
+      if (segments.length > 1) segments.pop();
+      segments[segments.length - 1]!.length = 0;
+    }
+  });
   // The address to write in place of one, or null to keep it as written: with onlySecrets (CSS
   // nothing in the saved file loads), only an address that loses a secret is rewritten.
   const cleaned = (address: string): string | null => {
@@ -226,11 +250,11 @@ export function absoluteCssUrls(css: string, base: string, onlySecrets = false, 
   };
   // Open blocks and functions: what closes each, whether it is image-set(, and whether the next
   // token there starts one of its choices.
-  const open: { closer: string; imageSet: boolean; choice: boolean }[] = [];
-  let squares = 0; // open [ ] blocks, where strings in a selector are attribute values
-  const push = (closer: string, imageSet = false) => {
-    open.push({ closer, imageSet, choice: imageSet });
-    if (closer === ']') squares++;
+  const open: { closer: string; imageSet: boolean; choice: boolean; selector: boolean }[] = [];
+  let squares = 0; // open [ ] blocks of a selector, where strings are attribute values
+  const push = (closer: string, imageSet = false, selector = false) => {
+    open.push({ closer, imageSet, choice: imageSet, selector });
+    if (selector) squares++;
   };
   const isFiller = (t: CssToken | undefined) => t?.type === 'whitespace' || t?.type === 'comment';
   // In CSS Chrome loads, what the end of the text cut off is closed, so a var() using it cannot run
@@ -277,20 +301,19 @@ export function absoluteCssUrls(css: string, base: string, onlySecrets = false, 
       push(')', IMAGE_SET.test(t.value));
     } else if (t.type === '(' || t.type === '[' || t.type === '{') {
       out += raw;
-      push(CLOSERS[t.type]!);
+      push(CLOSERS[t.type]!, false, selectorSquares.has(k));
     } else if (t.type === ')' || t.type === ']' || t.type === '}') {
       out += raw;
       // A closer that does not match the open block is an ordinary token inside it.
       if (top?.closer === t.type) {
-        open.pop();
-        if (t.type === ']') squares--;
+        if (open.pop()!.selector) squares--;
       }
     } else if (t.type === ',') {
       out += raw;
       if (top?.imageSet) top.choice = true;
     } else if (t.type === 'string') {
       const quote = css[t.start]!;
-      const found = choice ? t.value : squares > 0 && selectors ? null : secretAddress(t.value, base);
+      const found = choice ? t.value : squares > 0 ? null : secretAddress(t.value, base);
       const address = found === null ? null : cleaned(found);
       out += address === null ? closed(t) : inQuotes(address, quote);
     } else if (!onlySecrets && t.type === 'delim' && raw === '\\') {
@@ -348,22 +371,24 @@ function savedName(attr: Attr): string | null {
  * not loaded but is saved (cursor="https://cdn.test/c.cur?sig=S"), loses its secret too.
  */
 function cleanCssValue(value: string, base: string): string {
-  const css = absoluteCssUrls(value, base, false, false);
-  return plainSecret(css, base) ?? css;
+  return withoutSecretParams(absoluteCssUrls(value, base));
 }
 
+// A parameter with its value, after the "?", "&" or "#" that starts it. The value stops at
+// whatever could end or start a CSS token (quotes, brackets, a backslash, "/*", spaces), so taking
+// it out never changes how the text around it reads as CSS.
+const PARAM = /([?&#])([\w.-]+)=((?:[^&#;"'()\s,{}[\]\\*<>\u0000-\u001f\u007f/]|\/(?!\*))*)/g;
+
 /**
- * Text that is an address with a secret, as the URL parser reads it against the page (relative,
- * https:cdn.test, //cdn.test, a tab inside), up to its first url if it holds one: written
- * as the address without it, a lead of spaces the URL parser keeps (a no break space) staying as
- * written. Null for any other text, which stays as it is (title="\\server\share").
+ * Text with the value of every secret parameter of an address in it taken out, where it stands:
+ * from the "?" or "#" that starts a query or fragment to the next space or quote (?token=S,
+ * https:cdn.test/a.png?fit=url(x)&sig=S, #/join?code=S), plain, in a string or in a comment.
+ * Nothing else changes, so a class list, JSON ("tab=1&state=open") or CSS stays as it was.
  */
-function plainSecret(text: string, base: string): string | null {
-  // Only the text before a url: CSS after one would read as part of the address.
-  const load = firstLoad(tokenizeCss(text));
-  if (secretAddress(load ? text.slice(0, load.start) : text, base) === null) return null;
-  const lead = /^\s*/.exec(text)![0];
-  return /[^\u0000- ]/.test(lead) ? lead + absoluteUrl(text.slice(lead.length), base) : absoluteUrl(text, base);
+function withoutSecretParams(text: string): string {
+  return text.replace(/[?#][^\s"']*/g, (run) =>
+    run.replace(PARAM, (all, start: string, name: string, value: string) => (value && secretParam(name) ? `${start}${name}=` : all)),
+  );
 }
 
 /**
@@ -375,20 +400,19 @@ function plainSecret(text: string, base: string): string | null {
  */
 function withoutSecrets(name: string, value: string, base: string): string {
   let v = value;
+  let css = false;
   if (/["'(]/.test(value)) {
     v = absoluteCssUrls(value, base, true);
     const tokens = tokenizeCss(v);
-    const load = firstLoad(tokens);
-    if (load && readsAsCss(v, tokens) && secretAddress(v.slice(0, load.start), base) === null) return v;
+    css = !!firstLoad(tokens) && readsAsCss(v, tokens);
   }
-  // A lazy picture's address is made absolute and scrubbed as src is, so it still loads; any
-  // other address only loses its secrets.
-  if (LAZY_URL_ATTRS.test(name) && LOOKS_LIKE_PATH.test(v)) {
+  // A lazy picture's address is made absolute and scrubbed as src is, so it still loads. Spaces
+  // the URL parser keeps (a no break space) start text, and stay before the address as written.
+  if (!css && LAZY_URL_ATTRS.test(name) && LOOKS_LIKE_PATH.test(v)) {
     const lead = /^\s*/.exec(v)![0];
     return /[^\u0000- ]/.test(lead) ? lead + absoluteUrl(v.slice(lead.length), base) : absoluteUrl(v, base);
   }
-  const scrubbed = plainSecret(v, base);
-  if (scrubbed !== null) return scrubbed;
+  v = withoutSecretParams(v);
   if (name.startsWith('data-') && (secretAttributeName(name) || secretValue(v))) return '';
   return v;
 }
