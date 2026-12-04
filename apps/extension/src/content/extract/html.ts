@@ -103,23 +103,25 @@ export function absoluteUrl(value: string, base: string): string {
   const v = trimWith(value, urlSpace)[1];
   if (scriptUrl(v)) return '#';
   // A fragment keeps its anchor or route and loses its secret parameters (#access_token=S), read
-  // as the URL parser reads it (#/search?q=red shoes&token=S).
+  // as the URL parser reads it (#/search?q=red shoes&token=S), all of it one address (q=it's).
   if (v.startsWith('#')) {
     try {
       const hash = new URL(v, base).hash;
-      const clean = withoutSecretParams(hash);
+      const clean = withoutSecretParams(hash, 'address');
       return clean === hash ? v : clean;
     } catch {
-      return withoutSecretParams(v);
+      return withoutSecretParams(v, 'address');
     }
   }
   if (!v || /^(data|blob|mailto|tel):/i.test(v)) return v;
   try {
     const url = new URL(v, base);
     if (url.protocol === 'javascript:' || url.protocol === 'vbscript:') return '#';
-    return scrubUrl(url.href);
+    // Any other scheme (wss:, ftp:, an app's own: zoommtg://zoom.us/join?pwd=S) loses its secret
+    // parameters read as text, as an address the parser cannot read does.
+    return /^https?:$/.test(url.protocol) ? scrubUrl(url.href) : withoutSecretParams(url.href, 'address');
   } catch {
-    return v;
+    return withoutSecretParams(v, 'address');
   }
 }
 
@@ -385,30 +387,62 @@ function savedName(attr: Attr): string | null {
  * not loaded but is saved (cursor="https://cdn.test/c.cur?sig=S"), loses its secret too.
  */
 function cleanCssValue(value: string, base: string): string {
-  return withoutSecretParams(absoluteCssUrls(value, base), true);
+  return withoutSecretParams(absoluteCssUrls(value, base), 'css');
 }
 
-// What CSS reads as structure: kept in place when a secret value is taken out of CSS.
-const CSS_STRUCTURE = /[/*()[\]{}\\,;<>!]/;
+// What CSS reads as structure: kept in place when a secret value is taken out of CSS. A control
+// character is too: it makes an unquoted url bad, and taking it out would make the url load.
+const CSS_STRUCTURE = /[/*()[\]{}\\,;<>!\u0000-\u0008\u000b\u000e-\u001f\u007f]/;
+
+// A parameter: its start, its name, and its value, which ends at the next "&" or "#", or at a ",",
+// ";" or "|" that starts the next address of a list (a.jpg?sig=S,/b.jpg|https://cdn.test/c.jpg).
+const PARAM = /([?&#])([^=&#?]*)=((?:(?![,;|]\s*(?:https?:|\.{0,2}\/))[^&#])*)/gi;
 
 /**
  * Text with the value of every secret parameter of an address in it taken out, where it stands.
- * An address runs from a "?" or "#" to the next space or quote, and in CSS (css) to the next ";",
- * "{", "}" or !important too. In it, as URLSearchParams reads a query, each name runs from a "?",
- * "&" or "#" to its "=" (percent decoded: access%5Ftoken, invitation[token]) and its value to the
- * next "&" or "#" (?__token__=exp=1~acl=/*~hmac=S, Signature=AB(C)D). In CSS, a value holding
- * structure keeps it where it stands, each run of other characters between two pieces of it, or
- * after a backslash, becoming "_", so taking it out never makes a comment, string, url or escape
- * start or end anywhere else. Nothing else changes: a class list, JSON ("tab=1&state=open").
+ * An address runs from a "?" or "#" to the next space or quote; in CSS (css) to the next ";",
+ * "{", "}" or !important too, or to the end of the comment it starts in; and to the end of the
+ * text when the text is one address (address). In it, as URLSearchParams reads a query, each name
+ * runs from a "?", "&" or "#" to its "=" (percent decoded: access%5Ftoken, invitation[token]) and
+ * its value as PARAM reads it (?__token__=exp=1~acl=/*~hmac=S, Signature=AB(C)D). Any other value
+ * is read again from its first "?", for the parameters of a route in it (#/inbox;id=33?session=S).
+ * A name with a "[" its value closes is an attribute selector, not a parameter
+ * ([#filters[data-state=open]~&]:mt-4). In CSS, a value holding structure keeps it where it
+ * stands (structureOf), so taking it out never makes a comment, string, url or escape start or
+ * end anywhere else. Nothing else changes: a class list, JSON ("tab=1&state=open").
  */
-function withoutSecretParams(text: string, css = false): string {
-  const runs = css ? /[?#](?:(?!!\s*important)[^\s"';{}])*/gi : /[?#][^\s"']*/g;
-  return text.replace(runs, (run) =>
-    run.replace(/([?&#])([^=&#?]*)=([^&#]*)/g, (all, start: string, name: string, value: string) => {
-      if (!value || !secretParam(decodeName(name))) return all;
+function withoutSecretParams(text: string, mode: 'text' | 'css' | 'address' = 'text'): string {
+  const css = mode === 'css';
+  const runs =
+    mode === 'address' ? /[?#][\s\S]*/g : css ? /[?#](?:(?!!\s*important)[^\s"';{}])*/gi : /[?#][^\s"']*/g;
+  const params = (run: string): string =>
+    run.replace(PARAM, (all, start: string, name: string, value: string) => {
+      if (!value) return all;
+      if (selectorAttribute(name, value) || !secretParam(decodeName(name))) {
+        const route = value.indexOf('?');
+        return route < 0 ? all : `${start}${name}=${value.slice(0, route)}${params(value.slice(route))}`;
+      }
       return `${start}${name}=${css && CSS_STRUCTURE.test(value) ? structureOf(value) : ''}`;
-    }),
-  );
+    });
+  const comments = css ? tokenizeCss(text).filter((t) => t.type === 'comment') : [];
+  return text.replace(runs, (run: string, at: number) => {
+    // A run that starts in a comment ends with it: what follows is CSS again.
+    const comment = comments.find((c) => at > c.start + 1 && at < c.end);
+    const close = comment && comment.end - comment.start >= 4 && text.startsWith('*/', comment.end - 2);
+    if (!comment || !close || comment.end - 2 - at >= run.length) return params(run);
+    const end = comment.end - 2 - at;
+    return params(run.slice(0, end)) + withoutSecretParams(run.slice(end), mode);
+  });
+}
+
+/** A name and value that are an attribute selector ([data-state=open]): the value closes a "[". */
+function selectorAttribute(name: string, value: string): boolean {
+  let depth = 0;
+  for (const c of name) {
+    if (c === '[') depth++;
+    else if (c === ']' && depth > 0) depth--;
+  }
+  return depth > 0 && value.includes(']');
 }
 
 /** A parameter name as URLSearchParams decodes it. */
@@ -420,17 +454,29 @@ function decodeName(name: string): string {
   }
 }
 
-/** The CSS structure of a value only: other characters go, or become "_" where two would meet. */
+/**
+ * The CSS structure of a value only: other characters go, or become "_" where two pieces of it
+ * would meet. An escape is one piece, written as an escaped "_" (\5f) ending where it ended: with
+ * a space of its own, unless it is hex digits at the end of the value, which take the space or
+ * line break after the value as they did (\3 and a line break). A "\" that ends the value stays,
+ * as it escapes what follows the value.
+ */
 function structureOf(value: string): string {
   let out = '';
   for (let i = 0; i < value.length; ) {
+    if (value[i] === '\\' && i + 1 < value.length) {
+      const hex = /^[\da-f]{1,6}/i.exec(value.slice(i + 1))?.[0];
+      i += 1 + (hex ? hex.length : 1);
+      out += hex && i === value.length ? '\\5f' : '\\5f ';
+      continue;
+    }
     if (CSS_STRUCTURE.test(value[i]!)) {
       out += value[i++];
       continue;
     }
     let j = i;
     while (j < value.length && !CSS_STRUCTURE.test(value[j]!)) j++;
-    if ((i > 0 && j < value.length) || out.endsWith('\\')) out += '_';
+    if (i > 0 && j < value.length) out += '_';
     i = j;
   }
   return out;

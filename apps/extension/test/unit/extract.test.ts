@@ -945,6 +945,84 @@ describe('clean HTML', () => {
     expect(absoluteCssUrls('.a { --x: [1]; & b[title="?token=x"] { color: red } }', base)).toBe('.a { --x: [1]; & b[title="?token=x"] { color: red } }');
   });
 
+  it('reads a fragment, or an address of any other scheme, whole for its secret parameters', () => {
+    document.body.innerHTML = '<div class="box"><a class="a">a</a><a class="b">b</a><a class="c">c</a><a class="d">d</a><a class="e">e</a><a class="f">f</a></div>';
+    document.querySelector('.a')!.setAttribute('href', "#/search?q=it's&token=SECRET1");
+    document.querySelector('.b')!.setAttribute('href', '#/inbox;id=33?session=SECRET2');
+    document.querySelector('.c')!.setAttribute('href', '#!/view=list?token=SECRET3');
+    document.querySelector('.d')!.setAttribute('href', 'zoommtg://zoom.us/join?confno=123&pwd=SECRET4');
+    document.querySelector('.e')!.setAttribute('href', 'wss://live.test/socket?token=SECRET5');
+    document.querySelector('.f')!.setAttribute('href', 'https://app.test:99999/?sig=SECRET6');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.outerHTML).not.toContain('SECRET');
+    expect(out.querySelector('.a')!.getAttribute('href')).toBe("#/search?q=it's&token=");
+    expect(out.querySelector('.b')!.getAttribute('href')).toBe('#/inbox;id=33?session=');
+    expect(out.querySelector('.c')!.getAttribute('href')).toBe('#!/view=list?token=');
+    expect(out.querySelector('.d')!.getAttribute('href')).toBe('zoommtg://zoom.us/join?confno=123&pwd=');
+    expect(out.querySelector('.e')!.getAttribute('href')).toBe('wss://live.test/socket?token=');
+    expect(out.querySelector('.f')!.getAttribute('href')).toBe('https://app.test:99999/?sig=');
+    expect(absoluteUrl("#/reset?email=o'brien@example.com&token=SECRET7", base)).toBe('#/reset?email=&token=');
+  });
+
+  it('reads the query of a route inside a parameter value in a text attribute', () => {
+    document.body.innerHTML = '<div class="box"><p class="p"></p></div>';
+    document.querySelector('.p')!.setAttribute('data-share', 'https://app.test/#/inbox;id=33?access_token=SECRET1');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.querySelector('p')!.getAttribute('data-share')).toBe('https://app.test/#/inbox;id=33?access_token=');
+  });
+
+  it('keeps a hex escape in a secret value one escape, so a line break after it stays in the string', () => {
+    document.body.innerHTML = '<div class="box"><p class="p"></p><p class="q"></p></div>';
+    document.querySelector('.p')!.setAttribute('style', '--x:"x:?sid=\\3\n;background-image:url(\'https://cdn.test/n.png?x=1 &token=SECRET1\');"');
+    document.querySelector('.q')!.setAttribute('style', '--x:x?sid=AB\\41 C\\(D;--y:y?sid=\\41zz(S);color:red');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.querySelector('.p')!.getAttribute('style')).toBe('--x:"x:?sid=\\5f\n;background-image:url(\'https://cdn.test/n.png?x=1 &token=SECRET1\');"');
+    expect(out.querySelector('.q')!.getAttribute('style')).toBe('--x:x?sid=\\5f C\\(D;--y:y?sid=\\5f _(_);color:red');
+  });
+
+  it('keeps a control character in a secret value, so a bad url stays bad', () => {
+    document.body.innerHTML = '<div class="box"><p class="p"></p></div>';
+    document.querySelector('.p')!.setAttribute('style', 'background-image:url(https://cdn.test/b.png?sid=SECRET1\u0001)');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.querySelector('p')!.getAttribute('style')).toBe('background-image:url(https://cdn.test/b.png?sid=\u0001)');
+  });
+
+  it('ends a secret value in a comment with the comment, and keeps the CSS after it', () => {
+    document.body.innerHTML = '<div class="box"><p class="p"></p><p class="q"></p><p class="r"></p></div>';
+    document.querySelector('.p')!.setAttribute('style', 'color:red;/*background:url(/a.png?token=SECRET1)*/margin:0 auto');
+    document.querySelector('.q')!.setAttribute('style', 'margin:0/*a.png?token=SECRET2*/auto');
+    document.querySelector('.r')!.setAttribute('style', 'transition:opacity 1s/*#token=SECRET3*/,color 2s/*?a=1*/?sig=SECRET4');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.outerHTML).not.toContain('SECRET');
+    expect(out.querySelector('.p')!.getAttribute('style')).toBe('color:red;/*background:url(/a.png?token=)*/margin:0 auto');
+    expect(out.querySelector('.q')!.getAttribute('style')).toBe('margin:0/*a.png?token=*/auto');
+    expect(out.querySelector('.r')!.getAttribute('style')).toBe('transition:opacity 1s/*#token=*/,color 2s/*?a=1*/?sig=');
+  });
+
+  it('keeps an attribute selector that looks like a parameter', () => {
+    document.body.innerHTML = '<div class="box"><main class="m"></main><p class="p"></p></div>';
+    document.querySelector('.m')!.setAttribute('class', '[#filters[data-state=open]~&]:mt-4 has-[#password[aria-invalid=true]]:text-red-600 p-4');
+    document.querySelector('.p')!.setAttribute('data-target', '#cart>[data-key=42]');
+    document.querySelector('.p')!.setAttribute('data-x', 'https://app.test/r?user[token=SECRET1');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.querySelector('main')!.getAttribute('class')).toBe('[#filters[data-state=open]~&]:mt-4 has-[#password[aria-invalid=true]]:text-red-600 p-4');
+    expect(out.querySelector('p')!.getAttribute('data-target')).toBe('#cart>[data-key=42]');
+    expect(out.querySelector('p')!.getAttribute('data-x')).toBe('https://app.test/r?user[token=');
+  });
+
+  it('ends a secret value at the next address of a list', () => {
+    document.body.innerHTML = '<div class="box"><p class="p"></p></div>';
+    const p = document.querySelector('.p')!;
+    p.setAttribute('data-images', 'https://cdn.test/1.jpg?Expires=1700000000&Signature=SECRET1,https://cdn.test/2.jpg,https://cdn.test/3.jpg');
+    p.setAttribute('data-list', '/a.jpg?sig=SECRET2;/b.jpg|./c.jpg');
+    p.setAttribute('style', '--imgs:/a.jpg?sig=SECRET3,/b.jpg');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.outerHTML).not.toContain('SECRET');
+    expect(out.querySelector('p')!.getAttribute('data-images')).toBe('https://cdn.test/1.jpg?Expires=&Signature=,https://cdn.test/2.jpg,https://cdn.test/3.jpg');
+    expect(out.querySelector('p')!.getAttribute('data-list')).toBe('/a.jpg?sig=;/b.jpg|./c.jpg');
+    expect(out.querySelector('p')!.getAttribute('style')).toBe('--imgs:/a.jpg?sig=,/b.jpg');
+  });
+
   it('trims long runs of spaces in linear time', () => {
     const spaces = ' '.repeat(200_000);
     const t0 = performance.now();
