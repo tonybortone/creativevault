@@ -80,6 +80,19 @@ export function quietDocument(): Document {
  * An address that runs script. The browser's URL parser drops tabs and line breaks anywhere and
  * control characters or spaces in front, so java&#9;script: is one too.
  */
+/** text without the leading and trailing characters spaces() takes, in one pass (a regex with an end anchored class is quadratic on a long inner run). */
+function trimWith(text: string, spaces: (code: number) => boolean): [lead: string, middle: string, trail: string] {
+  let a = 0;
+  let b = text.length;
+  while (a < b && spaces(text.charCodeAt(a))) a++;
+  while (b > a && spaces(text.charCodeAt(b - 1))) b--;
+  return [text.slice(0, a), text.slice(a, b), text.slice(b)];
+}
+/** What the URL parser trims: C0 controls and spaces. */
+const urlSpace = (code: number) => code <= 0x20;
+/** HTML's ASCII whitespace: tab, line feed, form feed, carriage return, space. */
+const htmlSpace = (code: number) => code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d;
+
 function scriptUrl(value: string): boolean {
   return /^(javascript|vbscript):/i.test(value.replace(/[\t\n\r]/g, '').replace(/^[\u0000- ]+/, ''));
 }
@@ -87,7 +100,7 @@ function scriptUrl(value: string): boolean {
 export function absoluteUrl(value: string, base: string): string {
   // Trimmed as the URL parser trims (C0 controls and spaces), not as trim() does: an address that
   // starts with a no break space is a path Chrome loads, with its secret.
-  const v = value.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '');
+  const v = trimWith(value, urlSpace)[1];
   if (scriptUrl(v)) return '#';
   if (!v || v.startsWith('#') || /^(data|blob|mailto|tel):/i.test(v)) return v;
   try {
@@ -97,6 +110,12 @@ export function absoluteUrl(value: string, base: string): string {
   } catch {
     return v;
   }
+}
+
+function trailingCommas(text: string): number {
+  let n = 0;
+  while (n < text.length && text[text.length - 1 - n] === ',') n++;
+  return n;
 }
 
 /**
@@ -114,20 +133,30 @@ export function absoluteSrcset(value: string, base: string): string {
     while (p < value.length && !space(value[p])) p++;
     let url = value.slice(start, p);
     let descriptors = '';
-    if (url.endsWith(',')) url = url.replace(/,+$/, '');
+    if (url.endsWith(',')) url = url.slice(0, url.length - trailingCommas(url));
     else {
+      // As Chrome reads descriptors: "(" opens brackets, ")" closes them (no nesting), and only a
+      // comma outside them ends the candidate.
       const from = p;
-      let depth = 0;
+      let inBrackets = false;
       for (; p < value.length; p++) {
         const c = value[p];
-        if (c === '(') depth++;
-        else if (c === ')') depth = Math.max(0, depth - 1);
-        else if (c === ',' && depth === 0) break;
+        if (c === '(') inBrackets = true;
+        else if (c === ')') inBrackets = false;
+        else if (c === ',' && !inBrackets) break;
       }
-      descriptors = value.slice(from, p).replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+      descriptors = trimWith(value.slice(from, p), htmlSpace)[1];
       p++;
     }
-    out.push(descriptors ? `${absoluteUrl(url, base)} ${descriptors}` : absoluteUrl(url, base));
+    // A comma left at the end of what is written (once trailing controls are trimmed) would end
+    // the address there and make the descriptor text a candidate of its own: it is encoded.
+    // A candidate whose descriptors Chrome cannot read is never used: it is left out, with
+    // whatever its descriptor text held.
+    if (descriptors && !descriptors.split(/[\t\n\f\r ]+/).every((d) => /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?[wxh]$/.test(d))) continue;
+    let written = absoluteUrl(url, base);
+    const commas = trailingCommas(written);
+    if (commas) written = written.slice(0, written.length - commas) + '%2C'.repeat(commas);
+    out.push(descriptors ? `${written} ${descriptors}` : written);
   }
   return out.join(', ');
 }
@@ -161,7 +190,8 @@ function secretAddress(text: string, base: string): string | null {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     // A fragment counts only with "=" in it, as scrubUrl reads it; a name with a space in it is
     // words ("Forgot? Password help"), not a parameter a server reads.
-    const names = [...url.searchParams.keys(), ...(url.hash.includes('=') ? new URLSearchParams(url.hash.slice(1)).keys() : [])];
+    // Its own query only: a reference to a fragment ("#g") takes the page's.
+    const names = [...(address.includes('?') ? url.searchParams.keys() : []), ...(url.hash.includes('=') ? new URLSearchParams(url.hash.slice(1)).keys() : [])];
     return names.some((n) => !/\s/.test(n) && secretParam(n)) ? address : null;
   } catch {
     return null;
@@ -184,6 +214,8 @@ export function absoluteCssUrls(css: string, base: string, onlySecrets = false):
   // nothing in the saved file loads), only an address that loses a secret is rewritten.
   const cleaned = (address: string): string | null => {
     if (!onlySecrets) return absoluteUrl(address, base);
+    // A reference to a fragment (url(#g)) is written back as it is, and holds no query of its own.
+    if (/^[\u0000- ]*(#|$)/.test(address)) return null;
     try {
       const href = new URL(address, base).href;
       return scrubUrl(href) === href ? null : absoluteUrl(address, base);
@@ -200,6 +232,16 @@ export function absoluteCssUrls(css: string, base: string, onlySecrets = false):
     if (closer === ']') squares++;
   };
   const isFiller = (t: CssToken | undefined) => t?.type === 'whitespace' || t?.type === 'comment';
+  // A string as written, with its quote if the end of the text closed it (a backslash there, which
+  // Chrome ignores, would escape the quote: it goes).
+  const closed = (t: CssToken): string => {
+    let raw = css.slice(t.start, t.end);
+    if (!t.open) return raw;
+    let slashes = 0;
+    while (raw[raw.length - 1 - slashes] === '\\') slashes++;
+    if (slashes % 2) raw = raw.slice(0, -1);
+    return raw + css[t.start];
+  };
   let out = '';
   for (let k = 0; k < tokens.length; k++) {
     const t = tokens[k]!;
@@ -213,7 +255,9 @@ export function absoluteCssUrls(css: string, base: string, onlySecrets = false):
     if (top && t.type !== ',') top.choice = false;
     if (t.type === 'url') {
       const address = t.value ? cleaned(t.value) : null;
-      out += address === null ? raw : `url(${inQuotes(address, '"')})`;
+      // One the end of the text closed is closed here, so a var() using it cannot run it on into
+      // the text after it.
+      out += address !== null ? `url(${inQuotes(address, '"')})` : t.open ? `url(${inQuotes(t.value, '"')})` : raw;
     } else if (t.type === 'function' && t.value.toLowerCase() === 'url') {
       // url("a.png"), maybe with request modifiers after the string: the string is the address.
       out += raw;
@@ -223,7 +267,7 @@ export function absoluteCssUrls(css: string, base: string, onlySecrets = false):
       const string = tokens[a];
       if (string?.type === 'string') {
         const address = cleaned(string.value);
-        out += address === null ? css.slice(string.start, string.end) : inQuotes(address, css[string.start]!);
+        out += address === null ? closed(string) : inQuotes(address, css[string.start]!);
         k = a;
       } else k = a - 1;
     } else if (t.type === 'function') {
@@ -246,7 +290,7 @@ export function absoluteCssUrls(css: string, base: string, onlySecrets = false):
       const quote = css[t.start]!;
       const found = choice ? t.value : squares > 0 ? null : secretAddress(t.value, base);
       const address = found === null ? null : cleaned(found);
-      out += address === null ? raw : inQuotes(address, quote);
+      out += address === null ? closed(t) : inQuotes(address, quote);
     } else {
       out += raw;
     }
@@ -299,6 +343,41 @@ function cleanCssValue(value: string, base: string): string {
   return /^[\u0000- ]*(https?:)?\/\//i.test(css) && !firstLoad(tokenizeCss(css)) ? absoluteUrl(css, base) : css;
 }
 
+/**
+ * An attribute nothing in the saved file loads (no script runs there; attr() in Chrome 133 to 148
+ * could still read one as CSS): only its secrets go. From the addresses and strings in it read as
+ * CSS (data-bg="#fff url(hero.png?token=S)", data-x='"https://cdn.test/a.png?token=S"'), and from
+ * the address it is (hero.png?token=S&crop=url(face)), judged on the cleaned text before its first
+ * url. The rest stays as written: a label ("+ Add URL(s)"), a template (url(${image})), a class.
+ */
+function withoutSecrets(name: string, value: string, base: string): string {
+  let v = value;
+  if (/["'(]/.test(value)) {
+    v = absoluteCssUrls(value, base, true);
+    const tokens = tokenizeCss(v);
+    const load = firstLoad(tokens);
+    if (load && secretAddress(v.slice(0, load.start), base) !== null) return absoluteUrl(v, base);
+    if (load && readsAsCss(v, tokens)) return v;
+  }
+  // A lazy picture's address, or an absolute one as the URL parser reads it (https:\\cdn.test,
+  // a tab inside), is scrubbed as src and href are. Spaces the URL parser keeps (a no break space)
+  // start text, and stay before the address as written.
+  if ((LAZY_URL_ATTRS.test(name) && LOOKS_LIKE_PATH.test(v)) || startsAbsolute(v)) {
+    const lead = /^\s*/.exec(v)![0];
+    return /[^\u0000- ]/.test(lead) ? lead + absoluteUrl(v.slice(lead.length), base) : absoluteUrl(v, base);
+  }
+  if (name.startsWith('data-') && (secretAttributeName(name) || secretValue(v))) return '';
+  return v;
+}
+
+/** Whether text starts as an absolute or protocol relative address, as the URL parser reads it. */
+function startsAbsolute(text: string): boolean {
+  const t = text.replace(/[\t\n\r]/g, '');
+  let i = 0;
+  while (i < t.length && (t.charCodeAt(i) <= 0x20 || /\s/.test(t[i]!))) i++;
+  return /^(https?:)?[\\/]{2}/i.test(t.slice(i, i + 8));
+}
+
 /** The first token that loads an address as CSS, as Chrome tokenizes it: a url (escaped or not), a url( or an image-set(. */
 function firstLoad(tokens: CssToken[]): CssToken | undefined {
   return tokens.find((t) => t.type === 'url' || t.type === 'bad-url' || (t.type === 'function' && /^(url|(-webkit-)?image-set)$/i.test(t.value)));
@@ -334,13 +413,11 @@ function cleanAttributes(original: Element, clone: Element, base: string, tag: s
     if (URL_ATTRS.includes(name)) attr.value = absoluteUrl(value, base);
     else if (name.endsWith('srcset')) attr.value = absoluteSrcset(value, base);
     else if (name === 'style') attr.value = absoluteCssUrls(value, base);
-    // Class names are matched by the saved styles as they are (bg-[url('/hero.png')]); only a secret
-    // goes, as attr() could read one as CSS.
-    else if (name === 'class') attr.value = absoluteCssUrls(value, base, true);
     // Text for people (alt="JavaScript: the good parts") is never followed as an address.
     else if (!TEXT_ATTRS.test(name) && scriptUrl(value)) attr.value = '#';
     // Lazy loading and other addresses get the same scrubbing as src and href.
-    else if (name === 'ping') attr.value = value.split(/\s+/).filter(Boolean).map((u) => absoluteUrl(u, base)).join(' ');
+    // Lists of addresses Chrome fetches, split at HTML spaces as Chrome splits them.
+    else if (name === 'ping' || name === 'attributionsrc') attr.value = value.split(/[\t\n\f\r ]+/).filter(Boolean).map((u) => absoluteUrl(u, base)).join(' ');
     // CSS Chrome loads in the saved file, by the attribute's name whatever the element's namespace
     // (an HTML <rect> inside svg is read back as SVG): a presentation attribute (mask="center/contain
     // url(m.png)"), cleaned as a style attribute is, and an animation's values, each item on its own
@@ -352,38 +429,14 @@ function cleanAttributes(original: Element, clone: Element, base: string, tag: s
       attr.value = value
         .split(';')
         .map((item) => {
-          const [, lead, middle, trail] = /^([\t\n\f\r ]*)([\s\S]*?)([\t\n\f\r ]*)$/.exec(item)!;
-          return lead + (scriptUrl(middle!) ? '#' : cleanCssValue(middle!, base).replace(/;/g, '%3B')) + trail;
+          const [lead, middle, trail] = trimWith(item, htmlSpace);
+          return lead + (scriptUrl(middle) ? '#' : cleanCssValue(middle, base).replace(/;/g, '%3B')) + trail;
         })
         .join(';');
     }
     else {
-      // Anywhere else nothing in the saved file loads it (no script runs there), so only secrets
-      // go: from the addresses in its CSS (data-bg="#fff url(hero.png?token=S)"), and from the
-      // address it is (hero.png?token=S&crop=url(face)), judged on the cleaned text before its
-      // first url. The rest stays as written: a label ("+ Add URL(s)"), a template (url(${image})).
-      let v = value;
-      if (value.includes('(') && firstLoad(tokenizeCss(value))) {
-        v = absoluteCssUrls(value, base, true);
-        const tokens = tokenizeCss(v);
-        const load = firstLoad(tokens);
-        if (load && secretAddress(v.slice(0, load.start), base) !== null) {
-          attr.value = absoluteUrl(v, base);
-          continue;
-        }
-        if (readsAsCss(v, tokens)) {
-          attr.value = v;
-          continue;
-        }
-      }
-      // A lazy picture's address, or an absolute one, is scrubbed as src and href are. Spaces the
-      // URL parser keeps (a no break space) start text, and stay before the address as written.
-      if ((LAZY_URL_ATTRS.test(name) && LOOKS_LIKE_PATH.test(v)) || /^\s*(https?:)?\/\//i.test(v)) {
-        const lead = /^\s*/.exec(v)![0];
-        attr.value = /[^\u0000- ]/.test(lead) ? lead + absoluteUrl(v.slice(lead.length), base) : absoluteUrl(v, base);
-      }
-      else if (name.startsWith('data-') && (secretAttributeName(name) || secretValue(v))) attr.value = '';
-      else if (v !== value) attr.value = v;
+      const v = withoutSecrets(name, value, base);
+      if (v !== value) attr.value = v;
     }
   }
 
@@ -603,11 +656,19 @@ const KEEP_SCAFFOLD_ATTRS = /^(id|class|lang|dir|role|data-theme|data-mode|data-
 const NO_WRAPPER = new Set([...DROP_TAGS, ...TEXT_ONLY, ...EMPTY]);
 
 /** A shallow copy of an ancestor: tag, id, class and theme attributes only. */
-function shallow(el: Element, doc: Document): Element {
+function shallow(el: Element, doc: Document, base: string): Element {
   const name = el.localName.toLowerCase();
   const copy = doc.createElement(NO_WRAPPER.has(name.toUpperCase()) || !/^[a-z][-a-z0-9_.]*$/.test(name) ? 'div' : name);
-  for (const attr of el.attributes) if (KEEP_SCAFFOLD_ATTRS.test(attr.name)) copy.setAttribute(attr.name, attr.value);
+  keepScaffold(el, copy, base);
   return copy;
+}
+
+/** The attributes a wrapper keeps (classes, theme), without their secrets, as on the copy itself. */
+function keepScaffold(from: Element, to: Element, base: string) {
+  for (const attr of from.attributes) {
+    const name = attr.name.toLowerCase();
+    if (KEEP_SCAFFOLD_ATTRS.test(name)) to.setAttribute(name, withoutSecrets(name, attr.value, base));
+  }
 }
 
 export function ancestorsOf(el: Element): Element[] {
@@ -639,14 +700,14 @@ export function buildDocument(input: {
   const [htmlEl, bodyEl, ...between] = input.ancestors;
   const html = doc.documentElement;
   const body = doc.body;
-  if (htmlEl) for (const attr of htmlEl.attributes) if (KEEP_SCAFFOLD_ATTRS.test(attr.name)) html.setAttribute(attr.name, attr.value);
+  if (htmlEl) keepScaffold(htmlEl, html, input.source);
   if (bodyEl && bodyEl.localName === 'body') {
-    for (const attr of bodyEl.attributes) if (KEEP_SCAFFOLD_ATTRS.test(attr.name)) body.setAttribute(attr.name, attr.value);
+    keepScaffold(bodyEl, body, input.source);
   } else if (bodyEl) between.unshift(bodyEl);
 
   let parent: Element = body;
   for (const ancestor of between) {
-    const wrapper = shallow(ancestor, doc);
+    const wrapper = shallow(ancestor, doc, input.source);
     parent.appendChild(wrapper);
     parent = wrapper;
   }

@@ -409,12 +409,12 @@ describe('clean HTML', () => {
     // A form feed or a carriage return ends a string, so the url( after it is a real one.
     for (const end of ['\f', '\r']) {
       expect(absoluteCssUrls(`color:'${end};background-image:url(https://cdn.test/d.png?token=SECRET4);x:'`, base)).toBe(
-        `color:'${end};background-image:url("https://cdn.test/d.png");x:'`,
+        `color:'${end};background-image:url("https://cdn.test/d.png");x:''`,
       );
     }
     // A backslash before CR LF carries a string on, as CSS reads CR LF as one line break.
     expect(absoluteCssUrls(`content:'a\\\r\n';background-image:url(https://bucket.s3.amazonaws.com/b.jpg?X-Amz-Signature=SECRET);--z:'`, base)).toBe(
-      `content:'a\\\r\n';background-image:url("https://bucket.s3.amazonaws.com/b.jpg");--z:'`,
+      `content:'a\\\r\n';background-image:url("https://bucket.s3.amazonaws.com/b.jpg");--z:''`,
     );
     // A broken unquoted url( runs to its ")": a quote or a comment in it opens nothing, and what follows is read.
     expect(absoluteCssUrls(`background:url(/uploads/o'brien.jpg);background-image:url(https://bucket.s3.amazonaws.com/a.jpg?X-Amz-Signature=SECRET)`, base)).toBe(
@@ -423,9 +423,11 @@ describe('clean HTML', () => {
     expect(absoluteCssUrls(`background:url(/a b/*.png);background-image:url(https://cdn.test/s.png?token=SECRET);color:red/**/`, base)).toBe(
       `background:url(/a b/*.png);background-image:url("https://cdn.test/s.png");color:red/**/`,
     );
-    // A url( whose string a line break ends unclosed is not loaded, and stays as it is; so does one
+    // A url( whose string a line break ends unclosed is not loaded, and stays as it is (what follows
+    // the break, `") red`, is a string the end of the text closes: it gets its quote); so does one
     // with a no break space before its string, which CSS does not read as a space.
-    for (const same of [`background: url("a.png\n") red`, `background: url( "a.png") red`]) expect(absoluteCssUrls(same, base), same).toBe(same);
+    expect(absoluteCssUrls(`background: url("a.png\n") red`, base)).toBe(`background: url("a.png\n") red"`);
+    for (const same of [`background: url( "a.png") red`]) expect(absoluteCssUrls(same, base), same).toBe(same);
   });
 
   it('scrubs a string that reads as an address with a secret, which image-set(var(--x)) loads', () => {
@@ -615,7 +617,7 @@ describe('clean HTML', () => {
     const saved = cleanCopy(page, base).clone;
     expect(saved.outerHTML).not.toContain('SECRET');
     expect(saved.querySelector('.a')!.getAttribute('values')).toBe('none/*;url("https://example.com/blog/m.svg#m")');
-    expect(saved.querySelector('.b')!.getAttribute('values')).toBe(`none';url("https://example.com/blog/m.svg#m")`);
+    expect(saved.querySelector('.b')!.getAttribute('values')).toBe(`none'';url("https://example.com/blog/m.svg#m")`);
     expect(saved.querySelector('.i')!.getAttribute('data-src')).toBe('https://example.com/img/a.png?crop=url%28face%29');
     expect(saved.querySelector('.i')!.getAttribute('data-tip')).toBe('Set fill: url(#g) to colour it');
   });
@@ -678,6 +680,74 @@ describe('clean HTML', () => {
     for (const name of ['title', 'alt', 'aria-label', 'class']) expect(out.getAttribute(name), name).toBe('url("https://cdn.example/m.png")');
     expect(out.getAttribute('placeholder')).toBe(' https://example.org/guide');
     expect(out.getAttribute('data-url')).toBe('﻿https://example.org/x');
+  });
+
+  it('reads srcset brackets as Chrome does, and leaves out a candidate Chrome cannot use', () => {
+    expect(absoluteSrcset('https://img.test/a.png ((), https://img.test/b.png?token=SECRET', base)).toBe('https://img.test/b.png');
+    expect(absoluteSrcset('https://img.test/a.png,\u000b https://img.test/b.png?token=SECRET 2x', base)).not.toContain('SECRET');
+    // A comma left at the end of an address, once a control after it is trimmed, would start a candidate.
+    expect(absoluteSrcset('https://img.test/a.png,\u000b 2x', base)).toBe('https://img.test/a.png%2C 2x');
+    expect(absoluteSrcset('/a.jpg 1x, /b.jpg 480w', base)).toBe('https://example.com/a.jpg 1x, https://example.com/b.jpg 480w');
+  });
+
+  it('takes secrets out of every attribute attr() could read: a lone string, a class, an address as the URL parser reads it, a wrapper', () => {
+    document.body.innerHTML = '<div class="box"></div>';
+    const box = document.querySelector('.box')!;
+    box.setAttribute('data-x', '"https://img.test/A.png?token=SECRET"');
+    box.setAttribute('title', "'https://img.test/B.png?token=SECRET'");
+    box.setAttribute('class', 'https://img.test/K.png?token=SECRET');
+    box.setAttribute('data-y', '\u0001https://img.test/C.png?token=SECRET');
+    box.setAttribute('data-z', 'ht\ttps://img.test/D.png?token=SECRET');
+    box.setAttribute('data-w', 'https:\\\\img.test\\E.png?token=SECRET');
+    expect(cleanCopy(box, base).clone.outerHTML).not.toContain('SECRET');
+    // The wrappers around the copy keep their classes and theme, without secrets.
+    const page = new DOMParser().parseFromString(
+      `<html data-theme='image-set("https://img.test/TH.png?token=SECRET")'><body class="https://img.test/BO.png?token=SECRET"><div class="url(https://img.test/ANC.png?token=SECRET) card"><p class="x">Hi</p></div></body></html>`,
+      'text/html',
+    );
+    const p = page.querySelector('.x')!;
+    const file = buildDocument({ clone: cleanCopy(p, base).clone, ancestors: ancestorsOf(p), title: 'x', source: base });
+    expect(file).not.toContain('SECRET');
+    expect(file).toContain('card');
+  });
+
+  it('sends no secret from attributionsrc, a list of addresses like ping', () => {
+    document.body.innerHTML = '<div class="box"><img class="a"><a class="b">x</a></div>';
+    document.querySelector('.a')!.setAttribute('attributionsrc', '/r https://ar.test/r?token=SECRET');
+    document.querySelector('.b')!.setAttribute('attributionsrc', 'https://a.test/r?c=1 https://b.test/r?sig=SECRET');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.querySelector('.a')!.getAttribute('attributionsrc')).toBe('https://example.com/r https://ar.test/r');
+    expect(out.querySelector('.b')!.getAttribute('attributionsrc')).toBe('https://a.test/r?c=1 https://b.test/r');
+  });
+
+  it('closes a string or url the end of the text closes, so var() cannot run it on into later text', () => {
+    expect(absoluteCssUrls('background-image:image-set(var(--a)token=SECRET1);--a:"http://h.test/e1.png?', base)).toBe('background-image:image-set(var(--a)token=SECRET1);--a:"http://h.test/e1.png?"');
+    expect(absoluteCssUrls('--a:"http://h.test/s.png?\\', base)).toBe('--a:"http://h.test/s.png?"');
+    expect(absoluteCssUrls('x url(abc', base, true)).toBe('x url("abc")');
+  });
+
+  it('never rewrites a reference to a fragment for the query of the page it is on', () => {
+    const page = 'https://app.test/dashboard?code=4%2F0Ab&state=af0';
+    document.body.innerHTML = '<div class="box"><svg><rect class="fill-[url(#g)] [filter:url(#goo)]"></rect></svg></div>';
+    const out = cleanCopy(document.querySelector('.box')!, page).clone;
+    expect(out.querySelector('rect')!.getAttribute('class')).toBe('fill-[url(#g)] [filter:url(#goo)]');
+    expect(absoluteCssUrls('--x:"#g"', page)).toBe('--x:"#g"');
+    // A fragment before a load is no secret address either, though the page's query would read as
+    // one: the text stays as it was, its leading space too.
+    document.body.innerHTML = '<div class="box"><p title=" #g url(a.png)"></p></div>';
+    const p = cleanCopy(document.querySelector('.box')!, page).clone.querySelector('p')!;
+    expect(p.getAttribute('title')).toBe(' #g url(a.png)');
+  });
+
+  it('trims long runs of spaces in linear time', () => {
+    const spaces = ' '.repeat(200_000);
+    const t0 = performance.now();
+    absoluteUrl(`a${spaces}b`, base);
+    absoluteSrcset(`a.jpg 1x${spaces}2x`, base);
+    document.body.innerHTML = '<div class="box"><svg><animate class="v"></animate></svg></div>';
+    document.querySelector('.v')!.setAttribute('values', `a${spaces}b`);
+    cleanCopy(document.querySelector('.box')!, base);
+    expect(performance.now() - t0).toBeLessThan(1000);
   });
 
   it('trims an address as the URL parser does, so a no break space before it keeps nothing secret', () => {

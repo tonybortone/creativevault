@@ -33,6 +33,8 @@ export interface CssToken {
   end: number;
   /** Decoded: the name of an ident, function, at-keyword or hash, the text of a string, the address of a url. */
   value: string;
+  /** A string or url the end of the text closed, with no quote or ")" of its own. */
+  open?: boolean;
 }
 
 const isNewline = (c: string | undefined) => c === '\n' || c === '\r' || c === '\f';
@@ -117,7 +119,7 @@ export function tokenizeCss(css: string): CssToken[] {
     while (isSpace(css[p])) p++;
     for (;;) {
       const c = css[p];
-      if (c === undefined) return { type: 'url', start, end: p, value };
+      if (c === undefined) return { type: 'url', start, end: p, value, open: true };
       if (c === ')') return { type: 'url', start, end: ++p, value };
       if (isSpace(c)) {
         while (isSpace(css[p])) p++;
@@ -152,7 +154,7 @@ export function tokenizeCss(css: string): CssToken[] {
     for (;;) {
       const c = css[p];
       // The end of the text closes a string as its quote does.
-      if (c === undefined) return { type: 'string', start, end: p, value };
+      if (c === undefined) return { type: 'string', start, end: p, value, open: true };
       if (c === quote) return { type: 'string', start, end: ++p, value };
       // A line break leaves it unclosed and unused; the break itself is not part of it.
       if (isNewline(c)) return { type: 'bad-string', start, end: p, value: '' };
