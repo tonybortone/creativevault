@@ -12,6 +12,7 @@ import {
   splitDeclarations,
   splitSelectors,
 } from '../../src/content/extract/cssText';
+import { loadSheets, rulesCss } from '../../src/content/extract/css';
 import { absoluteCssUrls, absoluteSrcset, absoluteUrl, ancestorsOf, buildDocument, cleanCopy } from '../../src/content/extract/html';
 import { readableFileName, titleFor } from '../../src/content/extract/section';
 import { h, matchParts, plural } from '../../src/ui/dom';
@@ -616,7 +617,7 @@ describe('clean HTML', () => {
     image.setAttribute('data-tip', 'Set fill: url(#g) to colour it');
     const saved = cleanCopy(page, base).clone;
     expect(saved.outerHTML).not.toContain('SECRET');
-    expect(saved.querySelector('.a')!.getAttribute('values')).toBe('none/*;url("https://example.com/blog/m.svg#m")');
+    expect(saved.querySelector('.a')!.getAttribute('values')).toBe('none/**/;url("https://example.com/blog/m.svg#m")');
     expect(saved.querySelector('.b')!.getAttribute('values')).toBe(`none'';url("https://example.com/blog/m.svg#m")`);
     expect(saved.querySelector('.i')!.getAttribute('data-src')).toBe('https://example.com/img/a.png?crop=url%28face%29');
     expect(saved.querySelector('.i')!.getAttribute('data-tip')).toBe('Set fill: url(#g) to colour it');
@@ -723,7 +724,15 @@ describe('clean HTML', () => {
   it('closes a string or url the end of the text closes, so var() cannot run it on into later text', () => {
     expect(absoluteCssUrls('background-image:image-set(var(--a)token=SECRET1);--a:"http://h.test/e1.png?', base)).toBe('background-image:image-set(var(--a)token=SECRET1);--a:"http://h.test/e1.png?"');
     expect(absoluteCssUrls('--a:"http://h.test/s.png?\\', base)).toBe('--a:"http://h.test/s.png?"');
-    expect(absoluteCssUrls('x url(abc', base, true)).toBe('x url("abc")');
+    // A comment, and a backslash before a line break or at the end, which a var() would put before
+    // the quote after it.
+    expect(absoluteCssUrls('--a:x /* c', base)).toBe('--a:x /* c*/');
+    expect(absoluteCssUrls('list-style:var(--n,\\\n)"\\?a url(//cdn.test/a.png?token=SECRET1)/*"', base)).toBe('list-style:var(--n,\\5c \n)"\\?a url(//cdn.test/a.png?token=SECRET1)/*"');
+    expect(absoluteCssUrls('--a:\\', base)).toBe('--a:\\fffd ');
+    expect(absoluteCssUrls('--a:b\\\\', base)).toBe('--a:b\\\\');
+    // Text nothing loads stays as written, its open quote too: alt="Don't".
+    expect(absoluteCssUrls('x url(abc', base, true)).toBe('x url(abc');
+    expect(absoluteCssUrls("Don't", base, true)).toBe("Don't");
   });
 
   it('never rewrites a reference to a fragment for the query of the page it is on', () => {
@@ -737,6 +746,104 @@ describe('clean HTML', () => {
     document.body.innerHTML = '<div class="box"><p title=" #g url(a.png)"></p></div>';
     const p = cleanCopy(document.querySelector('.box')!, page).clone.querySelector('p')!;
     expect(p.getAttribute('title')).toBe(' #g url(a.png)');
+  });
+
+  it('takes a secret out of any plain address an attribute holds, relative or without slashes', () => {
+    document.body.innerHTML = '<div class="box"><p class="p"></p></div>';
+    const p = document.querySelector('.p')!;
+    const values: [string, string][] = [
+      ['data-a', 'http:img.test/C.png?token=SECRET'],
+      ['data-b', 'http:\\img.test/E.png?token=SECRET'],
+      ['data-c', 'https:img.test/A.png?token=SECRET'],
+      ['data-d', '/A.png?token=SECRET'],
+      ['class', 'b.png?token=SECRET'],
+      ['title', '?token=SECRET'],
+    ];
+    for (const [name, value] of values) p.setAttribute(name, value);
+    const out = cleanCopy(document.querySelector('.box')!, base).clone.querySelector('.p, p')!;
+    expect(out.outerHTML).not.toContain('SECRET');
+    // Against an https page, https:img.test is a path; http:img.test is another host.
+    expect(out.getAttribute('data-c')).toBe('https://example.com/blog/img.test/A.png');
+    expect(out.getAttribute('data-a')).toBe('http://img.test/C.png');
+    expect(out.getAttribute('data-d')).toBe('https://example.com/A.png');
+    // On the wrappers around the saved part as well.
+    const page = new DOMParser().parseFromString('<html><body class="/BO.png?token=SECRET"><div class="w"><p class="x">Hi</p></div></body></html>', 'text/html');
+    const x = page.querySelector('.x')!;
+    expect(buildDocument({ clone: cleanCopy(x, base).clone, ancestors: ancestorsOf(x), title: 'x', source: base })).not.toContain('SECRET');
+  });
+
+  it('takes secrets out of the strings in a JSON array, which no selector holds', async () => {
+    document.body.innerHTML = '<div class="box"><p class="p"></p></div>';
+    const p = document.querySelector('.p')!;
+    p.setAttribute('data-gallery', '["https://img.test/B.jpg?X-Amz-Signature=SECRET","https://img.test/C.jpg?token=SECRET"]');
+    p.setAttribute('data-config', '{"images":["https://img.test/D.jpg?sig=SECRET"]}');
+    p.setAttribute('style', '--g:["https://img.test/E.jpg?token=SECRET"]');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone.querySelector('p')!;
+    expect(out.outerHTML).not.toContain('SECRET');
+    expect(out.getAttribute('data-gallery')).toBe('["https://img.test/B.jpg","https://img.test/C.jpg"]');
+    expect(out.getAttribute('style')).toBe('--g:["https://img.test/E.jpg"]');
+    // A rule's selector keeps its attribute values as written; its declarations do not.
+    expect(absoluteCssUrls('a[href*="?token="]{color:red}', base)).toBe('a[href*="?token="]{color:red}');
+    // The rules of the saved part, and of the elements around it.
+    document.head.innerHTML = '<style>.w{--h:["https://img.test/G.png?token=SECRET"]}.x{--g:["https://img.test/F.png?token=SECRET"];color:var(--h)}</style>';
+    document.body.innerHTML = '<div class="w"><div class="x">a</div></div>';
+    const css = rulesCss(document.querySelector('.x')!, await loadSheets(document), [document.querySelector('.w')!]).css;
+    document.head.innerHTML = '';
+    expect(css).toContain('https://img.test/F.png');
+    expect(css).toContain('https://img.test/G.png');
+    expect(css).not.toContain('SECRET');
+  });
+
+  it('takes a secret out of a plain address in CSS Chrome loads, before or without a url', () => {
+    document.body.innerHTML = '<div class="box"><p class="s"></p><svg><rect class="r"><animate class="a"></animate><animate class="v"></animate></rect></svg></div>';
+    const set = (sel: string, name: string, value: string) => document.querySelector(sel)!.setAttribute(name, value);
+    set('.s', 'style', 'https://img.test/A.png?token=SECRET');
+    set('.r', 'fill', 'https://img.test/E.png?token=SECRET url(#g)');
+    set('.r', 'cursor', '//img.test/B.cur?token=SECRET url(c.cur), auto');
+    set('.a', 'to', 'https://img.test/C.png?token=SECRET url(#g)');
+    set('.v', 'values', 'red;https://img.test/D.png?token=SECRET url(#g)');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.outerHTML).not.toContain('SECRET');
+    expect(out.querySelector('.s')!.getAttribute('style')).toBe('https://img.test/A.png');
+    // An address with nothing to take out stays as written.
+    set('.r', 'cursor', 'https://cdn.test/c.cur');
+    expect(cleanCopy(document.querySelector('.box')!, base).clone.querySelector('.r')!.getAttribute('cursor')).toBe('https://cdn.test/c.cur');
+  });
+
+  it('keeps text with a lone quote or a loose url( as written', () => {
+    const page = new DOMParser().parseFromString(
+      `<html><body><div id="author's-pick" class="it's"><div class="box"><img alt="Don't" title="It's here"><img alt='Samsung 55" QLED TV'><input placeholder="What's on your mind?"><input type="submit" value="Let's go"><a aria-label="Children's books" class="btn it's">x</a><h2 id="what's-new">New</h2><input pattern="[A-Za-z' -]+"><p title="see url(foo">y</p></div></div></body></html>`,
+      'text/html',
+    );
+    const box = page.querySelector('.box')!;
+    const out = cleanCopy(box, base).clone;
+    const imgs = out.querySelectorAll('img');
+    expect(imgs[0]!.getAttribute('alt')).toBe("Don't");
+    expect(imgs[0]!.getAttribute('title')).toBe("It's here");
+    expect(imgs[1]!.getAttribute('alt')).toBe('Samsung 55" QLED TV');
+    const inputs = out.querySelectorAll('input');
+    expect(inputs[0]!.getAttribute('placeholder')).toBe("What's on your mind?");
+    expect(inputs[1]!.getAttribute('value')).toBe("Let's go");
+    expect(inputs[2]!.getAttribute('pattern')).toBe("[A-Za-z' -]+");
+    expect(out.querySelector('a')!.getAttribute('aria-label')).toBe("Children's books");
+    expect(out.querySelector('a')!.getAttribute('class')).toBe("btn it's");
+    expect(out.querySelector('h2')!.getAttribute('id')).toBe("what's-new");
+    expect(out.querySelector('p')!.getAttribute('title')).toBe('see url(foo');
+    const file = buildDocument({ clone: out, ancestors: ancestorsOf(box), title: 'x', source: base });
+    expect(file).toContain(`id="author's-pick"`);
+    expect(file).toContain(`class="it's"`);
+  });
+
+  it('keeps text that starts with two backslashes, or an address with no secret, as written', () => {
+    document.body.innerHTML = '<div class="box"><p class="p"></p><input class="i"></div>';
+    const p = document.querySelector('.p')!;
+    p.setAttribute('title', '\\\\fileserver\\Finance\\Q3 report.xlsx');
+    p.setAttribute('data-pattern', '\\\\d{3}-\\\\d{4}');
+    document.querySelector('.i')!.setAttribute('placeholder', 'https://yoursite.com');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.querySelector('p')!.getAttribute('title')).toBe('\\\\fileserver\\Finance\\Q3 report.xlsx');
+    expect(out.querySelector('p')!.getAttribute('data-pattern')).toBe('\\\\d{3}-\\\\d{4}');
+    expect(out.querySelector('input')!.getAttribute('placeholder')).toBe('https://yoursite.com');
   });
 
   it('trims long runs of spaces in linear time', () => {

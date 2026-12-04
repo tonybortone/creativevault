@@ -193,12 +193,12 @@ export function rulesCss(root: Element, sheets: LoadedSheets, ancestors: Element
         if (subtree.length) {
           if (nested) items.push({ wrappers, text: absoluteCssUrls(rule.cssText, base) });
           else {
-            const decls = splitDeclarations(absoluteCssUrls(rule.style.cssText, base));
+            const decls = splitDeclarations(absoluteCssUrls(rule.style.cssText, base, false, false));
             const text = formatRule(subtree.join(',\n'), decls);
             if (text) items.push({ wrappers, text });
           }
         } else if (context.length) {
-          const decls = splitDeclarations(absoluteCssUrls(rule.style.cssText, base)).filter((d) => {
+          const decls = splitDeclarations(absoluteCssUrls(rule.style.cssText, base, false, false)).filter((d) => {
             const name = declarationName(d);
             return name.startsWith('--') || INHERITED.has(name);
           });

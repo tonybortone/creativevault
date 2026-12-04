@@ -205,10 +205,11 @@ const CLOSERS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
  * Rewrites the addresses in CSS text to absolute URLs without their secrets: each url(...), and the
  * strings image-set("a.png" 1x, "b.png" 2x) takes as addresses. Any other string that reads as an
  * address with a secret loses it as well, except in an attribute selector ([href*="?token="]),
- * which it would change. Read token by token as Chrome reads CSS, so a comment, a string or a
- * broken url( that only mentions an address stays as it is, and an escaped url( is still one.
+ * which it would change: selectors says the text can hold one (a rule, not declarations or an
+ * attribute's text). Read token by token as Chrome reads CSS, so a comment, a string or a broken
+ * url( that only mentions an address stays as it is, and an escaped url( is still one.
  */
-export function absoluteCssUrls(css: string, base: string, onlySecrets = false): string {
+export function absoluteCssUrls(css: string, base: string, onlySecrets = false, selectors = !onlySecrets): string {
   const tokens = tokenizeCss(css);
   // The address to write in place of one, or null to keep it as written: with onlySecrets (CSS
   // nothing in the saved file loads), only an address that loses a secret is rewritten.
@@ -226,17 +227,18 @@ export function absoluteCssUrls(css: string, base: string, onlySecrets = false):
   // Open blocks and functions: what closes each, whether it is image-set(, and whether the next
   // token there starts one of its choices.
   const open: { closer: string; imageSet: boolean; choice: boolean }[] = [];
-  let squares = 0; // open [ ] blocks, where strings are attribute selector values
+  let squares = 0; // open [ ] blocks, where strings in a selector are attribute values
   const push = (closer: string, imageSet = false) => {
     open.push({ closer, imageSet, choice: imageSet });
     if (closer === ']') squares++;
   };
   const isFiller = (t: CssToken | undefined) => t?.type === 'whitespace' || t?.type === 'comment';
-  // A string as written, with its quote if the end of the text closed it (a backslash there, which
-  // Chrome ignores, would escape the quote: it goes).
+  // In CSS Chrome loads, what the end of the text cut off is closed, so a var() using it cannot run
+  // it on into the text after it: a string gets its quote (a backslash there, which Chrome ignores,
+  // would escape the quote: it goes). Text nothing loads (alt="Don't") stays as written.
   const closed = (t: CssToken): string => {
     let raw = css.slice(t.start, t.end);
-    if (!t.open) return raw;
+    if (!t.open || onlySecrets) return raw;
     let slashes = 0;
     while (raw[raw.length - 1 - slashes] === '\\') slashes++;
     if (slashes % 2) raw = raw.slice(0, -1);
@@ -248,16 +250,16 @@ export function absoluteCssUrls(css: string, base: string, onlySecrets = false):
     const top = open[open.length - 1];
     const raw = css.slice(t.start, t.end);
     if (isFiller(t)) {
-      out += raw;
+      // A comment the end of the text cut off is closed too, so it cannot run on into later text.
+      out += !onlySecrets && t.type === 'comment' && !(raw.length >= 4 && raw.endsWith('*/')) ? `${raw}*/` : raw;
       continue;
     }
     const choice = !!top?.imageSet && top.choice;
     if (top && t.type !== ',') top.choice = false;
     if (t.type === 'url') {
       const address = t.value ? cleaned(t.value) : null;
-      // One the end of the text closed is closed here, so a var() using it cannot run it on into
-      // the text after it.
-      out += address !== null ? `url(${inQuotes(address, '"')})` : t.open ? `url(${inQuotes(t.value, '"')})` : raw;
+      // One the end of the text cut off is closed, as a string is.
+      out += address !== null ? `url(${inQuotes(address, '"')})` : t.open && !onlySecrets ? `url(${inQuotes(t.value, '"')})` : raw;
     } else if (t.type === 'function' && t.value.toLowerCase() === 'url') {
       // url("a.png"), maybe with request modifiers after the string: the string is the address.
       out += raw;
@@ -288,9 +290,16 @@ export function absoluteCssUrls(css: string, base: string, onlySecrets = false):
       if (top?.imageSet) top.choice = true;
     } else if (t.type === 'string') {
       const quote = css[t.start]!;
-      const found = choice ? t.value : squares > 0 ? null : secretAddress(t.value, base);
+      const found = choice ? t.value : squares > 0 && selectors ? null : secretAddress(t.value, base);
       const address = found === null ? null : cleaned(found);
       out += address === null ? closed(t) : inQuotes(address, quote);
+    } else if (!onlySecrets && t.type === 'delim' && raw === '\\') {
+      // A backslash before a line break escapes nothing; once a var() trims the break, it would
+      // escape the quote after it. Written as the escape of a backslash, which ends by itself.
+      out += '\\5c ';
+    } else if (!onlySecrets && t.end === css.length && /(^|[^\\])(\\\\)*\\$/.test(raw)) {
+      // A backslash the end of the text cut off: Chrome reads U+FFFD, written so here.
+      out += `${raw.slice(0, -1)}\\fffd `;
     } else {
       out += raw;
     }
@@ -339,8 +348,22 @@ function savedName(attr: Attr): string | null {
  * not loaded but is saved (cursor="https://cdn.test/c.cur?sig=S"), loses its secret too.
  */
 function cleanCssValue(value: string, base: string): string {
-  const css = absoluteCssUrls(value, base);
-  return /^[\u0000- ]*(https?:)?\/\//i.test(css) && !firstLoad(tokenizeCss(css)) ? absoluteUrl(css, base) : css;
+  const css = absoluteCssUrls(value, base, false, false);
+  return plainSecret(css, base) ?? css;
+}
+
+/**
+ * Text that is an address with a secret, as the URL parser reads it against the page (relative,
+ * https:cdn.test, //cdn.test, a tab inside), up to its first url if it holds one: written
+ * as the address without it, a lead of spaces the URL parser keeps (a no break space) staying as
+ * written. Null for any other text, which stays as it is (title="\\server\share").
+ */
+function plainSecret(text: string, base: string): string | null {
+  // Only the text before a url: CSS after one would read as part of the address.
+  const load = firstLoad(tokenizeCss(text));
+  if (secretAddress(load ? text.slice(0, load.start) : text, base) === null) return null;
+  const lead = /^\s*/.exec(text)![0];
+  return /[^\u0000- ]/.test(lead) ? lead + absoluteUrl(text.slice(lead.length), base) : absoluteUrl(text, base);
 }
 
 /**
@@ -356,26 +379,18 @@ function withoutSecrets(name: string, value: string, base: string): string {
     v = absoluteCssUrls(value, base, true);
     const tokens = tokenizeCss(v);
     const load = firstLoad(tokens);
-    if (load && secretAddress(v.slice(0, load.start), base) !== null) return absoluteUrl(v, base);
-    if (load && readsAsCss(v, tokens)) return v;
+    if (load && readsAsCss(v, tokens) && secretAddress(v.slice(0, load.start), base) === null) return v;
   }
-  // A lazy picture's address, or an absolute one as the URL parser reads it (https:\\cdn.test,
-  // a tab inside), is scrubbed as src and href are. Spaces the URL parser keeps (a no break space)
-  // start text, and stay before the address as written.
-  if ((LAZY_URL_ATTRS.test(name) && LOOKS_LIKE_PATH.test(v)) || startsAbsolute(v)) {
+  // A lazy picture's address is made absolute and scrubbed as src is, so it still loads; any
+  // other address only loses its secrets.
+  if (LAZY_URL_ATTRS.test(name) && LOOKS_LIKE_PATH.test(v)) {
     const lead = /^\s*/.exec(v)![0];
     return /[^\u0000- ]/.test(lead) ? lead + absoluteUrl(v.slice(lead.length), base) : absoluteUrl(v, base);
   }
+  const scrubbed = plainSecret(v, base);
+  if (scrubbed !== null) return scrubbed;
   if (name.startsWith('data-') && (secretAttributeName(name) || secretValue(v))) return '';
   return v;
-}
-
-/** Whether text starts as an absolute or protocol relative address, as the URL parser reads it. */
-function startsAbsolute(text: string): boolean {
-  const t = text.replace(/[\t\n\r]/g, '');
-  let i = 0;
-  while (i < t.length && (t.charCodeAt(i) <= 0x20 || /\s/.test(t[i]!))) i++;
-  return /^(https?:)?[\\/]{2}/i.test(t.slice(i, i + 8));
 }
 
 /** The first token that loads an address as CSS, as Chrome tokenizes it: a url (escaped or not), a url( or an image-set(. */
@@ -412,7 +427,7 @@ function cleanAttributes(original: Element, clone: Element, base: string, tag: s
     const value = attr.value;
     if (URL_ATTRS.includes(name)) attr.value = absoluteUrl(value, base);
     else if (name.endsWith('srcset')) attr.value = absoluteSrcset(value, base);
-    else if (name === 'style') attr.value = absoluteCssUrls(value, base);
+    else if (name === 'style') attr.value = cleanCssValue(value, base);
     // Text for people (alt="JavaScript: the good parts") is never followed as an address.
     else if (!TEXT_ATTRS.test(name) && scriptUrl(value)) attr.value = '#';
     // Lazy loading and other addresses get the same scrubbing as src and href.
