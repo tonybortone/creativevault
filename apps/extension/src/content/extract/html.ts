@@ -102,8 +102,17 @@ export function absoluteUrl(value: string, base: string): string {
   // starts with a no break space is a path Chrome loads, with its secret.
   const v = trimWith(value, urlSpace)[1];
   if (scriptUrl(v)) return '#';
-  // A fragment keeps its anchor or route and loses its secret parameters (#access_token=S).
-  if (v.startsWith('#')) return withoutSecretParams(v);
+  // A fragment keeps its anchor or route and loses its secret parameters (#access_token=S), read
+  // as the URL parser reads it (#/search?q=red shoes&token=S).
+  if (v.startsWith('#')) {
+    try {
+      const hash = new URL(v, base).hash;
+      const clean = withoutSecretParams(hash);
+      return clean === hash ? v : clean;
+    } catch {
+      return withoutSecretParams(v);
+    }
+  }
   if (!v || /^(data|blob|mailto|tel):/i.test(v)) return v;
   try {
     const url = new URL(v, base);
@@ -220,19 +229,24 @@ export function absoluteCssUrls(css: string, base: string, onlySecrets = false):
   const tokens = tokenizeCss(css);
   // The [ ] blocks of a selector: the text before a "{" of the same block of rules. Before a ";", a
   // "}" or the end it is a declaration (--gallery: ["https://cdn.test/a.png?token=S"]).
+  // Only a "{" outside any ( [ { or function of the segment opens a block of rules, and never in a
+  // custom property, whose value may hold { } ([{"src":"a.png?token=S"}]).
   const selectorSquares = new Set<number>();
-  const segments: number[][] = [[]];
+  let pending: number[] = []; // the [ of the current segment
+  const valueClosers: string[] = []; // of the blocks open in the current segment
+  let lead: CssToken[] = []; // the first two tokens of the segment that are not filler
   tokens.forEach((t, i) => {
-    const segment = segments[segments.length - 1]!;
-    if (t.type === '[') segment.push(i);
-    else if (t.type === '{') {
-      for (const s of segment) selectorSquares.add(s);
-      segment.length = 0;
-      segments.push([]);
-    } else if (t.type === ';') segment.length = 0;
-    else if (t.type === '}') {
-      if (segments.length > 1) segments.pop();
-      segments[segments.length - 1]!.length = 0;
+    if (t.type !== 'whitespace' && t.type !== 'comment' && lead.length < 2) lead.push(t);
+    const custom = lead[0]?.type === 'ident' && lead[0].value.startsWith('--') && lead[1]?.type === ':';
+    if (t.type === 'function' || t.type === '(' || t.type === '[' || (t.type === '{' && (valueClosers.length > 0 || custom))) {
+      if (t.type === '[') pending.push(i);
+      valueClosers.push(t.type === '[' ? ']' : t.type === '{' ? '}' : ')');
+    } else if (valueClosers.length > 0) {
+      if (valueClosers[valueClosers.length - 1] === t.type) valueClosers.pop();
+    } else if (t.type === '{' || t.type === ';' || t.type === '}') {
+      if (t.type === '{') for (const s of pending) selectorSquares.add(s);
+      pending = [];
+      lead = [];
     }
   });
   // The address to write in place of one, or null to keep it as written: with onlySecrets (CSS
@@ -371,24 +385,55 @@ function savedName(attr: Attr): string | null {
  * not loaded but is saved (cursor="https://cdn.test/c.cur?sig=S"), loses its secret too.
  */
 function cleanCssValue(value: string, base: string): string {
-  return withoutSecretParams(absoluteCssUrls(value, base));
+  return withoutSecretParams(absoluteCssUrls(value, base), true);
 }
 
-// A parameter with its value, after the "?", "&" or "#" that starts it. The value stops at
-// whatever could end or start a CSS token (quotes, brackets, a backslash, "/*", spaces), so taking
-// it out never changes how the text around it reads as CSS.
-const PARAM = /([?&#])([\w.-]+)=((?:[^&#;"'()\s,{}[\]\\*<>\u0000-\u001f\u007f/]|\/(?!\*))*)/g;
+// What CSS reads as structure: kept in place when a secret value is taken out of CSS.
+const CSS_STRUCTURE = /[/*()[\]{}\\,;<>!]/;
 
 /**
- * Text with the value of every secret parameter of an address in it taken out, where it stands:
- * from the "?" or "#" that starts a query or fragment to the next space or quote (?token=S,
- * https:cdn.test/a.png?fit=url(x)&sig=S, #/join?code=S), plain, in a string or in a comment.
- * Nothing else changes, so a class list, JSON ("tab=1&state=open") or CSS stays as it was.
+ * Text with the value of every secret parameter of an address in it taken out, where it stands.
+ * An address runs from a "?" or "#" to the next space or quote, and in CSS (css) to the next ";",
+ * "{", "}" or !important too. In it, as URLSearchParams reads a query, each name runs from a "?",
+ * "&" or "#" to its "=" (percent decoded: access%5Ftoken, invitation[token]) and its value to the
+ * next "&" or "#" (?__token__=exp=1~acl=/*~hmac=S, Signature=AB(C)D). In CSS, a value holding
+ * structure keeps it where it stands, each run of other characters between two pieces of it, or
+ * after a backslash, becoming "_", so taking it out never makes a comment, string, url or escape
+ * start or end anywhere else. Nothing else changes: a class list, JSON ("tab=1&state=open").
  */
-function withoutSecretParams(text: string): string {
-  return text.replace(/[?#][^\s"']*/g, (run) =>
-    run.replace(PARAM, (all, start: string, name: string, value: string) => (value && secretParam(name) ? `${start}${name}=` : all)),
+function withoutSecretParams(text: string, css = false): string {
+  const runs = css ? /[?#](?:(?!!\s*important)[^\s"';{}])*/gi : /[?#][^\s"']*/g;
+  return text.replace(runs, (run) =>
+    run.replace(/([?&#])([^=&#?]*)=([^&#]*)/g, (all, start: string, name: string, value: string) => {
+      if (!value || !secretParam(decodeName(name))) return all;
+      return `${start}${name}=${css && CSS_STRUCTURE.test(value) ? structureOf(value) : ''}`;
+    }),
   );
+}
+
+/** A parameter name as URLSearchParams decodes it. */
+function decodeName(name: string): string {
+  try {
+    return decodeURIComponent(name.replace(/\+/g, ' '));
+  } catch {
+    return name;
+  }
+}
+
+/** The CSS structure of a value only: other characters go, or become "_" where two would meet. */
+function structureOf(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; ) {
+    if (CSS_STRUCTURE.test(value[i]!)) {
+      out += value[i++];
+      continue;
+    }
+    let j = i;
+    while (j < value.length && !CSS_STRUCTURE.test(value[j]!)) j++;
+    if ((i > 0 && j < value.length) || out.endsWith('\\')) out += '_';
+    i = j;
+  }
+  return out;
 }
 
 /**

@@ -902,6 +902,49 @@ describe('clean HTML', () => {
     expect(absoluteCssUrls('@property --p { syntax: "*"; inherits: false; initial-value: ["https://cdn.test/p.png?token=SECRET"]; }', base)).not.toContain('SECRET');
   });
 
+  it('reads parameter names and values as URLSearchParams does', () => {
+    document.body.innerHTML = '<div class="box"><p class="p"></p><a class="a">a</a><a class="b">b</a><a class="c">c</a><svg><rect class="r"></rect></svg></div>';
+    const p = document.querySelector('.p')!;
+    p.setAttribute('data-a', 'https://app.test/invite?invitation[token]=SECRET1');
+    p.setAttribute('data-b', 'https://app.test/r?access%5Ftoken=SECRET2');
+    p.setAttribute('data-d', 'https://app.test/r?%73ig=SECRET10');
+    p.setAttribute('data-c', 'https://app.test/x?id=1&amp;access_token=SECRET3');
+    p.setAttribute('data-hls', 'https://cdn.test/live/master.m3u8?__token__=st=1733300000~exp=1733303600~acl=/*~hmac=SECRET4');
+    p.setAttribute('data-v', '/v.mp4?Signature=AB(C)SECRET5');
+    document.querySelector('.a')!.setAttribute('href', '#/reset?user[token]=SECRET6');
+    document.querySelector('.b')!.setAttribute('href', '#/search?q=red shoes&token=SECRET7');
+    document.querySelector('.c')!.setAttribute('href', '#/search?q="red"&session=SECRET8');
+    document.querySelector('.r')!.setAttribute('cursor', 'https://cdn.test/c.cur?__token__=exp=1~acl=/*~hmac=SECRET9');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.outerHTML).not.toContain('SECRET');
+    expect(out.querySelector('p')!.getAttribute('data-hls')).toBe('https://cdn.test/live/master.m3u8?__token__=');
+    expect(out.querySelector('.b')!.getAttribute('href')).toBe('#/search?q=red%20shoes&token=');
+    // In CSS the comment stays where it was; only the characters around it go.
+    expect(out.querySelector('.r')!.getAttribute('cursor')).toBe('https://cdn.test/c.cur?__token__=/*_*/');
+  });
+
+  it('keeps !important after a secret value it takes out', () => {
+    document.body.innerHTML = '<div class="box"><p class="p"></p><p class="q"></p></div>';
+    document.querySelector('.p')!.setAttribute('style', '--a:x?token=SECRET1!important');
+    document.querySelector('.q')!.setAttribute('style', 'color:red;--a:#sig=SECRET2!important;color:blue');
+    const out = cleanCopy(document.querySelector('.box')!, base).clone;
+    expect(out.querySelector('.p')!.getAttribute('style')).toBe('--a:x?token=!important');
+    expect(out.querySelector('.q')!.getAttribute('style')).toBe('color:red;--a:#sig=!important;color:blue');
+  });
+
+  it('checks the strings of a JSON array of objects in a declaration', () => {
+    const rule = '#card{--slides:[{"src":"https://cdn.test/a.png?token=SECRET1"}];--list:["https://cdn.test/b.png?token=SECRET2", {"w": 2}];--s: [{},"https://cdn.test/c.png?token=SECRET3"]}';
+    expect(absoluteCssUrls(rule, base)).toBe('#card{--slides:[{"src":"https://cdn.test/a.png"}];--list:["https://cdn.test/b.png", {"w": 2}];--s: [{},"https://cdn.test/c.png"]}');
+    expect(absoluteCssUrls('--slides: [{"src":"https://cdn.test/a.png?token=SECRET4"}]', base)).not.toContain('SECRET');
+    // A custom property's value may hold a { } block after its array.
+    expect(absoluteCssUrls('--x: ["https://cdn.test/d.png?token=SECRET6"] {}', base)).not.toContain('SECRET');
+    expect(absoluteCssUrls('@property --p { syntax: "*"; inherits: false; initial-value: [{"src":"https://cdn.test/p.png?token=SECRET5"}]; }', base)).not.toContain('SECRET');
+    // Blocks pair as Chrome pairs them: a "]" inside a { } block in a selector's [ ] closes nothing.
+    expect(absoluteCssUrls('a[x={]} "?token=1"] { color: red }', base)).toBe('a[x={]} "?token=1"] { color: red }');
+    // A selector after a declaration still keeps its attribute values.
+    expect(absoluteCssUrls('.a { --x: [1]; & b[title="?token=x"] { color: red } }', base)).toBe('.a { --x: [1]; & b[title="?token=x"] { color: red } }');
+  });
+
   it('trims long runs of spaces in linear time', () => {
     const spaces = ' '.repeat(200_000);
     const t0 = performance.now();
