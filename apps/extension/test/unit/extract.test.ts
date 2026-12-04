@@ -598,6 +598,148 @@ describe('clean HTML', () => {
     expect(saved.querySelector('.g')!.getAttribute('data-next')).toBe('https://example.com/blog/hero.png?crop=url%28face%29');
   });
 
+  it('reads an animation value list item by item, and only CSS attributes of SVG as CSS', () => {
+    document.body.innerHTML = '<div class="page"><svg class="art"><rect><animate class="a"></animate><animate class="b"></animate></rect><image class="i"></image></svg></div>';
+    const page = document.querySelector('.page')!;
+    // Chrome splits values at ";" before reading CSS: a comment or a quote never hides the next item.
+    page.querySelector('.a')!.setAttribute('values', 'none/*;url(m.svg?token=SECRET#m)');
+    page.querySelector('.b')!.setAttribute('values', "none';url(m.svg?token=SECRET#m)");
+    // An animation of the HTML namespace inside svg is read back as SVG.
+    const html = document.createElement('animate');
+    html.setAttribute('values', 'url(#a)/*;url(m.svg?token=SECRET#m)');
+    page.querySelector('rect')!.append(html);
+    // Other attributes of SVG elements are not CSS: an address there is cleaned as one, text stays.
+    const image = page.querySelector('.i')!;
+    image.setAttribute('data-src', '/img/a.png?token=SECRET&crop=url(face)');
+    image.setAttribute('data-tip', 'Set fill: url(#g) to colour it');
+    const saved = cleanCopy(page, base).clone;
+    expect(saved.outerHTML).not.toContain('SECRET');
+    expect(saved.querySelector('.a')!.getAttribute('values')).toBe('none/*;url("https://example.com/blog/m.svg#m")');
+    expect(saved.querySelector('.b')!.getAttribute('values')).toBe(`none';url("https://example.com/blog/m.svg#m")`);
+    expect(saved.querySelector('.i')!.getAttribute('data-src')).toBe('https://example.com/img/a.png?crop=url%28face%29');
+    expect(saved.querySelector('.i')!.getAttribute('data-tip')).toBe('Set fill: url(#g) to colour it');
+  });
+
+  it('drops an animation of href under any of its attributeName spellings, and a script address in a values item', () => {
+    document.body.innerHTML = '<div class="page"><svg><a class="link" href="https://example.com/"><rect></rect></a><rect class="r"><animate class="fill"></animate></rect></svg></div>';
+    const page = document.querySelector('.page')!;
+    const html = document.createElement('animate');
+    html.setAttributeNS(null, 'AttributeName', 'x');
+    html.setAttribute('attributename', 'href');
+    html.setAttribute('values', '#;javascript:void(document.title=1234)');
+    page.querySelector('.link')!.append(html);
+    page.querySelector('.fill')!.setAttribute('attributeName', 'fill');
+    page.querySelector('.fill')!.setAttribute('values', '#;javascript:alert(1)');
+    const saved = cleanCopy(page, base).clone;
+    expect(saved.outerHTML).not.toMatch(/script:/i);
+    // The animation of the link's href is left out whole, whichever spelling the copy would keep.
+    expect(saved.querySelector('.link')!.querySelector('animate')).toBeNull();
+    expect(saved.querySelector('.fill')!.getAttribute('values')).toBe('#;#');
+  });
+
+  it('reads a srcset as HTML does: a comma inside an address is part of it', () => {
+    const out = absoluteSrcset('/p.jpg?crop=10,20&X-Amz-Signature=SECRET 1x, https://img.test/p.jpg?rect=0,0,800,600&sig=SECRET 2x,/q.jpg 3x', base);
+    expect(out).not.toContain('SECRET');
+    expect(out.split(', ')).toHaveLength(3);
+    expect(out).toContain('https://example.com/q.jpg 3x');
+  });
+
+  it('cleans each animation value as Chrome reads it: trimmed, and never split again by an address', () => {
+    document.body.innerHTML = '<div class="page"><svg><rect><animate class="a"></animate><animate class="b"></animate><animate class="c"></animate><set class="d"></set><animate class="e"></animate></rect><rect class="f"></rect></svg></div>';
+    const page = document.querySelector('.page')!;
+    const set = (sel: string, name: string, value: string) => page.querySelector(sel)!.setAttribute(name, value);
+    set('.a', 'values', "url('https://cdn.example/m.png?token=SECRET\n");
+    set('.b', 'values', 'url(https://cdn.example/m.png?token=SECRET\\\n');
+    set('.c', 'values', 'none;url(x.svg?v2#m)');
+    // A plain address there is not loaded, but it is saved: its secret goes too.
+    set('.d', 'to', 'https://cdn.example.com/a.png?token=SECRET');
+    set('.e', 'values', 'https://cdn.example.com/a.png?token=SECRET;b');
+    set('.f', 'cursor', 'https://cdn.example.com/c.cur?Signature=SECRET');
+    const saved = cleanCopy(page, 'https://example.com/app;jsessionid=AB12/dir/page').clone;
+    expect(saved.outerHTML).not.toContain('SECRET');
+    expect(saved.querySelector('.c')!.getAttribute('values')!.split(';')).toHaveLength(2);
+    expect(saved.querySelector('.d')!.getAttribute('to')).toBe('https://cdn.example.com/a.png');
+    expect(saved.querySelector('.e')!.getAttribute('values')).toBe('https://cdn.example.com/a.png;b');
+    expect(saved.querySelector('.f')!.getAttribute('cursor')).toBe('https://cdn.example.com/c.cur');
+    // An escaped ";" in an address is written so that it splits nothing.
+    expect(absoluteCssUrls('url(\\3bimage-set\\28)', base)).toContain(';');
+    page.querySelector('.c')!.setAttribute('values', 'url(\\3bimage-set\\28)" 2x,"https://cdn.example/a.png?token=S"');
+    expect(cleanCopy(page, base).clone.querySelector('.c')!.getAttribute('values')).not.toContain(';');
+  });
+
+  it('takes a secret address out of text attr() could read, and keeps text before an address as written', () => {
+    document.body.innerHTML = '<div class="box"></div>';
+    const box = document.querySelector('.box')!;
+    for (const name of ['title', 'alt', 'aria-label', 'class']) box.setAttribute(name, 'url(https://cdn.example/m.png?token=SECRET)');
+    box.setAttribute('placeholder', ' https://example.org/guide');
+    box.setAttribute('data-url', '﻿https://example.org/x?token=SECRET');
+    const out = cleanCopy(box, base).clone;
+    expect(out.outerHTML).not.toContain('SECRET');
+    for (const name of ['title', 'alt', 'aria-label', 'class']) expect(out.getAttribute(name), name).toBe('url("https://cdn.example/m.png")');
+    expect(out.getAttribute('placeholder')).toBe(' https://example.org/guide');
+    expect(out.getAttribute('data-url')).toBe('﻿https://example.org/x');
+  });
+
+  it('trims an address as the URL parser does, so a no break space before it keeps nothing secret', () => {
+    expect(absoluteUrl('\u00a0http://[x/a.png?token=SECRET', base)).toBe('https://example.com/blog/%C2%A0http://[x/a.png');
+    for (const css of ['background-image:url(\\a0 http://[x/a.png?token=SECRET)', 'background-image:image-set("\\a0 data:,c?token=SECRET" 1x)', '--v:"\\3000 //a.b:12x/b.png?token=SECRET"']) {
+      expect(absoluteCssUrls(css, base), css).not.toContain('SECRET');
+    }
+  });
+
+  it('keeps CSS as CSS once a secret is out of a string before its url, and data-author as it is', () => {
+    document.body.innerHTML = '<div class="box"></div>';
+    const box = document.querySelector('.box')!;
+    box.setAttribute('data-style', "--link: '/promo?token=SPRING'; background: url(hero.png) center/cover");
+    box.setAttribute('data-author', 'Ana Lima');
+    box.setAttribute('data-auth', 'abc');
+    box.setAttribute('data-oauth-code', 'abc');
+    box.setAttribute('data-authorization', 'abc');
+    const out = cleanCopy(box, base).clone;
+    expect(out.getAttribute('data-style')).toBe("--link: 'https://example.com/promo'; background: url(hero.png) center/cover");
+    expect(out.getAttribute('data-author')).toBe('Ana Lima');
+    for (const name of ['data-auth', 'data-oauth-code', 'data-authorization']) expect(out.getAttribute(name), name).toBe('');
+  });
+
+  it('cleans SVG attributes as the CSS Chrome loads, and elsewhere only takes secrets out', () => {
+    document.body.innerHTML = `<div class="page"><svg><mask id="a"></mask><rect class="m"></rect><rect class="n"><animate class="v1"></animate><animate class="v2"></animate></rect></svg>
+      <input class="label" type="submit"><div class="cell"></div><img class="pic"></div>`;
+    const page = document.querySelector('.page')!;
+    const set = (sel: string, name: string, value: string) => page.querySelector(sel)!.setAttribute(name, value);
+    // In SVG every item of an animation's values is CSS, whatever the first one looks like.
+    set('.v1', 'attributeName', 'mask');
+    set('.v1', 'values', '/;url(m.svg?token=SECRET#m)');
+    set('.v2', 'attributeName', 'mask');
+    set('.v2', 'values', '#a&token=1;url(m.svg?token=SECRET#m)');
+    // The page's own address never turns a mask into an address.
+    set('.m', 'mask', 'url(#a),url(b.svg?w=1)');
+    // Elsewhere: a secret goes, the rest stays as written.
+    set('.label', 'value', '+ Add URL(s)');
+    set('.cell', 'data-label', '(Optional) URL(s)');
+    set('.cell', 'data-tpl', "`background-image: url('${image}')`");
+    set('.cell', 'data-bg', '#fff url(hero.png?token=SECRET) "&token=1"');
+    set('.cell', 'data-x', '#session;url(a?b=1&token=SECRET)');
+    set('.cell', 'data-next', 'a.png?token=1&crop=url(face.png?sig=SECRET)');
+    set('.pic', 'data-src', 'hero.png?crop=url(face)');
+    // Whether it is an address is read before its first url: CSS after it never makes one.
+    set('.cell', 'data-y', 'url(#a)&token=1');
+    const pageBase = 'https://example.com/settings/tokens/edit';
+    const saved = cleanCopy(page, pageBase).clone;
+    expect(saved.outerHTML).not.toContain('SECRET');
+    const get = (sel: string, name: string) => saved.querySelector(sel)!.getAttribute(name);
+    expect(get('.v1', 'values')).toBe('/;url("https://example.com/settings/tokens/m.svg#m")');
+    expect(get('.v2', 'values')).toBe('#a&token=1;url("https://example.com/settings/tokens/m.svg#m")');
+    expect(get('.m', 'mask')).toBe('url("#a"),url("https://example.com/settings/tokens/b.svg?w=1")');
+    expect(get('.label', 'value')).toBe('+ Add URL(s)');
+    expect(get('.cell', 'data-label')).toBe('(Optional) URL(s)');
+    expect(get('.cell', 'data-tpl')).toBe("`background-image: url('${image}')`");
+    expect(get('.cell', 'data-bg')).toBe('#fff url("https://example.com/settings/tokens/hero.png") "&token=1"');
+    expect(get('.cell', 'data-x')).toBe('#session;url("https://example.com/settings/tokens/a?b=1")');
+    expect(get('.cell', 'data-next')).toMatch(/^https:\/\/example\.com\/settings\/tokens\/a\.png\?crop=/);
+    expect(get('.cell', 'data-y')).toBe('url(#a)&token=1');
+    expect(get('.pic', 'data-src')).toBe('https://example.com/settings/tokens/hero.png?crop=url(face)');
+  });
+
   it('keeps a whole SVG with an id from a hidden wrapper, for <use href="#id">', () => {
     document.body.innerHTML = `
       <div class="page">

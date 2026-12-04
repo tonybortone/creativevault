@@ -42,7 +42,8 @@ export function scrubUrl(value: string): string {
 
 /** data-* attribute names that hold secrets by name. */
 export function secretAttributeName(name: string): boolean {
-  return /csrf|xsrf|token|secret|passw|session|auth|api[-_]?key|signature/i.test(name);
+  // auth as a word of its own (data-auth, data-oauth-code, data-authorization), not data-author.
+  return /csrf|xsrf|token|secret|passw|session|api[-_]?key|signature|(^|[-_])o?auth(orization|[-_]?key|[-_]?code)?($|[-_])/i.test(name);
 }
 
 /** Values that look like a JWT, an email address or a long random key. */
