@@ -35,7 +35,7 @@ The Mac app installs the host during setup, at:
 }
 ```
 
-`path` must be absolute. `allowed_origins` lists the extension id. Keep the id stable in development with a `key` in the extension manifest.
+`path` must be absolute. `allowed_origins` lists every extension id the app lets in: the unpacked copy's, fixed by the `key` in the extension manifest, and the Chrome Web Store copy's once that item exists (`HostInstaller.extensionIDs` in the app, `EXTENSION_IDS` in `packages/core`). See [`chrome-web-store.md`](chrome-web-store.md).
 
 ## Requests and replies
 
@@ -246,8 +246,8 @@ These come from Chrome, not from the app, as `chrome.runtime.lastError`:
 | Chrome message | Meaning | What the extension shows |
 | --- | --- | --- |
 | `Specified native messaging host not found.` | The app is not installed, or setup did not finish | Install or open the Mac app |
-| `Access to the specified native messaging host is forbidden.` | The extension id is not in `allowed_origins` | Reinstall from the Mac app setup |
-| The same message, in a copy of the extension whose id is not `mlpepodlbdlfobmbcnfmamochhhnohgg` | Another copy of the extension (code `other_copy`, decided in the extension) | Chrome can’t reach CreativeVault. This copy of the extension isn’t the one CreativeVault knows. Remove it and add the one from CreativeVault’s setup. |
+| `Access to the specified native messaging host is forbidden.` | The extension id is not in `allowed_origins` (code `not_allowed`): the manifest lost it, or an app older than the Chrome Web Store copy wrote it | Chrome can’t reach CreativeVault. Open CreativeVault on your Mac once. It lets Chrome in again. Still not working? Update CreativeVault. |
+| The same message, in a copy of the extension whose id is neither the unpacked one nor the Chrome Web Store one (not in `EXTENSION_IDS`) | Another copy of the extension (code `other_copy`, decided in the extension) | Chrome can’t reach CreativeVault. This copy of the extension isn’t the one CreativeVault knows. Remove it and add the one from CreativeVault’s setup. |
 | `Native host has exited.` | The app crashed or closed before replying | Try again |
 | `Error when communicating with the native messaging host.` | The message was too big or the framing was wrong | Save a smaller part |
 

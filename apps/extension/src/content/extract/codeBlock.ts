@@ -4,6 +4,7 @@
 // since happy-dom computes no layout.
 
 import { detectLanguage, languageFromFileName, languageFromHint, type LanguageId } from '@creativevault/core';
+import { quietDocument } from './html';
 
 export interface CodeBlockCapture {
   el: Element;
@@ -73,7 +74,8 @@ const GUTTER = /(^|\s)(line-number|line-numbers|linenos|gutter|ln-num|blob-num)(
 
 /** The text of a pre or block code: no buttons (Copy), no line number gutters. */
 function preText(block: Element): string {
-  const copy = block.cloneNode(true) as Element;
+  // In a document of its own, so a picture inside the block is not fetched again.
+  const copy = quietDocument().importNode(block, true);
   for (const node of copy.querySelectorAll('button, [class]')) {
     if (node.tagName === 'BUTTON' || GUTTER.test(node.getAttribute('class') ?? '')) node.remove();
   }

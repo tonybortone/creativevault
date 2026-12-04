@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Notes</title>
+    <style>
+      body { margin: 40px; font: 16px/1.5 system-ui, sans-serif; color: #18181b; background: #fff; }
+      .notes { display: grid; gap: 12px; width: 480px; padding: 24px; border: 1px solid #d4d4d8; border-radius: 12px; }
+      .frame { width: 200px; height: 40px; border: 1px solid #d4d4d8; }
+    </style>
+  </head>
+  <body>
+    <!--
+      Served as XHTML, where an xmp, an iframe, a noembed or a title can hold any text and elements.
+      An HTML parser reads each of them as text up to its end tag, so a copy that kept these as they
+      are would come back from the saved file with a live picture and its handler.
+    -->
+    <section id="notes" class="notes">
+      <h2>Notes</h2>
+      <xmp class="code">&lt;/xmp&gt;&lt;img src="x" onerror="window.cvRan = true" /&gt;<b title="&lt;/xmp&gt;&lt;img src=x onerror=window.cvRan=true&gt;">bold</b> code</xmp>
+      <iframe class="frame">&lt;/iframe&gt;&lt;img src="x" onerror="window.cvRan = true" /&gt;</iframe>
+      <noembed>&lt;/noembed&gt;&lt;img src="x" onerror="window.cvRan = true" /&gt;</noembed>
+      <p>Before<title>Name <i title="&lt;/title&gt;&lt;img src=x onerror=window.cvRan=true&gt;">x</i></title>after</p>
+      <!-- Tags an HTML parser reads as text, because they do not start with a letter from A to Z. -->
+      <_x class="odd" title="&lt;img src=x onerror=window.cvRan=true&gt;">odd name</_x>
+      <é class="accent">accent</é>
+      <!-- Chrome writes the prefix in the saved tag, and <_h:b is read as text. -->
+      <_h:b xmlns:_h="http://www.w3.org/1999/xhtml" class="prefixed">prefixed</_h:b>
+      <!-- The copy keeps text nodes only, so without the CDATA, </xm and p> would meet again. -->
+      <xmp class="split">&lt;/xm<![CDATA[Z]]>p&gt;&lt;img src="x" onerror="window.cvRan = true" /&gt;</xmp>
+      <!-- Inside an SVG, an xmp is read as markup. -->
+      <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><xmp xmlns="http://www.w3.org/1999/xhtml" class="in-svg">&lt;img src="x" onerror="window.cvRan = true" /&gt;</xmp></svg>
+      <!-- A canvas that gives no picture (in XHTML, CANVAS is not a canvas) keeps its prefix unless the copy drops it. -->
+      <_p:CANVAS xmlns:_p="http://www.w3.org/1999/xhtml" class="pcanvas" width="10" height="10" />
+      <!-- Drawing metadata: saved as <li>, it would end the SVG and the drawing after it. -->
+      <svg xmlns="http://www.w3.org/2000/svg" class="logo" width="10" height="10"><metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Bag><rdf:li>logo</rdf:li></rdf:Bag></rdf:RDF></metadata><rect class="after" width="5" height="5" /><s:a xmlns:s="http://www.w3.org/2000/svg" class="plink"><rect width="5" height="5" /></s:a></svg>
+    </section>
+    <script>
+      //<![CDATA[
+      // An attribute name with a < in it (Chrome takes it now), on a tag read as text it is markup.
+      document.querySelector('.odd').setAttribute('<x', ' tabindex=1 autofocus onfocus=window.cvRan=true ');
+      // An HTML parser keeps a stray = as a name, which setAttribute never takes; the xmp holds an
+      // element, so its copy is made as a pre.
+      const parsed = new DOMParser().parseFromString('<xmp class="eq" ="">eq </xmp>', 'text/html').querySelector('xmp');
+      const xmp = document.importNode(parsed, true);
+      xmp.appendChild(document.createElementNS('http://www.w3.org/1999/xhtml', 'b')).textContent = 'bold too';
+      document.getElementById('notes').appendChild(xmp);
+      // An XLink address and a plain attribute of the same full name: a lookup by name finds the
+      // first one, and would write the plain one's value over the cleaned address.
+      const link = document.querySelector('.plink');
+      link.setAttributeNS('http://www.w3.org/1999/xlink', 'aria-x:href', '#ok');
+      const plain = document.createAttribute('aria-x:href');
+      plain.value = 'javascript:window.cvRan = true';
+      link.setAttributeNode(plain);
+      //]]>
+    </script>
+  </body>
+</html>

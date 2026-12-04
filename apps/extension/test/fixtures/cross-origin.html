@@ -6,6 +6,18 @@
     <!-- The test server swaps CROSS_ORIGIN for a second origin that sends no CORS headers,
          so the extension cannot read these rules and falls back to computed values. -->
     <link rel="stylesheet" href="CROSS_ORIGIN/styles/site.css" />
+    <link rel="stylesheet" href="CROSS_ORIGIN/styles/motion-cross.css" />
+    <style>
+      /* Readable, but the copy still falls back to computed values: these keyframes are read from here. */
+      @keyframes cvpulse {
+        from { background-image: url(images/poster-800.png?token=SECRETK1); }
+        to { background-image: url("images/mountain.svg?X-Amz-Signature=SECRETK2"); }
+      }
+      .badge { animation: cvpulse 2s infinite; }
+      /* A string that is a whole address, as a computed value. */
+      .cta::after { content: "https://cdn.example.com/x.png?token=SECRETK5"; }
+      .cta::before { content: "//cdn.example.com/y.png?token=SECRETK7"; }
+    </style>
   </head>
   <body>
     <section class="hero" id="hero">

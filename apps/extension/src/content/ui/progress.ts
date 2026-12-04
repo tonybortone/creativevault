@@ -13,6 +13,7 @@
 
 import { h, prefersReducedMotion, svg, wait } from '../../ui/dom';
 import { icon, phosphor, type IconName } from '../../ui/icons';
+import { fontSampleStyle } from './fontSample';
 
 /** The save fill, in ms and percent. */
 export const FILL = {
@@ -111,7 +112,7 @@ function thumbFor(thumb: SavedThumb): HTMLElement | null {
   } else if (thumb.kind === 'code') {
     box.append(h('span', { class: 'cv-code-tile' }, svg(icon('code', 16)), h('span', {}, thumb.language)));
   } else if (thumb.kind === 'font') {
-    box.append(h('span', { class: 'cv-aa-tile', style: `font-family: "${thumb.family.replace(/["\\]/g, '')}", system-ui` }, 'Aa'));
+    box.append(h('span', { class: 'cv-aa-tile', style: fontSampleStyle(thumb.family) }, 'Aa'));
   } else {
     // Our own data URL, made from the capture or the site icon.
     if (!/^data:image\//.test(thumb.src)) return null;

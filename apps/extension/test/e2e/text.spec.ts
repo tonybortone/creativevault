@@ -173,6 +173,29 @@ test.describe('save text', () => {
     }
   });
 
+  test('a picture from another site that the page may not draw gets no thumbnail by its address, so the page asks for nothing again', async ({ context, page, server, worker }) => {
+    await context.addCookies([{ name: 'sid', value: 'cv-cookie', url: server.origin }]);
+    const sent: import('@playwright/test').Request[] = [];
+    page.on('request', (request) => sent.push(request));
+    await page.goto(`${server.origin}/prompt-cross.html`);
+    await page.locator('#result').evaluate((img: HTMLImageElement) => img.decode());
+    const picture = () => sent.filter((r) => r.url().includes('copy=thumb'));
+    // The page's own request carries the cookie (cookies go by host, not port), which shows the check below can see one.
+    expect(picture()).toHaveLength(1);
+    expect(await picture()[0]!.headerValue('cookie')).toContain('cv-cookie');
+
+    await selectAll(page, '#prompt');
+    await pressShortcut(worker, page);
+    await expect(page.getByRole('checkbox', { name: 'Add the picture from the page as a result' })).toBeChecked();
+    // The background asks for it without cookies; it refuses a private address of another origin, so the tile stays empty here.
+    const tiles = head(page).locator('.cv-results-thumbs > *');
+    await expect(tiles).toHaveCount(1);
+    await expect(tiles.first()).toHaveClass('cv-thumb-empty');
+    await page.waitForTimeout(500);
+    await expect(head(page).locator('.cv-results-thumbs img')).toHaveCount(0);
+    expect(picture()).toHaveLength(1);
+  });
+
   test.describe('code on a docs page', () => {
     test.beforeEach(async ({ page, server }) => {
       await page.goto(`${server.origin}/docs-code.html`);

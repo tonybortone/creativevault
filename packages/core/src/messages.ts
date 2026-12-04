@@ -74,11 +74,25 @@ export type ClientErrorCode =
   | 'text_too_long';
 
 /**
- * The extension id the Mac app lets in (its host manifest's allowed_origins),
- * fixed by the "key" in the extension's manifest. A copy with another id, such
- * as an old copy loaded from another folder, is refused by Chrome.
+ * The id of the unpacked extension, fixed by the "key" in the extension's
+ * manifest: every copy loaded from the app's setup, a release zip or a build
+ * of the source has it.
  */
 export const EXTENSION_ID = 'mlpepodlbdlfobmbcnfmamochhhnohgg';
+
+/**
+ * The id the Chrome Web Store gave the CreativeVault item, or null until the
+ * item exists (docs/chrome-web-store.md). The Store copy is built without the
+ * "key", so it has this id instead of EXTENSION_ID.
+ */
+export const STORE_EXTENSION_ID: string | null = null;
+
+/**
+ * Every id the Mac app lets in (its host manifest's allowed_origins, the same
+ * list as HostInstaller.extensionIDs in the app). Chrome refuses a copy with
+ * any other id, such as one built without the key and loaded from a folder.
+ */
+export const EXTENSION_IDS: readonly string[] = STORE_EXTENSION_ID ? [EXTENSION_ID, STORE_EXTENSION_ID] : [EXTENSION_ID];
 
 export interface SaveFilesPayload {
   /** data:image/png;base64,... */
@@ -395,9 +409,14 @@ export function describeHostError(error: HostError, context: 'pick' | 'selection
       return { title: 'Update CreativeVault', detail: 'CreativeVault on your Mac is older than this extension. Update it, then save again.' };
     case 'update_extension':
       return { title: 'Update the extension', detail: 'CreativeVault on your Mac is newer. Quit and reopen Chrome to load the new extension, then save again.' };
-    // This extension, but the host manifest on the Mac does not list it: the app adds it again on launch.
+    // This extension, but the host manifest on the Mac does not list it: the app adds it again on
+    // launch. An app older than the Chrome Web Store copy does not know that copy's id, so updating
+    // the app is the fix when opening it is not enough.
     case 'not_allowed':
-      return { title: 'Chrome can’t reach CreativeVault', detail: 'Open CreativeVault on your Mac once. It lets Chrome in again.' };
+      return {
+        title: 'Chrome can’t reach CreativeVault',
+        detail: 'Open CreativeVault on your Mac once. It lets Chrome in again. Still not working? Update CreativeVault.',
+      };
     // Another copy of the extension, with another id: the app only lets in its own.
     case 'other_copy':
       return {

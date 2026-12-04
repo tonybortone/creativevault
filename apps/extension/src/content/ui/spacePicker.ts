@@ -21,7 +21,8 @@ export interface PickerHeader {
   excerpt: string;
   /** Selections can switch between Prompt and Code; a picked code block cannot. */
   canSwitch: boolean;
-  results?: { thumbs: string[]; checked: boolean };
+  /** thumbs: data:image URLs; null while one is still on its way (an empty tile). */
+  results?: { thumbs: (string | null)[]; checked: boolean };
   onKind?: (kind: 'prompt' | 'code') => void;
   onResults?: (checked: boolean) => void;
   onPickInstead?: () => void;
@@ -40,6 +41,14 @@ export function startsAWord(names: string[], key: string): boolean {
 export function numbersSaid(keys: number[]): string {
   if (keys.length > 1 && keys.at(-1)! - keys[0]! === keys.length - 1) return `${keys[0]} to ${keys.at(-1)}`;
   return keys.join(', ');
+}
+
+/**
+ * One result's thumbnail: a data:image URL as a picture, anything else as an empty tile. The page
+ * never loads a picture's own address for it (that request would carry the site's cookies).
+ */
+export function thumbTile(src: string | null): HTMLElement {
+  return src && /^data:image\//i.test(src) ? h('img', { src, alt: '' }) : h('span', { class: 'cv-thumb-empty' });
 }
 
 let uid = 0;
@@ -137,6 +146,13 @@ export class SpacePicker {
     this.input.focus({ preventScroll: true });
   }
 
+  /** Draws the results' thumbnails again from the header's list, after one arrived from the background. */
+  refreshThumbs() {
+    const tiles = this.head?.querySelector('.cv-results-thumbs');
+    const thumbs = this.header?.results?.thumbs;
+    if (tiles && thumbs) tiles.replaceChildren(...thumbs.map(thumbTile));
+  }
+
   /** Shows what is being saved above the search, or nothing. */
   setHeader(header: PickerHeader | null) {
     this.header = header;
@@ -166,7 +182,7 @@ export class SpacePicker {
           { class: 'cv-results' },
           box,
           h('span', {}, n === 1 ? 'Add the picture from the page as a result' : `Add ${n} pictures from the page as results`),
-          h('span', { class: 'cv-results-thumbs', 'aria-hidden': 'true' }, ...header.results.thumbs.map((src) => h('img', { src, alt: '' }))),
+          h('span', { class: 'cv-results-thumbs', 'aria-hidden': 'true' }, ...header.results.thumbs.map(thumbTile)),
         ),
       );
     }

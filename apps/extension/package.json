@@ -24,6 +24,7 @@
     "e2e:setup": "playwright install chromium",
     "host:install": "node scripts/install-mock-host.mjs",
     "host:uninstall": "node scripts/install-mock-host.mjs --uninstall",
+    "store-zip": "node scripts/store-zip.mjs",
     "techtest": "npm run build:test && node scripts/tech-test.mjs",
     "test:sites": "npm run build:test && node test/sites/run.mjs",
     "test:accuracy": "npm run build:test && node test/sites/accuracy.mjs",

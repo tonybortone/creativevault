@@ -25,6 +25,47 @@ export interface PopupView {
   app: boolean;
 }
 
+/** Where the privacy policy lives; the Chrome Web Store listing links the same page. */
+export const PRIVACY_URL = 'https://github.com/tonybortone/creativevault/blob/main/PRIVACY.md';
+
+/**
+ * The consent screen: what the extension reads and keeps, and where it goes,
+ * before it reads any page. Shown until the person chooses Agree (the Chrome
+ * Web Store asks for a prominent disclosure and an affirmative choice).
+ * Not now runs nothing, and the screen comes back the next time.
+ */
+export interface ConsentView {
+  title: string;
+  points: { icon: 'mouse-pointer' | 'scan' | 'image' | 'folder-simple'; text: string }[];
+  privacy: { label: string; url: string };
+  question: string;
+  agree: string;
+  decline: string;
+}
+
+/** Keep in step with PRIVACY.md; raise CONSENT_VERSION (shared/storage.ts) when what it says changes. */
+export function consentView(): ConsentView {
+  return {
+    title: 'What CreativeVault reads and keeps',
+    points: [
+      { icon: 'mouse-pointer', text: 'It reads a page only after you start capturing on it. Before a long screenshot, it checks your open tabs for DevTools and keeps nothing from them.' },
+      {
+        icon: 'scan',
+        text: 'It keeps the part you choose (its text, HTML, CSS, pictures and fonts), a screenshot of the page or a short silent recording, and the page’s icon, address and title.',
+      },
+      { icon: 'image', text: 'It downloads those pictures, fonts and styles again from the site or its image and font hosts, without your cookies.' },
+      {
+        icon: 'folder-simple',
+        text: 'All of it goes to the CreativeVault app on this Mac, and a few settings stay in Chrome. Nothing you save is sent to DesignCheer or anyone else.',
+      },
+    ],
+    privacy: { label: 'Privacy policy', url: PRIVACY_URL },
+    question: 'Do you agree that CreativeVault reads and keeps this when you capture?',
+    agree: 'Agree',
+    decline: 'Not now',
+  };
+}
+
 /**
  * True when CreativeVault is on this Mac, so a link to it opens: it answered,
  * or it is there but did not answer this time. Not when it is missing, or when

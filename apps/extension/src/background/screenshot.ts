@@ -10,7 +10,8 @@
 
 import { PREVIEW_QUALITY, captureScale, previewSize, scaleRect } from '../shared/crop';
 import { FAVICON_SIZE, fitSquare } from '../shared/favicon';
-import { CAPTURE_GAP_MS, TAB_LEFT, type Corners, type FaviconReply, type OriginalReply, type Rect, type ShotReply, type ViewReply } from '../shared/messages';
+import { CAPTURE_GAP_MS, TAB_LEFT, type Corners, type FaviconReply, type OriginalReply, type Rect, type ShotReply, type ThumbReply, type ViewReply } from '../shared/messages';
+import { thumbSize } from '../shared/thumb';
 import { FILE_LIMITS } from '@creativevault/core';
 import { LIMITS, MAX_PIXELS, ORIGINAL_IMAGE_TYPES, safeFetch, sniffImageType, tooManyPixels } from '../shared/safeFetch';
 
@@ -389,6 +390,37 @@ export async function fetchImage(url: string, pageUrl?: string): Promise<ShotRep
     return encode(canvas, { scale: 1 });
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** An SVG result larger than this gets an empty tile in Save to; it is still saved. */
+const THUMB_SVG_MAX = 512 * 1024;
+
+/**
+ * A result's thumbnail for Save to, when the page may not draw the picture (from another site,
+ * without CORS): fetched here, without cookies, and drawn small, so the page asks for nothing
+ * again. It takes what the result's own file takes (fetchOriginal): the same addresses, sizes
+ * and types, the type read from the bytes. An SVG comes back as it is, as a data URL, which an
+ * img shows without loading anything.
+ */
+export async function fetchThumb(url: string, pageUrl?: string): Promise<ThumbReply> {
+  try {
+    const file = await safeFetch(url, { pageUrl, max: FILE_LIMITS.image, allowData: true });
+    if (!file || file.bytes.length === 0) return { ok: false };
+    const type = sniffImageType(file.bytes);
+    if (!type || !ORIGINAL_IMAGE_TYPES.has(type)) return { ok: false };
+    if (type === 'image/svg+xml') return file.bytes.length <= THUMB_SVG_MAX ? { ok: true, src: await blobToDataUrl(new Blob([file.bytes], { type })) } : { ok: false };
+    const bitmap = await decode(file.bytes, type);
+    if (!bitmap) return { ok: false };
+    const size = thumbSize(bitmap.width, bitmap.height);
+    const canvas = new OffscreenCanvas(size.width, size.height);
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, size.width, size.height);
+    bitmap.close();
+    return { ok: true, src: await blobToDataUrl(await canvas.convertToBlob({ type: 'image/png' })) };
+  } catch {
+    return { ok: false };
   }
 }
 

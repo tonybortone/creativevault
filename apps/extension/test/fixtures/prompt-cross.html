@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lighthouse at dusk</title>
+    <style>
+      body { margin: 40px; font: 16px/1.5 system-ui, sans-serif; color: #18181b; background: #fff; }
+      .card { display: flex; gap: 24px; align-items: flex-start; max-width: 900px; }
+      .card img { width: 320px; height: 200px; border-radius: 8px; }
+      p { margin: 0 0 12px; }
+    </style>
+  </head>
+  <body>
+    <!-- A prompt next to its picture from another origin, without CORS, as an image host serves it: the page may not draw it. -->
+    <article class="card">
+      <img id="result" src="CROSS_ORIGIN/images/poster-800.png?copy=thumb" alt="A lighthouse at dusk" />
+      <div class="prompt">
+        <p id="prompt">a lighthouse on a cliff at dusk, soft rim light, film grain, wide shot</p>
+        <p id="meta">Made with a text to image model.</p>
+      </div>
+    </article>
+  </body>
+</html>

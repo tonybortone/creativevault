@@ -45,6 +45,8 @@ export type ToBackground =
   | { type: 'shot:begin'; width: number; height: number; dpr: number; radii?: Corners; previewHeight?: number; whole?: boolean }
   | { type: 'image:fetch'; url: string }
   | { type: 'image:original'; url: string }
+  /** A result's thumbnail for Save to, when the page may not draw the picture: fetched here without cookies. */
+  | { type: 'image:thumb'; url: string }
   | { type: 'favicon:fetch'; urls: string[] }
   | { type: 'shot:part'; clip: Rect; destY: number; viewportWidth: number }
   /**
@@ -74,7 +76,27 @@ export type ToBackground =
   | { type: 'shot:cancel' }
   | { type: 'shortcut:get' }
   | { type: 'storage:firstRunDone' }
-  | { type: 'storage:lastSpace'; folder: string };
+  | { type: 'storage:lastSpace'; folder: string }
+  /**
+   * From the consent screen (the popup, or its page in a tab). open: the popup shows the screen,
+   * and takes what the shortcut or the menu asked for, if no other screen did. agree: the
+   * person chose Agree; windowId and pending are the popup's window and what open gave it, so
+   * only that screen goes on with it, and only while its tab is the one in front of that window.
+   * decline: the person chose Not now.
+   */
+  | { type: 'consent:open' }
+  | { type: 'consent:agree'; windowId?: number; pending?: string }
+  | { type: 'consent:decline' };
+
+/**
+ * consent:open's reply. pending: what the shortcut or the menu asked for, now this screen's
+ * alone (null when there is nothing). again: the menu's selection was in a frame, which the
+ * page cannot read, so it has to be chosen again after Agree.
+ */
+export type ConsentOpenReply = { pending: string | null; again: boolean };
+
+/** consent:agree's reply. ran: what the shortcut or the menu asked for has started. */
+export type ConsentReply = { ok: boolean; ran?: boolean };
 
 export type ToContent =
   | { type: 'cv:ping' }
@@ -126,6 +148,9 @@ export type OriginalReply = { ok: true; data: string } | { ok: false };
 /** The error when the tab being saved is no longer the one in front. */
 export const TAB_LEFT = 'tab-left';
 
+/** A result's thumbnail, as a data URL: a small PNG, or the SVG itself. */
+export type ThumbReply = { ok: true; src: string } | { ok: false };
+
 /** A site icon: a 128 px PNG, or SVG text for the page to render (workers cannot decode SVG). */
 export type FaviconReply = { ok: true; png: string } | { ok: true; svg: string } | { ok: false };
 
@@ -140,6 +165,9 @@ export interface PopupState {
   host: PingReply | ErrorReply;
   firstRun: boolean;
 }
+
+/** run's error when the person has not agreed to the consent screen yet: nothing was read. */
+export const NEEDS_CONSENT = 'needs-consent';
 
 export type HostSpacesReply = ListSpacesReply | ErrorReply;
 export type HostCreateSpaceReply = CreateSpaceReply | ErrorReply;

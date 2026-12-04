@@ -12,6 +12,7 @@ import addFormats from 'ajv-formats';
 import { installHost, EXTENSION_ID } from '../mock-host/install.mjs';
 import { parseSpaces, slugify } from '../mock-host/library.mjs';
 import { serveFixtures, type StaticServer } from './server';
+import { CONSENT_VERSION } from '../../src/shared/storage';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 // The test build, with its hooks (see src/env.d.ts), and the production build.
@@ -170,6 +171,8 @@ interface Options {
   spaces: string;
   /** Mark How it works as seen, as after the first use. */
   firstRunDone: boolean;
+  /** Agree to the consent screen up front, as a person does before their first capture. Off to test the screen. */
+  consent: boolean;
   /**
    * Let Chrome draw the page's scrollbars. Playwright's headless Chrome hides
    * them (--hide-scrollbars), so a scrollbar painted into a capture shows only
@@ -212,6 +215,7 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
   withHost: [true, { option: true }],
   spaces: [TEST_SPACES, { option: true }],
   firstRunDone: [true, { option: true }],
+  consent: [true, { option: true }],
   scrollbars: [false, { option: true }],
   legacy: [false, { option: true }],
 
@@ -286,11 +290,12 @@ export const test = base.extend<TestFixtures & Options, WorkerFixtures>({
     rmSync(profile, { recursive: true, force: true });
   },
 
-  worker: async ({ context, firstRunDone }, use) => {
+  worker: async ({ context, firstRunDone, consent }, use) => {
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
-    // Let onInstalled run first, then set the first run flag the test wants.
+    // Let onInstalled run first, then set the first run flag and the consent the test wants.
+    // A storage write, not a hook, so the production build (no hooks) gets it too.
     await worker.evaluate(() => new Promise((r) => setTimeout(r, 100)));
-    await worker.evaluate((done) => chrome.storage.local.set({ firstRunDone: done }), firstRunDone);
+    await worker.evaluate(([done, agreed]) => chrome.storage.local.set({ firstRunDone: done, consent: agreed }), [firstRunDone, consent ? CONSENT_VERSION : null] as const);
     // Playwright is a debugging client on every page it drives, which would make every tall capture
     // stitch; the tests of that rule turn it back on. The production build has no hooks.
     await worker.evaluate(() => (globalThis as unknown as { __cvTest?: { respectOtherClients(on: boolean): void } }).__cvTest?.respectOtherClients(false));

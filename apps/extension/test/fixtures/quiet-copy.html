@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Quiet copy</title>
+    <style>
+      /* Test page only: what a copy of the part could load again, with the site's cookies. */
+      body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+      #gallery { box-sizing: border-box; width: 640px; padding: 24px; background: rgb(238, 238, 238); }
+      img, video { display: block; width: 200px; height: 120px; margin-top: 12px; }
+    </style>
+  </head>
+  <body>
+    <section id="gallery">
+      <h2>Gallery</h2>
+      <!-- Its address has a secret, so the copy gets a new address without it. -->
+      <img alt="Poster" src="/images/poster-800.png?token=s3cret&amp;copy=scrubbed" />
+      <!-- Lazy and not drawn: the page never loads it. -->
+      <div hidden><img alt="" loading="lazy" src="/images/poster-800.png?copy=lazy" /></div>
+      <!-- A video, whose copy would start loading. -->
+      <video muted src="/images/poster-800.png?token=s3cret&amp;copy=video"></video>
+    </section>
+  </body>
+</html>
