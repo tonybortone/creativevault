@@ -8,6 +8,7 @@ import { bestSrcsetCandidate, iconRenderSize, PREVIEW_MAX_SIDE, PREVIEW_QUALITY,
 import { pictureCandidates, type MetaTag } from '../shared/pagePicture';
 import type { OriginalReply, ShotReply, ToBackground } from '../shared/messages';
 import { send as toBackground } from './instance';
+import { quietDocument } from './extract/html';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /**
@@ -87,15 +88,17 @@ export async function originalImageShot(el: Element): Promise<ShotReply | null> 
   return null;
 }
 
-/** An SVG file shown in an <img>, rendered at vector size. Null when the canvas is tainted. */
+/**
+ * An SVG file shown in an <img>, rendered at vector size. Null when the canvas is tainted.
+ * It draws the page's own image, already loaded, so it makes no request (a copy would load
+ * again with the page's cookies).
+ */
 async function vectorImageShot(img: HTMLImageElement): Promise<ShotReply | null> {
   try {
     const box = img.getBoundingClientRect();
     const size = iconRenderSize(box.width || img.naturalWidth, box.height || img.naturalHeight);
-    const copy = new Image();
-    copy.src = img.currentSrc || img.src;
-    await copy.decode();
-    return await renderToShot(copy, size);
+    await img.decode();
+    return await renderToShot(img, size);
   } catch {
     return null;
   }
@@ -115,19 +118,19 @@ async function renderToShot(source: CanvasImageSource, size: { width: number; he
   return { ok: true, preview: webp.url, bytes: webp.size, width: fit.width, height: fit.height };
 }
 
-/** Copies the defs a <use> points to from elsewhere in the page, as icon sprites do. */
-function inlineReferences(clone: SVGSVGElement) {
-  const defs = document.createElementNS(SVG_NS, 'defs');
+/** Copies the defs a <use> points to from elsewhere in the page (source), as icon sprites do. */
+function inlineReferences(clone: SVGSVGElement, source: Document) {
+  const defs = clone.ownerDocument.createElementNS(SVG_NS, 'defs');
   const seen = new Set<string>();
   for (const use of clone.querySelectorAll('use')) {
     const ref = use.getAttribute('href') ?? use.getAttribute('xlink:href') ?? '';
     if (!ref.startsWith('#')) continue;
     const id = ref.slice(1);
     if (seen.has(id) || clone.querySelector(`[id="${CSS.escape(id)}"]`)) continue;
-    const target = clone.ownerDocument.getElementById(id);
+    const target = source.getElementById(id);
     if (!target) continue;
     seen.add(id);
-    defs.append(target.cloneNode(true));
+    defs.append(clone.ownerDocument.importNode(target, true));
   }
   if (defs.childNodes.length) clone.prepend(defs);
 }
@@ -135,7 +138,8 @@ function inlineReferences(clone: SVGSVGElement) {
 /** A standalone copy of an inline SVG: computed colours and strokes inlined, sprites resolved. */
 export function standaloneSvg(svg: SVGSVGElement): { markup: string; width: number; height: number } {
   const box = svg.getBoundingClientRect();
-  const clone = svg.cloneNode(true) as SVGSVGElement;
+  // Copied into a document of its own, so an <image> inside is not fetched again by the page.
+  const clone = quietDocument().importNode(svg, true);
   const originals = [svg, ...svg.querySelectorAll('*')];
   const copies = [clone, ...clone.querySelectorAll('*')];
   originals.forEach((original, i) => {
@@ -151,7 +155,7 @@ export function standaloneSvg(svg: SVGSVGElement): { markup: string; width: numb
     if (style) copy.setAttribute('style', style);
     else copy.removeAttribute('style');
   });
-  inlineReferences(clone);
+  inlineReferences(clone, svg.ownerDocument);
   clone.setAttribute('xmlns', SVG_NS);
   if (!clone.getAttribute('viewBox')) clone.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
   clone.setAttribute('width', String(Math.round(box.width)));

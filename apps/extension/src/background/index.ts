@@ -3,10 +3,10 @@
 
 import { Recordings, chromeRecordingDeps } from './recording';
 import { appLink, domainOf, versionMismatch, type AppTarget } from '@creativevault/core';
-import type { AppOpenReply, PopupAction, PopupState, ToBackground, ToContent } from '../shared/messages';
+import { NEEDS_CONSENT, type AppOpenReply, type ConsentOpenReply, type PopupAction, type PopupState, type ToBackground, type ToContent } from '../shared/messages';
 import { restrictedReason } from '../shared/restricted';
 import { pickerShortcut, shortcutForApp } from '../shared/shortcut';
-import { getSettings, setSettings } from '../shared/storage';
+import { CONSENT_VERSION, getSettings, hasConsent, setSettings } from '../shared/storage';
 import { handleCommand, handleMenuClick, installMenu, type ActionDeps } from './actions';
 import { NativeHost } from './native';
 import { checkSave, senderAllowed } from './senders';
@@ -17,6 +17,7 @@ import {
   fetchFavicon,
   fetchImage,
   fetchOriginal,
+  fetchThumb,
   forgetDebugger,
   fullCaptureCounts,
   fullShot,
@@ -85,6 +86,8 @@ export async function ensureContent(tabId: number): Promise<{ ok: true } | { ok:
 }
 
 async function run(tabId: number, action: PopupAction) {
+  // Nothing is injected or read before the person agrees to the consent screen.
+  if (!(await hasConsent())) return { ok: false, error: NEEDS_CONSENT };
   const ready = await ensureContent(tabId);
   if (!ready.ok) return ready;
   await chrome.tabs.sendMessage(tabId, { type: 'cv:run', ...action } satisfies ToContent);
@@ -114,10 +117,82 @@ async function popupState(tabId: number): Promise<PopupState> {
   };
 }
 
+/** The consent screen as a page of its own, for when Chrome will not open the popup. */
+const CONSENT_PAGE = 'popup/index.html?consent';
+
+/**
+ * What the shortcut or the menu asked for before the person agreed: the tab and the kind of
+ * action, never text from the page (null: a selection in a frame, to be chosen again). Kept in
+ * session storage, so a worker that stops while the screen is open still knows it. The popup
+ * that opens next takes it (taken), and only that popup's Agree runs it, on that tab, while it
+ * is still in front of the popup's window, within five minutes. Agree and Not now remove it,
+ * and so does the next screen once it is taken or old. When the screen opens as a page in a
+ * tab instead, it goes at once: that page runs nothing. Session storage ends with Chrome.
+ */
+const PENDING = 'pendingAction';
+const PENDING_FOR_MS = 5 * 60_000;
+type Pending = { id: string; tabId: number; action: PopupAction | null; at: number; taken: boolean };
+
+async function readPending(): Promise<Pending | undefined> {
+  const stored = await chrome.storage.session.get(PENDING).catch(() => ({}) as Record<string, unknown>);
+  return stored[PENDING] as Pending | undefined;
+}
+
+const fresh = (pending: Pending) => Date.now() - pending.at < PENDING_FOR_MS;
+
+/**
+ * Shows the consent screen. The popup opens only in a focused normal window,
+ * and before Chrome 127 not at all for an extension from the Store: then the
+ * same screen opens in a new tab.
+ */
+async function askConsent(tabId: number, action: PopupAction | null) {
+  const pending: Pending = { id: crypto.randomUUID(), tabId, action, at: Date.now(), taken: false };
+  await chrome.storage.session.set({ [PENDING]: pending }).catch(() => undefined);
+  try {
+    await chrome.action.openPopup();
+  } catch {
+    // The page in a tab runs nothing after Agree, so no later popup may take it either.
+    await chrome.storage.session.remove(PENDING).catch(() => undefined);
+    await chrome.tabs.create({ url: chrome.runtime.getURL(CONSENT_PAGE) }).catch(() => undefined);
+  }
+}
+
+/**
+ * consent:open: the popup showing the consent screen takes what the shortcut or the menu asked
+ * for, unless another screen took it first or it is old, and then it goes.
+ */
+async function takePending(): Promise<ConsentOpenReply> {
+  const pending = await readPending();
+  if (!pending) return { pending: null, again: false };
+  if (pending.taken || !fresh(pending)) {
+    await chrome.storage.session.remove(PENDING).catch(() => undefined);
+    return { pending: null, again: false };
+  }
+  await chrome.storage.session.set({ [PENDING]: { ...pending, taken: true } satisfies Pending }).catch(() => undefined);
+  return { pending: pending.id, again: pending.action === null };
+}
+
+/**
+ * After Agree: runs what the shortcut or the menu asked for, once, when the popup that took it
+ * agreed (id), within five minutes, on its tab, which must still be the one in front of the
+ * popup's window (windowId). Always removes it. The screen's page in a tab sends neither, so
+ * nothing runs from there. True when it ran.
+ */
+async function runPending(windowId: number | undefined, id: string | undefined): Promise<boolean> {
+  const pending = await readPending();
+  await chrome.storage.session.remove(PENDING).catch(() => undefined);
+  if (!pending?.action || !pending.taken || pending.id !== id || windowId === undefined || !fresh(pending)) return false;
+  const tab = await chrome.tabs.get(pending.tabId).catch(() => null);
+  if (!tab?.active || tab.windowId !== windowId) return false;
+  return (await run(pending.tabId, pending.action)).ok;
+}
+
 const actionDeps: ActionDeps = {
   run,
   restricted: async (url) => Boolean(restrictedReason(url, await chrome.extension.isAllowedFileSchemeAccess())),
   openPopup: () => chrome.action.openPopup(),
+  consented: hasConsent,
+  askConsent,
 };
 
 /** Tabs waiting for their next page, to say there why the recording went. */
@@ -200,7 +275,11 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return openLink(message.target, message.tabId);
     case 'host:save': {
       const refused = checkSave(message.save, tab?.url);
-      return refused ? Promise.resolve(refused) : host.save(message.save, message.files);
+      if (refused) return Promise.resolve(refused);
+      // A second line: the content script runs only after consent, but a save never goes without it.
+      return hasConsent().then((ok) =>
+        ok ? host.save(message.save, message.files) : ({ ok: false, error: { code: 'bad_request', message: 'CreativeVault has not been allowed to save yet.' } } as const),
+      );
     }
     case 'shot:single':
       if (!tab?.id || !tab.windowId) return Promise.resolve({ ok: false, error: 'No tab' });
@@ -245,6 +324,8 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return fetchImage(message.url, tab?.url);
     case 'image:original':
       return fetchOriginal(message.url, tab?.url);
+    case 'image:thumb':
+      return fetchThumb(message.url, tab?.url);
     case 'favicon:fetch':
       return fetchFavicon(message.urls, tab?.url);
     case 'shot:cancel':
@@ -254,6 +335,13 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return setSettings({ firstRunDone: true }).then(() => ({ ok: true }));
     case 'storage:lastSpace':
       return setSettings({ lastSpace: message.folder }).then(() => ({ ok: true }));
+    case 'consent:open':
+      return takePending();
+    case 'consent:agree':
+      // ran: what the shortcut or the menu asked for has started, so the popup can close.
+      return setSettings({ consent: CONSENT_VERSION }).then(async () => ({ ok: true, ran: await runPending(message.windowId, message.pending).catch(() => false) }));
+    case 'consent:decline':
+      return chrome.storage.session.remove(PENDING).then(() => ({ ok: true }));
     default:
       return undefined;
   }

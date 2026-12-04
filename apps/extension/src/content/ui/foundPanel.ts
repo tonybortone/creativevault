@@ -5,6 +5,7 @@ import type { FontEntry, PaletteEntry, Space } from '@creativevault/core';
 import { folderIcon, icon } from '../../ui/icons';
 import { h, plural, svg } from '../../ui/dom';
 import { SpacePicker } from './spacePicker';
+import { fontSampleStyle } from './fontSample';
 
 export interface FoundSelection {
   fonts: FontEntry[];
@@ -25,10 +26,12 @@ export class FoundPanel {
   private readonly saveTo: HTMLDivElement;
   private space: Space | null = null;
   private spaces: Space[] = [];
+  /** The site icon in the header: an empty tile until showIcon. */
+  private icon: HTMLElement = h('span', { class: 'cv-favicon' });
   private picker: SpacePicker | null = null;
 
   constructor(
-    private readonly input: { domain: string; favicon: string | null; fonts: FontEntry[]; colours: PaletteEntry[]; focus: 'fonts' | 'colours' },
+    private readonly input: { domain: string; fonts: FontEntry[]; colours: PaletteEntry[]; focus: 'fonts' | 'colours' },
     private readonly onSave: (selection: FoundSelection) => void,
     private readonly onClose: () => void,
     /** Makes a space from the New space row; null when it could not. */
@@ -37,17 +40,12 @@ export class FoundPanel {
     this.fontsOn = input.fonts.map(() => true);
     this.coloursOn = input.colours.map(() => true);
 
-    const favicon = input.favicon
-      ? h('img', { class: 'cv-favicon', src: input.favicon, alt: '', referrerpolicy: 'no-referrer' })
-      : h('span', { class: 'cv-favicon' });
-    favicon.addEventListener('error', () => favicon.replaceWith(h('span', { class: 'cv-favicon' })));
-
     const fontRows = input.fonts.map((font, i) => {
       const row = h(
         'button',
         { type: 'button', class: 'cv-font-row', role: 'checkbox', 'aria-checked': 'true', 'data-family': font.family },
         h('span', { class: 'cv-check' }, svg(icon('check', 14))),
-        h('span', { class: 'cv-aa', 'aria-hidden': 'true', style: `font-family: ${cssFamily(font.family)}` }, 'Aa'),
+        h('span', { class: 'cv-aa', 'aria-hidden': 'true', style: fontSampleStyle(font.family, font.weights) }, 'Aa'),
         h('span', { class: 'cv-font-text' }, h('strong', {}, font.family), h('span', {}, weightsLabel(font))),
       );
       row.addEventListener('click', (e) => {
@@ -109,7 +107,7 @@ export class FoundPanel {
       h(
         'div',
         { class: 'cv-panel-head' },
-        favicon,
+        this.icon,
         h('div', { class: 'cv-panel-title' }, h('strong', { id: titleId }, `Found on ${input.domain}`), h('span', {}, 'Pick what to keep')),
         close,
       ),
@@ -217,6 +215,17 @@ export class FoundPanel {
     this.spaceButton.focus({ preventScroll: true });
   }
 
+
+  /**
+   * Shows the site icon: our own data URL, which the background fetched without the site's
+   * cookies. Never the site's address, which the page would fetch with them.
+   */
+  showIcon(src: string) {
+    if (!/^data:image\//.test(src) || !this.icon.isConnected) return;
+    const img = h('img', { class: 'cv-favicon', src, alt: '' });
+    this.icon.replaceWith(img);
+    this.icon = img;
+  }
   private update() {
     const fonts = this.fontsOn.filter(Boolean).length;
     const colours = this.coloursOn.filter(Boolean).length;
@@ -224,9 +233,4 @@ export class FoundPanel {
     this.saveButton.textContent = what ? `Save ${what}` : 'Pick something to save';
     this.saveButton.disabled = !what || !this.space;
   }
-}
-
-/** Quotes a family name for CSS. */
-export function cssFamily(family: string): string {
-  return `"${family.replace(/["\\]/g, '')}", system-ui`;
 }

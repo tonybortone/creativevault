@@ -3,7 +3,7 @@
 // magic links, signed URLs and tokens must not travel with it.
 
 /** Query parameter names that carry a secret or a signature. */
-function secretParam(name: string): boolean {
+export function secretParam(name: string): boolean {
   const n = name.toLowerCase();
   if (/^x-(amz|goog)-/.test(n)) return true;
   if (/token|secret|passw|signature|session|credential|hmac/.test(n)) return true;

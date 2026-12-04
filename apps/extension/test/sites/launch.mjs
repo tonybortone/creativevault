@@ -37,6 +37,10 @@ export const BUILDS = { test: join(HERE, '../../dist-test'), release: join(HERE,
 export const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export { EXTENSION_ID };
 
+/** The consent screen's version (CONSENT_VERSION in src/shared/storage.ts), read from the source so the two never differ. */
+const CONSENT_VERSION = Number(/export const CONSENT_VERSION = (\d+);/.exec(readFileSync(join(HERE, '../../src/shared/storage.ts'), 'utf8'))?.[1]);
+if (!Number.isInteger(CONSENT_VERSION)) throw new Error('CONSENT_VERSION not found in src/shared/storage.ts');
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The real path of `path`, also for a path that does not exist yet (its nearest existing parent is resolved). */
@@ -141,6 +145,8 @@ async function devToolsEndpoint(userData, failed, timeout = 20000) {
  * @param {boolean} [options.otherCopy]  Loads a copy without the manifest key, so it gets another id, like an
  *   old copy loaded from another folder.
  * @param {boolean} [options.firstRun]  Keeps the first run state. Default false: the first run counts as done.
+ * @param {boolean} [options.consent]  Agrees to the consent screen up front, as a person does before their first
+ *   capture. Default true. False keeps the screen, so nothing can be captured until someone chooses Agree.
  * @param {string} [options.url]  The first tab. Default about:blank.
  * @param {string[]} [options.args]  More Chrome switches, such as --auto-accept-this-tab-capture for a run that shares a tab.
  */
@@ -156,6 +162,7 @@ export async function launchChrome({
   hostSetup,
   otherCopy = false,
   firstRun = false,
+  consent = true,
   url = 'about:blank',
   args: extra = [],
 }) {
@@ -250,6 +257,7 @@ export async function launchChrome({
     const isOurs = (w) => w.url().startsWith(`chrome-extension://${id}/`);
     const worker = context.serviceWorkers().find(isOurs) ?? (await context.waitForEvent('serviceworker', { predicate: isOurs, timeout: 15000 }));
     if (!firstRun) await worker.evaluate(() => chrome.storage.local.set({ firstRunDone: true }));
+    if (consent) await worker.evaluate((version) => chrome.storage.local.set({ consent: version }), CONSENT_VERSION);
     // This harness drives Chrome as a debugging client, which a person never does; without this,
     // every tall part would stitch. Only the test build has the hook.
     await worker.evaluate(() => globalThis.__cvTest?.respectOtherClients(false));

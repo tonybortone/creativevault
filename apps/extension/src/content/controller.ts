@@ -16,7 +16,7 @@ import {
   type HostError,
   type Space,
 } from '@creativevault/core';
-import { TAB_LEFT, type Rect, type AppOpenReply, type HostCreateSpaceReply, type HostPingReply, type HostSpacesReply, type PickMode, type PopupAction, type ShotReply, type ToBackground } from '../shared/messages';
+import { TAB_LEFT, type Rect, type AppOpenReply, type HostCreateSpaceReply, type HostPingReply, type HostSpacesReply, type PickMode, type PopupAction, type ShotReply, type ThumbReply, type ToBackground } from '../shared/messages';
 import { collectColours, collectFonts } from './extract/collect';
 import { cleanCopy } from './extract/html';
 import { watchScriptedMotion } from './extract/motion';
@@ -25,7 +25,7 @@ import { captureSection, titleFor } from './extract/section';
 import { buildCodeSave, buildColoursSave, buildFontsSave, buildImageSave, buildLinkSave, buildPageSave, buildPartSave, buildPromptSave, recordingShot, sendSave, type Built } from './saves';
 import { codeBlockFor, readCodeBlock, type CodeBlockCapture } from './extract/codeBlock';
 import { readSelection, type SelectionCapture } from './selection';
-import { fitResults, picturesNear } from './results';
+import { fitResults, pictureThumb, picturesNear } from './results';
 import { pageFavicon } from './favicon';
 import { collectFontFiles } from './fontFiles';
 import { originalImageFile, originalImageShot, pageMetas, pagePictureShot, svgIconShot } from './media';
@@ -2078,8 +2078,26 @@ export class Controller {
 
     const tool = toolForDomain(location.hostname);
     const toolShown = tool ? toolName({ prompt: { tool } }) : null;
-    const pictures = capture.anchor ? picturesNear(capture.anchor) : [];
-    const thumbs = pictures.map((img) => img.currentSrc || img.src);
+    // Only pictures that have loaded, each with a thumbnail the page asks nothing for.
+    const offered = (capture.anchor ? picturesNear(capture.anchor) : []).flatMap((img) => {
+      const thumb = pictureThumb(img);
+      return thumb ? [{ img, thumb }] : [];
+    });
+    const pictures = offered.map((p) => p.img);
+    // Read each time the header is drawn, so a thumbnail that arrives later stays.
+    const thumbs: (string | null)[] = offered.map((p) => ('src' in p.thumb ? p.thumb.src : null));
+    // A picture the page may not draw: an empty tile until the background brings its thumbnail.
+    offered.forEach(({ thumb }, i) => {
+      if (!('fetch' in thumb)) return;
+      send<ThumbReply>({ type: 'image:thumb', url: thumb.fetch }).then(
+        (reply) => {
+          if (!reply?.ok) return;
+          thumbs[i] = reply.src;
+          this.picker?.refreshThumbs();
+        },
+        () => undefined,
+      );
+    });
     let withResults = thumbs.length > 0;
     const language = () => capture.language ?? { id: detectLanguage(capture.text), from: 'detected' as const };
     const lines = capture.text.split('\n').length;
@@ -2324,10 +2342,8 @@ export class Controller {
     const fonts = collectFonts(document.body ?? document.documentElement);
     const colours = collectColours(document.body ?? document.documentElement, 12);
     const domain = sourceDomain(location.href);
-    const iconLink = document.querySelector<HTMLLinkElement>('link[rel~="icon"]')?.href;
-    const favicon = iconLink && /^https?:/.test(iconLink) ? iconLink : /^https?:/.test(location.origin) ? `${location.origin}/favicon.ico` : null;
     const panel = new FoundPanel(
-      { domain, favicon, fonts, colours, focus },
+      { domain, fonts, colours, focus },
       (selection) => void this.saveFound(selection, domain),
       () => this.stop(),
       (name) => this.createSpace(name),
@@ -2335,6 +2351,12 @@ export class Controller {
     this.panel = panel;
     this.overlay.layer.append(panel.el);
     this.overlay.announce(`Found ${plural(fonts.length, 'font')} and ${plural(colours.length, 'colour')} on ${domain}.`);
+    // The site icon the background fetched without the site's cookies, the same one a save keeps.
+    void pageFavicon()
+      .then((png) => {
+        if (png && this.panel === panel) panel.showIcon(png);
+      })
+      .catch(() => undefined);
     void this.prefetchSpaces().then(({ result, preferred }) => {
       if (this.panel !== panel) return;
       if (result.ok) panel.setSpaces(result.spaces, preferred);

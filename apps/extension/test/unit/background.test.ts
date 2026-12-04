@@ -228,11 +228,18 @@ describe('manifest', () => {
 });
 
 describe('the shortcut and the right click menu', () => {
-  const deps = (restricted = false) => {
+  const deps = (restricted = false, consent = true) => {
     const runs: [number, unknown][] = [];
     const popups: number[] = [];
-    const d: ActionDeps = { run: async (tabId, action) => void runs.push([tabId, action]), restricted: async () => restricted, openPopup: async () => void popups.push(1) };
-    return { d, runs, popups };
+    const asks: [number, unknown][] = [];
+    const d: ActionDeps = {
+      run: async (tabId, action) => void runs.push([tabId, action]),
+      restricted: async () => restricted,
+      openPopup: async () => void popups.push(1),
+      consented: async () => consent,
+      askConsent: async (tabId, action) => void asks.push([tabId, action]),
+    };
+    return { d, runs, popups, asks };
   };
   const tab = { id: 7, url: 'https://example.com/' } as chrome.tabs.Tab;
 
@@ -267,6 +274,31 @@ describe('the shortcut and the right click menu', () => {
     await handleMenuClick({ menuItemId: MENU_ID, editable: false, pageUrl: '' } as chrome.contextMenus.OnClickData, tab, d);
     expect(runs).toEqual([]);
     expect(popups).toHaveLength(2);
+  });
+
+  it('before the person agrees, both show the consent screen and read nothing, on any page', async () => {
+    for (const restricted of [false, true]) {
+      const { d, runs, popups, asks } = deps(restricted, false);
+      await handleCommand(PICKER_COMMAND, tab, d);
+      await handleMenuClick({ menuItemId: MENU_ID, frameId: 0, selectionText: 'text', editable: false, pageUrl: '' } as chrome.contextMenus.OnClickData, tab, d);
+      expect(runs).toEqual([]);
+      // What each asked for, to go on with after Agree, without Chrome's selectionText.
+      expect(asks).toEqual([
+        [7, { action: 'pick', mode: 'section', toggle: true }],
+        [7, { action: 'selection', via: 'menu' }],
+      ]);
+      expect(popups).toEqual([]);
+    }
+    // A selection in a frame, which the page cannot read: nothing to go on with, it is chosen again after Agree.
+    const framed = deps(false, false);
+    await handleMenuClick({ menuItemId: MENU_ID, frameId: 3, selectionText: 'text in a frame', editable: false, pageUrl: '' } as chrome.contextMenus.OnClickData, tab, framed.d);
+    expect(framed.asks).toEqual([[7, null]]);
+    expect(framed.runs).toEqual([]);
+    // Another command or menu item asks nothing.
+    const { d, asks } = deps(false, false);
+    await handleCommand('something-else', tab, d);
+    await handleMenuClick({ menuItemId: 'other', editable: false, pageUrl: '' } as chrome.contextMenus.OnClickData, tab, d);
+    expect(asks).toEqual([]);
   });
 
   it('describes the shortcut with the selection too', () => {

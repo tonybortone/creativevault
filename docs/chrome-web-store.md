@@ -212,7 +212,7 @@ Your saves go into spaces in the free CreativeVault app for Mac, where you find 
 
 Needs the CreativeVault app for Mac. Download it free from https://github.com/tonybortone/creativevault/releases and open it once.
 
-Private by design. No account, no server, no analytics. The extension reads a page only after you start capturing on it, and hands each save to the app on your Mac. Nothing is sent anywhere else.
+Private by design. No account, no server, no analytics. Before it reads any page, the extension asks for your consent and says what it keeps. It reads a page only after you start capturing on it, and hands each save to the app on your Mac. Nothing is sent anywhere else.
 
 Free and open source under the GNU GPL: https://github.com/tonybortone/creativevault
 ```
@@ -233,7 +233,7 @@ Save the parts of a web page the user picks (sections, areas, images, fonts and 
 | --- | --- |
 | `activeTab` | Gives access only to the tab the user acts on, after they click the toolbar button, press the shortcut or choose Save selection to CreativeVault. The extension has no host permissions and no content scripts on other pages. |
 | `scripting` | Injects the extension's own packaged capture script into that tab, after the same user action, so the user can pick what to save. If a Motion recording stops because that tab reloaded or opened another page, it injects the same script into the next page of that tab, only to say that nothing was kept. No remote code is ever injected. |
-| `storage` | Keeps a few settings locally: whether the first run is done, the space saved to last and how many times picking was started. During a Motion recording, session storage keeps which tab is recording. |
+| `storage` | Keeps a few settings locally: whether the user agreed to the consent screen, whether the first run is done, the space saved to last and how many times picking was started. During a Motion recording, session storage keeps which tab is recording. Before the user agrees, session storage keeps which tab the shortcut or the right click menu was used on and what it asked for, never page text, until the consent screen is answered or shown again, and at the latest until Chrome closes. |
 | `nativeMessaging` | Hands each save to the CreativeVault app on the same Mac (host com.designcheer.creativevault), which writes it into the user's library folder. That is the only place saves go. |
 | `contextMenus` | Adds one item, Save selection to CreativeVault, shown only when text is selected. |
 | `debugger` | Used only when the user saves a part of a page taller than the window, on that tab. The extension attaches, keeps the page at the size the user saw (Emulation.setDeviceMetricsOverride), takes one screenshot of the chosen part (Page.captureScreenshot), then restores the size and detaches at once, also after an error, and within 30 seconds at most. Before attaching, it calls chrome.debugger.getTargets only to see whether DevTools is already attached to that tab (then it does not attach), and keeps nothing from that list. tabs.captureVisibleTab only captures what is on screen, so it cannot draw a part taller than the window. Nothing is read from the page through the debugger. |
@@ -251,6 +251,16 @@ Tick all three certifications: no selling or transfer of user data outside the a
 
 **Privacy policy URL:** `https://github.com/tonybortone/creativevault/blob/main/PRIVACY.md`
 
+## Consent screen
+
+The Store asks for a prominent disclosure inside the extension, and the user's affirmative consent, before any user data is read, also when it stays on the device ([Disclosure Requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements)). A disclosure only in the listing or the privacy policy does not count.
+
+- Until the user chooses Agree, the popup shows the consent screen in place of everything else: what the extension reads and keeps, that pictures, fonts and styles are downloaded again from the site or its image and font hosts, without cookies, that everything goes to the app on this Mac, a link to the privacy policy, then Not now and Agree. Nothing is focused as it opens, so a stray Return agrees to nothing.
+- Before Agree, nothing reads a page. The background refuses to inject the content script (`run` in `apps/extension/src/background/index.ts`) and to pass on a save. The popup asks only which window it is in (no tabs come with that answer), nothing about the page or the app.
+- The shortcut and the right click menu show the same screen: in the popup, or as `popup/index.html?consent` in a tab of its own when Chrome will not open the popup (before Chrome 127, or with no focused window). The background keeps the tab and the kind of action, never text from the page, in session storage. The next popup takes it, and after Agree there what they asked for goes on within five minutes, only while that tab is still the one in front of the popup's window. A later popup, a popup in another window, or a tab that is no longer in front does not run it; Agree there goes on as in any popup (on the first run, with the app ready, picking starts on the tab in front of that window). When the screen opens as a page in a tab, the background drops it at once, and after Agree that page only says how to start. A selection in a frame, which the page cannot read, is chosen again after Agree.
+- Not now reads nothing, and the screen comes back the next time.
+- The words are `consentView` in `apps/extension/src/popup/view.ts` and follow [`PRIVACY.md`](../PRIVACY.md). When what the extension reads or keeps changes, change both, and raise `CONSENT_VERSION` in `apps/extension/src/shared/storage.ts` so everyone is asked again.
+
 ## Test instructions
 
 On the **Test instructions** tab. Reviewers need the Mac app, or the extension can only say the app is missing.
@@ -261,7 +271,7 @@ CreativeVault saves into its companion app for macOS, so please test on a Mac.
 1. Download CreativeVault-<version>-mac.zip from https://github.com/tonybortone/creativevault/releases/latest, unzip it and move CreativeVault to Applications.
 2. Open it. The app is free and signed ad hoc, not notarized. If macOS blocks it: System Settings, Privacy & Security, Open Anyway.
 3. In the app's setup, choose a folder for the library. At the Chrome step, click Skip for now: the extension from the Chrome Web Store is already installed.
-4. In Chrome, open any website. Click CreativeVault in the toolbar and choose Start capturing, or press Control Shift C. Choose Section in the capture bar, click a part of the page and save it. The save appears in the app.
+4. In Chrome, open any website and click CreativeVault in the toolbar. The first time, a consent screen says what the extension reads and keeps. Choose Agree, and the capture bar opens on the page. Later, click CreativeVault and choose Start capturing, or press Control Shift C. Choose Section in the capture bar, click a part of the page and save it. The save appears in the app.
 5. Long screenshot (debugger): save a section taller than the window.
 6. Motion (tabCapture, offscreen): choose Motion in the capture bar, drag an area and record.
 
@@ -303,5 +313,5 @@ Once the Store version is published:
 Before the first submission, know these review risks:
 
 - `debugger` and `tabCapture` show the broadest install warnings and get a closer review. The justifications above name each call.
-- Since 1 August 2026 the Store's policy asks that data collection be disclosed prominently inside the extension, with the user's consent, not only in the listing and the privacy policy. The extension has no such screen yet, so a reviewer may ask for one.
+- Since 1 August 2026 the Store's policy asks that all data collection be disclosed prominently inside the extension, with the user's consent, not only in the listing and the privacy policy, also when the data stays on the device. The extension does this with its [consent screen](#consent-screen).
 - The listing, the popup and the test instructions all say that the Mac app is needed, so reviewers do not take its absence for a broken extension.

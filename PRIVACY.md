@@ -16,17 +16,19 @@ Your saves are files in a folder on your Mac, your library. If you keep that fol
 
 ## What the Chrome extension reads, and when
 
+Before it reads any page, the extension shows a consent screen that says what it reads and keeps and where it goes, with a link to this policy. It reads nothing until you choose Agree there. Not now reads nothing, and the screen comes back the next time. When what the extension reads or keeps changes, the screen asks again.
+
 The extension reads a page only after you start capturing on it: you click CreativeVault in the toolbar, press its shortcut, or choose Save selection to CreativeVault. Nothing runs on a page before you start, and the extension keeps nothing from your other tabs. Before a long screenshot, it asks Chrome whether DevTools is open on that tab; Chrome's answer lists your open tabs, and the extension keeps nothing from it. If a Motion recording stops because the tab reloaded or opened another page, the extension shows a notice on that next page to say nothing was kept.
 
 It saves the part you choose, with the files that part uses (pictures, fonts and styles), fetched from the addresses the page names: the website itself, or the services it loads them from, such as its image or font hosts. Those requests carry none of your cookies and not the address of the page you are on. Requests for fonts and stylesheets name the website you are on, without the page, as the page's own requests for them do. A link save also fetches the picture the page names for sharing, such as a video's thumbnail.
 
-Each save keeps the address and title of the page it came from and the time you saved it, and most saves keep a picture of the part you chose and a screenshot of the page as you saw it, so you can always find where it came from. Secret looking parts of an address, such as tokens in its query, are removed first.
+Each save keeps the address, title and icon of the page it came from and the time you saved it, and most saves keep a picture of the part you chose and a screenshot of the page as you saw it, so you can always find where it came from. Secret looking parts of an address, such as tokens in its query, are removed first.
 
 ## Where it goes
 
 The extension hands each save to the CreativeVault app on the same Mac through Chrome's native messaging. Nothing goes over the network on the way, and all of it stays in your library.
 
-The extension keeps a few small settings in Chrome's own storage on your Mac: whether its first run is done, the space you saved to last and how many times you have started picking. While a Motion recording runs, it also keeps which tab is recording, until the recording ends.
+The extension keeps a few small settings in Chrome's own storage on your Mac: whether you agreed to its consent screen, whether its first run is done, the space you saved to last and how many times you have started picking. While a Motion recording runs, it also keeps which tab is recording, until the recording ends. If you press its shortcut or choose Save selection to CreativeVault before you agree to the consent screen, it keeps which tab that was and what you asked for, never text from the page, until you answer the screen, and at the latest until Chrome closes.
 
 The app goes online by itself for one thing only: when you look up a book, it asks Open Library (openlibrary.org) for the book's details and cover.
 

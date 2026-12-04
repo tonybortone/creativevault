@@ -54,6 +54,14 @@ Each release uploads its Store zip and submits it for review, after the GitHub r
 
 Change if: the Store refuses the item, or the app's setup moves to the Store copy (then the unpacked copy stays for development only).
 
+## Consent before the first capture
+
+The Chrome Web Store asks for a prominent disclosure inside the extension and an affirmative choice before any user data is read, also when it stays on the device. So the extension shows a consent screen in its popup and reads no page until the person chooses Agree. The gate is in the background, where every capture starts, not in the content script, which would already be on the page. The stored value is the version of the screen agreed to, so a change to what the extension keeps can ask again (`CONSENT_VERSION`).
+
+The screen says pictures, fonts and styles are fetched without cookies, so the page itself never fetches anything again for a capture: copies of a part are built in a document with no window (`quietDocument`), and thumbnails, font samples and SVG pictures are drawn from what the page already loaded. What the page may not draw, the background fetches without cookies.
+
+Change if: the Store's rules change, or a later version reads something the screen does not name.
+
 ## Who can change the code: pull requests into main
 
 The repository is public. Only the maintainer, @tonybortone, can push and merge. Everyone else forks and opens a pull request into `main`, which needs the code owner's review and green checks (`CONTRIBUTING.md`). Contributions come in under the same licence, GPL-3.0-or-later, with no contributor licence agreement.

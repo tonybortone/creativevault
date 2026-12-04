@@ -59,6 +59,22 @@ describe('Save to with a header', () => {
     expect(picker.el.firstElementChild?.nextElementSibling).toBe(head);
   });
 
+  it('shows a result only from a data URL, an empty tile for any other, and fills a tile that arrives later', () => {
+    const tiny = 'data:image/png;base64,iVBORw0KGgo=';
+    const thumbs: (string | null)[] = [tiny, null, 'https://x.test/3.png'];
+    const { picker } = setup({ results: { thumbs, checked: true } });
+    const box = picker.el.querySelector<HTMLInputElement>('[data-testid="cv-results"]')!;
+    box.focus();
+    const tiles = () => [...picker.el.querySelector('.cv-results-thumbs')!.children].map((t) => (t.localName === 'img' ? t.getAttribute('src') : t.className));
+    // The page never loads a picture's own address for a thumbnail.
+    expect(tiles()).toEqual([tiny, 'cv-thumb-empty', 'cv-thumb-empty']);
+    thumbs[1] = tiny;
+    picker.refreshThumbs();
+    expect(tiles()).toEqual([tiny, tiny, 'cv-thumb-empty']);
+    // Redrawing the tiles keeps the focus where it was.
+    expect(document.activeElement).toBe(box);
+  });
+
   it('Tab goes search, Clear search, Save as, results, Pick something else, and round; Shift Tab goes back', () => {
     const { input } = setup();
     input.value = 'Ins';

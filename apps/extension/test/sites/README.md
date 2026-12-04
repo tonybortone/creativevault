@@ -35,6 +35,7 @@ await chrome.close();
 | `hostSetup` | none | `(dir, { library, support })` writes the host manifest itself, for runs where the app must not be reachable |
 | `otherCopy` | `false` | Loads a copy without the manifest key, so it gets another id |
 | `firstRun` | `false` | Keeps the first run state instead of marking it done |
+| `consent` | `true` | Agrees to the consent screen up front. `false` keeps the screen, so nothing is captured until someone chooses Agree |
 | `url` | `about:blank` | The first tab |
 
 Chrome 137 and later no longer load an unpacked extension from the command line, so Chrome starts with `--enable-unsafe-extension-debugging` and the launcher loads a copy of the build over CDP (`Extensions.loadUnpacked`). The copy sits in its own temporary folder, so a rebuild during a run changes nothing. The host manifest goes into the profile's own `NativeMessagingHosts` folder, where Chrome looks for it when it starts with `--user-data-dir`.

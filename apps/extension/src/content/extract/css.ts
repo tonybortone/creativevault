@@ -220,12 +220,13 @@ export function rulesCss(root: Element, sheets: LoadedSheets, ancestors: Element
           walk(imported.cssRules, media && media !== 'all' ? [...wrappers, `@media ${media}`] : wrappers, imported.href ?? base);
         }
       } else if (rule instanceof CSSKeyframesRule) {
-        keyframes.set(rule.name, { wrappers, text: rule.cssText });
+        keyframes.set(rule.name, { wrappers, text: absoluteCssUrls(rule.cssText, base) });
       } else if (rule instanceof CSSFontFaceRule) {
         const family = rule.style.getPropertyValue('font-family').replace(/["']/g, '').trim().toLowerCase();
         fontFaces.push({ family, text: absoluteCssUrls(rule.cssText, base) });
       } else if (typeof CSSPropertyRule !== 'undefined' && rule instanceof CSSPropertyRule) {
-        properties.set(rule.name, rule.cssText);
+        // Its initial value keeps image-set strings as written.
+        properties.set(rule.name, absoluteCssUrls(rule.cssText, base));
       } else if (typeof CSSLayerStatementRule !== 'undefined' && rule instanceof CSSLayerStatementRule) {
         if (!wrappers.length) layerStatements.push(rule.cssText);
       } else if ('cssRules' in rule && (rule as CSSGroupingRule).cssRules) {
@@ -507,8 +508,11 @@ function sizeDeclarations(el: Element, cs: CSSStyleDeclaration): string[] {
   return out;
 }
 
-/** Computed values hold absolute url()s; drop secret query parameters from them too. */
-const withCleanUrls = (value: string) => (value.includes('url(') ? absoluteCssUrls(value, document.baseURI) : value);
+/**
+ * Computed values hold absolute url()s (a custom property keeps image-set strings, and any string
+ * address, as written); drop secret query parameters from them too.
+ */
+const withCleanUrls = (value: string) => (/url\(|image-set\(|\/\/|[?#]/i.test(value) ? absoluteCssUrls(value, document.baseURI) : value);
 
 export async function computedCss(root: Element, pairs: Map<Element, Element>, sheets: LoadedSheets, maxElements = 3000): Promise<CssResult> {
   const started = performance.now();
@@ -572,7 +576,7 @@ export async function computedCss(root: Element, pairs: Map<Element, Element>, s
   for (const source of sheets.readable) {
     const visit = (rules: CSSRuleList) => {
       for (const rule of rules) {
-        if (rule instanceof CSSKeyframesRule && names.has(rule.name)) keyframeTexts.set(rule.name, rule.cssText);
+        if (rule instanceof CSSKeyframesRule && names.has(rule.name)) keyframeTexts.set(rule.name, absoluteCssUrls(rule.cssText, source.base));
         else if (rule instanceof CSSFontFaceRule) {
           const family = rule.style.getPropertyValue('font-family').replace(/["']/g, '').trim().toLowerCase();
           if (usedFamilies.has(family)) fontFaces.push(absoluteCssUrls(rule.cssText, source.base));
@@ -592,11 +596,12 @@ export async function computedCss(root: Element, pairs: Map<Element, Element>, s
     const frames = effect.getKeyframes().map((frame) => {
       const props = Object.entries(frame)
         .filter(([k]) => !['offset', 'computedOffset', 'easing', 'composite'].includes(k))
-        .map(([k, v]) => `${kebab(k)}: ${String(v)}`);
+        .map(([k, v]) => `${kebab(k)}: ${withCleanUrls(String(v))}`);
       const offset = Math.round((frame.computedOffset ?? 0) * 1000) / 10;
       return formatRule(`${offset}%`, props);
     });
-    keyframeTexts.set(animation.animationName, `@keyframes ${animation.animationName} {\n${indent(frames.join('\n'), 1)}\n}`);
+    // Escaped: a name is any string, and written as it is it could hold rules of its own.
+    keyframeTexts.set(animation.animationName, `@keyframes ${CSS.escape(animation.animationName)} {\n${indent(frames.join('\n'), 1)}\n}`);
   }
 
   const out = [...new Set(fontFaces), ...blocks, ...keyframeTexts.values()].join('\n\n');
