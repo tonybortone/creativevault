@@ -34,6 +34,9 @@ public enum CopyForAI {
         public var captions: [String]
         /// The picture that goes on the clipboard with the text.
         public var attachment: Attachment
+        /// A book's number of highlights when `text` holds only the first of them, as the MCP
+        /// helper cuts a long `highlights.md`. Nil when `text` is the whole file.
+        public var highlightsTotal: Int?
 
         /// What goes on the clipboard next to the text. One item, since chats read only the
         /// first.
@@ -196,5 +199,19 @@ public enum CopyForAI {
     static func nonEmpty(_ text: String?) -> String? {
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return text
+    }
+
+    /// `text` without the white space at its end, the same as replacing `\s+$` with nothing,
+    /// in one pass from the end. That regular expression tries again from every space of a long
+    /// run, so its time grows with the square of the run.
+    public static func trimmingTrailingWhitespace(_ text: String) -> String {
+        let scalars = text.unicodeScalars
+        var end = scalars.endIndex
+        while end > scalars.startIndex {
+            let last = scalars.index(before: end)
+            guard scalars[last].properties.isWhitespace else { break }
+            end = last
+        }
+        return String(scalars[..<end])
     }
 }

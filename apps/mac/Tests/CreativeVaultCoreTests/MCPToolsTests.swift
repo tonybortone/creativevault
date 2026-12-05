@@ -233,11 +233,57 @@ struct MCPToolsTests {
     @Test("the per save text is the app's Copy for AI text")
     func copyForAIText() throws {
         let library = library()
+        let hero = try #require(library.snapshot.item(id: "01A"))
+        let heroText = CopyForAI.markdown(CopyForAI.input(for: hero, store: library.store, settings: CopyForAISettings()), settings: CopyForAISettings())
+        #expect(server.tool("get_save", ["id": "01A"]).texts.hasPrefix(heroText + "\n"))
+
+        // A prompt's results go one by one here, not on the app's sheet: the same text without
+        // the attachment, and a line that counts them.
         let item = try #require(library.snapshot.item(id: "01C"))
-        let app = CopyForAI.markdown(CopyForAI.input(for: item, store: library.store, settings: CopyForAISettings()), settings: CopyForAISettings())
+        var input = CopyForAI.input(for: item, store: library.store, settings: CopyForAISettings())
+        #expect(CopyForAI.markdown(input, settings: CopyForAISettings()).contains("Results: 1 image, attached"), "the app's own text is unchanged")
+        input.attachment = .none
+        let app = CopyForAI.markdown(input, settings: CopyForAISettings())
         let text = server.tool("get_save", ["id": "01C"]).texts
-        #expect(text.hasPrefix(app + "\n"))
-        #expect(text.contains("Results: 1 image, attached"))
+        #expect(text.hasPrefix(app + "\nPictures attached: 1 of 1\nId: 01C"))
+    }
+
+    @Test("a prompt's results and a board's pictures say how many are attached, never a sheet")
+    func picturesAttached() throws {
+        let prompt = "spaces/inspiration/2026-11-26-six-01V"
+        try fixture.save("inspiration", "2026-11-26-six-01V", [
+            "id": "01V", "kind": "prompt", "title": "Six results", "createdAt": "2026-11-26T10:00:00Z",
+            "source": ["url": "https://example.com/", "domain": "example.com"],
+            "files": ["text": "prompt.txt", "results": (1...6).map { "results/\($0).png" }],
+        ])
+        try fixture.put("\(prompt)/prompt.txt", "six foxes")
+        for index in 1...6 { try fixture.put("\(prompt)/results/\(index).png", Pictures.make(width: 20 + index, height: 20)) }
+        let board = "spaces/inspiration/2026-11-27-board-01W"
+        try fixture.save("inspiration", "2026-11-27-board-01W", [
+            "id": "01W", "kind": "board", "title": "Moodboard", "createdAt": "2026-11-27T10:00:00Z",
+            "source": ["url": "file:board", "domain": "This Mac"],
+            "board": ["items": (1...3).map { ["file": "board/\($0).png", "caption": "Picture \($0)"] }],
+        ])
+        for index in 1...3 { try fixture.put("\(board)/board/\(index).png", Pictures.make(width: 30 + index, height: 30)) }
+
+        let six = server.tool("get_save", ["id": "01V"])
+        #expect(six.images.count == 4)
+        #expect(six.texts.contains("Results: 6 images\n"))
+        #expect(six.texts.contains("Pictures attached: 4 of 6\n"))
+        #expect(!six.texts.contains("sheet"))
+        let three = server.tool("get_save", ["id": "01W"])
+        #expect(three.images.count == 3)
+        #expect(three.texts.contains("Images: 3\n"))
+        #expect(three.texts.contains("Pictures attached: 3 of 3\n"))
+        #expect(!three.texts.contains("sheet"))
+
+        let space = server.tool("get_space", ["space": "inspiration", "limit": 2])
+        #expect(space.images.count == 2)
+        #expect(space.texts.contains("Pictures attached: 1 of 6\n"))
+        #expect(space.texts.contains("Pictures attached: 1 of 3\n"))
+        let none = server.tool("get_space", ["space": "inspiration", "limit": 2, "pictures": false]).texts
+        #expect(!none.contains("attached"))
+        #expect(none.contains("Results: 6 images\n") && none.contains("Images: 3\n"))
     }
 
     @Test("a note Copy for AI leaves out gets its own line; one it has is not repeated")
@@ -255,6 +301,93 @@ struct MCPToolsTests {
         let link = server.tool("get_save", ["id": "01H"]).texts
         #expect(link.components(separatedBy: "Read later").count == 2, "the note shows once")
         #expect(link.hasPrefix("Linked\nhttps://example.com/a\nNote: Read later\nId: 01H"))
+    }
+
+    @Test("a note whose words are also in the code or the title still gets its line")
+    func noteInText() throws {
+        try fixture.save("inspiration", "2026-11-19-gradient-01I", [
+            "id": "01I", "kind": "section", "title": "Hero", "createdAt": "2026-11-19T10:00:00Z",
+            "source": ["url": "https://example.com/", "domain": "example.com"], "note": "gradient",
+            "files": ["css": "code/styles.css"],
+        ])
+        try fixture.put("spaces/inspiration/2026-11-19-gradient-01I/code/styles.css", ".hero { background: linear-gradient(red, blue); }")
+        try fixture.save("inspiration", "2026-11-19-linear-01J", [
+            "id": "01J", "kind": "section", "title": "Linear landing", "createdAt": "2026-11-19T11:00:00Z",
+            "source": ["url": "https://linear.app/", "domain": "linear.app"], "note": "Linear",
+        ])
+        try fixture.save("inspiration", "2026-11-19-hover-01K", [
+            "id": "01K", "kind": "motion", "title": "Hover", "createdAt": "2026-11-19T12:00:00Z",
+            "source": ["url": "https://example.com/hover", "domain": "example.com"], "note": "hover",
+        ])
+        #expect(server.tool("get_save", ["id": "01I"]).texts.contains("\nNote: gradient\nId: 01I"))
+        #expect(server.tool("get_space", ["space": "inspiration", "limit": 3]).texts.contains("\nNote: gradient\nId: 01I"))
+        #expect(server.tool("get_save", ["id": "01J"]).texts.contains("\nNote: Linear\nId: 01J"))
+        #expect(server.tool("get_save", ["id": "01K"]).texts == "https://example.com/hover\nNote: hover\nId: 01K\nFolder: \(fixture.realRoot)/spaces/inspiration/2026-11-19-hover-01K")
+    }
+
+    @Test("Copy for AI writes the note itself for exactly the kinds that say so")
+    func writesNote() {
+        for kind in SaveKind.allCases {
+            var save = Sample.save(kind: kind)
+            save.note = "Keep the rhythm"
+            let text = CopyForAI.markdown(CopyForAI.Input(save: save, text: "Some text"), settings: CopyForAISettings())
+            #expect(text.contains("Note: Keep the rhythm") == CopyForAI.writesNote(kind), "\(kind.rawValue)")
+        }
+    }
+
+    @Test("a long run of spaces in the code is trimmed at the end in one pass")
+    func longWhitespace() throws {
+        let html = "<div>" + String(repeating: " ", count: 50_000) + "</div>\n" + String(repeating: " \n", count: 20_000)
+        try fixture.save("inspiration", "2026-11-19-spaces-01L", [
+            "id": "01L", "kind": "section", "title": "Spaces", "createdAt": "2026-11-19T13:00:00Z",
+            "source": ["url": "https://example.com/", "domain": "example.com"], "files": ["html": "index.html"],
+        ])
+        try fixture.put("spaces/inspiration/2026-11-19-spaces-01L/index.html", html)
+        let start = Date()
+        let text = server.tool("get_save", ["id": "01L"]).texts
+        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(text.contains("<div>" + String(repeating: " ", count: 50_000) + "</div>"))
+    }
+
+    @Test("the trim removes what the regular expression \\s+$ removed, and nothing else")
+    func trimMatchesRegex() {
+        let pieces = ["a", " ", "\t", "\n", "\r\n", "\u{0B}", "\u{0C}", "\u{85}", "\u{A0}", "\u{2028}", "\u{3000}", "\u{200B}", "\u{301}", "e\u{301}", "\u{FEFF}", "\u{1C}"]
+        var seed: UInt64 = 88_172_645_463_325_252
+        for _ in 0..<3000 {
+            var text = ""
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+            for step in 0..<Int(seed % 7) {
+                text += pieces[Int((seed >> UInt64(step * 5)) % UInt64(pieces.count))]
+            }
+            let regex = text.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+            #expect(CopyForAI.trimmingTrailingWhitespace(text) == regex, "\(text.unicodeScalars.map { String($0.value, radix: 16) })")
+        }
+    }
+
+    @Test("a book cut in get_space counts all its highlights and ends on a whole one")
+    func bookCut() throws {
+        let highlights = (1...300).map { index in
+            Highlight(text: "Passage \(index) begins. It says something worth keeping about habits. Passage \(index) ends.", added: "2026-11-25")
+        }
+        let folder = "spaces/inspiration/2026-11-28-habits-01M"
+        try fixture.save("inspiration", "2026-11-28-habits-01M", [
+            "id": "01M", "kind": "book", "title": "Atomic Habits", "createdAt": "2026-11-28T10:00:00Z",
+            "source": ["url": "file:book", "domain": "This Mac"], "book": ["authors": ["James Clear"]],
+            "files": ["text": "highlights.md"],
+        ])
+        try fixture.put("\(folder)/highlights.md", HighlightsMarkdown.render(title: "Atomic Habits", authors: ["James Clear"], highlights: highlights))
+
+        let space = server.tool("get_space", ["space": "inspiration", "limit": 1]).texts
+        let heading = try #require(space.range(of: #"Highlights \(first (\d+) of 300\):"#, options: .regularExpression))
+        let shown = Int(space[heading].dropFirst("Highlights (first ".count).prefix { $0.isNumber }) ?? 0
+        #expect(shown > 50 && shown < 300)
+        #expect(space.components(separatedBy: " begins.").count - 1 == shown)
+        #expect(space.components(separatedBy: " ends.").count - 1 == shown, "no highlight stops in the middle")
+        #expect(space.contains("Cut to 12000 characters. Full file: "))
+
+        let save = server.tool("get_save", ["id": "01M"]).texts
+        #expect(save.contains("Highlights (300):"))
+        #expect(!save.contains("Cut to"))
     }
 
     @Test("numbers print as people write them")

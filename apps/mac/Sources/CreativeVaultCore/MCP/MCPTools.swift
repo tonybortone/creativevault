@@ -33,6 +33,8 @@ struct MCPTools {
     static let saveCode = 200_000
     /// A get_space page stops adding saves before its text passes this many characters.
     static let pageText = 60_000
+    /// Characters of a book's highlights read to count them when its text was cut.
+    static let bookText = 2_000_000
     static let search = 30
     static let searchMax = 100
     static let savePictures = 4
@@ -162,7 +164,8 @@ struct MCPTools {
     }
 
     /// One save as the AI gets it: the app's Copy for AI text, what it leaves out (size, motion,
-    /// colour roles, font use, the note), where its files are, then its pictures.
+    /// colour roles, font use, the note), how many pictures go with it, where its files are,
+    /// then its pictures.
     func describe(_ item: SavedItem, code: Bool, codeMax: Int, pictures max: Int, bytes: Int) -> Described {
         let pictures = MCPPictures.pictures(for: item, max: max, bytes: bytes, probe: library.probe)
         var cut: [String] = []
@@ -173,17 +176,26 @@ struct MCPTools {
         }
         let settings = CopyForAISettings(code: code)
         var input = CopyForAI.input(for: item, settings: settings, saveText: { read($0.textURL) }, text: read)
-        // The text only says a picture is attached when one is.
-        if pictures.isEmpty {
+        if item.kind == .book, let url = item.textURL, cut.contains(url.path), let text = input.text {
+            firstHighlights(&input, text: text, of: url)
+        }
+        // Copy for AI says a prompt's results and a board's pictures go as one sheet, the way the
+        // app pastes them. Here each goes on its own, so a line of its own counts them.
+        let separate = item.kind == .prompt || item.kind == .board
+        if pictures.isEmpty || separate {
+            // The text only says a picture is attached when one is.
             input.attachment = .none
             input.hasScreenshot = false
             input.hasImage = false
         }
-        let copied = CopyForAI.markdown(input, settings: settings).replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        let copied = CopyForAI.trimmingTrailingWhitespace(CopyForAI.markdown(input, settings: settings))
         var lines = [copied.isEmpty ? "## \(item.title) (\(item.kind.rawValue))" : copied]
         lines += Self.details(item.save)
-        if let note = item.save.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty, !copied.contains(note) {
+        if !CopyForAI.writesNote(item.kind), let note = item.save.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
             lines.append("Note: \(note)")
+        }
+        if separate, !pictures.isEmpty {
+            lines.append("Pictures attached: \(pictures.count) of \(Swift.max(MCPPictures.count(for: item), pictures.count))")
         }
         if !cut.isEmpty { lines.append("Cut to \(codeMax) characters. Full file: \(cut.joined(separator: ", "))") }
         lines.append("Id: \(item.id)")
@@ -194,6 +206,19 @@ struct MCPTools {
         let listed = paths.filter { MCPLibrary.file($0, of: item) != nil }
         if !listed.isEmpty { lines.append("Files: \(listed.joined(separator: ", "))") }
         return Described(text: lines.joined(separator: "\n"), pictures: pictures)
+    }
+
+    /// A book whose highlights were cut: only the highlights that are there whole, and the
+    /// count of the whole file, so the heading reads "Highlights (first 97 of 300):".
+    func firstHighlights(_ input: inout CopyForAI.Input, text: String, of url: URL) {
+        let whole = library.readText(url, max: Self.bookText)?.text ?? text
+        let lines = TextFiles.normaliseLineEnds(text)
+        // Highlights are blocks between blank lines: the last one stops where the cut is.
+        if let blank = lines.range(of: "\n\n", options: .backwards) {
+            let kept = String(lines[..<blank.lowerBound])
+            if !HighlightsMarkdown.parse(kept).isEmpty { input.text = kept }
+        }
+        input.highlightsTotal = HighlightsMarkdown.parse(whole).count
     }
 
     /// What Copy for AI leaves out but an AI taking inspiration needs.
