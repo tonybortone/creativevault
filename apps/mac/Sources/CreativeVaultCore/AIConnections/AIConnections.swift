@@ -248,11 +248,20 @@ public struct AIConnections: Sendable {
     static func samePath(_ command: String, _ helper: URL) -> Bool {
         let commandURL = URL(fileURLWithPath: command).resolvingSymlinksInPath().standardizedFileURL
         let helperURL = helper.resolvingSymlinksInPath().standardizedFileURL
-        if commandURL.path == helperURL.path { return true }
+        if comparable(commandURL.path) == comparable(helperURL.path) { return true }
         guard let one = (try? commandURL.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier,
               let other = (try? helperURL.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier
         else { return false }
         return one.isEqual(other)
+    }
+
+    /// `/tmp`, `/var` and `/etc` lead to the same folders in `/private`, and Foundation drops
+    /// `/private` only from a path that exists, so a path is compared without it.
+    static func comparable(_ path: String) -> String {
+        for folder in ["/tmp", "/var", "/etc"] where path == "/private" + folder || path.hasPrefix("/private" + folder + "/") {
+            return String(path.dropFirst("/private".count))
+        }
+        return path
     }
 
     static func isExecutableFile(_ path: String) -> Bool {

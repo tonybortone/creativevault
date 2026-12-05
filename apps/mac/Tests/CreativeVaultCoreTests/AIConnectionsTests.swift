@@ -547,6 +547,26 @@ struct AIConnectionsTests {
         #expect(connections.state(of: .geminiCLI) == .otherCopy)
     }
 
+    @Test("/tmp and /private/tmp, /var and /private/var are the same place, even for a missing helper")
+    func privatePaths() throws {
+        #expect(AIConnections.samePath("/tmp/CV.app/Contents/MacOS/creativevault-mcp", URL(fileURLWithPath: "/private/tmp/CV.app/Contents/MacOS/creativevault-mcp")))
+        #expect(AIConnections.samePath("/private/var/x/creativevault-mcp", URL(fileURLWithPath: "/var/x/creativevault-mcp")))
+        #expect(AIConnections.samePath("/private/etc/creativevault-mcp", URL(fileURLWithPath: "/etc/creativevault-mcp")))
+        #expect(!AIConnections.samePath("/private/tmpfiles/creativevault-mcp", URL(fileURLWithPath: "/tmpfiles/creativevault-mcp")))
+        #expect(!AIConnections.samePath("/private/opt/creativevault-mcp", URL(fileURLWithPath: "/opt/creativevault-mcp")))
+
+        // The temporary folders live in /private/var: an entry may name either form.
+        let setup = try Setup()
+        try setup.makeFolder(".gemini")
+        let connections = setup.connections()
+        try FileManager.default.removeItem(at: connections.helper)
+        let real = AIConnections.comparable(connections.helper.path)
+        for command in [real, "/private" + real] {
+            try setup.write(#"{"mcpServers":{"creativevault":{"command":"\#(command)"}}}"#, to: ".gemini/settings.json")
+            #expect(connections.state(of: .geminiCLI) == .connected, "\(command)")
+        }
+    }
+
     // MARK: Safety checks before writing
 
     @Test("a translocated app connects nothing and repairs nothing")
