@@ -246,7 +246,7 @@ The Release workflow checks that the tag and every version agree, builds the app
 | [`apps/mac`](apps/mac) | The Mac app: library, spaces, search, settings, and the Chrome host |
 | [`apps/landing`](apps/landing) | The landing page |
 | [`packages/core`](packages/core) | Shared rules: what a save is, how the library folder is laid out |
-| [`packages/mcp`](packages/mcp) | The planned MCP server, so AI apps can search and read saves |
+| [`packages/mcp`](packages/mcp) | The MCP server, so AI apps can search and read saves, a whole space at a time |
 | [`packages/tokens`](packages/tokens) | Colours, type and shadows exported from Figma |
 | [`schema`](schema) | `save.schema.json`, the contract between all parts |
 | [`docs`](docs) | Scope, spec, decisions, design and the messaging contract |
@@ -263,7 +263,7 @@ Read these in order to find your way:
 
 Everything under [What it does](#what-it-does) is in the current release. What is not:
 
-- **Coming:** connecting Claude, ChatGPT, Gemini and Cursor to your library, through an MCP server ([`packages/mcp`](packages/mcp), not started yet).
+- **New:** connect Claude, Claude Code or Cursor to your library through the MCP server, and give your AI a whole space of references at once ([`packages/mcp`](packages/mcp)).
 - **Not in the Chrome Web Store yet:** the extension ships inside the app and with each release, and Chrome loads it in Developer mode.
 - **Not notarized:** the app is signed ad hoc, so macOS asks once for each download made in a browser.
 - **Mac and Chromium only:** there is no Windows app, and no Safari or Firefox extension.

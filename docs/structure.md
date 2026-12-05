@@ -12,7 +12,7 @@ creativevault/
     landing/          Landing page
   packages/
     core/             Shared TypeScript: save types, folder rules, Copy for AI Markdown
-    mcp/              MCP server: lets AI apps search and read the library (planned)
+    mcp/              MCP server: lets AI apps search and read the library
     tokens/           Design tokens from Figma, with generated CSS and Swift
   schema/
     save.schema.json  What a save.json contains. The contract between all parts
@@ -31,7 +31,7 @@ The maintainer is [@tonybortone](https://github.com/tonybortone), the code owner
 | `apps/mac` | The app people use every day, plus the native messaging host | Swift, SwiftUI, Swift Package Manager |
 | `apps/landing` | The public website | TypeScript, Next.js |
 | `packages/core` | Shared rules used by the extension and the MCP server | TypeScript |
-| `packages/mcp` | MCP server over stdio, read only by default (planned) | TypeScript, MCP SDK |
+| `packages/mcp` | MCP server over stdio, read only | TypeScript, MCP SDK |
 | `packages/tokens` | Colours, type, radius and shadows | JSON source, generated CSS and Swift |
 | `schema`, `docs`, `scripts`, `.github`, root files | Contracts, docs, checks, CI | Markdown, Node, GitHub Actions |
 
