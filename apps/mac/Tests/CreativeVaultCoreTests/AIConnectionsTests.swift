@@ -137,8 +137,10 @@ struct AIConnectionsTests {
             == "Couldn\u{2019}t save Cursor\u{2019}s settings. Check that you can write to that folder, then try again.")
         #expect(AIConnectionError.claudeCodeNotFound.localizedDescription
             == "Couldn\u{2019}t find Claude Code on this Mac. Use Copy command and run it in Terminal.")
+        #expect(AIConnectionError.claudeCodeNotFoundToRemove.localizedDescription
+            == "Couldn\u{2019}t find Claude Code on this Mac. To remove CreativeVault from it, run this in Terminal: claude mcp remove --scope user creativevault")
         #expect(AIConnectionError.claudeCodeFailed("Permission denied").localizedDescription
-            == "Claude Code couldn\u{2019}t add CreativeVault: Permission denied")
+            == "Claude Code couldn\u{2019}t change its settings: Permission denied")
     }
 
     // MARK: Helper
@@ -169,20 +171,50 @@ struct AIConnectionsTests {
         #expect(!text.contains("\\/"))
     }
 
-    @Test("the Claude Code command quotes the helper path for the shell")
+    @Test("the Claude Code command removes any entry, then adds the helper, its path quoted for the shell")
     func claudeCodeCommand() throws {
         let setup = try Setup(appFolder: "It's mine/Creative Vault.app")
         let connections = setup.connections()
         let command = connections.claudeCodeCommand
-        #expect(command.hasPrefix("claude mcp add --scope user creativevault -- '"))
-        #expect(command.contains(#"It'\''s mine"#))
+        let quoted = "'" + connections.helper.path.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
+        #expect(command == "claude mcp remove --scope user creativevault 2>/dev/null; claude mcp add --scope user creativevault -- \(quoted)")
+        #expect(command.contains(#"/It'\''s mine/Creative Vault.app/"#))
 
-        // A real shell splits it back into the same arguments.
-        let echo = command.replacingOccurrences(of: "claude ", with: "printf '%s\\n' ", options: .anchored)
-        let result = try #require(ProcessRunner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", echo], environment: [:], directory: nil, timeout: 10))
-        #expect(result.status == 0)
-        #expect(result.output.split(separator: "\n").map(String.init)
-            == ["mcp", "add", "--scope", "user", "creativevault", "--", connections.helper.path])
+        // A fake claude that logs its arguments and, like the real one, fails to remove a
+        // missing entry on stderr. zsh, the Terminal default, and sh run the line the same way.
+        let tools = setup.base.appendingPathComponent("fake-bin")
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+        let log = setup.base.appendingPathComponent("claude.log")
+        let script = """
+        #!/bin/sh
+        for argument in "$@"; do printf '%s\\n' "$argument" >> "\(log.path)"; done
+        echo --- >> "\(log.path)"
+        if [ "$2" = remove ]; then echo "No user-scoped MCP server found with name: creativevault" >&2; exit 1; fi
+        echo "Added stdio MCP server creativevault"
+        """
+        try Data(script.utf8).write(to: tools.appendingPathComponent("claude"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tools.appendingPathComponent("claude").path)
+        for shell in ["/bin/zsh", "/bin/sh"] {
+            try? FileManager.default.removeItem(at: log)
+            let result = try #require(ProcessRunner.run(URL(fileURLWithPath: shell), ["-c", command], environment: ["PATH": tools.path + ":/usr/bin:/bin", "HOME": setup.home.path], directory: nil, timeout: 10))
+            #expect(result.status == 0, "\(shell)")
+            #expect(result.output == "Added stdio MCP server creativevault\n", "the failed remove is quiet")
+            let runs = try String(contentsOf: log, encoding: .utf8).components(separatedBy: "---\n").filter { !$0.isEmpty }
+            #expect(runs.map { $0.split(separator: "\n").map(String.init) } == [
+                ["mcp", "remove", "--scope", "user", "creativevault"],
+                ["mcp", "add", "--scope", "user", "creativevault", "--", connections.helper.path],
+            ], "\(shell)")
+        }
+    }
+
+    @Test("Copy settings and Copy command check the helper as Connect does")
+    func checkReady() throws {
+        let setup = try Setup()
+        #expect(throws: Never.self) { try setup.connections().checkReady() }
+        let translocated = try Setup(appFolder: "AppTranslocation/0A1B2C/d/CreativeVault.app")
+        #expect(throws: AIConnectionError.temporaryLocation) { try translocated.connections().checkReady() }
+        try FileManager.default.removeItem(at: setup.connections().helper)
+        #expect(throws: AIConnectionError.helperMissing) { try setup.connections().checkReady() }
     }
 
     // MARK: Which apps are installed
@@ -723,7 +755,7 @@ struct AIConnectionsTests {
         try setup.connections(claudeCode: FakeClaudeCode(tool: nil).cli).disconnect(.claudeCode)
 
         try setup.write(#"{"mcpServers":{"creativevault":{"command":"/x/creativevault-mcp"}}}"#, to: ".claude.json")
-        #expect(throws: AIConnectionError.claudeCodeNotFound) { try setup.connections(claudeCode: FakeClaudeCode(tool: nil).cli).disconnect(.claudeCode) }
+        #expect(throws: AIConnectionError.claudeCodeNotFoundToRemove) { try setup.connections(claudeCode: FakeClaudeCode(tool: nil).cli).disconnect(.claudeCode) }
         let failing = FakeClaudeCode { _ in (1, "Error: config is locked") }
         #expect(throws: AIConnectionError.claudeCodeFailed("Error: config is locked")) { try setup.connections(claudeCode: failing.cli).disconnect(.claudeCode) }
     }
@@ -768,6 +800,38 @@ struct AIConnectionsTests {
             "/Users/someone/.local/bin/claude", "/Users/someone/.claude/local/claude", "/Users/someone/.npm-global/bin/claude",
             "/opt/homebrew/bin/claude", "/usr/local/bin/claude",
         ])
+    }
+
+    @Test("Node version managers are searched, newest Node first")
+    func versionManagers() throws {
+        let setup = try Setup()
+        let home = setup.home
+        for path in [".nvm/versions/node/v9.11.2/bin/claude", ".nvm/versions/node/v22.1.0/bin/claude", ".nvm/versions/node/v20.11.1/bin/claude",
+                     ".volta/bin/claude", ".local/share/mise/installs/node/21.0.0/bin/claude", ".local/share/mise/installs/node/lts/bin/claude"] {
+            let url = home.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("#!/bin/sh\n".utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        let found = ClaudeCodeCLI.versionManagerLocations(home: home).map { String($0.path.dropFirst(home.path.count + 1)) }
+        #expect(found == [
+            ".nvm/versions/node/v22.1.0/bin/claude", ".nvm/versions/node/v20.11.1/bin/claude", ".nvm/versions/node/v9.11.2/bin/claude",
+            ".volta/bin/claude", ".bun/bin/claude", "Library/pnpm/claude",
+            ".local/share/mise/installs/node/21.0.0/bin/claude", ".local/share/mise/shims/claude", ".asdf/shims/claude",
+        ])
+    }
+
+    @Test("the live tool is looked for in the home the connections use",
+          .enabled(if: !["/opt/homebrew/bin/claude", "/usr/local/bin/claude"].contains { FileManager.default.isExecutableFile(atPath: $0) }))
+    func liveLocateUsesHome() throws {
+        let setup = try Setup()
+        #expect(ClaudeCodeCLI.live(home: { setup.home }).locate().map { !$0.path.hasPrefix(ClaudeCodeCLI.realHome.path + "/") } ?? true,
+                "a temporary home never finds the real tool")
+        let tool = setup.home.appendingPathComponent(".nvm/versions/node/v22.1.0/bin/claude")
+        try FileManager.default.createDirectory(at: tool.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("#!/bin/sh\n".utf8).write(to: tool)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        #expect(ClaudeCodeCLI.live(home: { setup.home }).locate()?.path == tool.path)
     }
 
     @Test("a run merges stdout and stderr and keeps the exit status")

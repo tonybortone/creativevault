@@ -14,16 +14,20 @@ public struct ClaudeCodeCLI: Sendable {
     }
 
     /// The tool on this Mac. When `HostInstaller.home` is not the real home (`CREATIVEVAULT_HOME`
-    /// in a debug build), the tool runs with HOME set to it, so a test or debug run never changes
-    /// the real `~/.claude.json`.
-    public static let live = ClaudeCodeCLI(
-        locate: { ClaudeCodeCLI.locateInstalled(home: ClaudeCodeCLI.realHome) },
-        run: { executable, arguments in
-            let home = HostInstaller.home
-            let overridden = home.standardizedFileURL.path != ClaudeCodeCLI.realHome.standardizedFileURL.path
-            return ClaudeCodeCLI.runTool(executable, arguments, home: overridden ? home : nil)
-        }
-    )
+    /// in a debug build), the tool is looked for in that home and runs with HOME set to it, so a
+    /// test or debug run never finds the real tool there or changes the real `~/.claude.json`.
+    public static let live = ClaudeCodeCLI.live(home: { HostInstaller.home })
+
+    /// The tool as `live` finds and runs it, for the home `home` gives each time.
+    static func live(home: @escaping @Sendable () -> URL) -> ClaudeCodeCLI {
+        ClaudeCodeCLI(
+            locate: { ClaudeCodeCLI.locateInstalled(home: home()) },
+            run: { executable, arguments in
+                let home = home()
+                return ClaudeCodeCLI.runTool(executable, arguments, home: isRealHome(home) ? nil : home)
+            }
+        )
+    }
 
     /// The tool on this Mac, always run with HOME set to `home` and nothing else from this
     /// process's environment. For tests that prove the real tool in a temporary home.
@@ -36,20 +40,60 @@ public struct ClaudeCodeCLI: Sendable {
 
     static var realHome: URL { URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true) }
 
+    static func isRealHome(_ home: URL) -> Bool {
+        home.standardizedFileURL.path == realHome.standardizedFileURL.path
+    }
+
     /// Where the installers put `claude`, in the order they are tried.
     static func knownLocations(home: URL) -> [URL] {
         [".local/bin/claude", ".claude/local/claude", ".npm-global/bin/claude"].map { home.appendingPathComponent($0) }
             + ["/opt/homebrew/bin/claude", "/usr/local/bin/claude"].map { URL(fileURLWithPath: $0) }
     }
 
-    /// The first known location with an executable, else what a login shell finds on its PATH.
+    /// Where a Node version manager keeps a `claude` installed with `npm install -g`: nvm, fnm,
+    /// Volta, Bun, pnpm, mise and asdf, in that order, each with its newest Node first. They set
+    /// up their PATH in `.zshrc`, which the login shell below does not read.
+    static func versionManagerLocations(home: URL) -> [URL] {
+        func newest(_ folder: String, _ inside: String) -> [URL] {
+            let base = home.appendingPathComponent(folder, isDirectory: true)
+            let versions = ((try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? [])
+                .filter { $0.drop { $0 == "v" }.first?.isNumber == true }
+                .sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+            return versions.map { base.appendingPathComponent($0).appendingPathComponent(inside) }
+        }
+        func file(_ path: String) -> [URL] { [home.appendingPathComponent(path)] }
+        return newest(".nvm/versions/node", "bin/claude")
+            + newest("Library/Application Support/fnm/node-versions", "installation/bin/claude")
+            + newest(".local/share/fnm/node-versions", "installation/bin/claude")
+            + newest(".fnm/node-versions", "installation/bin/claude")
+            + file(".volta/bin/claude")
+            + file(".bun/bin/claude")
+            + file("Library/pnpm/claude")
+            + newest(".local/share/mise/installs/node", "bin/claude")
+            + file(".local/share/mise/shims/claude")
+            + newest(".asdf/installs/nodejs", "bin/claude")
+            + file(".asdf/shims/claude")
+    }
+
+    /// The first known location with an executable, then the version managers' folders, else
+    /// what a login shell finds on its PATH. When `home` is not the real home, the shell runs
+    /// with HOME set to it and only the system PATH, so it finds nothing in the real home.
+    /// No interactive shell is started: it could wait for input or print a greeting.
     static func locateInstalled(home: URL) -> URL? {
-        if let known = knownLocations(home: home).first(where: { AIConnections.isExecutableFile($0.path) }) {
-            return known
+        let places = knownLocations(home: home) + versionManagerLocations(home: home)
+        if let found = places.first(where: { AIConnections.isExecutableFile($0.path) }) {
+            return found
+        }
+        var environment: [String: String]?
+        if !isRealHome(home) {
+            environment = ["HOME": home.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+            for key in ["USER", "LOGNAME", "TMPDIR", "LANG"] {
+                if let value = ProcessInfo.processInfo.environment[key] { environment?[key] = value }
+            }
         }
         guard let result = ProcessRunner.run(
             URL(fileURLWithPath: "/bin/zsh"), ["-lc", "command -v claude"],
-            environment: nil, directory: nil, timeout: 5
+            environment: environment, directory: nil, timeout: 5
         ), !result.timedOut, result.status == 0 else { return nil }
         return pathFromShell(result.output)
     }

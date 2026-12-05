@@ -47,6 +47,8 @@ public enum AIConnectionError: Error, Equatable, LocalizedError {
     case unreadableSettings(app: String, path: String)
     case writeFailed(app: String)
     case claudeCodeNotFound
+    /// Removing, when the claude tool is not found: the advice is the command that removes it.
+    case claudeCodeNotFoundToRemove
     case claudeCodeFailed(String)
 
     public var errorDescription: String? {
@@ -61,8 +63,10 @@ public enum AIConnectionError: Error, Equatable, LocalizedError {
             "Couldn\u{2019}t save \(app)\u{2019}s settings. Check that you can write to that folder, then try again."
         case .claudeCodeNotFound:
             "Couldn\u{2019}t find Claude Code on this Mac. Use Copy command and run it in Terminal."
+        case .claudeCodeNotFoundToRemove:
+            "Couldn\u{2019}t find Claude Code on this Mac. To remove CreativeVault from it, run this in Terminal: \(AIConnections.claudeCodeRemoveCommand)"
         case .claudeCodeFailed(let line):
-            "Claude Code couldn\u{2019}t add CreativeVault: \(line)"
+            "Claude Code couldn\u{2019}t change its settings: \(line)"
         }
     }
 }
@@ -163,6 +167,13 @@ public struct AIConnections: Sendable {
         }
     }
 
+    /// Throws `temporaryLocation` or `helperMissing` when AI apps can't run this copy's helper,
+    /// the check Connect makes. Copy settings and Copy command make it too, so they never hand
+    /// out a path that goes away.
+    public func checkReady() throws {
+        try checkHelper()
+    }
+
     // MARK: For other apps
 
     /// For any other MCP app: the settings to paste.
@@ -181,10 +192,15 @@ public struct AIConnections: Sendable {
         """
     }
 
-    /// The Terminal command that adds the helper to Claude Code, with the path in single quotes.
+    /// The Terminal line that points Claude Code at this helper, whatever is there now: it
+    /// removes any earlier `creativevault` entry (quietly, since there may be none), then adds
+    /// this helper, its path in single quotes. It works in zsh, bash and fish.
     public var claudeCodeCommand: String {
-        "claude mcp add --scope user \(Self.serverName) -- \(Self.shellQuoted(helper.path))"
+        "\(Self.claudeCodeRemoveCommand) 2>/dev/null; claude mcp add --scope user \(Self.serverName) -- \(Self.shellQuoted(helper.path))"
     }
+
+    /// The Terminal command that takes CreativeVault out of Claude Code.
+    public static let claudeCodeRemoveCommand = "claude mcp remove --scope user \(serverName)"
 
     static func shellQuoted(_ text: String) -> String {
         "'" + text.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
@@ -385,7 +401,7 @@ public struct AIConnections: Sendable {
 
     func disconnectClaudeCode() throws {
         guard let tool = claudeCode.locate() else {
-            if claudeCodeEntry() != nil { throw AIConnectionError.claudeCodeNotFound }
+            if claudeCodeEntry() != nil { throw AIConnectionError.claudeCodeNotFoundToRemove }
             return
         }
         let result = claudeCode.run(tool, Self.claudeCodeRemove)
