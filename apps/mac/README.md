@@ -34,7 +34,7 @@ Options for development: `--library <path>` preselects a folder in step 1 of set
 
 Motion all comes from `Motion` in `Shared/DesignSystem/Tokens.swift`: one spring (stiffness 300, damping 30) and a 120 ms fade for reduced motion. New saves spring into the grid while the others make room, a card grows into its detail view and back (Escape closes), cards lift and scale their artboard a little on hover or keyboard focus, the sidebar selection and the List, Grid, Stack highlight slide, toasts slide in and out, a downloading save has a quiet shimmer, and setup moves with a short push and lands the first save with a small settle. Spacing and padding are on the 4 px grid, and no text is under 12 pt.
 
-Per Mac files live in `~/Library/Application Support/CreativeVault` (`config.json`, `extension.json`, `save.lock`, and `AI app backups` once an AI app is connected). In debug builds, `CREATIVEVAULT_SUPPORT_DIR=<folder>` uses another folder, for example while testing, and `CREATIVEVAULT_HOME=<folder>` puts the Chrome host manifest and the AI app settings the app reads and writes under that folder instead of your real setup (`CREATIVEVAULT_LIBRARY` does the same for the host's library). Release builds ignore all three. The MCP helper is the one exception: it reads `CREATIVEVAULT_LIBRARY` in every build, as one of its options.
+Per Mac files live in `~/Library/Application Support/CreativeVault` (`config.json`, `extension.json`, `save.lock`, and `AI app backups` once the app has changed an AI app's settings file). In debug builds, `CREATIVEVAULT_SUPPORT_DIR=<folder>` uses another folder, for example while testing, and `CREATIVEVAULT_HOME=<folder>` puts the Chrome host manifest and the AI app settings the app reads and writes under that folder instead of your real setup (`CREATIVEVAULT_LIBRARY` does the same for the host's library). Release builds ignore all three. The MCP helper is the one exception: it reads `CREATIVEVAULT_LIBRARY` in every build, as one of its options.
 
 CreativeVault is free and open source under the GNU GPL, version 3 or later: saving has no limit, and there is no licence key, account or licence check. The host takes `save.lock` around "already saved? else write", so two copies of the host that Chrome starts at once never write the same save twice. Older builds left a Keychain item (`com.designcheer.creativevault.licence`) and `licence.json`, `licence.lock` or `licence-test.json` in that folder; nothing reads them any more, and the app never deletes them. Keychain Access can remove the item. Settings › About shows the version, the licence, the copyright and a link to the source.
 
@@ -106,7 +106,7 @@ printf '%s\n' \
 
 ### Settings › AI apps
 
-`AIConnections` in CreativeVaultCore (no UI) does the work. Settings › AI apps shows one row per AI app found on this Mac, with Connect, Connect again (when it is set up for another copy of CreativeVault) or Remove. Connecting adds one entry named `creativevault` whose command is this copy's helper, with no arguments:
+`AIConnections` in CreativeVaultCore (no UI) does the work. Settings › AI apps shows one row per AI app found on this Mac, with Connect, Connect again (when it is set up for another copy of CreativeVault), Remove, Show file (when its settings file cannot be edited safely) or, for Claude Code without its `claude` command, Copy command. The page checks every app again each time CreativeVault comes to the front. Connecting adds one entry named `creativevault` whose command is this copy's helper, with no arguments:
 
 | App | Settings file, in the home folder | Key |
 | --- | --- | --- |
@@ -115,16 +115,17 @@ printf '%s\n' \
 | VS Code | `Library/Application Support/Code/User/mcp.json` | `servers` |
 | Windsurf | `.codeium/windsurf/mcp_config.json` | `mcpServers` |
 | Gemini CLI | `.gemini/settings.json` | `mcpServers` |
-| Claude Code | `.claude.json`, only read: connecting runs `claude mcp add --scope user creativevault -- <helper>` | `mcpServers` |
+| Claude Code | `.claude.json`, only read: connecting runs `claude mcp remove --scope user creativevault`, then `claude mcp add --scope user creativevault -- <helper>` | `mcpServers` |
 
-- A settings file that is not JSON it can safely edit is never written: the row says so, and Show file reveals it.
+- A settings file that is not JSON it can safely edit is never written: the row says so, and Show file reveals it. A key written twice counts too, since apps differ on which of the two they use.
 - Every other key and server stays, though the file comes out indented with its keys sorted. Only the `creativevault` entry is added, replaced or removed, and nothing is written when nothing would change.
-- Before its first change to a file, it keeps a copy in `AI app backups/<app>.json` in Application Support.
+- Before each change to a file, it keeps the file as it was in `AI app backups/<app>.json` in Application Support, in place of the copy from the change before. An empty or missing file has no copy.
 - It writes the real file behind a symbolic link, in one step, and keeps the file's permissions.
 - It refuses to connect while the app runs from a disk image or a translocated copy, as the Chrome host does, and when the helper is missing.
 - On launch, entries that run a `creativevault-mcp` from another place (the app moved) are pointed at this copy. Entries that run anything else, such as the earlier Node setup, are left alone.
-- Copy settings puts the JSON for any other MCP app on the clipboard. Copy command puts the `claude mcp add` line there, for when the `claude` command is not found.
-- In debug builds `CREATIVEVAULT_HOME` puts every one of these files under another folder, and Claude Code runs with `HOME` set to it, so tests and debug runs never touch your real settings.
+- Copy settings puts the JSON for any other MCP app on the clipboard. Copy command shows in place of Connect or Connect again when the `claude` command is not found, and puts a line for Terminal there: `claude mcp remove --scope user creativevault 2>/dev/null; claude mcp add --scope user creativevault -- '<helper>'`. It works whether or not an entry is there already, and replaces one for another copy. Both buttons first check that this copy can connect (not from a disk image or a translocated copy, and with its helper), and copy nothing when it cannot.
+- The app looks for `claude` in `~/.local/bin`, `~/.claude/local`, `~/.npm-global/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, then where nvm, fnm, Volta, Bun, pnpm, mise and asdf install it (the newest Node first), then on the PATH of a login shell (`zsh -lc`, never an interactive one). Removing Claude Code without the `claude` command says which line to run in Terminal.
+- In debug builds `CREATIVEVAULT_HOME` puts every one of these files under another folder, and Claude Code is looked for and run with `HOME` set to it, so tests and debug runs never touch your real settings.
 
 ## Structure
 
