@@ -28,6 +28,7 @@ struct SettingsView: View {
                                 CaptureSettingsPage()
                                 CopyForAISettingsPage()
                             }
+                        case .ai: AIAppsSettingsPage()
                         case .about: AboutSettings()
                         }
                     }
@@ -364,9 +365,8 @@ private struct CopyForAISettingsPage: View {
                     .textStyle(.caption).fontWeight(.regular)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Connections to Claude, ChatGPT, Gemini and Cursor come in a later version.")
-                    .textStyle(.caption).fontWeight(.regular)
-                    .foregroundStyle(Theme.textTertiary)
+                Button("Connect an AI app") { withCVAnimation { model.route = .settings(.ai) } }
+                    .buttonStyle(LinkButtonStyle())
                     .padding(.top, 4)
             }
         }
@@ -391,5 +391,136 @@ private struct CopyForAISettingsPage: View {
         }
         let save = Save(id: "format", kind: .section, title: "Title of the save", source: .init(url: "https://…", domain: "…"), space: "…", createdAt: Date(), colours: [.init(hex: "#RRGGBB")], fonts: [.init(family: "Font", weights: [400])])
         return CopyForAI.build(.init(save: save, html: "<section>…</section>", hasScreenshot: true), settings: model.settings.copyForAI)
+    }
+}
+
+// MARK: AI apps
+
+/// The AI apps on this Mac, each with one button that adds CreativeVault's MCP helper to its
+/// settings or takes it out again, and the settings to paste in any other app.
+private struct AIAppsSettingsPage: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Let an AI app read your library, then ask it to use a whole space as references. It only reads: it never changes, moves or deletes a save.")
+                .textStyle(.caption).fontWeight(.regular)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 24)
+            SettingsGroup(title: "Apps on this Mac") {
+                if model.aiApps.isEmpty {
+                    // The first check, until it ends. Finding Claude Code can take a moment.
+                    SettingsRow(title: "Looking for AI apps\u{2026}", showsDivider: false) {
+                        ProgressView().controlSize(.small)
+                    }
+                } else if installed.isEmpty {
+                    Text("No AI apps found on this Mac. Install Claude, Cursor or VS Code, or use the settings below in another app.")
+                        .textStyle(.caption).fontWeight(.regular)
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 12)
+                } else {
+                    ForEach(installed) { app in
+                        AIAppRow(app: app, state: model.aiApps[app] ?? .notConnected, showsDivider: app != installed.last)
+                    }
+                }
+            }
+            SettingsGroup(title: "Other apps") {
+                SettingsRow(title: "Any app that works with MCP", subtitle: "Paste these settings in the app\u{2019}s MCP settings", showsDivider: false) {
+                    Button("Copy settings") { model.copyAISettings() }
+                        .buttonStyle(PillButtonStyle(kind: .secondary))
+                        .fixedSize()
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                SectionLabel(title: "How to use it")
+                Text("Use my Inspiration space in CreativeVault as references for this landing page.")
+                    .font(CVFonts.mono(size: 13, weight: .regular))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineSpacing(5)
+                    .textSelection(.enabled)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
+                Text("Ask in plain words and name a space. The AI app lists your spaces, then reads the one you named: every save\u{2019}s picture, code, colours, fonts and motion.")
+                    .textStyle(.caption).fontWeight(.regular)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("New saves show up the next time you ask. There is nothing to export.")
+                    .textStyle(.caption).fontWeight(.regular)
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear { model.refreshAIApps() }
+    }
+
+    /// The apps found on this Mac, in `AIApp` order.
+    private var installed: [AIApp] {
+        AIApp.allCases.filter { app in model.aiApps[app].map { $0 != .notInstalled } ?? false }
+    }
+}
+
+/// One AI app: whether it runs this copy's helper, and the one thing to do next.
+private struct AIAppRow: View {
+    @Environment(AppModel.self) private var model
+    let app: AIApp
+    let state: AIConnectionState
+    let showsDivider: Bool
+
+    var body: some View {
+        SettingsRow(title: app.name, subtitle: subtitle, showsDivider: showsDivider) {
+            HStack(spacing: 8) {
+                if model.aiAppBusy == app {
+                    ProgressView().controlSize(.small)
+                        .accessibilityLabel("Changing \(app.name)\u{2019}s settings")
+                }
+                if state == .connected {
+                    StatusBadge(title: "Connected", tones: .green)
+                        .fixedSize()
+                }
+                action
+                    .buttonStyle(PillButtonStyle(kind: .secondary))
+                    .fixedSize()
+            }
+            // One change at a time: every app waits while one is being connected or removed.
+            .disabled(model.aiAppBusy != nil)
+        }
+    }
+
+    private var subtitle: String {
+        switch state {
+        case .notInstalled, .notConnected: "Not connected"
+        case .connected: "Can read your library"
+        case .otherCopy: "Set up for another copy of CreativeVault"
+        case .unreadable: "Its settings file can\u{2019}t be edited safely"
+        }
+    }
+
+    /// Without the claude tool, Claude Code is connected from Terminal with the copied command.
+    @ViewBuilder private var action: some View {
+        switch state {
+        case .connected:
+            Button("Remove") { model.disconnectAIApp(app) }
+                .accessibilityLabel("Remove from \(app.name)")
+        case .notInstalled, .notConnected, .otherCopy:
+            if app == .claudeCode && !model.claudeCodeFound {
+                Button("Copy command") { model.copyClaudeCodeCommand() }
+                    .accessibilityLabel("Copy command for \(app.name)")
+            } else if state == .otherCopy {
+                Button("Connect again") { model.connectAIApp(app) }
+                    .accessibilityLabel("Connect \(app.name) again")
+            } else {
+                Button("Connect") { model.connectAIApp(app) }
+                    .accessibilityLabel("Connect \(app.name)")
+            }
+        case .unreadable(let path):
+            Button("Show file") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                .accessibilityLabel("Show \(app.name)\u{2019}s settings file")
+                .help("Shows \(path) in the Finder")
+        }
     }
 }

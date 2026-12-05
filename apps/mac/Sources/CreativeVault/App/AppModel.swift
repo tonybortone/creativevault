@@ -22,7 +22,7 @@ enum ResultsQuery: Hashable {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case general, storage, capture, about
+    case general, storage, capture, ai, about
 
     var id: String { rawValue }
 
@@ -31,6 +31,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .general: "General"
         case .storage: "Library"
         case .capture: "Capture and Copy for AI"
+        case .ai: "AI apps"
         case .about: "About"
         }
     }
@@ -40,6 +41,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .general: .gearSix
         case .storage: .folderSimple
         case .capture: .crosshairSimple
+        case .ai: .link
         case .about: .info
         }
     }
