@@ -155,6 +155,9 @@ Read only tools:
 - `search_saves(query, kind?, space?, site?)` returns titles, ids, sources.
 - `get_save(id)` returns the Copy for AI Markdown plus file paths.
 - `list_spaces()` and `list_sites()`. Sites are main sites, as in the app (section 4), and `site` filters by the main site of the name given.
+- `get_space(space, offset?, limit?, code?, pictures?)` returns a whole space, so an AI can take in every reference at once: first what the space shares (palette, fonts, easings, durations and sites, counted by save), then each save's Copy for AI Markdown with its size, motion, colour roles, font use and folder, and one picture as image content. A page holds 8 saves by default and says the offset of the next.
+
+Pictures go as MCP image content (PNG, JPEG, GIF or WebP up to 3.5 MB), best first: the preview, the original image, the screenshot, a prompt's results, a board's pictures. A path in `save.json` that leaves the save folder is never read. See `packages/mcp/README.md` for setup.
 
 Optional write tool, off by default: `add_save(url, space)`.
 
