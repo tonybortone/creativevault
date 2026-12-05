@@ -456,6 +456,10 @@ private struct AIAppsSettingsPage: View {
             }
         }
         .onAppear { model.refreshAIApps() }
+        // Back from Terminal or from editing a settings file: read the states again.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshAIApps()
+        }
     }
 
     /// The apps found on this Mac, in `AIApp` order.
@@ -511,15 +515,16 @@ private struct AIAppRow: View {
                 Button("Copy command") { model.copyClaudeCodeCommand() }
                     .accessibilityLabel("Copy command for \(app.name)")
             } else if state == .otherCopy {
+                // The words on screen first, so Voice Control finds the button by them.
                 Button("Connect again") { model.connectAIApp(app) }
-                    .accessibilityLabel("Connect \(app.name) again")
+                    .accessibilityLabel("Connect again, \(app.name)")
             } else {
                 Button("Connect") { model.connectAIApp(app) }
                     .accessibilityLabel("Connect \(app.name)")
             }
         case .unreadable(let path):
             Button("Show file") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
-                .accessibilityLabel("Show \(app.name)\u{2019}s settings file")
+                .accessibilityLabel("Show file, \(app.name)\u{2019}s settings")
                 .help("Shows \(path) in the Finder")
         }
     }
