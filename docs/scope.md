@@ -40,7 +40,8 @@ Price
 
 ## Version 1.1
 
-- MCP connection for Claude, ChatGPT, Gemini and Cursor.
+- Connect AI apps to the library through MCP, read only, from Settings › AI apps: Claude, Claude Code, Cursor, VS Code, Windsurf and Gemini CLI with one click, any other MCP app with copied settings. The MCP server is a helper inside the Mac app, so nothing else needs installing.
+- ChatGPT keeps Copy for AI: its desktop app cannot start a helper on the Mac.
 
 ## Prompt, Code and Board saves
 

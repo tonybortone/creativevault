@@ -28,11 +28,18 @@ The Node parts with dependencies (the extension and the landing) use npm and com
 
 `packages/core` is source only, with no dependencies. The extension imports it through a path alias (`tsconfig.json` paths and the Vite alias) and runs its tests, so it needs no install of its own.
 
-Change when: `packages/core` needs npm dependencies, or a second part (the MCP server) imports it. Then those parts join the npm workspaces in the root `package.json` and one root lockfile replaces theirs.
+Change when: `packages/core` needs npm dependencies, or a second part imports it. Then those parts join the npm workspaces in the root `package.json` and one root lockfile replaces theirs.
 
-## MCP server: TypeScript
+## MCP server: a Swift helper inside the app
 
-The Model Context Protocol SDK is most mature in TypeScript. The server reads the library folder and is read only by default. It ships inside the Mac app and is started by AI apps through their MCP settings.
+The MCP server is `creativevault-mcp`, a Swift executable in `CreativeVault.app/Contents/MacOS`, built on CreativeVaultCore like the Chrome host. AI apps start it through their MCP settings, which Settings › AI apps writes with one click. It replaced a TypeScript server (`packages/mcp`) before that one shipped. Why:
+
+- People install nothing else. The TypeScript server needed Node, npm and a Terminal to build it and to set each AI app up by hand.
+- One click setup. The helper is always at the same place inside the app, so the app can point each AI app's settings at it, check that they still do, and take them out again.
+- One implementation. The helper reads the library with the app's own code (`LibraryStore`, `LibrarySnapshot`) and gives each save the app's own Copy for AI text, so what an AI app reads cannot drift from what the app copies. Saves in folders, saves still downloading and files not on this Mac behave as they do in the app.
+- Small. It needs tools only, over standard input and output, so a short JSON RPC loop replaces the SDK. It is read only, and like the Chrome host it makes no network call.
+
+Change if: AI apps need more of MCP than tools (resources, prompts, a server over HTTP), so that an SDK pays for itself, or AI apps must reach the library without the Mac app.
 
 ## Price: free and open source
 

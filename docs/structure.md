@@ -8,11 +8,10 @@ A map of this repository: what each folder does, who works on it, how the parts 
 creativevault/
   apps/
     extension/        Chrome extension: pick and capture parts of a page
-    mac/              Mac app: library, spaces, search, settings, native messaging host
+    mac/              Mac app: library, spaces, search, settings, native messaging host, MCP helper
     landing/          Landing page
   packages/
     core/             Shared TypeScript: save types, folder rules, Copy for AI Markdown
-    mcp/              MCP server: lets AI apps search and read the library
     tokens/           Design tokens from Figma, with generated CSS and Swift
   schema/
     save.schema.json  What a save.json contains. The contract between all parts
@@ -28,10 +27,9 @@ The maintainer is [@tonybortone](https://github.com/tonybortone), the code owner
 | Folder | What it is | Stack |
 | --- | --- | --- |
 | `apps/extension` | Captures parts of a page and sends them to the Mac app | TypeScript, Manifest V3 |
-| `apps/mac` | The app people use every day, plus the native messaging host | Swift, SwiftUI, Swift Package Manager |
+| `apps/mac` | The app people use every day, plus two helpers inside it: the native messaging host, and the MCP helper AI apps start to read the library | Swift, SwiftUI, Swift Package Manager |
 | `apps/landing` | The public website | TypeScript, Next.js |
-| `packages/core` | Shared rules used by the extension and the MCP server | TypeScript |
-| `packages/mcp` | MCP server over stdio, read only | TypeScript, MCP SDK |
+| `packages/core` | Shared rules used by the extension, mirrored in Swift by the Mac app | TypeScript |
 | `packages/tokens` | Colours, type, radius and shadows | JSON source, generated CSS and Swift |
 | `schema`, `docs`, `scripts`, `.github`, root files | Contracts, docs, checks, CI | Markdown, Node, GitHub Actions |
 
@@ -59,15 +57,15 @@ flowchart LR
   host -- "writes save.json and files<br/>docs/spec.md, section 1" --> lib[(Library folder<br/>on the Mac or iCloud Drive)]
   lib -- "watches" --> app[Mac app<br/>library window]
   app -- "Copy for AI<br/>Markdown on the clipboard" --> ai[AI app]
-  lib -- "reads" --> mcp[MCP server]
-  mcp -- "stdio" --> ai
+  lib -- "reads" --> mcp[Mac app<br/>MCP helper]
+  mcp -- "MCP over stdio<br/>docs/spec.md, section 6" --> ai
 ```
 
 1. The extension captures a part of a page: HTML, CSS, screenshot, fonts, colours.
 2. It sends the save to the Mac app through Chrome native messaging. Nothing listens on a port. The messages are defined in [`docs/messaging.md`](messaging.md).
 3. The Mac app writes one folder per save into the library folder. The layout is in [`docs/spec.md`](spec.md), section 1. Every `save.json` follows [`schema/save.schema.json`](../schema/save.schema.json).
 4. The Mac app watches the folder, so saves from the extension, from Finder or from another Mac appear live.
-5. AI gets a save in two ways: Copy for AI puts Markdown on the clipboard, and the MCP server lets AI apps search and read the folder.
+5. AI gets a save in two ways: Copy for AI puts Markdown on the clipboard, and the MCP helper inside the Mac app lets AI apps search and read the folder, read only. Settings › AI apps connects them.
 
 The library folder is the truth. Caches and the search index live on each Mac in `~/Library/Application Support/CreativeVault/Libraries/`, never in the library, and are safe to delete.
 
@@ -77,10 +75,11 @@ Change a contract first, then every part that uses it, in one pull request.
 
 | Contract | File | Used by |
 | --- | --- | --- |
-| What a save is | `schema/save.schema.json` | Extension, Mac app, core, MCP server |
-| Library folder layout | `docs/spec.md`, section 1 | Mac app, core, MCP server |
+| What a save is | `schema/save.schema.json` | Extension, Mac app and its helpers, core |
+| Library folder layout | `docs/spec.md`, section 1 | Mac app and its helpers, core |
 | Extension to Mac app messages | `docs/messaging.md` | Extension, Mac app |
-| Copy for AI format | `docs/spec.md`, section 5 | Mac app, core, MCP server |
+| Copy for AI format | `docs/spec.md`, section 5 | Mac app and its MCP helper, core |
+| What AI apps can ask the library | `docs/spec.md`, section 6 | The MCP helper in the Mac app |
 | Design tokens | `packages/tokens/tokens.json` | Mac app, extension, landing |
 
 ## Where to start
@@ -88,14 +87,15 @@ Change a contract first, then every part that uses it, in one pull request.
 | I want to change | Start in | Then |
 | --- | --- | --- |
 | What gets captured on a page | `apps/extension` | If the save gains a field, the schema first |
-| A field in `save.json` | `schema/save.schema.json` | `packages/core`, the Mac app, the MCP server |
+| A field in `save.json` | `schema/save.schema.json` | `packages/core`, the Mac app and its helpers |
 | A message between extension and app | `docs/messaging.md` | Both `apps/extension` and `apps/mac` |
 | The library window, search, settings | `apps/mac` | Check `docs/design.md` for the Figma frame |
 | How saves are written to the folder | `apps/mac` | `docs/spec.md`, section 1 |
 | Copy for AI Markdown | `packages/core` and `apps/mac` | `docs/spec.md`, section 5 |
 | A colour, font size or shadow | Figma, then `packages/tokens/tokens.json` | `npm run tokens`, commit the generated files |
 | The landing page | `apps/landing` | `docs/design.md` for the Figma frames |
-| What AI apps can ask the library | `packages/mcp` | `docs/spec.md`, section 6 |
+| What AI apps can ask the library | `apps/mac/Sources/CreativeVaultCore/MCP` | `docs/spec.md`, section 6 |
+| Which AI apps Settings connects, and how | `apps/mac/Sources/CreativeVaultCore/AIConnections` | `apps/mac/README.md`, The MCP helper |
 | A check or a CI workflow | `scripts/check.mjs` and `.github/workflows` | This file |
 | A product decision | `docs/decisions.md` | `docs/scope.md` if it moves a feature |
 
@@ -109,9 +109,9 @@ Change a contract first, then every part that uses it, in one pull request.
 | `tokens` | Always | `packages/tokens/dist` matches `tokens.json`, and every text colour is at least 4.5 on the surfaces it sits on ([`docs/design.md`](design.md#contrast)) |
 | `schema` | Always | `schema/save.schema.json` is valid JSON with the required fields |
 | `docs` | Always | Links in Markdown files resolve, no em or en dashes in prose |
-| `core`, `extension`, `mcp`, `landing` | The folder has a `package.json` with scripts | Its `lint`, `typecheck`, `build` and `test` scripts, the ones it has. `packages/core` has none: the extension typechecks and tests it |
+| `core`, `extension`, `landing` | The folder has a `package.json` with scripts | Its `lint`, `typecheck`, `build` and `test` scripts, the ones it has. `packages/core` has none: the extension typechecks and tests it |
 | `mac` | `apps/mac/Package.swift` exists, on macOS | `swift build`, and `swift test` when there is a test target |
-| `mac-release` | Only when named. `apps/mac/Package.swift` exists, on macOS | Builds the extension, then `scripts/make-app.sh release` (release, universal, the host and the extension inside, signed ad hoc), then `scripts/check-distribution.sh` on `build/CreativeVault.app` with `REQUIRE_EXTENSION=1`. Fails when the app or the host does not answer with its version, on a binary that is not universal, on a broken signature or a host signed under another identifier, when the licence, the notices or the extension with its fixed id are missing, or when either script is missing |
+| `mac-release` | Only when named. `apps/mac/Package.swift` exists, on macOS | Builds the extension, then `scripts/make-app.sh release` (release, universal, the Chrome host, the MCP helper and the extension inside, signed ad hoc), then `scripts/check-distribution.sh` on `build/CreativeVault.app` with `REQUIRE_EXTENSION=1`. Fails when the MCP helper is missing, when the app, the host or the MCP helper does not answer with its version, on a binary that is not universal, on a broken signature or a helper signed under another identifier, when the licence, the notices or the extension with its fixed id are missing, or when either script is missing |
 | `e2e` | Only when named. `apps/extension` has a `test:e2e` script | Builds the extension, installs Chrome for Testing, runs the Playwright suite with the mock native host |
 | `audit` | Only when named. A folder has a `package-lock.json` | `npm audit --omit=dev --audit-level=high` in each such folder, from the lockfile alone. Fails on a high or critical advisory in what ships |
 
@@ -131,7 +131,6 @@ One GitHub Actions workflow per part, in `.github/workflows`. Each one runs on p
 | `tokens.yml` | Root, tokens, schema, docs | Ubuntu |
 | `core.yml` | `packages/core` | Ubuntu |
 | `extension.yml` | Two jobs side by side: `packages/core` and `apps/extension` (typecheck, build, unit tests), and the end to end tests (`e2e`) | Ubuntu for the unit tests, macOS 26 for `e2e` |
-| `mcp.yml` | `packages/core`, then `packages/mcp` | Ubuntu |
 | `landing.yml` | `apps/landing` | Ubuntu |
 | `mac.yml` | `apps/mac` (`mac`), then the distribution build and its guard (`mac-release`) once the tests pass | macOS 26 |
 | `audit.yml` | The dependency audit (`audit`), when a `package.json` or lockfile changes and every Monday | Ubuntu |
@@ -147,7 +146,7 @@ Rules for every workflow:
 
 ## Releases
 
-Anyone can download the app and the extension from [GitHub Releases](https://github.com/tonybortone/creativevault/releases). `.github/workflows/release.yml` builds them on macOS: the extension (`npm run build`), then the app with `scripts/make-app.sh release` and `REQUIRE_EXTENSION=1`. It attaches three files: `CreativeVault-<version>-mac.zip` (the app, zipped with `ditto`), `CreativeVault-<version>-chrome-extension.zip` (the unpacked extension) and `SHA256SUMS.txt`. The app is signed ad hoc and not notarized, so the README explains the first open.
+Anyone can download the app and the extension from [GitHub Releases](https://github.com/tonybortone/creativevault/releases). `.github/workflows/release.yml` builds them on macOS: the extension (`npm run build`), then the app with `scripts/make-app.sh release` and `REQUIRE_EXTENSION=1`. It attaches three files: `CreativeVault-<version>-mac.zip` (the app with its two helpers and the extension inside, zipped with `ditto`), `CreativeVault-<version>-chrome-extension.zip` (the unpacked extension) and `SHA256SUMS.txt`. The app is signed ad hoc and not notarized, so the README explains the first open.
 
 To release, the maintainer:
 
