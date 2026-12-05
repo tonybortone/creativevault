@@ -39,16 +39,31 @@ extension AppModel {
         change(app, success: "Removed from \(app.name)") { try $0.disconnect(app) }
     }
 
-    /// For an app CreativeVault doesn't know: the MCP settings to paste in it.
+    /// For an app CreativeVault doesn't know: the MCP settings to paste in it. Like Connect, it
+    /// refuses a copy of the app that runs from a disk image or a temporary place, whose helper
+    /// path would soon be gone.
     func copyAISettings() {
-        guard let connections = AppModel.aiConnections() else { return }
+        guard let connections = readyConnections() else { return }
         copyText(connections.settingsJSON, confirmation: "Settings copied. Paste them in your AI app\u{2019}s MCP settings.")
     }
 
     /// For Claude Code when its command line tool isn't found: the command to run in Terminal.
+    /// It replaces any earlier CreativeVault entry, so it also repairs one for a moved app.
     func copyClaudeCodeCommand() {
-        guard let connections = AppModel.aiConnections() else { return }
+        guard let connections = readyConnections() else { return }
         copyText(connections.claudeCodeCommand, confirmation: "Command copied. Paste it in Terminal and press Return.")
+    }
+
+    /// The connections, once the helper is checked as Connect checks it; else the error is shown.
+    private func readyConnections() -> AIConnections? {
+        guard let connections = AppModel.aiConnections() else { return nil }
+        do {
+            try connections.checkReady()
+        } catch {
+            showError(error.localizedDescription)
+            return nil
+        }
+        return connections
     }
 
     /// On launch: settings that point at this helper where an earlier copy of the app was
