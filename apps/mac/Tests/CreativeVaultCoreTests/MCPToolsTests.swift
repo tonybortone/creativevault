@@ -1,0 +1,374 @@
+import Foundation
+import Testing
+@testable import CreativeVaultCore
+
+/// The five tools, ported from the Node server's tests (packages/mcp/test/tools.test.ts) with
+/// the same fixture. Where the Swift server deliberately differs (DESIGN items), the comment
+/// says so.
+@Suite("MCP tools")
+struct MCPToolsTests {
+    let fixture: MCPFixture
+    let server: MCPServer
+
+    init() throws {
+        fixture = try MCPFixture()
+        server = fixture.server()
+    }
+
+    func library() -> MCPLibrary {
+        MCPLibrary(root: fixture.root, probe: AlwaysLocalProbe(), location: LibraryLocation(kind: .thisMac))
+    }
+
+    // MARK: Library
+
+    @Test("lists spaces with their names and counts; a broken save is left out")
+    func listSpaces() {
+        let out = server.tool("list_spaces").texts
+        #expect(out.contains("Inspiration (folder inspiration): 3 saves"))
+        #expect(out.contains("Other things (folder other): 0 saves"))
+        #expect(out == "- Inspiration (folder inspiration): 3 saves\n- Other things (folder other): 0 saves")
+    }
+
+    @Test("finds a space by name, folder or spacing")
+    func findSpace() {
+        let library = library()
+        #expect(library.findSpace("inspiration")?.folder == "inspiration")
+        #expect(library.findSpace("Other Things")?.folder == "other")
+        #expect(library.findSpace("other_things")?.folder == "other")
+        #expect(library.findSpace("nope") == nil)
+    }
+
+    @Test("groups websites by main site")
+    func listSites() {
+        #expect(server.tool("list_sites").texts == "- substack.com: 2 saves\n- linear.app: 1 save")
+    }
+
+    // MARK: get_space
+
+    @Test("starts with what the space shares, then each save with its picture")
+    func getSpace() {
+        let out = server.tool("get_space", ["space": "Inspiration"])
+        let all = out.texts
+        #expect(!out.isError)
+        #expect(out.object["isError"] == nil, "a successful result has no isError key")
+        #expect(all.contains("# Space: Inspiration"))
+        #expect(all.contains("#0A0A0A (2)"))
+        #expect(all.contains("Inter (1)"))
+        #expect(all.contains("Easings: cubic-bezier(0.2, 0, 0, 1) (1)"))
+        #expect(all.contains("Durations: 320 to 320 ms"))
+        #expect(all.contains("That is every save in the space."))
+        // Newest first.
+        let fox = all.range(of: "Neon fox")?.lowerBound
+        let hero = all.range(of: "Linear hero")?.lowerBound
+        #expect(fox != nil && hero != nil && fox! < hero!)
+        #expect(all.contains(#"<section class="hero">Plan</section>"#))
+        #expect(all.contains("Motion: 320 ms, easing cubic-bezier(0.2, 0, 0, 1), animates transform, on hover"))
+        #expect(all.contains("Colour roles: #0A0A0A background"))
+        #expect(all.contains("Size: 1200 × 640 px"))
+        #expect(all.contains("a neon fox, studio light"))
+        // The hero has a screenshot (its preview is missing), the prompt a result, the motion save none.
+        #expect(out.images.count == 2)
+        #expect(all.contains("Screenshot: attached"))
+        #expect(all.contains("Id: 01A\nFolder: \(fixture.realRoot)/spaces/inspiration/2026-11-13-linear-hero-01A\nFiles: code/index.html, code/styles.css"))
+    }
+
+    @Test("cuts long code and names the full file")
+    func cut() {
+        let all = server.tool("get_space", ["space": "inspiration"]).texts
+        #expect(all.contains("Cut to 12000 characters. Full file: \(fixture.realRoot)/spaces/inspiration/2026-11-13-linear-hero-01A/code/styles.css"))
+    }
+
+    @Test("pages through a space")
+    func paging() {
+        let first = server.tool("get_space", ["space": "inspiration", "limit": 2]).texts
+        #expect(first.contains("Saves 1 to 2 of 3"))
+        #expect(first.contains("offset 2"))
+        let second = server.tool("get_space", ["space": "inspiration", "offset": 2, "limit": 2]).texts
+        #expect(!second.contains("# Space:"))
+        #expect(second.contains("Saves 3 to 3 of 3"))
+        #expect(second.contains("Linear hero"))
+        let past = server.tool("get_space", ["space": "inspiration", "offset": 9]).texts
+        #expect(past == "The space has 3 saves; offset 9 is past the end.")
+        let empty = server.tool("get_space", ["space": "other"]).texts
+        #expect(empty.hasSuffix("\n\nThe space is empty."))
+        #expect(empty.hasPrefix("# Space: Other things\n0 saves: "))
+    }
+
+    @Test("leaves out code and pictures when asked")
+    func noCodeNoPictures() {
+        let out = server.tool("get_space", ["space": "inspiration", "code": false, "pictures": false])
+        #expect(out.images.isEmpty)
+        #expect(!out.texts.contains("<section"))
+        // Nothing attached, so the text never says so.
+        #expect(!out.texts.contains("attached"))
+        // A prompt's own text is always there.
+        #expect(out.texts.contains("a neon fox, studio light"))
+    }
+
+    @Test("says when a space is not there")
+    func missingSpace() {
+        #expect(server.tool("get_space", ["space": "nope"]).texts == #"No space called "nope". Call list_spaces to see them."#)
+        #expect(server.tool("search_saves", ["query": "", "space": "nope"]).texts.contains(#"No space called "nope""#))
+    }
+
+    // MARK: get_save and search_saves
+
+    @Test("gives one save in full")
+    func getSave() throws {
+        let out = server.tool("get_save", ["id": "01A"])
+        #expect(out.texts.contains("Source: https://linear.app/"))
+        #expect(!out.texts.contains("Cut to"))
+        #expect(out.texts.contains(String(repeating: "/* long */\n", count: 2999)))
+        #expect(out.images.first?["mimeType"] as? String == "image/png")
+        let data = try #require(out.images.first?["data"] as? String)
+        #expect(Data(base64Encoded: data) == Sample.png, "a small PNG goes as it is, base64 without a data: prefix")
+        #expect(server.tool("get_save", ["id": "zzz"]).texts == "No save with id zzz. Call search_saves to find one.")
+    }
+
+    @Test("never reads a file outside the save folder")
+    func containment() {
+        #expect(server.tool("get_save", ["id": "01B"]).images.isEmpty)
+    }
+
+    @Test("searches words and filters")
+    func search() {
+        #expect(server.tool("search_saves", ["query": "hero"]).texts.contains("id 01A"))
+        #expect(server.tool("search_saves", ["query": "", "site": "substack.com"]).texts.contains("2 saves match"))
+        #expect(server.tool("search_saves", ["query": "", "kind": "motion"]).texts.contains("Button hover"))
+        #expect(server.tool("search_saves", ["query": "inter"]).texts.contains("Linear hero"))
+        #expect(server.tool("search_saves", ["query": "nothing here"]).texts == "No saves match.")
+        #expect(server.tool("search_saves", ["query": "hero"]).texts == """
+        1 save match. Call get_save with an id for its code and picture.
+        - Linear hero (section) · id 01A · space inspiration · https://linear.app/
+        """)
+    }
+
+    @Test("search folds case and accents, finds space names, and says how many more there are")
+    func searchFolding() throws {
+        try fixture.save("inspiration", "2026-11-16-cafe-01D", [
+            "id": "01D", "kind": "link", "title": "Café Crème", "createdAt": "2026-11-16T10:00:00Z",
+            "source": ["url": "https://example.com/", "domain": "example.com"],
+        ])
+        #expect(server.tool("search_saves", ["query": "CAFE creme"]).texts.contains("id 01D"))
+        #expect(server.tool("search_saves", ["query": "inspiration fox"]).texts.contains("id 01C"), "the space name is searched")
+        let limited = server.tool("search_saves", ["query": "", "limit": 2]).texts
+        #expect(limited.hasPrefix("4 saves match."))
+        #expect(limited.hasSuffix("\n2 more; narrow the search or raise limit."))
+        #expect(server.tool("search_saves", ["query": "", "space": "Other Things"]).texts == "No saves match.")
+    }
+
+    @Test("main sites follow the app")
+    func mainSite() {
+        #expect(MainSite.of("designnotes.substack.com") == "substack.com")
+        #expect(MainSite.of("m.youtube.com") == "youtube.com")
+        #expect(MainSite.of("news.bbc.co.uk") == "bbc.co.uk")
+        #expect(MainSite.of("twitter.com") == "x.com")
+        #expect(MainSite.of("localhost") == "localhost")
+        #expect(MainSite.of("127.0.0.1") == "127.0.0.1")
+        #expect(MainSite.of("This Mac") == "This Mac")
+    }
+
+    // MARK: The app's view of the library (DESIGN item 1)
+
+    @Test("saves in a folder of a space are included and say which folder")
+    func subfolders() throws {
+        try fixture.save("inspiration", "heroes/2026-11-10-stripe-hero-01E", [
+            "id": "01E", "kind": "section", "title": "Stripe hero", "createdAt": "2026-11-10T10:00:00Z",
+            "source": ["url": "https://stripe.com/", "domain": "stripe.com"],
+        ])
+        #expect(server.tool("list_spaces").texts.contains("Inspiration (folder inspiration): 4 saves"))
+        let space = server.tool("get_space", ["space": "inspiration"]).texts
+        #expect(space.contains("Saves 1 to 4 of 4, newest first."))
+        #expect(space.contains("Folder: \(fixture.realRoot)/spaces/inspiration/heroes/2026-11-10-stripe-hero-01E\nFolder in the space: heroes"))
+        #expect(server.tool("search_saves", ["query": "heroes"]).texts.contains("id 01E"), "the folder name is searched")
+        #expect(server.tool("get_save", ["id": "01E"]).texts.contains("Folder in the space: heroes"))
+    }
+
+    @Test("a save in two folders is listed once")
+    func duplicates() throws {
+        try fixture.save("other", "2026-11-13-linear-hero-01A", [
+            "id": "01A", "kind": "section", "title": "Linear hero", "createdAt": "2026-11-13T10:00:00Z",
+            "source": ["url": "https://linear.app/", "domain": "linear.app"],
+        ])
+        let spaces = server.tool("list_spaces").texts
+        let total = server.tool("search_saves", ["query": ""]).texts
+        #expect(total.hasPrefix("3 saves match."))
+        #expect(spaces.contains(": 3 saves") != spaces.contains("Other things (folder other): 1 save"))
+    }
+
+    @Test("saves still downloading are named, with where they come from")
+    func pending() throws {
+        let probe = CloudProbe(cloud: ["2026-11-14-button-01B/save.json"])
+        let icloud = fixture.server(probe: probe, location: LibraryLocation(kind: .iCloudDrive))
+        #expect(icloud.tool("list_spaces").texts.contains("- Inspiration (folder inspiration): 2 saves (1 still downloading from iCloud)"))
+        let space = icloud.tool("get_space", ["space": "inspiration"]).texts
+        #expect(space.contains("Saves 1 to 2 of 2, newest first.\n\nThat is every save in the space.\n\n1 more save is still downloading. Call get_space again in a minute to include it."))
+        #expect(probe.requested.contains { $0.path.hasSuffix("2026-11-14-button-01B/save.json") }, "the save is asked for")
+
+        try fixture.save("inspiration", "2026-11-17-late-01F", [
+            "id": "01F", "kind": "link", "title": "Late", "createdAt": "2026-11-17T10:00:00Z",
+            "source": ["url": "https://example.com/", "domain": "example.com"],
+        ])
+        let two = CloudProbe(cloud: ["01B/save.json", "01F/save.json"])
+        let dropbox = fixture.server(probe: two, location: LibraryLocation(kind: .dropbox))
+        #expect(dropbox.tool("list_spaces").texts.contains("(2 still downloading from Dropbox)"))
+        #expect(dropbox.tool("get_space", ["space": "inspiration"]).texts.contains("2 more saves are still downloading. Call get_space again in a minute to include them."))
+        let local = fixture.server(probe: two, location: LibraryLocation(kind: .thisMac))
+        #expect(local.tool("list_spaces").texts.contains("2 saves (2 still downloading)"))
+    }
+
+    @Test("spaces come in the app's order with the app's names")
+    func spaceOrder() throws {
+        try fixture.put("spaces/aaa-first/space.json", #"{"name":"Zebra","created":"2027-01-01T00:00:00Z"}"#)
+        try fixture.put("spaces/pinned/space.json", #"{"name":"Pinned","pinned":true,"created":"2027-02-01T00:00:00Z"}"#)
+        try FileManager.default.createDirectory(at: fixture.root.appendingPathComponent("spaces/no-info"), withIntermediateDirectories: true)
+        let lines = server.tool("list_spaces").texts.components(separatedBy: "\n")
+        #expect(lines.first == "- Pinned (folder pinned): 0 saves")
+        #expect(lines.last == "- Zebra (folder aaa-first): 0 saves")
+        #expect(lines.contains("- No info (folder no-info): 0 saves"))
+    }
+
+    // MARK: Text of one save (DESIGN items 4 to 6)
+
+    @Test("the per save text is the app's Copy for AI text")
+    func copyForAIText() throws {
+        let library = library()
+        let item = try #require(library.snapshot.item(id: "01C"))
+        let app = CopyForAI.markdown(CopyForAI.input(for: item, store: library.store, settings: CopyForAISettings()), settings: CopyForAISettings())
+        let text = server.tool("get_save", ["id": "01C"]).texts
+        #expect(text.hasPrefix(app + "\n"))
+        #expect(text.contains("Results: 1 image, attached"))
+    }
+
+    @Test("a note Copy for AI leaves out gets its own line; one it has is not repeated")
+    func noteLine() throws {
+        try fixture.save("inspiration", "2026-11-18-noted-01G", [
+            "id": "01G", "kind": "section", "title": "Noted", "createdAt": "2026-11-18T10:00:00Z",
+            "source": ["url": "https://example.com/", "domain": "example.com"], "note": "  Use the spacing  ",
+        ])
+        try fixture.save("inspiration", "2026-11-18-linked-01H", [
+            "id": "01H", "kind": "link", "title": "Linked", "createdAt": "2026-11-18T11:00:00Z",
+            "source": ["url": "https://example.com/a", "domain": "example.com"], "note": "Read later",
+        ])
+        let section = server.tool("get_save", ["id": "01G"]).texts
+        #expect(section.contains("\nNote: Use the spacing\nId: 01G"))
+        let link = server.tool("get_save", ["id": "01H"]).texts
+        #expect(link.components(separatedBy: "Read later").count == 2, "the note shows once")
+        #expect(link.hasPrefix("Linked\nhttps://example.com/a\nNote: Read later\nId: 01H"))
+    }
+
+    @Test("numbers print as people write them")
+    func numbers() throws {
+        #expect(MCPTools.number(320) == "320")
+        #expect(MCPTools.number(320.5) == "320.5")
+        #expect(MCPTools.number(1.234) == "1.23")
+        #expect(MCPTools.number(0.1) == "0.1")
+        let motion = MCPTools.details(Sample.save(motion: Save.Motion(duration: 250.75, easing: "ease-out", delay: "40ms")))
+        #expect(motion == ["Motion: 250.75 ms, easing ease-out, delay 40ms"])
+        var save = Sample.save()
+        save.box = Save.Box(width: 1199.6, height: 640.4)
+        save.colours = [Save.Colour(name: "Ink", hex: "#0a0a0a", role: "text"), Save.Colour(hex: "#fff")]
+        save.fonts = [Save.FontInfo(family: "Inter", usage: "body"), Save.FontInfo(family: "Geist")]
+        #expect(MCPTools.details(save) == ["Size: 1200 × 640 px", "Colour roles: #0A0A0A Ink, text", "Font use: Inter for body"])
+    }
+
+    @Test("a text file is cut at a character, never inside one")
+    func cutCharacters() {
+        let flags = String(repeating: "🇮🇹", count: 10)
+        let cut = MCPLibrary.cut(Data(flags.utf8), complete: true, max: 4)
+        #expect(cut.text == "🇮🇹🇮🇹🇮🇹🇮🇹")
+        #expect(cut.cut)
+        let bom = MCPLibrary.cut(Data("\u{FEFF}abc".utf8), complete: true, max: 3)
+        #expect(bom.text == "abc" && !bom.cut)
+        let partial = MCPLibrary.cut(Data("ab🇮🇹".utf8).prefix(6), complete: false, max: 10)
+        #expect(partial.cut && partial.text == "ab")
+    }
+
+    // MARK: Paging by size (DESIGN item 8)
+
+    @Test("a page stops before its text passes 60,000 characters and says where to go on")
+    func budget() throws {
+        let big = String(repeating: "<div>x</div>\n", count: 1200)
+        for index in 1...7 {
+            try fixture.save("big", "2026-12-0\(index)-big-0\(index)Z", [
+                "id": "BIG\(index)", "kind": "section", "title": "Big \(index)", "createdAt": "2026-12-0\(index)T10:00:00Z",
+                "source": ["url": "https://example.com/", "domain": "example.com"], "files": ["html": "index.html", "css": "style.css"],
+            ])
+            try fixture.put("spaces/big/2026-12-0\(index)-big-0\(index)Z/index.html", big)
+            try fixture.put("spaces/big/2026-12-0\(index)-big-0\(index)Z/style.css", big)
+        }
+        let first = server.tool("get_space", ["space": "big"])
+        let texts = first.content.compactMap { $0["text"] as? String }
+        #expect(texts.joined().count <= MCPTools.pageText)
+        #expect(texts.count == 3, "the head and two saves of about 24,000 characters each")
+        #expect(first.texts.contains("Saves 1 to 2 of 7, newest first.\n\nCall get_space again with offset 2 for the next ones"))
+        let next = server.tool("get_space", ["space": "big", "offset": 2, "limit": 25]).texts
+        #expect(next.contains("Saves 3 to 4 of 7, newest first."))
+
+        // One save larger than the budget (its note is never cut) still comes, alone.
+        try fixture.save("huge", "2026-12-09-huge-09Z", [
+            "id": "HUGE", "kind": "section", "title": "Huge", "createdAt": "2026-12-09T10:00:00Z",
+            "source": ["url": "https://example.com/", "domain": "example.com"], "note": String(repeating: "y", count: 70_000),
+        ])
+        try fixture.save("huge", "2026-12-08-small-08Z", [
+            "id": "SMALL", "kind": "section", "title": "Small", "createdAt": "2026-12-08T10:00:00Z",
+            "source": ["url": "https://example.com/", "domain": "example.com"],
+        ])
+        let alone = server.tool("get_space", ["space": "huge"]).texts
+        #expect(alone.contains("Saves 1 to 1 of 2, newest first."))
+        #expect(alone.contains("Call get_space again with offset 1"))
+        #expect(server.tool("get_space", ["space": "huge", "offset": 1]).texts.contains("Saves 2 to 2 of 2, newest first."))
+    }
+}
+
+/// Which library the helper reads, asked again on every call (DESIGN, Library resolution).
+@Suite("MCP library resolution")
+struct MCPLibraryLocatorTests {
+    @Test("the argument, then CREATIVEVAULT_LIBRARY, then the app's choice, then iCloud Drive")
+    func order() throws {
+        let temp = try TempLibrary(copyFixture: false)
+        let config = temp.support.appendingPathComponent("config.json")
+        let fallback = temp.base.appendingPathComponent("Default", isDirectory: true)
+        try Data(#"{"libraryPath":"  /Users/me/Picked  ","theme":"dark"}"#.utf8).write(to: config)
+
+        let env = MCPLibraryLocator(argument: nil, environment: { ["CREATIVEVAULT_LIBRARY": "  /tmp/FromEnv \n"] }, configURL: config, defaultLibrary: fallback)
+        #expect(env.root().path == "/tmp/FromEnv")
+        var argument = env
+        argument.argument = "/tmp/FromArgument"
+        #expect(argument.root().path == "/tmp/FromArgument")
+        let blankEnv = MCPLibraryLocator(argument: nil, environment: { ["CREATIVEVAULT_LIBRARY": "   "] }, configURL: config, defaultLibrary: fallback)
+        #expect(blankEnv.root().path == "/Users/me/Picked")
+
+        // Read again on every call: a library picked in the app meanwhile is used at once.
+        try Data(#"{"libraryPath":"/Users/me/Moved"}"#.utf8).write(to: config)
+        #expect(blankEnv.root().path == "/Users/me/Moved")
+
+        try Data(#"{"setupComplete":false}"#.utf8).write(to: config)
+        #expect(blankEnv.root() == fallback.standardizedFileURL)
+        try Data(#"{"libraryPath":"   "}"#.utf8).write(to: config)
+        #expect(blankEnv.root() == fallback.standardizedFileURL)
+        let noApp = MCPLibraryLocator(argument: nil, environment: { [:] }, configURL: temp.base.appendingPathComponent("none/config.json"), defaultLibrary: fallback)
+        #expect(noApp.root() == fallback.standardizedFileURL)
+    }
+
+    @Test("the live default is the app's iCloud Drive folder")
+    func liveDefault() {
+        #expect(MCPLibraryLocator().defaultLibrary == AppPaths.defaultLibrary)
+        #expect(MCPLibraryLocator().configURL == AppPaths.config())
+    }
+
+    @Test("no library: every tool says so, and how to fix it")
+    func missing() throws {
+        let temp = try TempLibrary(copyFixture: false)
+        let server = MCPServer(environment: .init(
+            locator: MCPLibraryLocator(argument: temp.root.path, environment: { [:] }, configURL: temp.support.appendingPathComponent("config.json")),
+            probe: AlwaysLocalProbe()
+        ))
+        for (tool, arguments) in [("list_spaces", [:]), ("list_sites", [:]), ("search_saves", ["query": "x"]), ("get_save", ["id": "x"]), ("get_space", ["space": "x"])] as [(String, [String: Any])] {
+            let reply = server.tool(tool, arguments)
+            #expect(reply.isError)
+            #expect(reply.texts == "No CreativeVault library at \(temp.root.path). Open CreativeVault and finish its setup, or start the server with --library set to your library folder.")
+        }
+        #expect(!FileManager.default.fileExists(atPath: temp.root.appendingPathComponent("spaces").path), "nothing is created")
+    }
+}
