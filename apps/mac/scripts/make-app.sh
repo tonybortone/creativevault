@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the distribution CreativeVault.app: release, universal (arm64 and x86_64), with the
-# Chrome host and the built extension inside, signs it ad hoc, then checks it with
+# Chrome host, the MCP helper and the built extension inside, signs it ad hoc, then checks it with
 # check-distribution.sh; debug and single architecture builds may lack Icon/Assets.car.
 # Ad hoc signed, not notarized: there is no Apple Developer ID, so people allow the app once
 # in System Settings (the README says how). The Release workflow runs this script.
@@ -18,7 +18,7 @@ ARCHS="${ARCHS:-arm64 x86_64}"
 UNIVERSAL="build/universal-$CONFIG"
 rm -rf "$UNIVERSAL"
 mkdir -p "$UNIVERSAL"
-for PRODUCT in CreativeVault creativevault-host; do
+for PRODUCT in CreativeVault creativevault-host creativevault-mcp; do
     INPUTS=""
     for ARCH in $ARCHS; do
         SCRATCH=".build/$ARCH"
@@ -38,12 +38,14 @@ trap 'rm -rf "$STAGE"' EXIT
 scripts/package-app.sh "$UNIVERSAL" "$STAGE/CreativeVault.app"
 
 # Ad hoc signature, so the bundle is sealed and a downloaded copy can be allowed in System Settings
-# instead of being reported as damaged. The host is nested code, so it is signed before the app.
+# instead of being reported as damaged. The two helpers are nested code, so they are signed before
+# the app: the Chrome host (creativevault-host) and the MCP helper AI apps start (creativevault-mcp).
 # No hardened runtime and no entitlements: the app is not sandboxed and uses no protected API.
-# The host gets a fixed identifier: without one, codesign names it after a hash that changes with
+# Each helper gets a fixed identifier: without one, codesign names it after a hash that changes with
 # every build, so each release would look like a different program.
 xattr -cr "$STAGE/CreativeVault.app"
 codesign --force --sign - --identifier com.designcheer.creativevault.host "$STAGE/CreativeVault.app/Contents/MacOS/creativevault-host"
+codesign --force --sign - --identifier com.designcheer.creativevault.mcp "$STAGE/CreativeVault.app/Contents/MacOS/creativevault-mcp"
 codesign --force --sign - "$STAGE/CreativeVault.app"
 rm -rf "$APP"
 ditto --noextattr --norsrc "$STAGE/CreativeVault.app" "$APP"

@@ -30,7 +30,7 @@ const parts = [
   { name: 'mcp', dir: 'packages/mcp', about: 'MCP server', run: checkNode },
   { name: 'landing', dir: 'apps/landing', about: 'Landing page', run: checkNode },
   { name: 'mac', dir: 'apps/mac', about: 'Mac app (macOS only)', run: checkSwift },
-  { name: 'mac-release', dir: 'apps/mac', about: 'Mac app distribution build: release, universal, the host inside (macOS only, only when named)', run: checkMacRelease, onlyNamed: 'slow' },
+  { name: 'mac-release', dir: 'apps/mac', about: 'Mac app distribution build: release, universal, the Chrome host and the MCP helper inside (macOS only, only when named)', run: checkMacRelease, onlyNamed: 'slow' },
   { name: 'e2e', dir: 'apps/extension', about: 'Extension end to end tests in Chrome for Testing (only when named)', run: checkE2E, onlyNamed: 'slow' },
   { name: 'audit', about: 'npm audit of production dependencies, fails on high or critical (only when named)', run: checkAudit, onlyNamed: 'online, the result changes as advisories appear' },
 ];
@@ -172,10 +172,11 @@ function checkE2E(part) {
 }
 
 // Builds the app as it is distributed, the same way the Release workflow does: the Chrome extension first,
-// then apps/mac/scripts/make-app.sh release (universal, the host and the extension inside, signed ad hoc),
-// then the distribution guard on it again, so the guard runs even if make-app.sh stops calling it.
-// The guard fails when the app or the host does not answer with its version, on a binary that is not universal,
-// on a broken signature, or when the licence, the notices or the extension with its fixed id are missing.
+// then apps/mac/scripts/make-app.sh release (universal, the Chrome host, the MCP helper and the extension inside,
+// signed ad hoc), then the distribution guard on it again, so the guard runs even if make-app.sh stops calling it.
+// The guard fails when the app, the host or the MCP helper is missing or does not answer with its version, on a
+// binary that is not universal, on a broken signature or a helper signed under another identifier, or when the
+// licence, the notices or the extension with its fixed id are missing.
 function checkMacRelease(part) {
   const dir = join(root, part.dir);
   if (!existsSync(join(dir, 'Package.swift'))) return skipped('no Package.swift yet');
@@ -189,7 +190,7 @@ function checkMacRelease(part) {
   process.env.REQUIRE_EXTENSION = '1';
   if (!sh('scripts/make-app.sh', ['release'], dir)) return failed('scripts/make-app.sh release failed', warnings);
   if (!sh('scripts/check-distribution.sh', ['build/CreativeVault.app'], dir)) return failed('build/CreativeVault.app is not fit to distribute', warnings);
-  return passed('built build/CreativeVault.app: release, universal, signed ad hoc, the extension inside, fit to distribute', warnings);
+  return passed('built build/CreativeVault.app: release, universal, signed ad hoc, the helpers and the extension inside, fit to distribute', warnings);
 }
 
 // Audits what ships, not dev tools: every folder with a package-lock.json, from the lockfile alone,
