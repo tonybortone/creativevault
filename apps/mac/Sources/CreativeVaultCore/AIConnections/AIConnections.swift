@@ -413,14 +413,69 @@ enum SettingsJSON {
         case unreadable
     }
 
+    /// A file with a key twice in one object is unreadable too: JSONSerialization keeps the first
+    /// value and the AI apps (JSON.parse) the last, so an edit here would erase the one in use.
+    /// So is JSON that is not UTF 8, which the apps do not read.
     static func read(_ url: URL) -> Contents {
         guard FileManager.default.fileExists(atPath: url.path) else { return .empty }
         guard let data = try? Data(contentsOf: url) else { return .unreadable }
         if isBlank(data) { return .empty }
-        guard let object = try? JSONSerialization.jsonObject(with: data), let dictionary = object as? [String: Any] else {
+        guard !data.contains(0), let object = try? JSONSerialization.jsonObject(with: data),
+              let dictionary = object as? [String: Any], !hasDuplicateKeys(data) else {
             return .unreadable
         }
         return .object(dictionary, original: data)
+    }
+
+    /// True when an object in `data`, valid UTF 8 JSON, names a key twice, however it is
+    /// written: `"a"` and `"\u0061"` are the same key. Keys of different objects never clash.
+    static func hasDuplicateKeys(_ data: Data) -> Bool {
+        let bytes = [UInt8](data)
+        // One entry for each open object or array, innermost last: the keys seen so far (always
+        // empty for an array), whether it is an object, and whether its next string is a key.
+        var keys: [Set<String>] = []
+        var isObject: [Bool] = []
+        var expectingKey: [Bool] = []
+        var index = 0
+        while index < bytes.count {
+            switch bytes[index] {
+            case UInt8(ascii: "{"), UInt8(ascii: "["):
+                keys.append([])
+                isObject.append(bytes[index] == UInt8(ascii: "{"))
+                expectingKey.append(bytes[index] == UInt8(ascii: "{"))
+            case UInt8(ascii: "}"), UInt8(ascii: "]"):
+                guard !keys.isEmpty else { return true }
+                keys.removeLast()
+                isObject.removeLast()
+                expectingKey.removeLast()
+            case UInt8(ascii: ","):
+                if isObject.last == true { expectingKey[expectingKey.count - 1] = true }
+            case UInt8(ascii: ":"):
+                if isObject.last == true { expectingKey[expectingKey.count - 1] = false }
+            case UInt8(ascii: "\""):
+                let start = index
+                var escaped = false
+                index += 1
+                while index < bytes.count, bytes[index] != UInt8(ascii: "\"") {
+                    if bytes[index] == UInt8(ascii: "\\") {
+                        escaped = true
+                        index += 1
+                    }
+                    index += 1
+                }
+                guard isObject.last == true, expectingKey.last == true else { break }
+                guard index < bytes.count else { return true }
+                let raw = bytes[start...index]
+                let key = escaped
+                    ? (try? JSONSerialization.jsonObject(with: Data(raw), options: .fragmentsAllowed)) as? String
+                    : String(decoding: raw.dropFirst().dropLast(), as: UTF8.self)
+                guard let key, keys[keys.count - 1].insert(key).inserted else { return true }
+            default:
+                break
+            }
+            index += 1
+        }
+        return false
     }
 
     static func isBlank(_ data: Data) -> Bool {

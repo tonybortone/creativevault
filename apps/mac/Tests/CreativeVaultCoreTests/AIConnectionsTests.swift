@@ -324,6 +324,42 @@ struct AIConnectionsTests {
         #expect(!FileManager.default.fileExists(atPath: setup.backups.path))
     }
 
+    @Test("a key written twice in one object makes the file unreadable, never edited")
+    func duplicateKeys() throws {
+        let setup = try Setup()
+        try setup.installApp("Claude.app")
+        let path = "Library/Application Support/Claude/claude_desktop_config.json"
+        let url = setup.file(path)
+        let connections = setup.connections()
+        // Claude, like every AI app here, keeps the last block; JSONSerialization the first.
+        let twice = """
+        {
+          "mcpServers": { "github": { "command": "npx", "args": ["github"] } },
+          "mcpServers": { "filesystem": { "command": "npx", "args": ["filesystem"] } }
+        }
+        """
+        let serverTwice = #"{"mcpServers": {"figma": {"command": "old"}, "fig\u006da": {"command": "new"}}}"#
+        for text in [twice, serverTwice] {
+            try setup.write(text, to: path, permissions: 0o600)
+            try Self.age(url)
+            #expect(connections.state(of: .claude) == .unreadable(path: url.path))
+            #expect(throws: AIConnectionError.unreadableSettings(app: "Claude", path: url.path)) { try connections.connect(.claude) }
+            #expect(throws: AIConnectionError.unreadableSettings(app: "Claude", path: url.path)) { try connections.disconnect(.claude) }
+            #expect(try Data(contentsOf: url) == Data(text.utf8))
+            #expect(try Self.modificationDate(url) == Self.old)
+        }
+        #expect(!FileManager.default.fileExists(atPath: setup.backups.path))
+
+        // The same key in different objects, and quotes and brackets inside strings, are fine.
+        let fine = #"{"mcpServers": {"a": {"command": "x\"}{\"command\": [", "env": {"command": "y"}}, "b": {"args": [{"k": 1}, {"k": 2}]}}, "k": "a\\"}"#
+        try setup.write(fine, to: path)
+        #expect(connections.state(of: .claude) == .notConnected)
+        #expect(!SettingsJSON.hasDuplicateKeys(Data(fine.utf8)))
+        #expect(SettingsJSON.hasDuplicateKeys(Data(#"{"a": [1, {"b": 1, "b": 2}]}"#.utf8)))
+        #expect(!SettingsJSON.hasDuplicateKeys(Data(#"{"a": [1, {"b": 1}, {"b": 2}], "b": 3}"#.utf8)))
+        #expect(SettingsJSON.hasDuplicateKeys(Data(#"{"\"a": 1, "\u0022a": 2}"#.utf8)))
+    }
+
     @Test("a top level array or a servers key that is not an object is unreadable")
     func notAnObject() throws {
         let setup = try Setup()
