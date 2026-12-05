@@ -169,6 +169,14 @@ final class AppModel {
     /// Free and total space on the disk that holds the library, read with `diskUsage`.
     private(set) var librarySpace: DiskSpace?
     private(set) var extensionStatus: ExtensionStatus?
+    /// Settings › AI apps (AppModel+AIApps.swift): each AI app's connection, empty until the
+    /// first check, whether the claude tool is on this Mac, and the app being connected or
+    /// removed right now. Set only by AppModel+AIApps.swift.
+    var aiApps: [AIApp: AIConnectionState] = [:]
+    var claudeCodeFound = false
+    var aiAppBusy: AIApp?
+    /// The latest check of the AI apps, so an older one that ends later is dropped.
+    @ObservationIgnored var aiAppsCheck = 0
     private var watcher: FolderWatcher?
     private var reloadGeneration = 0
     @ObservationIgnored private var codeCache = CodeTextCache()
@@ -358,6 +366,7 @@ final class AppModel {
         }
         refreshExtensionStatus()
         installChromeHelper()
+        repairAIApps()
         loadTextReaderNote()
         refreshBundledExtension()
         activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
