@@ -1335,29 +1335,9 @@ final class AppModel {
         return CopyForAI.build(copyForAIInput(item, settings: settings), settings: settings)
     }
 
+    /// Built in Core (`CopyForAI+Input.swift`), so the MCP helper gives an AI app the same text.
     func copyForAIInput(_ item: SavedItem, settings: CopyForAISettings) -> CopyForAI.Input {
-        switch item.kind {
-        case .prompt, .code, .board, .note, .book:
-            // The whole text, up to 1 or 2 MB, never readText's 512 KB.
-            let results = item.resultURLs.count
-            let pictures = item.kind == .board ? item.boardImageURLs.count : results
-            let attachment: CopyForAI.Input.Attachment = item.kind == .code || item.kind == .note || item.kind == .book || pictures == 0 || !settings.screenshot
-                ? .none : (pictures == 1 && item.kind == .prompt ? .image : .contactSheet)
-            return CopyForAI.Input(
-                save: item.save,
-                text: item.kind == .board ? nil : store?.readSaveText(item),
-                results: results,
-                captions: (item.save.board?.items ?? []).map { $0.caption ?? "" },
-                attachment: attachment
-            )
-        case _ where CopyForAI.isContent(item.kind):
-            // Animations, links, posts, videos and images: their content, never their code.
-            return CopyForAI.Input(save: item.save, attachment: CopyForAI.attachment(for: item, settings: settings))
-        default:
-            let html = settings.code ? store?.readText(item.htmlURL) : nil
-            let css = settings.code ? store?.readText(item.cssURL) : nil
-            return CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.previewURL != nil, hasImage: item.imageURL != nil)
-        }
+        CopyForAI.input(for: item, store: store, settings: settings)
     }
 
     /// The save whose Copy for AI button reads "Copied" for a moment.
