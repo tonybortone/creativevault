@@ -14,19 +14,23 @@ public struct MCPPicture: Equatable, Sendable {
 
 /// The pictures of a save, made ready for an AI app. Models see pictures at most 1568 pixels
 /// on the longest side, so anything larger, heavier or in a type they do not take is drawn
-/// again at that size: a JPEG, or a PNG when it has transparency. HEIC, AVIF and TIFF go the
-/// same way. What ImageIO cannot read (SVG for example) is left out.
+/// again at that size: a PNG when some of its pixels are transparent, else a JPEG. HEIC, AVIF
+/// and TIFF go the same way. What ImageIO cannot read (SVG for example) is left out, and so is
+/// a picture with a side under 16 pixels.
 public enum MCPPictures {
     public static let maxSide = 1568
+    /// A thinner picture (a 1 pixel line, a spacer) shows a model nothing, so the next one goes.
+    public static let minSide = 16
     /// A PNG, JPEG, GIF or WebP up to this size, and no larger than `maxSide`, goes as it is.
     public static let passThroughBytes = 1_000_000
     /// The largest picture sent at all, as the Node server had it: Claude takes 5 MB once
-    /// base64 encoded.
+    /// base64 encoded. A transparent picture heavier than this as a PNG goes as a JPEG instead.
     public static let maxBytes = 3_500_000
     /// The pictures of one reply together. The MCP SDK reads a message of up to 10 MiB, and
     /// base64 makes pictures a third larger, so a reply stays well under it.
     public static let replyBytes = 4_000_000
-    static let jpegQuality = 0.85
+    /// JPEG qualities, best first: a lower one is used only when a picture is still too heavy.
+    static let jpegQualities = [0.85, 0.7, 0.5]
 
     static let passThroughTypes: [String: String] = [
         "public.png": "image/png",
@@ -51,8 +55,15 @@ public enum MCPPictures {
         return paths
     }
 
+    /// How many pictures the save has: the candidates that are files in its folder, whether or
+    /// not they are on this Mac yet.
+    static func count(for item: SavedItem) -> Int {
+        candidates(for: item).filter { MCPLibrary.file($0, of: item) != nil }.count
+    }
+
     /// Up to `max` pictures of the save, ready to send, together at most `bytes`. A file that
-    /// is not on this Mac yet is asked for and skipped, never waited for.
+    /// is not on this Mac yet is asked for and skipped, never waited for. The same picture under
+    /// two names (an import keeps one file as preview and screenshot) goes once.
     static func pictures(for item: SavedItem, max: Int, bytes: Int, probe: any CloudFileProbe) -> [MCPPicture] {
         guard max > 0 else { return [] }
         var found: [MCPPicture] = []
@@ -64,7 +75,7 @@ public enum MCPPictures {
                 probe.requestDownload(url)
                 continue
             }
-            guard let picture = prepare(url), picture.data.count <= left else { continue }
+            guard let picture = prepare(url), picture.data.count <= left, !found.contains(picture) else { continue }
             found.append(picture)
             left -= picture.data.count
         }
@@ -72,40 +83,104 @@ public enum MCPPictures {
     }
 
     /// The file as it is when an AI app can take it that way, else drawn again at most
-    /// `maxSide` pixels. Nil when it is not a picture ImageIO can read.
+    /// `maxSide` pixels. Nil when it is not a picture ImageIO can read, or too thin to show.
     public static func prepare(_ url: URL) -> MCPPicture? {
+        prepare(url, limit: maxBytes)
+    }
+
+    /// The same, with the largest picture in bytes given, so tests can reach it with small files.
+    static func prepare(_ url: URL, limit: Int) -> MCPPicture? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               CGImageSourceGetCount(source) > 0,
               let type = CGImageSourceGetType(source) as String? else { return nil }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
         let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
         let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        if width > 0, height > 0, Swift.min(width, height) < minSide { return nil }
         let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Int.max
         if let mimeType = passThroughTypes[type], width > 0, height > 0, Swift.max(width, height) <= maxSide,
-           orientation == 1, size <= passThroughBytes, let data = try? Data(contentsOf: url) {
+           orientation == 1, size <= Swift.min(passThroughBytes, limit), let data = try? Data(contentsOf: url) {
             return MCPPicture(data: data, mimeType: mimeType)
         }
-        return redrawn(source, hasAlpha: properties[kCGImagePropertyHasAlpha] as? Bool)
+        return redrawn(source, hasAlpha: properties[kCGImagePropertyHasAlpha] as? Bool, limit: limit)
     }
 
-    /// The first frame, upright, at most `maxSide` pixels: a PNG when it has transparency, else
-    /// a JPEG.
-    static func redrawn(_ source: CGImageSource, hasAlpha: Bool?) -> MCPPicture? {
+    /// The first frame, upright, at most `maxSide` pixels. A PNG when the source has an alpha
+    /// channel and some pixel really is transparent; a JPEG otherwise, and also when that PNG
+    /// would pass `limit`, then flattened on white. Whether there is an alpha channel is read
+    /// from the source: a HEIC or AVIF photo's thumbnail has one even when the photo has none.
+    static func redrawn(_ source: CGImageSource, hasAlpha: Bool?, limit: Int = maxBytes) -> MCPPicture? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: maxSide,
             kCGImageSourceShouldCacheImmediately: true,
         ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        let alpha = hasAlpha ?? [.first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly].contains(image.alphaInfo)
-        let (type, mimeType) = alpha ? ("public.png", "image/png") : ("public.jpeg", "image/jpeg")
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              Swift.min(image.width, image.height) >= minSide else { return nil }
+        let channel = hasAlpha ?? CGImageSourceCreateImageAtIndex(source, 0, nil).map(hasAlphaChannel) ?? false
+        guard channel, hasClearPixel(image) else { return jpeg(image, limit: limit) }
+        if let png = encoded(image, type: "public.png", quality: nil), png.count <= limit {
+            return MCPPicture(data: png, mimeType: "image/png")
+        }
+        return flattened(image).flatMap { jpeg($0, limit: limit) }
+    }
+
+    static func hasAlphaChannel(_ image: CGImage) -> Bool {
+        [.first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly].contains(image.alphaInfo)
+    }
+
+    /// True when some pixel of `image` is not fully opaque. A photo saved with an alpha channel
+    /// it does not use (as design tools export it) has none.
+    static func hasClearPixel(_ image: CGImage) -> Bool {
+        guard hasAlphaChannel(image) else { return false }
+        let width = image.width
+        let height = image.height
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return true }
+        context.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let pixels = context.data else { return true }
+        let bytes = pixels.bindMemory(to: UInt8.self, capacity: width * height * 4)
+        for index in stride(from: 3, to: width * height * 4, by: 4) where bytes[index] < 255 {
+            return true
+        }
+        return false
+    }
+
+    /// The picture drawn on white, with no alpha channel, for a JPEG.
+    static func flattened(_ image: CGImage) -> CGImage? {
+        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+              ) else { return nil }
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(rect)
+        context.draw(image, in: rect)
+        return context.makeImage()
+    }
+
+    /// A JPEG at the best quality that keeps it within `limit`.
+    static func jpeg(_ image: CGImage, limit: Int) -> MCPPicture? {
+        for quality in jpegQualities {
+            if let data = encoded(image, type: "public.jpeg", quality: quality), data.count <= limit {
+                return MCPPicture(data: data, mimeType: "image/jpeg")
+            }
+        }
+        return nil
+    }
+
+    static func encoded(_ image: CGImage, type: String, quality: Double?) -> Data? {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, type as CFString, 1, nil) else { return nil }
-        let properties: [CFString: Any] = alpha ? [:] : [kCGImageDestinationLossyCompressionQuality: jpegQuality]
+        let properties: [CFString: Any] = quality.map { [kCGImageDestinationLossyCompressionQuality: $0] } ?? [:]
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
-        guard CGImageDestinationFinalize(destination), data.length > 0, data.length <= maxBytes else { return nil }
-        return MCPPicture(data: data as Data, mimeType: mimeType)
+        guard CGImageDestinationFinalize(destination), data.length > 0 else { return nil }
+        return data as Data
     }
 }

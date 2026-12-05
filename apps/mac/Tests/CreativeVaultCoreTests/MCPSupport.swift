@@ -3,7 +3,8 @@ import ImageIO
 @testable import CreativeVaultCore
 
 /// The library the Node server's tests used (packages/mcp/test/tools.test.ts), built the same
-/// way in a temporary folder: three saves in Inspiration, a broken one in Other things.
+/// way in a temporary folder: three saves in Inspiration, a broken one in Other things. Its
+/// pictures are 32 pixels square, since a picture with a side under 16 pixels is never sent.
 final class MCPFixture {
     let temp: TempLibrary
     var root: URL { temp.root }
@@ -26,7 +27,7 @@ final class MCPFixture {
             "box": ["width": 1200, "height": 640],
             "files": ["preview": "preview.webp", "screenshot": "screenshot.png", "html": "code/index.html", "css": "code/styles.css"],
         ])
-        try put("spaces/inspiration/2026-11-13-linear-hero-01A/screenshot.png", Sample.png)
+        try put("spaces/inspiration/2026-11-13-linear-hero-01A/screenshot.png", Pictures.tile)
         try put("spaces/inspiration/2026-11-13-linear-hero-01A/code/index.html", #"<section class="hero">Plan</section>"#)
         try put("spaces/inspiration/2026-11-13-linear-hero-01A/code/styles.css", ".hero { color: #fff; }\n" + String(repeating: "/* long */\n", count: 3000))
         try save("inspiration", "2026-11-14-button-01B", [
@@ -40,7 +41,7 @@ final class MCPFixture {
             // A path out of the save folder is never read.
             "files": ["preview": "../../../secret.png"],
         ])
-        try put("secret.png", Sample.png)
+        try put("secret.png", Pictures.tile)
         try save("inspiration", "2026-11-15-prompt-01C", [
             "id": "01C",
             "kind": "prompt",
@@ -51,7 +52,7 @@ final class MCPFixture {
             "files": ["text": "prompt.txt", "results": ["results/1.png"]],
         ])
         try put("spaces/inspiration/2026-11-15-prompt-01C/prompt.txt", "a neon fox, studio light")
-        try put("spaces/inspiration/2026-11-15-prompt-01C/results/1.png", Sample.png)
+        try put("spaces/inspiration/2026-11-15-prompt-01C/results/1.png", Pictures.tile)
         try put("spaces/other/space.json", #"{"name":"Other things"}"#)
         try put("spaces/other/broken/save.json", "{ not json")
     }
@@ -110,9 +111,12 @@ extension MCPServer {
 }
 
 enum Pictures {
+    /// A small PNG an AI app gets as it is: 32 pixels square.
+    static let tile = make(width: 32, height: 32)
+
     /// A picture of `width` by `height` pixels in `type` (`public.png`, `public.tiff`,
-    /// `public.jpeg`), opaque or with transparency, with some detail so it does not compress
-    /// to nothing.
+    /// `public.jpeg`, `public.heic`), opaque or with transparency, with some detail so it does
+    /// not compress to nothing.
     static func make(width: Int, height: Int, alpha: Bool = false, type: String = "public.png") -> Data {
         let space = CGColorSpaceCreateDeviceRGB()
         let info = alpha ? CGImageAlphaInfo.premultipliedLast.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue
@@ -123,12 +127,65 @@ enum Pictures {
         for index in stride(from: 0, to: width, by: 37) {
             context.fill(CGRect(x: index, y: (index * 7) % max(height, 1), width: 13, height: 29))
         }
-        let image = context.makeImage()!
+        return encode(context.makeImage()!, type: type)
+    }
+
+    /// Noise in every colour, which no format compresses: a photo's worth of bytes. It has an
+    /// alpha channel; its pixels are all opaque unless `clearCorner`, which leaves the top left
+    /// eighth of each side transparent.
+    static func noise(width: Int, height: Int, clearCorner: Bool = false, type: String = "public.png") -> Data {
+        let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        let bytes = context.data!.bindMemory(to: UInt8.self, capacity: width * height * 4)
+        var seed: UInt32 = 2_463_534_242
+        for row in 0..<height {
+            for column in 0..<width {
+                let pixel = (row * width + column) * 4
+                // The context's first row is the top of the picture.
+                if clearCorner, row < height / 8, column < width / 8 {
+                    for channel in 0..<4 { bytes[pixel + channel] = 0 }
+                    continue
+                }
+                for channel in 0..<3 {
+                    seed ^= seed << 13
+                    seed ^= seed >> 17
+                    seed ^= seed << 5
+                    bytes[pixel + channel] = UInt8(truncatingIfNeeded: seed)
+                }
+                bytes[pixel + 3] = 255
+            }
+        }
+        return encode(context.makeImage()!, type: type)
+    }
+
+    static func encode(_ image: CGImage, type: String) -> Data {
         let data = NSMutableData()
-        let destination = CGImageDestinationCreateWithData(data, type as CFString, 1, nil)!
+        guard let destination = CGImageDestinationCreateWithData(data, type as CFString, 1, nil) else { return Data() }
         CGImageDestinationAddImage(destination, image, nil)
-        CGImageDestinationFinalize(destination)
+        guard CGImageDestinationFinalize(destination) else { return Data() }
         return data as Data
+    }
+
+    /// Whether this Mac can write `type`: HEIC needs an encoder some Macs lack.
+    static func canWrite(_ type: String) -> Bool {
+        !make(width: 32, height: 32, type: type).isEmpty
+    }
+
+    /// The colour of the pixel at `x`, `y` (from the top left) of encoded picture bytes, as
+    /// red, green, blue and alpha from 0 to 255.
+    static func pixel(_ data: Data, x: Int, y: Int) -> [Int]? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let context = CGContext(
+                data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let bytes = context.data!.bindMemory(to: UInt8.self, capacity: image.width * image.height * 4)
+        let start = (y * image.width + x) * 4
+        return (0..<4).map { Int(bytes[start + $0]) }
     }
 
     /// Width and height of encoded picture bytes.

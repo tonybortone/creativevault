@@ -47,6 +47,78 @@ struct MCPPicturesTests {
         #expect(Pictures.size(picture.data).map { [$0.width, $0.height] } == [300, 200])
     }
 
+    @Test("an opaque HEIC is drawn again as a JPEG, a transparent one as a PNG", .enabled(if: Pictures.canWrite("public.heic")))
+    func heic() throws {
+        // ImageIO gives an opaque HEIC's thumbnail an alpha channel; the source has none.
+        let photo = try #require(MCPPictures.prepare(try file("photo.heic", Pictures.make(width: 2000, height: 1500, type: "public.heic"))))
+        #expect(photo.mimeType == "image/jpeg")
+        #expect(Pictures.size(photo.data).map { [$0.width, $0.height] } == [1568, 1176])
+        let clear = try #require(MCPPictures.prepare(try file("clear.heic", Pictures.make(width: 2000, height: 1500, alpha: true, type: "public.heic"))))
+        #expect(clear.mimeType == "image/png")
+    }
+
+    @Test("an opaque AVIF is drawn again as a JPEG", .enabled(if: Pictures.canWrite("public.avif")))
+    func avif() throws {
+        let photo = try #require(MCPPictures.prepare(try file("photo.avif", Pictures.make(width: 1800, height: 1200, type: "public.avif"))))
+        #expect(photo.mimeType == "image/jpeg")
+    }
+
+    @Test("a photo with an alpha channel but no transparent pixel goes as a JPEG, once")
+    func opaqueChannel() throws {
+        // As a 1200 pixel PNG it is over 4 MB, past what one picture may weigh.
+        let noise = Pictures.noise(width: 1200, height: 1200)
+        let picture = try #require(MCPPictures.prepare(try file("photo.png", noise)))
+        #expect(picture.mimeType == "image/jpeg")
+        #expect(picture.data.count <= MCPPictures.maxBytes)
+        #expect(Pictures.size(picture.data).map { [$0.width, $0.height] } == [1200, 1200])
+
+        // An import keeps the one file as preview and screenshot: get_save sends it once.
+        let folder = "spaces/inspiration/2026-11-24-imported-01T"
+        try fixture.save("inspiration", "2026-11-24-imported-01T", [
+            "id": "01T", "kind": "image", "title": "Imported", "createdAt": "2026-11-24T10:00:00Z",
+            "source": ["url": "file:photo.png", "domain": "This Mac"],
+            "files": ["preview": "preview.png", "screenshot": "screenshot.png"],
+        ])
+        try fixture.put("\(folder)/preview.png", noise)
+        try fixture.put("\(folder)/screenshot.png", noise)
+        let images = fixture.server().tool("get_save", ["id": "01T"]).images
+        #expect(images.count == 1)
+        #expect(images.first?["mimeType"] as? String == "image/jpeg")
+    }
+
+    @Test("a transparent picture too heavy as a PNG goes as a JPEG on white, never left out")
+    func heavyTransparent() throws {
+        let url = try file("cutout.png", Pictures.noise(width: 300, height: 300, clearCorner: true))
+        #expect(MCPPictures.prepare(url)?.mimeType == "image/png", "within the limit it keeps its transparency")
+        let size = try #require(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let picture = try #require(MCPPictures.prepare(url, limit: size - 1))
+        #expect(picture.mimeType == "image/jpeg")
+        #expect(picture.data.count < size)
+        let corner = try #require(Pictures.pixel(picture.data, x: 3, y: 3))
+        #expect(corner.prefix(3).allSatisfy { $0 >= 245 }, "the clear corner is white")
+    }
+
+    @Test("a picture with a side under 16 pixels is left out, and the next one goes")
+    func thin() throws {
+        #expect(MCPPictures.prepare(try file("line.png", Pictures.make(width: 1218, height: 1))) == nil)
+        #expect(MCPPictures.prepare(try file("strip.png", Pictures.make(width: 15, height: 200))) == nil)
+        #expect(MCPPictures.prepare(try file("square.png", Pictures.make(width: 16, height: 16))) != nil)
+        // 4000 by 30 is drawn again 1568 by 12.
+        #expect(MCPPictures.prepare(try file("banner.png", Pictures.make(width: 4000, height: 30))) == nil)
+
+        let folder = "spaces/inspiration/2026-11-25-thin-01U"
+        try fixture.save("inspiration", "2026-11-25-thin-01U", [
+            "id": "01U", "kind": "section", "title": "Thin", "createdAt": "2026-11-25T10:00:00Z",
+            "source": ["url": "https://example.com/", "domain": "example.com"],
+            "files": ["preview": "preview.png", "screenshot": "screenshot.png"],
+        ])
+        try fixture.put("\(folder)/preview.png", Pictures.make(width: 1218, height: 1))
+        try fixture.put("\(folder)/screenshot.png", Pictures.tile)
+        let space = fixture.server().tool("get_space", ["space": "inspiration", "limit": 1])
+        #expect(space.texts.contains("Thin"))
+        #expect(space.images.first?["data"] as? String == Pictures.tile.base64EncodedString())
+    }
+
     @Test("what ImageIO cannot read is left out")
     func unreadable() throws {
         #expect(MCPPictures.prepare(try file("logo.svg", Data(#"<svg xmlns="http://www.w3.org/2000/svg"/>"#.utf8))) == nil)
@@ -62,12 +134,16 @@ struct MCPPicturesTests {
             "files": ["preview": "preview.png", "image": "../../../secret.png", "screenshot": "preview.png", "results": ["results/1.png"]],
             "board": ["items": [["file": "board/2.png"], ["file": "board/1.png"]]],
         ])
-        for name in ["preview.png", "results/1.png", "board/1.png", "board/2.png"] { try fixture.put("\(folder)/\(name)", Sample.png) }
+        let names = ["preview.png", "results/1.png", "board/1.png", "board/2.png"]
+        let files = names.indices.map { Pictures.make(width: 20 + $0, height: 20) }
+        for (name, data) in zip(names, files) { try fixture.put("\(folder)/\(name)", data) }
+        try fixture.put("secret.png", Pictures.make(width: 40, height: 40))
         let library = MCPLibrary(root: fixture.root, probe: AlwaysLocalProbe(), location: LibraryLocation(kind: .thisMac))
         let item = try #require(library.snapshot.item(id: "01P"))
         #expect(MCPPictures.candidates(for: item) == ["preview.png", "results/1.png", "board/2.png", "board/1.png"])
-        #expect(MCPPictures.pictures(for: item, max: 3, bytes: MCPPictures.replyBytes, probe: AlwaysLocalProbe()).count == 3)
-        #expect(MCPPictures.pictures(for: item, max: 4, bytes: Sample.png.count * 2, probe: AlwaysLocalProbe()).count == 2, "a reply holds at most so many bytes")
+        #expect(MCPPictures.count(for: item) == 4)
+        #expect(MCPPictures.pictures(for: item, max: 3, bytes: MCPPictures.replyBytes, probe: AlwaysLocalProbe()).map(\.data) == [files[0], files[1], files[3]])
+        #expect(MCPPictures.pictures(for: item, max: 4, bytes: files[0].count + files[1].count, probe: AlwaysLocalProbe()).count == 2, "a reply holds at most so many bytes")
     }
 
     @Test("a board without listed pictures sends the ones in board/, in number order")
@@ -77,7 +153,9 @@ struct MCPPicturesTests {
             "id": "01Q", "kind": "board", "title": "Loose", "createdAt": "2026-11-21T10:00:00Z",
             "source": ["url": "file:board", "domain": "This Mac"],
         ])
-        for name in ["10.png", "2.png", "1.png", ".hidden.png", "notes.txt"] { try fixture.put("\(folder)/board/\(name)", Sample.png) }
+        for (index, name) in ["10.png", "2.png", "1.png", ".hidden.png", "notes.txt"].enumerated() {
+            try fixture.put("\(folder)/board/\(name)", Pictures.make(width: 20 + index, height: 20))
+        }
         let library = MCPLibrary(root: fixture.root, probe: AlwaysLocalProbe(), location: LibraryLocation(kind: .thisMac))
         let item = try #require(library.snapshot.item(id: "01Q"))
         #expect(MCPPictures.candidates(for: item) == ["board/1.png", "board/2.png", "board/10.png"])
@@ -115,7 +193,7 @@ struct MCPPicturesTests {
             "files": ["text": "prompt.txt", "results": (1...6).map { "results/\($0).png" }],
         ])
         try fixture.put("\(folder)/prompt.txt", "six")
-        for index in 1...6 { try fixture.put("\(folder)/results/\(index).png", Pictures.make(width: 10 + index, height: 10)) }
+        for index in 1...6 { try fixture.put("\(folder)/results/\(index).png", Pictures.make(width: 20 + index, height: 20)) }
         let server = fixture.server()
         #expect(server.tool("get_save", ["id": "01S"]).images.count == 4)
         #expect(server.tool("get_space", ["space": "inspiration", "limit": 1]).images.count == 1)

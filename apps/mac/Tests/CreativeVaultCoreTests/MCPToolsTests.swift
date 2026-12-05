@@ -121,7 +121,7 @@ struct MCPToolsTests {
         #expect(out.texts.contains(String(repeating: "/* long */\n", count: 2999)))
         #expect(out.images.first?["mimeType"] as? String == "image/png")
         let data = try #require(out.images.first?["data"] as? String)
-        #expect(Data(base64Encoded: data) == Sample.png, "a small PNG goes as it is, base64 without a data: prefix")
+        #expect(Data(base64Encoded: data) == Pictures.tile, "a small PNG goes as it is, base64 without a data: prefix")
         #expect(server.tool("get_save", ["id": "zzz"]).texts == "No save with id zzz. Call search_saves to find one.")
     }
 
