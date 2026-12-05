@@ -1,6 +1,6 @@
 # Core
 
-Shared rules for every part of CreativeVault, in TypeScript. The extension uses it today and the MCP server will; the Mac app follows the same rules in Swift.
+Shared rules for every part of CreativeVault, in TypeScript. The extension uses it; the Mac app and its helpers follow the same rules in Swift.
 
 - What a save is: `schema/save.schema.json` at the repository root, mirrored by `src/types.ts` and checked by `validateSave` in `src/save.ts`.
 - How the library folder is laid out: `docs/spec.md`, section 1, and `src/folders.ts` (folder names, `textPath`, `locateText`).

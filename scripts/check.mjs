@@ -27,7 +27,6 @@ const parts = [
   { name: 'docs', about: 'Markdown links resolve, no em or en dashes', run: checkDocs },
   { name: 'core', dir: 'packages/core', about: 'Shared TypeScript', run: checkNode },
   { name: 'extension', dir: 'apps/extension', about: 'Chrome extension', run: checkNode },
-  { name: 'mcp', dir: 'packages/mcp', about: 'MCP server', run: checkNode },
   { name: 'landing', dir: 'apps/landing', about: 'Landing page', run: checkNode },
   { name: 'mac', dir: 'apps/mac', about: 'Mac app (macOS only)', run: checkSwift },
   { name: 'mac-release', dir: 'apps/mac', about: 'Mac app distribution build: release, universal, the Chrome host and the MCP helper inside (macOS only, only when named)', run: checkMacRelease, onlyNamed: 'slow' },

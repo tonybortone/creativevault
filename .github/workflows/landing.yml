@@ -9,9 +9,9 @@ on:
       - 'packages/tokens/**'
       - 'scripts/check.mjs'
       - '.github/workflows/landing.yml'
-      # Read by the landing tests: card D's text, and whether the MCP server is started.
+      # Read by the landing tests: card D's text, and whether the app carries the helper AI apps connect to.
       - 'apps/mac/Tests/CreativeVaultCoreTests/ModelTests.swift'
-      - 'packages/mcp/README.md'
+      - 'apps/mac/scripts/package-app.sh'
       # The install heading Add to Chrome links to.
       - 'README.md'
   pull_request:
@@ -21,9 +21,9 @@ on:
       - 'packages/tokens/**'
       - 'scripts/check.mjs'
       - '.github/workflows/landing.yml'
-      # Read by the landing tests: card D's text, and whether the MCP server is started.
+      # Read by the landing tests: card D's text, and whether the app carries the helper AI apps connect to.
       - 'apps/mac/Tests/CreativeVaultCoreTests/ModelTests.swift'
-      - 'packages/mcp/README.md'
+      - 'apps/mac/scripts/package-app.sh'
       # The install heading Add to Chrome links to.
       - 'README.md'
   workflow_dispatch:
