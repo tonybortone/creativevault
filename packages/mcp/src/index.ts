@@ -1,12 +1,13 @@
 // CreativeVault MCP server: lets an AI app read the library over stdio.
 // Read only. The library is the folder given with --library, else
-// CREATIVEVAULT_LIBRARY, else the app's default iCloud Drive folder.
+// CREATIVEVAULT_LIBRARY, else the folder picked in the app's setup, else the
+// app's default iCloud Drive folder.
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { SAVE_KINDS } from '@creativevault/core';
 import { z } from 'zod';
-import { DEFAULT_LIBRARY, Library } from './library';
+import { DEFAULT_LIBRARY, Library, chosenLibrary } from './library';
 import { LIMITS, getSave, getSpace, listSites, listSpaces, searchSaves, type Content } from './tools';
 
 declare const __VERSION__: string;
@@ -14,7 +15,7 @@ declare const __VERSION__: string;
 function libraryPath(argv: string[]): string {
   const at = argv.indexOf('--library');
   if (at >= 0 && argv[at + 1]) return argv[at + 1]!;
-  return process.env.CREATIVEVAULT_LIBRARY?.trim() || DEFAULT_LIBRARY;
+  return process.env.CREATIVEVAULT_LIBRARY?.trim() || chosenLibrary() || DEFAULT_LIBRARY;
 }
 
 const library = new Library(libraryPath(process.argv.slice(2)));
@@ -36,7 +37,7 @@ function run(fn: () => Content[]) {
   if (!library.exists()) {
     return {
       isError: true,
-      content: [{ type: 'text' as const, text: `No CreativeVault library at ${library.root}. Start the server with --library set to the folder chosen in the app's setup, or set CREATIVEVAULT_LIBRARY.` }],
+      content: [{ type: 'text' as const, text: `No CreativeVault library at ${library.root}. Finish the app's setup, or start the server with --library set to your library folder.` }],
     };
   }
   return { content: fn() };

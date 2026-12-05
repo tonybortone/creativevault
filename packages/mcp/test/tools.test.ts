@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Library } from '../src/library';
+import { Library, chosenLibrary } from '../src/library';
 import { mainSite } from '../src/site';
 import { getSave, getSpace, listSites, listSpaces, searchSaves, type Content } from '../src/tools';
 
@@ -83,6 +83,14 @@ describe('library', () => {
     expect(library.findSpace('inspiration')).toBe('inspiration');
     expect(library.findSpace('Other Things')).toBe('other');
     expect(library.findSpace('nope')).toBeNull();
+  });
+
+  it('finds the folder picked in the app setup', () => {
+    put('support/config.json', JSON.stringify({ libraryPath: '/Users/me/CreativeVault', theme: 'dark' }));
+    expect(chosenLibrary(join(root, 'support'))).toBe('/Users/me/CreativeVault');
+    put('support-empty/config.json', JSON.stringify({ setupComplete: false }));
+    expect(chosenLibrary(join(root, 'support-empty'))).toBeNull();
+    expect(chosenLibrary(join(root, 'no-app'))).toBeNull();
   });
 
   it('groups websites by main site', () => {

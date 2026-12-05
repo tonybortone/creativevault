@@ -25,7 +25,7 @@ That makes `packages/mcp/dist/creativevault-mcp.js`, one file with everything in
 }
 ```
 
-If Claude cannot find `node`, put its full path in `command` (`which node` prints it). The first time, macOS may ask to let Claude read iCloud Drive: allow it.
+If Claude cannot find `node`, put its full path in `command` (`which node` prints it). If your library is in iCloud Drive, macOS may ask the first time to let Claude read it: allow it.
 
 **Claude Code.**
 
@@ -35,7 +35,7 @@ claude mcp add creativevault -- node /full/path/to/creativevault/packages/mcp/di
 
 **Cursor.** The same `mcpServers` block as Claude desktop, in `~/.cursor/mcp.json`.
 
-**Another library folder.** The server reads the app's default folder, iCloud Drive › CreativeVault. If you picked another folder in setup, add `"--library", "/path/to/that/folder"` after the script path, or set `CREATIVEVAULT_LIBRARY`.
+**Library folder.** The server reads the folder you picked in the app's setup, from the app's `config.json` in `~/Library/Application Support/CreativeVault`, else the default, iCloud Drive › CreativeVault. To read another folder, add `"--library", "/path/to/that/folder"` after the script path, or set `CREATIVEVAULT_LIBRARY`.
 
 ## Use it
 

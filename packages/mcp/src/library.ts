@@ -34,6 +34,16 @@ function readJSON(path: string): unknown {
   }
 }
 
+/** Where the Mac app keeps this Mac's settings, config.json among them. */
+export const APP_SUPPORT = join(homedir(), 'Library/Application Support/CreativeVault');
+
+/** The library folder picked in the app's setup, from its config.json; null before setup or without the app. */
+export function chosenLibrary(support = APP_SUPPORT): string | null {
+  const config = readJSON(join(support, 'config.json'));
+  const path = config && typeof config === 'object' ? (config as { libraryPath?: unknown }).libraryPath : undefined;
+  return typeof path === 'string' && path.trim() ? path.trim() : null;
+}
+
 function folders(dir: string): string[] {
   try {
     return readdirSync(dir, { withFileTypes: true })
