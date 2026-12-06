@@ -4,7 +4,7 @@ Save any part of any website, with its code and its motion, into a library that 
 
 CreativeVault is a Mac app and a Chrome extension. It is free and open source under the GNU GPL, version 3 or later. Made by DesignCheer, built by [@tonybortone](https://github.com/tonybortone).
 
-**On this page:** [What it does](#what-it-does) · [How it works](#how-it-works) · [Your data](#your-data) · [Install](#install-with-one-command) · [Update](#update-to-a-new-version) · [Uninstall](#uninstall) · [Troubleshooting](#troubleshooting) · [Build from source](#build-from-source) · [Release a new version](#release-a-new-version) · [Status](#status-and-roadmap)
+**On this page:** [What it does](#what-it-does) · [How it works](#how-it-works) · [Your data](#your-data) · [Install](#install-with-one-command) · [Connect an AI app](#connect-an-ai-app) · [Update](#update-to-a-new-version) · [Uninstall](#uninstall) · [Troubleshooting](#troubleshooting) · [Build from source](#build-from-source) · [Release a new version](#release-a-new-version) · [Status](#status-and-roadmap)
 
 ## What it does
 
@@ -44,16 +44,21 @@ Animations driven by JavaScript have no timing to read: record them instead. To 
 ```mermaid
 flowchart LR
   page[Web page] --> ext[Chrome extension]
-  ext -- "native messaging" --> host[CreativeVault helper]
+  ext -- "native messaging" --> host[Chrome helper]
   host -- "writes one folder per save" --> lib[(Your library folder)]
   lib -- "watches" --> app[Mac app]
   app -- "Copy for AI" --> ai[Any AI chat]
+  lib -- "reads" --> mcp[AI apps helper]
+  mcp -- "MCP" --> aiapps[Claude, Cursor and other AI apps]
 ```
 
+The Mac app carries two small helpers next to it, in `CreativeVault.app/Contents/MacOS`: `creativevault-host` for Chrome and `creativevault-mcp` for AI apps.
+
 1. The extension reads only the page in front of you, and only after you press the shortcut, click its button or use its menu. It asks for no host permissions and runs nothing on the pages you visit until then. It does hold Chrome's debugger permission, used only while you capture, to take a full size screenshot of the part you chose.
-2. It hands the save to a small helper inside the Mac app through Chrome native messaging. Nothing listens on a network port.
+2. It hands the save to the Chrome helper inside the Mac app through Chrome native messaging. Nothing listens on a network port.
 3. The helper writes the save as a folder in your library. Chrome starts the helper by itself, so saves land even while the app is closed.
 4. The app watches the folder, so saves from Chrome, from the Finder or from another Mac appear at once.
+5. An AI app you connect (see [Connect an AI app](#connect-an-ai-app)) starts the second helper by itself and asks it for your spaces and saves, with the Model Context Protocol (MCP) over the helper's standard input and output. That helper only reads the folder, and nothing listens on a network port.
 
 Your library is a folder you can open in the Finder:
 
@@ -79,6 +84,7 @@ Every save is one folder, and `save.json` follows [`schema/save.schema.json`](sc
 - **It stays where you choose.** At setup you pick the library folder: iCloud Drive, only this Mac (`~/CreativeVault`), Dropbox, or any other folder. iCloud Drive and Dropbox sync it between your Macs, and Time Machine backs it up like any folder.
 - **No account, no analytics, no update check.** The Mac app makes one kind of network request: it asks Open Library when you look up a book.
 - **Saves go only to your Mac.** To save something, the extension downloads only what the page itself points to (stylesheets, fonts, images, its icon and its sharing picture), without your cookies, plus the thumbnail of a YouTube link. It sends the save only to the Mac app.
+- **AI apps read only when you connect them.** An AI app you connect in Settings › AI apps can read your whole library, never change it. What it reads goes to that app and its AI service, as when you paste. Click Remove there to stop it.
 - **Secrets are left out.** Saved links lose tokens, keys and session parameters. In prompts, code and notes, Copy for AI masks well known key formats (OpenAI, Anthropic, GitHub, AWS, Slack and Google keys, private keys and JWTs) and long quoted values set to a key, secret, token or password. It cannot spot every password, so look before you paste. The files on disk keep what you saved.
 - **Nothing is deleted for good.** Deleting a save, a folder or a space moves it to the macOS Trash, so you can put it back.
 - **Caches stay on each Mac.** Search data and caches live in `~/Library/Application Support/CreativeVault/Libraries`, never in the library, and are safe to delete. The folder above it also keeps your settings and the copy of the extension Chrome loads, so keep that folder while you use CreativeVault.
@@ -159,6 +165,23 @@ Press Control Shift C on any web page, or click CreativeVault in the Chrome tool
 
 The save lands in your library at once. To change the shortcut, open `chrome://extensions/shortcuts`.
 
+## Connect an AI app
+
+Let an AI app read your library, then ask it to use a whole space as references. It sees every save's picture and its exact HTML, CSS, colours, fonts and motion timings. It only reads: it never changes, moves or deletes a save.
+
+1. Open CreativeVault, then Settings › AI apps. It lists the AI apps it finds on this Mac: Claude, Claude Code, Cursor, VS Code, Windsurf and Gemini CLI.
+2. Click Connect next to your app.
+3. Quit and reopen that app. For Claude Code or Gemini CLI, start a new session.
+4. Ask in plain words and name a space, for example: "Use my Inspiration space in CreativeVault as references for this landing page."
+
+The AI app lists your spaces, then reads the one you named, a few saves at a time. New saves show up the next time you ask: there is nothing to export, and nothing else to install.
+
+- **Other apps.** Any app that works with MCP can connect too. Click Copy settings under Other apps, then paste them into that app's MCP settings. When the app cannot find Claude Code's `claude` command, Copy command gives the line to paste in Terminal instead.
+- **Another library folder.** The helper reads the library you chose in setup, so it follows the app when you change it. To read another folder, give the helper `--library` and the folder in that app's settings: `"args": ["--library", "/path/to/your/library"]`.
+- **Library in iCloud Drive.** The first time, macOS may ask whether that AI app may read iCloud Drive: allow it.
+- **Run it from Applications.** A copy that runs from Downloads or a disk image cannot connect. If you move the app later, it points the apps it connected at its new place the next time it opens.
+- **Remove it** with Remove next to the app, in the same place.
+
 ## Update to a new version
 
 Run the install command again. It quits CreativeVault, puts the latest release in its place and opens it. Your library is a separate folder, so it stays as it is.
@@ -170,10 +193,11 @@ Downloaded the new zip instead? Replace the app in Applications, then follow [Op
 ## Uninstall
 
 1. If Open at login is on, turn it off in Settings, General.
-2. Remove the extension in `chrome://extensions`.
-3. Quit CreativeVault and move it from Applications to the Trash.
-4. To remove what it left on your Mac, delete these too:
-   - `~/Library/Application Support/CreativeVault`: settings, search data, caches and the copy of the extension.
+2. If you connected AI apps, click Remove next to each one in Settings › AI apps.
+3. Remove the extension in `chrome://extensions`.
+4. Quit CreativeVault and move it from Applications to the Trash.
+5. To remove what it left on your Mac, delete these too:
+   - `~/Library/Application Support/CreativeVault`: settings, search data, caches, the copy of the extension and the backups of AI app settings it changed.
    - `com.designcheer.creativevault.json` in `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`, and in the NativeMessagingHosts folder of every other Chromium browser on this Mac (Chrome Beta, Dev and Canary, Chromium, Brave, Edge, Arc and Dia): the app writes it for each one it finds.
    - `~/Library/LaunchAgents/com.designcheer.creativevault.login.plist`, if it is there.
    - The small files macOS and WebKit keep under the app's id, `com.designcheer.creativevault`, in `~/Library/Preferences`, `~/Library/WebKit` and `~/Library/Saved Application State`, if they are there.
@@ -212,7 +236,7 @@ cd apps/extension && npm run build && cd ../mac
 scripts/make-app.sh
 ```
 
-That gives `apps/mac/build/CreativeVault.app`: release, universal, with the Chrome host and the extension inside, signed ad hoc. For day to day work, `swift run CreativeVault` in `apps/mac` is quicker.
+That gives `apps/mac/build/CreativeVault.app`: release, universal, with the Chrome host, the MCP helper and the extension inside, signed ad hoc. For day to day work, `swift run CreativeVault` in `apps/mac` is quicker.
 
 | Command | What it does |
 | --- | --- |
@@ -243,10 +267,9 @@ The Release workflow checks that the tag and every version agree, builds the app
 | Folder | What it is |
 | --- | --- |
 | [`apps/extension`](apps/extension) | Chrome extension that captures parts of a page |
-| [`apps/mac`](apps/mac) | The Mac app: library, spaces, search, settings, and the Chrome host |
+| [`apps/mac`](apps/mac) | The Mac app: library, spaces, search, settings, the Chrome host, and the MCP helper AI apps connect to |
 | [`apps/landing`](apps/landing) | The landing page |
 | [`packages/core`](packages/core) | Shared rules: what a save is, how the library folder is laid out |
-| [`packages/mcp`](packages/mcp) | The planned MCP server, so AI apps can search and read saves |
 | [`packages/tokens`](packages/tokens) | Colours, type and shadows exported from Figma |
 | [`schema`](schema) | `save.schema.json`, the contract between all parts |
 | [`docs`](docs) | Scope, spec, decisions, design and the messaging contract |
@@ -263,7 +286,7 @@ Read these in order to find your way:
 
 Everything under [What it does](#what-it-does) is in the current release. What is not:
 
-- **Coming:** connecting Claude, ChatGPT, Gemini and Cursor to your library, through an MCP server ([`packages/mcp`](packages/mcp), not started yet).
+- **New:** connect Claude, Claude Code, Cursor and other AI apps to your library from Settings › AI apps, and give your AI a whole space of references at once ([Connect an AI app](#connect-an-ai-app)).
 - **Not in the Chrome Web Store yet:** the extension ships inside the app and with each release, and Chrome loads it in Developer mode.
 - **Not notarized:** the app is signed ad hoc, so macOS asks once for each download made in a browser.
 - **Mac and Chromium only:** there is no Windows app, and no Safari or Firefox extension.

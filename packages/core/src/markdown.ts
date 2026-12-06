@@ -1,7 +1,8 @@
-// Copy for AI Markdown, docs/spec.md section 5. Shared so the MCP server and
-// the extension produce the same text the Mac app does. Saves with code inside
-// paste the code; animations, links, posts, videos and images paste their
-// content and never code (schema/fixtures/copy-for-ai-kinds.json).
+// Copy for AI Markdown, docs/spec.md section 5. Shared so the extension
+// produces the same text the Mac app does; the app's MCP helper reuses the
+// app's own text. Saves with code inside paste the code; animations, links,
+// posts, videos and images paste their content and never code
+// (schema/fixtures/copy-for-ai-kinds.json).
 
 import { languageName } from './code';
 import { highlightsBody, parseHighlights } from './highlights';

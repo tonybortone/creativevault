@@ -23,10 +23,20 @@ extension CopyForAI {
         }
     }
 
+    /// Whether the Markdown has the save's note in it: links, posts, videos, images, prompts,
+    /// code, boards and books write `Note:` themselves. Sections, pages, icons, the fonts and
+    /// colours saves, animations and notes leave it out.
+    public static func writesNote(_ kind: SaveKind) -> Bool {
+        switch kind {
+        case .link, .post, .video, .image, .prompt, .code, .board, .book: true
+        default: false
+        }
+    }
+
     /// A note is its own Markdown, as written: its first line is its title. An empty note
     /// still says what it is.
     static func noteMarkdown(_ input: Input) -> String {
-        let text = SecretText.mask(input.text ?? "").replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        let text = trimmingTrailingWhitespace(SecretText.mask(input.text ?? ""))
         return text.isEmpty ? "## \(input.save.displayTitle) (note)" : text
     }
 
@@ -61,7 +71,8 @@ extension CopyForAI {
         if count == 0 {
             lines += ["", "No highlights yet."]
         } else {
-            lines += ["", "Highlights (\(count)):", "", HighlightsMarkdown.body(text)]
+            let total = input.highlightsTotal.map { $0 > count ? "first \(count) of \($0)" : "\(count)" } ?? "\(count)"
+            lines += ["", "Highlights (\(total)):", "", HighlightsMarkdown.body(text)]
         }
         return lines
     }

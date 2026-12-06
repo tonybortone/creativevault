@@ -23,6 +23,7 @@ let package = Package(
     products: [
         .executable(name: "CreativeVault", targets: ["CreativeVault"]),
         .executable(name: "creativevault-host", targets: ["CreativeVaultHost"]),
+        .executable(name: "creativevault-mcp", targets: ["CreativeVaultMCP"]),
         .library(name: "CreativeVaultCore", targets: ["CreativeVaultCore"]),
     ],
     targets: [
@@ -52,6 +53,13 @@ let package = Package(
             name: "CreativeVaultHost",
             dependencies: ["CreativeVaultCore"],
             path: "Sources/CreativeVaultHost"
+        ),
+        // MCP server for AI apps (Claude, Cursor and others): creativevault-mcp, inside the
+        // app next to the host. Reads the library only, through Core.
+        .executableTarget(
+            name: "CreativeVaultMCP",
+            dependencies: ["CreativeVaultCore"],
+            path: "Sources/CreativeVaultMCP"
         ),
         .testTarget(
             name: "CreativeVaultCoreTests",

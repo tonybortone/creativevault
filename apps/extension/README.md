@@ -67,7 +67,7 @@ popup ─┐                                   ┌─ content script (on demand,
 | `src/popup` | The mini popup: Start capturing, How it works, Settings, one status line and Open library; when saving cannot work, one line and at most one action instead of the button (`view.ts`) |
 | `src/shared` | Messages between the parts, restricted pages, settings |
 | `src/ui` | Icons, tokens from `packages/tokens`, tiny DOM helpers |
-| `../../packages/core` | Shared with the Mac app and MCP: save types, validation, folder names, colour and font helpers, the native messaging contract, Copy for AI |
+| `../../packages/core` | Shared rules the Mac app mirrors in Swift: save types, validation, folder names, colour and font helpers, the native messaging contract, Copy for AI |
 | `test/unit` | Vitest |
 | `test/e2e` | Playwright specs and fixtures |
 | `test/mock-host` | Mock native host used by the end to end tests and `host:install` |

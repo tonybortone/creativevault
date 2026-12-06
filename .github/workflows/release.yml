@@ -1,8 +1,9 @@
 name: Release
 
 # Builds what people download from GitHub Releases:
-#   CreativeVault-<version>-mac.zip               the Mac app: release, universal, the Chrome host and the
-#                                                 extension inside, signed ad hoc, not notarized
+#   CreativeVault-<version>-mac.zip               the Mac app: release, universal, signed ad hoc, not notarized,
+#                                                 with the Chrome host, the MCP helper AI apps start and the
+#                                                 extension inside
 #   CreativeVault-<version>-chrome-extension.zip  the unpacked Chrome extension, to load by hand
 #   SHA256SUMS.txt                                the checksums of both
 # A pushed tag vX.Y.Z builds and publishes that release. A manual run builds the same files as a workflow
@@ -131,6 +132,7 @@ jobs:
             echo "3. Follow setup. Its Set up Chrome step adds the extension: paste the address it copies, turn on Developer mode, and drag the Chrome Extension folder onto the page."
             echo "4. Or load the extension by hand: unzip $EXT, open chrome://extensions, turn on Developer mode, click Load unpacked and choose the folder."
             echo "5. Press Control Shift C on any page to save part of it."
+            echo "6. To let an AI app read your library, open Settings in CreativeVault, then AI apps, and click Connect next to Claude, Claude Code, Cursor, VS Code, Windsurf or Gemini CLI. A helper inside the app does the reading, so there is nothing else to install, and it never changes your saves. Other MCP apps can use Copy settings."
             echo
             echo "If the extension says App not answering, quit CreativeVault, run xattr -dr com.apple.quarantine /Applications/CreativeVault.app in Terminal, then open the app again."
             echo

@@ -22,7 +22,7 @@ enum ResultsQuery: Hashable {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case general, storage, capture, about
+    case general, storage, capture, ai, about
 
     var id: String { rawValue }
 
@@ -31,6 +31,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .general: "General"
         case .storage: "Library"
         case .capture: "Capture and Copy for AI"
+        case .ai: "AI apps"
         case .about: "About"
         }
     }
@@ -40,6 +41,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .general: .gearSix
         case .storage: .folderSimple
         case .capture: .crosshairSimple
+        case .ai: .link
         case .about: .info
         }
     }
@@ -169,6 +171,17 @@ final class AppModel {
     /// Free and total space on the disk that holds the library, read with `diskUsage`.
     private(set) var librarySpace: DiskSpace?
     private(set) var extensionStatus: ExtensionStatus?
+    /// Settings › AI apps (AppModel+AIApps.swift): each AI app's connection, empty until the
+    /// first check, whether the claude tool is on this Mac, and the app being connected or
+    /// removed right now. Set only by AppModel+AIApps.swift.
+    var aiApps: [AIApp: AIConnectionState] = [:]
+    var claudeCodeFound = false
+    /// The claude tool was found but couldn't start from the app (it needs a `node` only the
+    /// Terminal finds), so the page offers Copy command instead, until the app quits.
+    var claudeCodeCannotRun = false
+    var aiAppBusy: AIApp?
+    /// The latest check of the AI apps, so an older one that ends later is dropped.
+    @ObservationIgnored var aiAppsCheck = 0
     private var watcher: FolderWatcher?
     private var reloadGeneration = 0
     @ObservationIgnored private var codeCache = CodeTextCache()
@@ -358,6 +371,7 @@ final class AppModel {
         }
         refreshExtensionStatus()
         installChromeHelper()
+        repairAIApps()
         loadTextReaderNote()
         refreshBundledExtension()
         activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -1335,29 +1349,9 @@ final class AppModel {
         return CopyForAI.build(copyForAIInput(item, settings: settings), settings: settings)
     }
 
+    /// Built in Core (`CopyForAI+Input.swift`), so the MCP helper gives an AI app the same text.
     func copyForAIInput(_ item: SavedItem, settings: CopyForAISettings) -> CopyForAI.Input {
-        switch item.kind {
-        case .prompt, .code, .board, .note, .book:
-            // The whole text, up to 1 or 2 MB, never readText's 512 KB.
-            let results = item.resultURLs.count
-            let pictures = item.kind == .board ? item.boardImageURLs.count : results
-            let attachment: CopyForAI.Input.Attachment = item.kind == .code || item.kind == .note || item.kind == .book || pictures == 0 || !settings.screenshot
-                ? .none : (pictures == 1 && item.kind == .prompt ? .image : .contactSheet)
-            return CopyForAI.Input(
-                save: item.save,
-                text: item.kind == .board ? nil : store?.readSaveText(item),
-                results: results,
-                captions: (item.save.board?.items ?? []).map { $0.caption ?? "" },
-                attachment: attachment
-            )
-        case _ where CopyForAI.isContent(item.kind):
-            // Animations, links, posts, videos and images: their content, never their code.
-            return CopyForAI.Input(save: item.save, attachment: CopyForAI.attachment(for: item, settings: settings))
-        default:
-            let html = settings.code ? store?.readText(item.htmlURL) : nil
-            let css = settings.code ? store?.readText(item.cssURL) : nil
-            return CopyForAI.Input(save: item.save, html: html, css: css, hasScreenshot: item.previewURL != nil, hasImage: item.imageURL != nil)
-        }
+        CopyForAI.input(for: item, store: store, settings: settings)
     }
 
     /// The save whose Copy for AI button reads "Copied" for a moment.

@@ -15,7 +15,9 @@ import { comingPhrase, isComing } from "./features";
  */
 
 /** Said once the AI connection ships; until then it is named only in "What is coming next?". */
-const AI_APPS_SHIPPED = isComing("connectAi") ? "" : "You can also connect them to your library once.";
+const AI_APPS_SHIPPED = isComing("connectAi")
+  ? ""
+  : "Claude, Cursor and other AI apps can also read your library directly: connect them once in the app's Settings.";
 
 /** Motion records the part of the page or the area picked, as video (docs/spec.md, section 3). */
 const MOTION = isComing("motionTiming")
@@ -25,7 +27,7 @@ const MOTION = isComing("motionTiming")
 /** What is still to come, one sentence per feature, in this order. Empty once everything has shipped. */
 const COMING_NEXT = [
   isComing("search") ? `Search by colour, font and the words in pictures is ${comingPhrase("search")}.` : "",
-  isComing("connectAi") ? `Connecting Claude, ChatGPT, Gemini or Cursor to your library directly is ${comingPhrase("connectAi")}.` : "",
+  isComing("connectAi") ? `Connecting Claude, Cursor and other AI apps to your library directly is ${comingPhrase("connectAi")}.` : "",
 ]
   .filter(Boolean)
   .join(" ");

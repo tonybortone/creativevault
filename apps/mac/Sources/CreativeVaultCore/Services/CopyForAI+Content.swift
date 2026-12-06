@@ -83,7 +83,7 @@ extension CopyForAI {
 
     /// What a content save attaches: an animation its video, an image its image (both are the
     /// content, so always), a link, post or video its picture when Settings say so. Nil for the
-    /// kinds `AppModel.copyForAIInput` works out itself.
+    /// kinds `CopyForAI.input(for:store:settings:)` works out itself.
     public static func attachment(for item: SavedItem, settings: CopyForAISettings) -> Input.Attachment? {
         switch item.kind {
         case .motion: item.videoURL != nil ? .video : Input.Attachment.none

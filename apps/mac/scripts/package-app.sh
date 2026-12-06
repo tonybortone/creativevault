@@ -1,6 +1,6 @@
 #!/bin/sh
-# Wraps a SwiftPM bin folder in an unsigned CreativeVault.app, with the Chrome host, the app icon,
-# the licence and the third party notices inside. make-app.sh and install-owner.sh sign it.
+# Wraps a SwiftPM bin folder in an unsigned CreativeVault.app, with the Chrome host, the MCP helper,
+# the app icon, the licence and the third party notices inside. make-app.sh and install-owner.sh sign it.
 #
 #   scripts/package-app.sh <bin folder> <path/to/CreativeVault.app>
 #
@@ -15,6 +15,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/CreativeVault" "$APP/Contents/MacOS/CreativeVault"
 cp "$BIN/creativevault-host" "$APP/Contents/MacOS/creativevault-host"
+# The MCP helper AI apps start to read the library. Settings › AI apps points their settings at
+# this file, next to the app's own executable.
+cp "$BIN/creativevault-mcp" "$APP/Contents/MacOS/creativevault-mcp"
 if [ -d "$BIN/CreativeVault_CreativeVault.bundle" ]; then
     cp -R "$BIN/CreativeVault_CreativeVault.bundle" "$APP/Contents/Resources/"
 fi

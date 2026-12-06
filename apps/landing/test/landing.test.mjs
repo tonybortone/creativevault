@@ -532,14 +532,20 @@ test("CreativeVault is free and open source: no price, trial, save limit or lice
   assert.match(page, /price: "0"/, "the structured data offer is free");
 });
 
-test("connecting AI apps is never shown as shipped while the MCP server is not started", () => {
+test("connecting AI apps: the page never says MCP, never promises ChatGPT, and ships only with the app's helper", () => {
   const files = ["components", "lib"].flatMap((p) => sourceFiles(path.join(root, p))).filter((f) => path.relative(root, f) !== path.join("lib", "features.ts"));
   assert.deepEqual(files.filter((f) => /\bMCP\b/.test(readFileSync(f, "utf8"))).map((f) => path.relative(root, f)), []);
   const list = readFileSync(path.join(root, "lib/features.ts"), "utf8");
   const current = list.match(/export const CURRENT_RELEASE = "([^"]+)";/)?.[1];
-  const connect = list.match(/^ {2}connectAi: \{ name: "[^"]+", release: "([^"]+)" \},$/m)?.[1];
-  const mcp = readFileSync(path.join(root, "../../packages/mcp/README.md"), "utf8");
-  if (/Not started/.test(mcp)) assert.notEqual(connect, current, "connectAi is not in the current release");
+  const connect = list.match(/^ {2}connectAi: \{ name: "([^"]+)", release: "([^"]+)" \},$/m);
+  assert.ok(connect, "connectAi in lib/features.ts");
+  // ChatGPT's desktop app cannot start a helper on this Mac, so no line about connecting names it.
+  const faq = readFileSync(path.join(root, "lib/faq.ts"), "utf8");
+  for (const text of [connect[1], faq]) assert.doesNotMatch(text, /\bconnect\w*\b[^."]*\bChatGPT\b/i);
+  // AI apps connect through the MCP helper inside the Mac app (Settings, AI apps), so the feature can be in the
+  // current release only when the app packages that helper.
+  const packaging = readFileSync(path.join(root, "../../apps/mac/scripts/package-app.sh"), "utf8");
+  if (connect[2] === current) assert.match(packaging, /Contents\/MacOS\/creativevault-mcp/, "the app carries its MCP helper");
 });
 
 test("exported page: five sections in order, five bento cards, the kinds tabs, the Pause controls, sized images", { skip: !existsSync(page) && "run npm run build first" }, () => {

@@ -9,8 +9,10 @@
  * Keep each feature on one line: the test reads them with a regular expression.
  *
  * Checked against v0.1.1 on 30 Nov: motion saves keep the timing of CSS and Web Animations API animations, or record a
- * short video of up to 30 seconds; posts and videos save as ideas with their link; connecting AI apps (MCP,
- * packages/mcp) is not started.
+ * short video of up to 30 seconds; posts and videos save as ideas with their link.
+ * Connecting AI apps is built into the Mac app (its MCP helper, Settings › AI apps) and ships with the next app
+ * release, so it stays "later" until that release. Only apps that can start a helper on the Mac connect, so the
+ * name says Claude and Cursor, never ChatGPT.
  * Search by colour, font and the words in pictures ships: it is in the released app (SearchIndex, the reason chips),
  * and the founder marked it shipped on 30 Nov.
  */
@@ -25,7 +27,7 @@ export const FEATURES = {
   links: { name: "Links", release: "0.1" },
   posts: { name: "Posts and videos, as ideas with their link", release: "0.1" },
   copyForAi: { name: "Copy for AI, into any AI chat", release: "0.1" },
-  connectAi: { name: "Connecting Claude, ChatGPT, Gemini and Cursor to your library", release: "later" },
+  connectAi: { name: "Connecting Claude, Cursor and other AI apps to your library", release: "later" },
   search: { name: "Search by colour, font and the words in pictures", release: "0.1" },
 } as const satisfies Record<string, { name: string; release: `${number}.${number}` | "later" }>;
 

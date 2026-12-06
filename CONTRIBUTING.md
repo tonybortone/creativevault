@@ -40,7 +40,7 @@ npm run check
 
 `npm run check` runs every check CI runs, and installs what each part needs the first time. `npm run check -- --list` shows the parts. [`docs/structure.md`](docs/structure.md) says which folder does what and where to start for each kind of change.
 
-Tests and app runs never touch your real library. In debug builds, `CREATIVEVAULT_SUPPORT_DIR`, `CREATIVEVAULT_HOME` and `CREATIVEVAULT_LIBRARY` point the app and the Chrome host at other folders. See [`apps/mac/README.md`](apps/mac/README.md).
+Tests and app runs never touch your real library. In debug builds, `CREATIVEVAULT_SUPPORT_DIR`, `CREATIVEVAULT_HOME` and `CREATIVEVAULT_LIBRARY` point the app and its helpers at other folders, AI app settings included. See [`apps/mac/README.md`](apps/mac/README.md).
 
 ## Writing rules
 

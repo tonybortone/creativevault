@@ -11,7 +11,7 @@ Project instructions for Claude Code sessions in this repository.
 ## Product rules
 
 - The library is a plain folder the user owns. Never lock data in a database only. A cache or index is allowed, the folder stays the truth.
-- No AI inside the app. AI connects from outside: Copy for AI and the MCP server.
+- No AI inside the app. AI connects from outside: Copy for AI, and the MCP helper inside the app that AI apps start (Settings › AI apps). It only reads.
 - Nothing leaves the Mac unless the person asks for it, as with a book search on Open Library. No account, no analytics without consent, no cloud.
 - Design tokens come from Figma and live in `packages/tokens`. Use them, never raw colours in UI code (`docs/design.md`).
 - Accessibility: text contrast at least WCAG AA, no text under 12 px, every action reachable by keyboard, hover actions also on focus.
@@ -21,10 +21,9 @@ Project instructions for Claude Code sessions in this repository.
 The full map is in `docs/structure.md`. In short:
 
 - `apps/extension`: Chrome extension, TypeScript, Manifest V3.
-- `apps/mac`: SwiftUI app, built with Swift Package Manager. `scripts/make-app.sh` makes the release app, signed ad hoc.
+- `apps/mac`: SwiftUI app, built with Swift Package Manager, with two helpers inside: `creativevault-host` (Chrome native messaging) and `creativevault-mcp` (the MCP server over stdio, read only). `scripts/make-app.sh` makes the release app, signed ad hoc.
 - `apps/landing`: the landing page.
 - `packages/core`: shared types and folder rules. `schema/save.schema.json` is the contract between all parts.
-- `packages/mcp`: MCP server over stdio. Read only by default.
 - `packages/tokens`: `tokens.json` is the source, `scripts/build-tokens.mjs` generates CSS and Swift.
 
 Contracts change first, then every part that uses them, in one pull request: `schema/save.schema.json`, `docs/messaging.md` (extension to Mac app), `docs/spec.md` (folder layout, Copy for AI).
