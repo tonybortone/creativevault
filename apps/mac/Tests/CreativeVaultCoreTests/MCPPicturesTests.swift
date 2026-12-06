@@ -129,7 +129,8 @@ struct MCPPicturesTests {
     func candidates() throws {
         let folder = "spaces/inspiration/2026-11-20-many-01P"
         try fixture.save("inspiration", "2026-11-20-many-01P", [
-            "id": "01P", "kind": "board", "title": "Many", "createdAt": "2026-11-20T10:00:00Z",
+            // Not a board: a board with pictures leaves its cover out (MCPToolsTests.picturesAttached).
+            "id": "01P", "kind": "image", "title": "Many", "createdAt": "2026-11-20T10:00:00Z",
             "source": ["url": "file:board", "domain": "This Mac"],
             "files": ["preview": "preview.png", "image": "../../../secret.png", "screenshot": "preview.png", "results": ["results/1.png"]],
             "board": ["items": [["file": "board/2.png"], ["file": "board/1.png"]]],

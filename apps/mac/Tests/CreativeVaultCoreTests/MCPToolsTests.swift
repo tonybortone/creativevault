@@ -263,8 +263,11 @@ struct MCPToolsTests {
             "id": "01W", "kind": "board", "title": "Moodboard", "createdAt": "2026-11-27T10:00:00Z",
             "source": ["url": "file:board", "domain": "This Mac"],
             "board": ["items": (1...3).map { ["file": "board/\($0).png", "caption": "Picture \($0)"] }],
+            // The cover the app draws from the first four pictures: never sent, never counted.
+            "files": ["preview": "preview.jpg"],
         ])
         for index in 1...3 { try fixture.put("\(board)/board/\(index).png", Pictures.make(width: 30 + index, height: 30)) }
+        try fixture.put("\(board)/preview.jpg", Pictures.make(width: 64, height: 64, type: "public.jpeg"))
 
         let six = server.tool("get_save", ["id": "01V"])
         #expect(six.images.count == 4)
@@ -273,6 +276,7 @@ struct MCPToolsTests {
         #expect(!six.texts.contains("sheet"))
         let three = server.tool("get_save", ["id": "01W"])
         #expect(three.images.count == 3)
+        #expect(three.images.allSatisfy { $0["mimeType"] as? String == "image/png" })
         #expect(three.texts.contains("Images: 3\n"))
         #expect(three.texts.contains("Pictures attached: 3 of 3\n"))
         #expect(!three.texts.contains("sheet"))

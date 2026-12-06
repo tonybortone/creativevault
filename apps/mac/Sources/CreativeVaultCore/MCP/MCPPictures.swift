@@ -41,14 +41,16 @@ public enum MCPPictures {
 
     /// The paths to try, best first: the part alone, the original image, the whole capture, a
     /// prompt's results, a board's pictures (or the pictures in `board/` when save.json lists
-    /// none). Each path once.
+    /// none). Each path once. A board with pictures goes without its cover: the app draws the
+    /// cover from the first four pictures, so it would only repeat them and spoil the count.
     static func candidates(for item: SavedItem) -> [String] {
         let files = item.save.files
         let items = item.save.board?.items ?? []
         let board = items.isEmpty ? MCPLibrary.boardFiles(of: item) : items.map(\.file)
+        let whole = item.kind == .board && !board.isEmpty ? [] : [files?.preview, files?.image, files?.screenshot].compactMap { $0 }
         var seen: Set<String> = []
         var paths: [String] = []
-        for path in [files?.preview, files?.image, files?.screenshot].compactMap({ $0 }) + (files?.results ?? []) + board {
+        for path in whole + (files?.results ?? []) + board {
             guard !path.isEmpty, let url = item.fileURL(path) else { continue }
             if seen.insert(url.standardizedFileURL.path).inserted { paths.append(path) }
         }
