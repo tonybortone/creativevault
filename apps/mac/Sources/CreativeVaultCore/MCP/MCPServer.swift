@@ -52,7 +52,10 @@ public final class MCPServer {
     /// when a reply cannot be written (the AI app has gone).
     public func serve(read: () -> String?, write: (String) -> Bool) {
         while let line = read() {
-            guard let reply = handle(line: line) else { continue }
+            // Files read for one request (a book's highlights, pictures) are freed before the
+            // next: an AI app may keep the helper running all day.
+            let reply = autoreleasepool { handle(line: line) }
+            guard let reply else { continue }
             if !write(reply) { return }
         }
     }

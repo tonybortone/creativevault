@@ -147,6 +147,30 @@ struct MCPPicturesTests {
         #expect(space.images.first?["data"] as? String == Pictures.tile.base64EncodedString())
     }
 
+    @Test("thin pictures follow one rule, so the count matches what goes")
+    func thinRule() throws {
+        // ImageIO draws 3300 by 33 at 1568 by 15, yet the rule (15.68 rounds to 16) sends it;
+        // 6273 by 62 (15.5 rounds to 15) is left out, and neither is counted wrongly.
+        for (width, height, sent) in [(3300, 33, true), (6273, 62, false), (4704, 47, true)] {
+            let id = "01Z\(width)"
+            let folder = "spaces/inspiration/2026-11-30-thin-\(id)"
+            try fixture.save("inspiration", "2026-11-30-thin-\(id)", [
+                "id": id, "kind": "board", "title": "Thin \(width)", "createdAt": "2026-11-30T10:00:00Z",
+                "source": ["url": "file:board", "domain": "This Mac"],
+                "board": ["items": [["file": "board/1.png"], ["file": "board/2.png"]]],
+            ])
+            try fixture.put("\(folder)/board/1.png", Pictures.make(width: 64, height: 64))
+            let url = try file("thin-\(width).png", Pictures.make(width: width, height: height))
+            try fixture.put("\(folder)/board/2.png", try Data(contentsOf: url))
+            #expect((MCPPictures.prepare(url) != nil) == sent, "\(width) by \(height)")
+            #expect(MCPPictures.canSend(url) == sent, "\(width) by \(height)")
+            let reply = fixture.server().tool("get_save", ["id": id])
+            let count = sent ? 2 : 1
+            #expect(reply.images.count == count)
+            #expect(reply.texts.contains("Pictures attached: \(count) of \(count)\n"))
+        }
+    }
+
     @Test("what ImageIO cannot read is left out")
     func unreadable() throws {
         #expect(MCPPictures.prepare(try file("logo.svg", Data(#"<svg xmlns="http://www.w3.org/2000/svg"/>"#.utf8))) == nil)

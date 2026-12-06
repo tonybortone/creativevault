@@ -870,6 +870,13 @@ struct AIConnectionsTests {
         #expect(connections.state(of: .claudeCode) == .connected)
         try connections.connect(.claudeCode)
         #expect(fake.runs.isEmpty, "already connected, so nothing runs")
+        // The same key written twice is still refused: Claude Code would use the last one, and
+        // a repair must never replace an entry other than the one it runs.
+        let moved = "/Applications/Old/CreativeVault.app/Contents/MacOS/creativevault-mcp"
+        try setup.write(#"{"mcpServers":{"creativevault":{"command":"\#(moved)"},"creativevault":{"command":"node","args":["x.js"]}}}"#, to: ".claude.json")
+        #expect(connections.state(of: .claudeCode) == .unreadable(path: setup.file(".claude.json").path))
+        #expect(connections.repairMovedCopies().isEmpty)
+        #expect(fake.runs.isEmpty)
         // A file CreativeVault edits still refuses such a pair.
         try setup.write(#"{"mcpServers":{},"/Caf\#u{E9}":1,"/Cafe\#u{301}":2}"#, to: ".cursor/mcp.json")
         #expect(connections.state(of: .cursor) == .unreadable(path: setup.file(".cursor/mcp.json").path))

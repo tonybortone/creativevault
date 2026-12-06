@@ -126,7 +126,7 @@ public struct AIConnections: Sendable {
     public func state(of app: AIApp) -> AIConnectionState {
         guard isInstalled(app) else { return .notInstalled }
         let url = settingsURL(for: app)
-        switch SettingsJSON.read(url, duplicates: app != .claudeCode) {
+        switch SettingsJSON.read(url, exactKeys: app == .claudeCode) {
         case .empty:
             return .notConnected
         case .unreadable:
@@ -393,7 +393,7 @@ public struct AIConnections: Sendable {
 
     /// The user scope `creativevault` entry in `~/.claude.json`, read only.
     func claudeCodeEntry() -> [String: Any]? {
-        guard case .object(let root, _) = SettingsJSON.read(settingsURL(for: .claudeCode), duplicates: false) else { return nil }
+        guard case .object(let root, _) = SettingsJSON.read(settingsURL(for: .claudeCode), exactKeys: true) else { return nil }
         return (root["mcpServers"] as? [String: Any])?[Self.serverName] as? [String: Any]
     }
 
@@ -458,15 +458,16 @@ enum SettingsJSON {
     /// A file with a key twice in one object is unreadable too: JSONSerialization keeps the first
     /// value and the AI apps (JSON.parse) the last, so an edit here would erase the one in use.
     /// So is JSON that is not UTF 8, which the apps do not read.
-    /// `duplicates: false` skips that check, for a file only ever read (Claude Code's
-    /// `.claude.json`): there a pair of keys Swift holds equal (one "é" composed, one not) is no
-    /// reason to stop, and the person could do nothing about it.
-    static func read(_ url: URL, duplicates: Bool = true) -> Contents {
+    /// `exactKeys` counts only the same key written twice, for a file only ever read (Claude
+    /// Code's `.claude.json`): there a pair of keys Swift holds equal (one "é" composed, one not)
+    /// is no reason to stop, and the person could do nothing about it. A file that is written
+    /// back refuses that pair too, since Swift would keep only one of them.
+    static func read(_ url: URL, exactKeys: Bool = false) -> Contents {
         guard FileManager.default.fileExists(atPath: url.path) else { return .empty }
         guard let data = try? Data(contentsOf: url) else { return .unreadable }
         if isBlank(data) { return .empty }
         guard !data.contains(0), let object = try? JSONSerialization.jsonObject(with: data),
-              let dictionary = object as? [String: Any], !duplicates || !hasDuplicateKeys(data) else {
+              let dictionary = object as? [String: Any], !hasDuplicateKeys(data, exact: exactKeys) else {
             return .unreadable
         }
         return .object(dictionary, original: data)
@@ -474,7 +475,9 @@ enum SettingsJSON {
 
     /// True when an object in `data`, valid UTF 8 JSON, names a key twice, however it is
     /// written: `"a"` and `"\u0061"` are the same key. Keys of different objects never clash.
-    static func hasDuplicateKeys(_ data: Data) -> Bool {
+    /// With `exact`, two keys clash only when their characters are the same code points, as in
+    /// JSON.parse; else also when Swift holds them equal ("é" composed and decomposed).
+    static func hasDuplicateKeys(_ data: Data, exact: Bool = false) -> Bool {
         let bytes = [UInt8](data)
         // One entry for each open object or array, innermost last: the keys seen so far (always
         // empty for an array), whether it is an object, and whether its next string is a key.
@@ -514,7 +517,9 @@ enum SettingsJSON {
                 let key = escaped
                     ? (try? JSONSerialization.jsonObject(with: Data(raw), options: .fragmentsAllowed)) as? String
                     : String(decoding: raw.dropFirst().dropLast(), as: UTF8.self)
-                guard let key, keys[keys.count - 1].insert(key).inserted else { return true }
+                guard let key else { return true }
+                let name = exact ? key.unicodeScalars.map { String($0.value, radix: 16) }.joined(separator: " ") : key
+                guard keys[keys.count - 1].insert(name).inserted else { return true }
             default:
                 break
             }

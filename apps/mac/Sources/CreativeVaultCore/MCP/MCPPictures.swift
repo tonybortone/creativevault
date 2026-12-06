@@ -66,18 +66,25 @@ public enum MCPPictures {
         }.count
     }
 
-    /// False when `url` is no picture ImageIO can read, or one too thin to show once scaled to
-    /// `maxSide`, as `prepare` would find. Reads only the file's header.
+    /// False when `url` is no picture ImageIO can read, or one too thin to show, as `prepare`
+    /// finds. Reads only the file's header, unless it gives no size.
     static func canSend(_ url: URL) -> Bool {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               CGImageSourceGetCount(source) > 0 else { return false }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
         let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
         let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
-        guard width > 0, height > 0 else { return true }
+        guard width > 0, height > 0 else { return prepare(url) != nil }
+        return !tooThin(width: width, height: height)
+    }
+
+    /// True when a picture of `width` by `height` has a side under `minSide` once scaled to at
+    /// most `maxSide`: the one rule `prepare` and `count` both follow, so the count never
+    /// differs from what is sent (ImageIO's own rounding can give a side one pixel less).
+    static func tooThin(width: Int, height: Int) -> Bool {
         let long = Swift.max(width, height)
         let short = Double(Swift.min(width, height)) * Double(Swift.min(long, maxSide)) / Double(long)
-        return short.rounded() >= Double(minSide)
+        return short.rounded() < Double(minSide)
     }
 
     /// A board's cover (or its original picture or screenshot), for a board none of whose own
@@ -130,21 +137,23 @@ public enum MCPPictures {
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
         let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
         let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
-        if width > 0, height > 0, Swift.min(width, height) < minSide { return nil }
+        let sized = width > 0 && height > 0
+        if sized, tooThin(width: width, height: height) { return nil }
         let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Int.max
-        if let mimeType = passThroughTypes[type], width > 0, height > 0, Swift.max(width, height) <= maxSide,
+        if let mimeType = passThroughTypes[type], sized, Swift.max(width, height) <= maxSide,
            orientation == 1, size <= Swift.min(passThroughBytes, limit), let data = try? Data(contentsOf: url) {
             return MCPPicture(data: data, mimeType: mimeType)
         }
-        return redrawn(source, hasAlpha: properties[kCGImagePropertyHasAlpha] as? Bool, limit: limit)
+        return redrawn(source, hasAlpha: properties[kCGImagePropertyHasAlpha] as? Bool, sized: sized, limit: limit)
     }
 
     /// The first frame, upright, at most `maxSide` pixels. A PNG when the source has an alpha
     /// channel and some pixel really is transparent; a JPEG otherwise, and also when that PNG
     /// would pass `limit`, then flattened on white. Whether there is an alpha channel is read
     /// from the source: a HEIC or AVIF photo's thumbnail has one even when the photo has none.
-    static func redrawn(_ source: CGImageSource, hasAlpha: Bool?, limit: Int = maxBytes) -> MCPPicture? {
+    /// When the source gave no size (`sized` false), the drawn picture is judged for thinness.
+    static func redrawn(_ source: CGImageSource, hasAlpha: Bool?, sized: Bool = false, limit: Int = maxBytes) -> MCPPicture? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -152,7 +161,7 @@ public enum MCPPictures {
             kCGImageSourceShouldCacheImmediately: true,
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-              Swift.min(image.width, image.height) >= minSide else { return nil }
+              sized || !tooThin(width: image.width, height: image.height) else { return nil }
         let channel = hasAlpha ?? CGImageSourceCreateImageAtIndex(source, 0, nil).map(hasAlphaChannel) ?? false
         guard channel, let clear = withClearPixel(image) else { return jpeg(image, limit: limit) }
         // A 16 bit picture goes at 8 bits: a fraction of the weight, and a model sees no more.
