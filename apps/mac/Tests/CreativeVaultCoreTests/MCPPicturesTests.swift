@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Testing
 @testable import CreativeVaultCore
 
@@ -98,6 +99,33 @@ struct MCPPicturesTests {
         #expect(corner.prefix(3).allSatisfy { $0 >= 245 }, "the clear corner is white")
     }
 
+    @Test("a 16 bit picture with transparency goes as an 8 bit PNG")
+    func sixteenBit() throws {
+        let width = 2400
+        let height = 1200
+        let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 16, bytesPerRow: 0,
+            space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        let colours = [CGColor(red: 0.9, green: 0.2, blue: 0.1, alpha: 1), CGColor(red: 0.1, green: 0.3, blue: 0.9, alpha: 0.4)]
+        let gradient = try #require(CGGradient(colorsSpace: sRGB, colors: colours as CFArray, locations: [0, 1]))
+        context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: width, y: height), options: [])
+        let image = try #require(context.makeImage())
+        let data = Pictures.encode(image, type: "public.png")
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        #expect(CGImageSourceCreateImageAtIndex(source, 0, nil)?.bitsPerComponent == 16)
+
+        let url = try file("gradient.png", data)
+        let picture = try #require(MCPPictures.prepare(url))
+        #expect(picture.mimeType == "image/png")
+        let sent = try #require(CGImageSourceCreateWithData(picture.data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        #expect(sent.bitsPerComponent == 8)
+        #expect(sent.width == 1568 && sent.height == 784)
+        let corner = try #require(Pictures.pixel(picture.data, x: 1567, y: 783))
+        #expect(corner[3] < 200, "the far corner stays see through")
+    }
+
     @Test("a picture with a side under 16 pixels is left out, and the next one goes")
     func thin() throws {
         #expect(MCPPictures.prepare(try file("line.png", Pictures.make(width: 1218, height: 1))) == nil)
@@ -142,7 +170,7 @@ struct MCPPicturesTests {
         let library = MCPLibrary(root: fixture.root, probe: AlwaysLocalProbe(), location: LibraryLocation(kind: .thisMac))
         let item = try #require(library.snapshot.item(id: "01P"))
         #expect(MCPPictures.candidates(for: item) == ["preview.png", "results/1.png", "board/2.png", "board/1.png"])
-        #expect(MCPPictures.count(for: item) == 4)
+        #expect(MCPPictures.count(for: item, probe: AlwaysLocalProbe()) == 4)
         #expect(MCPPictures.pictures(for: item, max: 3, bytes: MCPPictures.replyBytes, probe: AlwaysLocalProbe()).map(\.data) == [files[0], files[1], files[3]])
         #expect(MCPPictures.pictures(for: item, max: 4, bytes: files[0].count + files[1].count, probe: AlwaysLocalProbe()).count == 2, "a reply holds at most so many bytes")
     }

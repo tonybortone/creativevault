@@ -50,6 +50,11 @@ public enum AIConnectionError: Error, Equatable, LocalizedError {
     /// Removing, when the claude tool is not found: the advice is the command that removes it.
     case claudeCodeNotFoundToRemove
     case claudeCodeFailed(String)
+    /// The tool was found but could not start from the app (a `claude` that needs a `node` only
+    /// the Terminal's PATH finds), with its first line.
+    case claudeCodeCannotRun(String)
+    /// The same, when removing: the advice is the command that removes it.
+    case claudeCodeCannotRunToRemove(String)
 
     public var errorDescription: String? {
         switch self {
@@ -67,6 +72,10 @@ public enum AIConnectionError: Error, Equatable, LocalizedError {
             "Couldn\u{2019}t find Claude Code on this Mac. To remove CreativeVault from it, run this in Terminal: \(AIConnections.claudeCodeRemoveCommand)"
         case .claudeCodeFailed(let line):
             "Claude Code couldn\u{2019}t change its settings: \(line)"
+        case .claudeCodeCannotRun(let line):
+            "Claude Code couldn\u{2019}t start from CreativeVault (\(line)). Use Copy command and run it in Terminal."
+        case .claudeCodeCannotRunToRemove(let line):
+            "Claude Code couldn\u{2019}t start from CreativeVault (\(line)). To remove CreativeVault from it, run this in Terminal: \(AIConnections.claudeCodeRemoveCommand)"
         }
     }
 }
@@ -117,7 +126,7 @@ public struct AIConnections: Sendable {
     public func state(of app: AIApp) -> AIConnectionState {
         guard isInstalled(app) else { return .notInstalled }
         let url = settingsURL(for: app)
-        switch SettingsJSON.read(url) {
+        switch SettingsJSON.read(url, duplicates: app != .claudeCode) {
         case .empty:
             return .notConnected
         case .unreadable:
@@ -384,7 +393,7 @@ public struct AIConnections: Sendable {
 
     /// The user scope `creativevault` entry in `~/.claude.json`, read only.
     func claudeCodeEntry() -> [String: Any]? {
-        guard case .object(let root, _) = SettingsJSON.read(settingsURL(for: .claudeCode)) else { return nil }
+        guard case .object(let root, _) = SettingsJSON.read(settingsURL(for: .claudeCode), duplicates: false) else { return nil }
         return (root["mcpServers"] as? [String: Any])?[Self.serverName] as? [String: Any]
     }
 
@@ -396,6 +405,7 @@ public struct AIConnections: Sendable {
         guard let tool = claudeCode.locate() else { throw AIConnectionError.claudeCodeNotFound }
         _ = claudeCode.run(tool, Self.claudeCodeRemove)
         let result = claudeCode.run(tool, claudeCodeAdd())
+        if Self.couldNotStart(result) { throw AIConnectionError.claudeCodeCannotRun(Self.firstLine(of: result)) }
         guard result.status == 0 else { throw AIConnectionError.claudeCodeFailed(Self.firstLine(of: result)) }
     }
 
@@ -406,8 +416,15 @@ public struct AIConnections: Sendable {
         }
         let result = claudeCode.run(tool, Self.claudeCodeRemove)
         if result.status != 0, claudeCodeEntry() != nil {
+            if Self.couldNotStart(result) { throw AIConnectionError.claudeCodeCannotRunToRemove(Self.firstLine(of: result)) }
             throw AIConnectionError.claudeCodeFailed(Self.firstLine(of: result))
         }
+    }
+
+    /// True when the tool itself never ran: the shell's codes for a command or interpreter not
+    /// found (127, as `env: node: No such file or directory` ends) or not executable (126).
+    static func couldNotStart(_ result: (status: Int32, output: String)) -> Bool {
+        result.status == 126 || result.status == 127
     }
 
     func repairClaudeCode() -> Bool {
@@ -441,12 +458,15 @@ enum SettingsJSON {
     /// A file with a key twice in one object is unreadable too: JSONSerialization keeps the first
     /// value and the AI apps (JSON.parse) the last, so an edit here would erase the one in use.
     /// So is JSON that is not UTF 8, which the apps do not read.
-    static func read(_ url: URL) -> Contents {
+    /// `duplicates: false` skips that check, for a file only ever read (Claude Code's
+    /// `.claude.json`): there a pair of keys Swift holds equal (one "é" composed, one not) is no
+    /// reason to stop, and the person could do nothing about it.
+    static func read(_ url: URL, duplicates: Bool = true) -> Contents {
         guard FileManager.default.fileExists(atPath: url.path) else { return .empty }
         guard let data = try? Data(contentsOf: url) else { return .unreadable }
         if isBlank(data) { return .empty }
         guard !data.contains(0), let object = try? JSONSerialization.jsonObject(with: data),
-              let dictionary = object as? [String: Any], !hasDuplicateKeys(data) else {
+              let dictionary = object as? [String: Any], !duplicates || !hasDuplicateKeys(data) else {
             return .unreadable
         }
         return .object(dictionary, original: data)

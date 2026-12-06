@@ -33,8 +33,9 @@ struct MCPTools {
     static let saveCode = 200_000
     /// A get_space page stops adding saves before its text passes this many characters.
     static let pageText = 60_000
-    /// Characters of a book's highlights read to count them when its text was cut.
-    static let bookText = 2_000_000
+    /// Characters of a book's highlights read to count them when its text was cut: all a
+    /// book's `highlights.md` may hold, so the count is of the whole file.
+    static let bookText = Save.Limits.highlightsText
     static let search = 30
     static let searchMax = 100
     static let savePictures = 4
@@ -167,7 +168,15 @@ struct MCPTools {
     /// colour roles, font use, the note), how many pictures go with it, where its files are,
     /// then its pictures.
     func describe(_ item: SavedItem, code: Bool, codeMax: Int, pictures max: Int, bytes: Int) -> Described {
-        let pictures = MCPPictures.pictures(for: item, max: max, bytes: bytes, probe: library.probe)
+        var pictures = MCPPictures.pictures(for: item, max: max, bytes: bytes, probe: library.probe)
+        // A board none of whose own pictures can go (not on this Mac yet, too thin) still shows
+        // the AI its cover, drawn from the first four.
+        var cover = false
+        if pictures.isEmpty, max > 0, item.kind == .board,
+           let picture = MCPPictures.cover(for: item, bytes: bytes, probe: library.probe) {
+            pictures = [picture]
+            cover = true
+        }
         var cut: [String] = []
         let read = { (url: URL?) -> String? in
             guard let url, let got = library.readText(url, max: codeMax) else { return nil }
@@ -194,8 +203,11 @@ struct MCPTools {
         if !CopyForAI.writesNote(item.kind), let note = item.save.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
             lines.append("Note: \(note)")
         }
-        if separate, !pictures.isEmpty {
-            lines.append("Pictures attached: \(pictures.count) of \(Swift.max(MCPPictures.count(for: item), pictures.count))")
+        if cover {
+            lines.append("Picture attached: the cover of the board, drawn from its first pictures")
+        } else if separate, !pictures.isEmpty {
+            let count = MCPPictures.count(for: item, probe: library.probe)
+            lines.append("Pictures attached: \(pictures.count) of \(Swift.max(count, pictures.count))")
         }
         if !cut.isEmpty { lines.append("Cut to \(codeMax) characters. Full file: \(cut.joined(separator: ", "))") }
         lines.append("Id: \(item.id)")

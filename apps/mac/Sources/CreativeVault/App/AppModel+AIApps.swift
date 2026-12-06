@@ -87,14 +87,17 @@ extension AppModel {
         aiAppBusy = app
         Task.detached(priority: .userInitiated) {
             var failure: String?
+            var cannotRun = false
             do {
                 try work(connections)
             } catch {
                 failure = error.localizedDescription
+                if case AIConnectionError.claudeCodeCannotRun = error { cannotRun = true }
             }
-            await MainActor.run { [weak self, failure] in
+            await MainActor.run { [weak self, failure, cannotRun] in
                 guard let self else { return }
                 self.aiAppBusy = nil
+                if cannotRun { self.claudeCodeCannotRun = true }
                 if let failure {
                     self.showError(failure)
                 } else {

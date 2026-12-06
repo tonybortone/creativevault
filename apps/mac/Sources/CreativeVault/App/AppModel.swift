@@ -176,6 +176,9 @@ final class AppModel {
     /// removed right now. Set only by AppModel+AIApps.swift.
     var aiApps: [AIApp: AIConnectionState] = [:]
     var claudeCodeFound = false
+    /// The claude tool was found but couldn't start from the app (it needs a `node` only the
+    /// Terminal finds), so the page offers Copy command instead, until the app quits.
+    var claudeCodeCannotRun = false
     var aiAppBusy: AIApp?
     /// The latest check of the AI apps, so an older one that ends later is dropped.
     @ObservationIgnored var aiAppsCheck = 0

@@ -504,14 +504,15 @@ private struct AIAppRow: View {
         }
     }
 
-    /// Without the claude tool, Claude Code is connected from Terminal with the copied command.
+    /// Without a claude tool that starts from the app, Claude Code is connected from Terminal
+    /// with the copied command.
     @ViewBuilder private var action: some View {
         switch state {
         case .connected:
             Button("Remove") { model.disconnectAIApp(app) }
                 .accessibilityLabel("Remove from \(app.name)")
         case .notInstalled, .notConnected, .otherCopy:
-            if app == .claudeCode && !model.claudeCodeFound {
+            if app == .claudeCode && (!model.claudeCodeFound || model.claudeCodeCannotRun) {
                 Button("Copy command") { model.copyClaudeCodeCommand() }
                     .accessibilityLabel("Copy command for \(app.name)")
             } else if state == .otherCopy {

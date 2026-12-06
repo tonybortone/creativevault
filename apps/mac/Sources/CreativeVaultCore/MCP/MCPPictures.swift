@@ -58,9 +58,41 @@ public enum MCPPictures {
     }
 
     /// How many pictures the save has: the candidates that are files in its folder, whether or
-    /// not they are on this Mac yet.
-    static func count(for item: SavedItem) -> Int {
-        candidates(for: item).filter { MCPLibrary.file($0, of: item) != nil }.count
+    /// not they are on this Mac yet, less those on this Mac that could never be sent.
+    static func count(for item: SavedItem, probe: any CloudFileProbe) -> Int {
+        candidates(for: item).filter { path in
+            guard let url = MCPLibrary.file(path, of: item) else { return false }
+            return probe.state(of: url) != .local || canSend(url)
+        }.count
+    }
+
+    /// False when `url` is no picture ImageIO can read, or one too thin to show once scaled to
+    /// `maxSide`, as `prepare` would find. Reads only the file's header.
+    static func canSend(_ url: URL) -> Bool {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetCount(source) > 0 else { return false }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
+        let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        guard width > 0, height > 0 else { return true }
+        let long = Swift.max(width, height)
+        let short = Double(Swift.min(width, height)) * Double(Swift.min(long, maxSide)) / Double(long)
+        return short.rounded() >= Double(minSide)
+    }
+
+    /// A board's cover (or its original picture or screenshot), for a board none of whose own
+    /// pictures can go: the first that is on this Mac and fits in `bytes`.
+    static func cover(for item: SavedItem, bytes: Int, probe: any CloudFileProbe) -> MCPPicture? {
+        let files = item.save.files
+        for path in [files?.preview, files?.image, files?.screenshot].compactMap({ $0 }) where !path.isEmpty {
+            guard let url = MCPLibrary.file(path, of: item) else { continue }
+            guard probe.state(of: url) == .local else {
+                probe.requestDownload(url)
+                continue
+            }
+            if let picture = prepare(url), picture.data.count <= bytes { return picture }
+        }
+        return nil
     }
 
     /// Up to `max` pictures of the save, ready to send, together at most `bytes`. A file that
@@ -122,8 +154,9 @@ public enum MCPPictures {
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
               Swift.min(image.width, image.height) >= minSide else { return nil }
         let channel = hasAlpha ?? CGImageSourceCreateImageAtIndex(source, 0, nil).map(hasAlphaChannel) ?? false
-        guard channel, hasClearPixel(image) else { return jpeg(image, limit: limit) }
-        if let png = encoded(image, type: "public.png", quality: nil), png.count <= limit {
+        guard channel, let clear = withClearPixel(image) else { return jpeg(image, limit: limit) }
+        // A 16 bit picture goes at 8 bits: a fraction of the weight, and a model sees no more.
+        if let png = encoded(image.bitsPerComponent > 8 ? clear : image, type: "public.png", quality: nil), png.count <= limit {
             return MCPPicture(data: png, mimeType: "image/png")
         }
         return flattened(image).flatMap { jpeg($0, limit: limit) }
@@ -133,24 +166,32 @@ public enum MCPPictures {
         [.first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly].contains(image.alphaInfo)
     }
 
-    /// True when some pixel of `image` is not fully opaque. A photo saved with an alpha channel
-    /// it does not use (as design tools export it) has none.
-    static func hasClearPixel(_ image: CGImage) -> Bool {
-        guard hasAlphaChannel(image) else { return false }
+    /// `image` drawn at 8 bits a channel when some pixel of it is not fully opaque; else nil. A
+    /// photo saved with an alpha channel it does not use (as design tools export it) has none.
+    /// Colours stay in the picture's own RGB space, else sRGB.
+    static func withClearPixel(_ image: CGImage) -> CGImage? {
+        guard hasAlphaChannel(image) else { return nil }
         let width = image.width
         let height = image.height
-        guard let context = CGContext(
-            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return true }
-        context.clear(CGRect(x: 0, y: 0, width: width, height: height))
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let pixels = context.data else { return true }
+        let own = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
+        let rect = CGRect(x: 0, y: 0, width: width, height: height)
+        guard let space = own ?? CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) ?? CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              )
+        else { return image }
+        context.clear(rect)
+        context.draw(image, in: rect)
+        guard let pixels = context.data else { return image }
         let bytes = pixels.bindMemory(to: UInt8.self, capacity: width * height * 4)
         for index in stride(from: 3, to: width * height * 4, by: 4) where bytes[index] < 255 {
-            return true
+            return context.makeImage() ?? image
         }
-        return false
+        return nil
     }
 
     /// The picture drawn on white, with no alpha channel, for a JPEG.

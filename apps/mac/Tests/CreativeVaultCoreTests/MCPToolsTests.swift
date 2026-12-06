@@ -394,6 +394,64 @@ struct MCPToolsTests {
         #expect(!save.contains("Cut to"))
     }
 
+    @Test("a book with more than 2 MB of highlights still counts every one")
+    func bookCutLarge() throws {
+        // About 3 MB: past what was once read to count them, within the 5 MB a book holds.
+        let highlights = (1...24_000).map { index in
+            Highlight(text: "Passage \(index) begins. It says something worth keeping about habits and days. Passage \(index) ends.", added: "2026-11-25")
+        }
+        let folder = "spaces/inspiration/2026-11-29-long-01Y"
+        try fixture.save("inspiration", "2026-11-29-long-01Y", [
+            "id": "01Y", "kind": "book", "title": "Long Book", "createdAt": "2026-11-29T10:00:00Z",
+            "source": ["url": "file:book", "domain": "This Mac"], "files": ["text": "highlights.md"],
+        ])
+        let text = HighlightsMarkdown.render(title: "Long Book", authors: [], highlights: highlights)
+        #expect(text.utf8.count > 2_500_000 && text.utf8.count < Save.Limits.highlightsText)
+        try fixture.put("\(folder)/highlights.md", text)
+        let save = server.tool("get_save", ["id": "01Y"]).texts
+        #expect(save.range(of: #"Highlights \(first \d+ of 24000\):"#, options: .regularExpression) != nil)
+        let space = server.tool("get_space", ["space": "inspiration", "limit": 1]).texts
+        #expect(space.range(of: #"Highlights \(first \d+ of 24000\):"#, options: .regularExpression) != nil)
+    }
+
+    @Test("a board none of whose pictures can go sends its cover, and says so")
+    func boardCover() throws {
+        let folder = "spaces/inspiration/2026-11-29-cover-01X"
+        try fixture.save("inspiration", "2026-11-29-cover-01X", [
+            "id": "01X", "kind": "board", "title": "Covered", "createdAt": "2026-11-29T10:00:00Z",
+            "source": ["url": "file:board", "domain": "This Mac"],
+            "board": ["items": [["file": "board/1.png"], ["file": "board/2.png"]]],
+            "files": ["preview": "preview.jpg"],
+        ])
+        let picture = Pictures.make(width: 40, height: 40)
+        let cover = Pictures.make(width: 64, height: 64, type: "public.jpeg")
+        try fixture.put("\(folder)/board/1.png", Pictures.make(width: 1218, height: 1))
+        try fixture.put("\(folder)/board/2.png", picture)
+        try fixture.put("\(folder)/preview.jpg", cover)
+
+        // Board picture 1 is a line, and picture 2 is not on this Mac yet.
+        let probe = CloudProbe(cloud: ["01X/board/2.png"])
+        let away = fixture.server(probe: probe).tool("get_save", ["id": "01X"])
+        #expect(away.images.compactMap { $0["data"] as? String } == [cover.base64EncodedString()])
+        #expect(away.texts.contains("Picture attached: the cover of the board, drawn from its first pictures\n"))
+        #expect(!away.texts.contains("Pictures attached:"))
+        #expect(probe.requested.contains { $0.path.hasSuffix("01X/board/2.png") })
+
+        // Once it is here, it goes alone, and the line is not counted.
+        let here = fixture.server().tool("get_save", ["id": "01X"])
+        #expect(here.images.compactMap { $0["data"] as? String } == [picture.base64EncodedString()])
+        #expect(here.texts.contains("Pictures attached: 1 of 1\n"))
+        #expect(!here.texts.contains("cover of the board"))
+
+        let space = fixture.server(probe: probe).tool("get_space", ["space": "inspiration", "limit": 1])
+        #expect(space.texts.contains("Covered"))
+        #expect(space.images.compactMap { $0["data"] as? String } == [cover.base64EncodedString()])
+        #expect(space.texts.contains("Picture attached: the cover of the board, drawn from its first pictures\n"))
+        let none = fixture.server(probe: probe).tool("get_space", ["space": "inspiration", "limit": 1, "pictures": false])
+        #expect(none.images.isEmpty)
+        #expect(!none.texts.contains("attached"))
+    }
+
     @Test("numbers print as people write them")
     func numbers() throws {
         #expect(MCPTools.number(320) == "320")

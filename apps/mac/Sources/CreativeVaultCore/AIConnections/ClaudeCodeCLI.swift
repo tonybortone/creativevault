@@ -24,7 +24,7 @@ public struct ClaudeCodeCLI: Sendable {
             locate: { ClaudeCodeCLI.locateInstalled(home: home()) },
             run: { executable, arguments in
                 let home = home()
-                return ClaudeCodeCLI.runTool(executable, arguments, home: isRealHome(home) ? nil : home)
+                return ClaudeCodeCLI.runTool(executable, arguments, home: isRealHome(home) ? nil : home, nodeHome: home)
             }
         )
     }
@@ -34,7 +34,7 @@ public struct ClaudeCodeCLI: Sendable {
     static func live(home: URL) -> ClaudeCodeCLI {
         ClaudeCodeCLI(
             locate: { ClaudeCodeCLI.locateInstalled(home: ClaudeCodeCLI.realHome) },
-            run: { executable, arguments in ClaudeCodeCLI.runTool(executable, arguments, home: home) }
+            run: { executable, arguments in ClaudeCodeCLI.runTool(executable, arguments, home: home, nodeHome: realHome) }
         )
     }
 
@@ -54,25 +54,45 @@ public struct ClaudeCodeCLI: Sendable {
     /// Volta, Bun, pnpm, mise and asdf, in that order, each with its newest Node first. They set
     /// up their PATH in `.zshrc`, which the login shell below does not read.
     static func versionManagerLocations(home: URL) -> [URL] {
+        versionManagerFolders(home: home).map { $0.appendingPathComponent("claude") }
+    }
+
+    /// The folders of `versionManagerLocations`, in the same order, and with pnpm's own Nodes.
+    static func versionManagerFolders(home: URL, pnpmNodes: Bool = false) -> [URL] {
         func newest(_ folder: String, _ inside: String) -> [URL] {
             let base = home.appendingPathComponent(folder, isDirectory: true)
             let versions = ((try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? [])
                 .filter { $0.drop { $0 == "v" }.first?.isNumber == true }
                 .sorted { $0.compare($1, options: .numeric) == .orderedDescending }
-            return versions.map { base.appendingPathComponent($0).appendingPathComponent(inside) }
+            return versions.map { base.appendingPathComponent($0).appendingPathComponent(inside, isDirectory: true) }
         }
-        func file(_ path: String) -> [URL] { [home.appendingPathComponent(path)] }
-        return newest(".nvm/versions/node", "bin/claude")
-            + newest("Library/Application Support/fnm/node-versions", "installation/bin/claude")
-            + newest(".local/share/fnm/node-versions", "installation/bin/claude")
-            + newest(".fnm/node-versions", "installation/bin/claude")
-            + file(".volta/bin/claude")
-            + file(".bun/bin/claude")
-            + file("Library/pnpm/claude")
-            + newest(".local/share/mise/installs/node", "bin/claude")
-            + file(".local/share/mise/shims/claude")
-            + newest(".asdf/installs/nodejs", "bin/claude")
-            + file(".asdf/shims/claude")
+        func folder(_ path: String) -> [URL] { [home.appendingPathComponent(path, isDirectory: true)] }
+        return newest(".nvm/versions/node", "bin")
+            + newest("Library/Application Support/fnm/node-versions", "installation/bin")
+            + newest(".local/share/fnm/node-versions", "installation/bin")
+            + newest(".fnm/node-versions", "installation/bin")
+            + folder(".volta/bin")
+            + folder(".bun/bin")
+            + folder("Library/pnpm")
+            + (pnpmNodes ? newest("Library/pnpm/nodejs", "bin") : [])
+            + newest(".local/share/mise/installs/node", "bin")
+            + folder(".local/share/mise/shims")
+            + newest(".asdf/installs/nodejs", "bin")
+            + folder(".asdf/shims")
+    }
+
+    /// The PATH the tool runs with: its own folder first (an npm install may need the `node`
+    /// next to it), then Homebrew's and the system's, with the version managers' folders that
+    /// hold a `node` before `/usr/bin`. A `claude` installed with npm, pnpm or Bun starts `node`
+    /// from PATH, and the version managers set theirs up only in `.zshrc`.
+    static func toolPath(_ executable: URL, nodeHome: URL) -> String {
+        let nodes = versionManagerFolders(home: nodeHome, pnpmNodes: true)
+            .filter { AIConnections.isExecutableFile($0.appendingPathComponent("node").path) }
+            .map(\.path)
+        var seen: Set<String> = []
+        return ([executable.deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin"] + nodes + ["/usr/bin", "/bin"])
+            .filter { seen.insert($0).inserted }
+            .joined(separator: ":")
     }
 
     /// The first known location with an executable, then the version managers' folders, else
@@ -110,12 +130,11 @@ public struct ClaudeCodeCLI: Sendable {
         return URL(fileURLWithPath: line)
     }
 
-    /// Runs the tool with its own folder first on PATH (an npm install may need the `node` next
-    /// to it), stdout and stderr merged, for at most 30 seconds. With `home`, the environment is
-    /// only HOME, PATH and a few harmless basics.
-    static func runTool(_ executable: URL, _ arguments: [String], home: URL?) -> (status: Int32, output: String) {
-        let path = ([executable.deletingLastPathComponent().path] + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"])
-            .joined(separator: ":")
+    /// Runs the tool with `toolPath` as PATH, the Nodes looked for in `nodeHome`, stdout and
+    /// stderr merged, for at most 30 seconds. With `home`, the environment is only HOME, PATH
+    /// and a few harmless basics.
+    static func runTool(_ executable: URL, _ arguments: [String], home: URL?, nodeHome: URL) -> (status: Int32, output: String) {
+        let path = toolPath(executable, nodeHome: nodeHome)
         let inherited = ProcessInfo.processInfo.environment
         var environment: [String: String]
         if let home {

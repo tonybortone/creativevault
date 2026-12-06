@@ -141,6 +141,10 @@ struct AIConnectionsTests {
             == "Couldn\u{2019}t find Claude Code on this Mac. To remove CreativeVault from it, run this in Terminal: claude mcp remove --scope user creativevault")
         #expect(AIConnectionError.claudeCodeFailed("Permission denied").localizedDescription
             == "Claude Code couldn\u{2019}t change its settings: Permission denied")
+        #expect(AIConnectionError.claudeCodeCannotRun("env: node: No such file or directory").localizedDescription
+            == "Claude Code couldn\u{2019}t start from CreativeVault (env: node: No such file or directory). Use Copy command and run it in Terminal.")
+        #expect(AIConnectionError.claudeCodeCannotRunToRemove("env: node: No such file or directory").localizedDescription
+            == "Claude Code couldn\u{2019}t start from CreativeVault (env: node: No such file or directory). To remove CreativeVault from it, run this in Terminal: claude mcp remove --scope user creativevault")
     }
 
     // MARK: Helper
@@ -742,6 +746,12 @@ struct AIConnectionsTests {
 
         let silent = FakeClaudeCode { arguments in arguments[1] == "add" ? (2, "") : (0, "") }
         #expect(throws: AIConnectionError.claudeCodeFailed("it ended with code 2.")) { try setup.connections(claudeCode: silent.cli).connect(.claudeCode) }
+
+        // An npm, pnpm or Bun install whose `node` only the Terminal finds: the page offers Copy command.
+        let noNode = FakeClaudeCode { _ in (127, "env: node: No such file or directory\n") }
+        #expect(throws: AIConnectionError.claudeCodeCannotRun("env: node: No such file or directory")) { try setup.connections(claudeCode: noNode.cli).connect(.claudeCode) }
+        let notExecutable = FakeClaudeCode { _ in (126, "bad interpreter: Permission denied") }
+        #expect(throws: AIConnectionError.claudeCodeCannotRun("bad interpreter: Permission denied")) { try setup.connections(claudeCode: notExecutable.cli).connect(.claudeCode) }
     }
 
     @Test("disconnecting Claude Code runs the remove, and fails only when the entry stays")
@@ -758,6 +768,8 @@ struct AIConnectionsTests {
         #expect(throws: AIConnectionError.claudeCodeNotFoundToRemove) { try setup.connections(claudeCode: FakeClaudeCode(tool: nil).cli).disconnect(.claudeCode) }
         let failing = FakeClaudeCode { _ in (1, "Error: config is locked") }
         #expect(throws: AIConnectionError.claudeCodeFailed("Error: config is locked")) { try setup.connections(claudeCode: failing.cli).disconnect(.claudeCode) }
+        let noNode = FakeClaudeCode { _ in (127, "env: node: No such file or directory") }
+        #expect(throws: AIConnectionError.claudeCodeCannotRunToRemove("env: node: No such file or directory")) { try setup.connections(claudeCode: noNode.cli).disconnect(.claudeCode) }
     }
 
     @Test("repair re points Claude Code only when its helper moved away")
@@ -821,6 +833,48 @@ struct AIConnectionsTests {
         ])
     }
 
+    @Test("the tool's PATH holds the version managers' folders that have a node, newest first")
+    func toolPath() throws {
+        let setup = try Setup()
+        let home = setup.home
+        for path in [".nvm/versions/node/v20.11.1/bin/node", ".nvm/versions/node/v22.1.0/bin/node", ".volta/bin/node",
+                     "Library/pnpm/nodejs/20.12.0/bin/node", ".asdf/shims/node"] {
+            let url = home.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("#!/bin/sh\n".utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        // A Node without its node, and a node that can't be run, are left out.
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".nvm/versions/node/v23.0.0/bin"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".bun/bin"), withIntermediateDirectories: true)
+        try Data("not a tool".utf8).write(to: home.appendingPathComponent(".bun/bin/node"))
+        let tool = home.appendingPathComponent(".nvm/versions/node/v22.1.0/bin/claude")
+        let folders = ClaudeCodeCLI.toolPath(tool, nodeHome: home).split(separator: ":").map(String.init)
+        #expect(folders == [
+            home.appendingPathComponent(".nvm/versions/node/v22.1.0/bin").path, "/opt/homebrew/bin", "/usr/local/bin",
+            home.appendingPathComponent(".nvm/versions/node/v20.11.1/bin").path,
+            home.appendingPathComponent(".volta/bin").path,
+            home.appendingPathComponent("Library/pnpm/nodejs/20.12.0/bin").path,
+            home.appendingPathComponent(".asdf/shims").path,
+            "/usr/bin", "/bin",
+        ])
+    }
+
+    @Test(".claude.json, only read, is read even with a key that Swift holds equal to another")
+    func claudeCodeLooseKeys() throws {
+        let setup = try Setup()
+        let fake = FakeClaudeCode()
+        let connections = setup.connections(claudeCode: fake.cli)
+        // "Café" composed and decomposed: two keys to Claude Code, one to Swift.
+        try setup.write(#"{"projects":{"/Caf\#u{E9}":{},"/Cafe\#u{301}":{}},"mcpServers":{"creativevault":{"command":"\#(connections.helper.path)"}}}"#, to: ".claude.json")
+        #expect(connections.state(of: .claudeCode) == .connected)
+        try connections.connect(.claudeCode)
+        #expect(fake.runs.isEmpty, "already connected, so nothing runs")
+        // A file CreativeVault edits still refuses such a pair.
+        try setup.write(#"{"mcpServers":{},"/Caf\#u{E9}":1,"/Cafe\#u{301}":2}"#, to: ".cursor/mcp.json")
+        #expect(connections.state(of: .cursor) == .unreadable(path: setup.file(".cursor/mcp.json").path))
+    }
+
     @Test("the live tool is looked for in the home the connections use",
           .enabled(if: !["/opt/homebrew/bin/claude", "/usr/local/bin/claude"].contains { FileManager.default.isExecutableFile(atPath: $0) }))
     func liveLocateUsesHome() throws {
@@ -863,7 +917,9 @@ struct AIConnectionsTests {
         #expect(result.status == 0)
         let lines = result.output.split(separator: "\n").map(String.init)
         #expect(lines.contains("HOME=\(setup.home.path)"))
-        #expect(lines.contains("PATH=\(script.deletingLastPathComponent().path):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"))
+        #expect(lines.contains("PATH=\(ClaudeCodeCLI.toolPath(script, nodeHome: ClaudeCodeCLI.realHome))"))
+        #expect(lines.first { $0.hasPrefix("PATH=") }?.hasPrefix("PATH=\(script.deletingLastPathComponent().path):/opt/homebrew/bin:/usr/local/bin:") == true)
+        #expect(lines.first { $0.hasPrefix("PATH=") }?.hasSuffix(":/usr/bin:/bin") == true)
         #expect(lines.contains("PWD=\(setup.home.resolvingSymlinksInPath().path)") || lines.contains("PWD=/private\(setup.home.resolvingSymlinksInPath().path)"))
         #expect(lines.contains("0"))
         #expect(lines.contains("ARGS=mcp list"))
