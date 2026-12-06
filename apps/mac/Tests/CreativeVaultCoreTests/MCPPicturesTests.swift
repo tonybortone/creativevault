@@ -5,7 +5,7 @@ import Testing
 
 /// Pictures as an AI app gets them (DESIGN item 7): small PNG, JPEG, GIF and WebP files as
 /// they are, everything else drawn again at most 1568 pixels.
-@Suite("MCP pictures")
+@Suite("MCP pictures", .timeLimit(.minutes(2)))
 struct MCPPicturesTests {
     let fixture: MCPFixture
 
@@ -60,7 +60,9 @@ struct MCPPicturesTests {
 
     @Test("an opaque AVIF is drawn again as a JPEG", .enabled(if: Pictures.canWrite("public.avif")))
     func avif() throws {
-        let photo = try #require(MCPPictures.prepare(try file("photo.avif", Pictures.make(width: 1800, height: 1200, type: "public.avif"))))
+        // Small: an AVIF goes this way at any size, and on GitHub's Mac, with no AV1 hardware,
+        // writing a large one never finished.
+        let photo = try #require(MCPPictures.prepare(try file("photo.avif", Pictures.make(width: 96, height: 64, type: "public.avif"))))
         #expect(photo.mimeType == "image/jpeg")
     }
 
