@@ -204,9 +204,6 @@ struct SaveDetailView: View {
                 .id(item.id)
                 .transition(.opacity)
                 .modifier(Chrome(appeared: appeared))
-            MoreLikeThis(item: item)
-                .id("more-\(item.id)")
-                .modifier(Chrome(appeared: appeared))
         }
     }
 
