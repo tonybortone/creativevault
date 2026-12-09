@@ -605,7 +605,7 @@ struct SaveCardMeta: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(item.title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -644,9 +644,9 @@ struct SaveCardMeta: View {
                 }
             }
         }
-        .padding(.top, 11)
-        .padding(.horizontal, 13)
-        .padding(.bottom, 12)
+        // On the page under the tile, its left edge just inside the tile's curve.
+        .padding(.top, 10)
+        .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

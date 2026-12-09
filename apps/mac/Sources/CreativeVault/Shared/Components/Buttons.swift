@@ -30,6 +30,7 @@ private struct PillButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isFocused) private var isFocused
     @Environment(\.cvReduceMotion) private var reduceMotion
+    @Environment(\.onCardSurface) private var onCard
 
     /// Hover and keyboard focus look the same (CLAUDE.md: hover actions also on focus).
     private var active: Bool { hovering || isFocused }
@@ -45,11 +46,8 @@ private struct PillButtonBody: View {
             .padding(.vertical, height != nil ? 0 : (size == .small ? 6 : (size == .large ? 10 : 8)))
             .frame(width: square ? height : nil, height: height)
             .frame(maxWidth: fullWidth ? .infinity : nil)
+            // Told apart by its fill, never by an outline or a shadow.
             .background(background, in: Capsule())
-            .overlay {
-                if kind == .secondary { Capsule().strokeBorder(Theme.lineHairline) }
-            }
-            .shadow(color: kind == .secondary ? Shadows.hairlineColor : .clear, radius: 1, y: 1)
             .contentShape(Capsule())
             .contentShape(.focusEffect, Capsule())
             .opacity(isEnabled ? 1 : 0.45)
@@ -70,13 +68,15 @@ private struct PillButtonBody: View {
         switch kind {
         case .primary: Theme.surfaceInverse.opacity(active || configuration.isPressed ? 0.82 : 1)
         case .danger: Theme.accentRedText.opacity(active || configuration.isPressed ? 0.88 : 1)
-        case .secondary: active ? Theme.surfaceRaised : Theme.surfacePage
-        case .quiet: active ? Theme.surfaceRaised : .clear
+        case .secondary: active ? Theme.fillControlHover : (onCard ? Theme.fillControlOnCard : Theme.fillControl)
+        case .quiet: active ? Theme.fillControl : .clear
         }
     }
 }
 
-/// Round icon buttons (more, star, open). Always has an accessibility label.
+/// Round icon buttons (more, star, open). Always has an accessibility label. `bordered` gives
+/// it the control fill; `floating` is for a button over a picture: the page colour, a ring
+/// and a small shadow, so it reads on any picture.
 struct IconButton: View {
     let icon: AppIcon
     let label: String
@@ -88,14 +88,15 @@ struct IconButton: View {
     @ViewState private var hovering = false
     @FocusState private var focused: Bool
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.onCardSurface) private var onCard
 
     var body: some View {
         Button(action: action) {
             AppIconImage(icon, size: 16)
                 .foregroundStyle(tint)
                 .frame(width: size, height: size)
-                .background(LibraryToolbar.isHighlighted(hovering: hovering, focused: focused, enabled: isEnabled) ? Theme.surfaceControl : (floating || bordered ? Theme.surfacePage : .clear), in: Circle())
-                .overlay { if bordered { Circle().strokeBorder(Theme.lineHairline) } }
+                .background(fill, in: Circle())
+                .overlay { if floating { Circle().strokeBorder(Theme.lineRing) } }
                 .shadow(color: floating ? Shadows.floatColor : .clear, radius: 4, y: 2)
                 .contentShape(Circle())
                 .contentShape(.focusEffect, Circle())
@@ -105,6 +106,13 @@ struct IconButton: View {
         .onHover { hovering = $0 }
         .help(label)
         .accessibilityLabel(label)
+    }
+
+    private var fill: Color {
+        let lit = LibraryToolbar.isHighlighted(hovering: hovering, focused: focused, enabled: isEnabled)
+        if floating { return lit ? Theme.surfaceControl : Theme.surfacePage }
+        if bordered { return lit ? Theme.fillControlHover : (onCard ? Theme.fillControlOnCard : Theme.fillControl) }
+        return lit ? Theme.surfaceControl : .clear
     }
 }
 
@@ -136,8 +144,8 @@ struct Kbd: View {
             .foregroundStyle(Theme.textTertiary)
             .padding(.horizontal, large ? 10 : 5)
             .padding(.vertical, large ? 5 : 1)
-            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: large ? 8 : 5))
-            .overlay(RoundedRectangle(cornerRadius: large ? 8 : 5).strokeBorder(Theme.lineHairline))
+            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: large ? 8 : 6))
+            .ring(RoundedRectangle(cornerRadius: large ? 8 : 6))
             .accessibilityLabel(Kbd.spoken(keys))
     }
 
