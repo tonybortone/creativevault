@@ -174,11 +174,11 @@ private struct SearchFieldButton: View {
             .padding(.leading, 12)
             .padding(.trailing, 8)
             .padding(.vertical, 8)
-            .background(Theme.surfaceSelected, in: RoundedRectangle(cornerRadius: Radius.panel))
-            .overlay(RoundedRectangle(cornerRadius: Radius.panel).strokeBorder(hovering ? Theme.lineStrong : Theme.lineHairline))
-            .hairlineShadow()
-            .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
-            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.panel))
+            // A raised capsule held by a ring, never a border or a shadow; the ring firms up on hover.
+            .background(Theme.surfaceSelected, in: Capsule())
+            .ring(Capsule(), hovering ? Theme.lineStrong : Theme.lineRing)
+            .contentShape(Capsule())
+            .contentShape(.focusEffect, Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -418,7 +418,9 @@ private struct SidebarRowBackground: View {
                 RoundedRectangle(cornerRadius: 8).fill(dropTones.tint)
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(dropTones.solid))
             } else if isSelected {
-                RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSelected).hairlineShadow().sidebarSelectionGeometry()
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.surfaceSelected)
+                    .ring(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .sidebarSelectionGeometry()
             }
             RoundedRectangle(cornerRadius: 8)
                 .fill(Theme.surfaceControl.opacity(0.6))

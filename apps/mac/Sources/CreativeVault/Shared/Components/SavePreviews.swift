@@ -38,8 +38,9 @@ struct SaveArtboard: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The quiet plain backdrop of a drawn preview; a picture covers it with its own.
-        .background(Theme.surfacePage)
+        // The quiet plain backdrop of a drawn preview, one shade off the page so the tile reads
+        // as a tile; a picture covers it with its own.
+        .background(Theme.surfaceCard)
         .accessibilityHidden(true)
     }
 
@@ -103,6 +104,9 @@ struct ArtOnBackdrop<Content: View>: View {
     let fallback: Color
     /// The picture's size, half its pixels.
     let natural: CGSize
+    /// Whole in the middle, never cut by the bottom edge (`CardArt.wholePlacement`): an
+    /// animation's recording.
+    var whole = false
     @ViewBuilder var content: Content
 
     /// The sharp picture's corners.
@@ -111,7 +115,7 @@ struct ArtOnBackdrop<Content: View>: View {
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let place = CardArt.placement(natural: natural, in: size)
+            let place = whole ? CardArt.wholePlacement(natural: natural, in: size) : CardArt.placement(natural: natural, in: size)
             let bottom = place.cutByBottom ? 0 : Self.radius
             ZStack(alignment: .topLeading) {
                 fallback
@@ -164,7 +168,8 @@ struct CardPicture: View {
                             .padding(max(size.width * 0.1, 16))
                             .transition(.opacity)
                     } else {
-                        ArtOnBackdrop(backdrop: backdrop, fallback: thumb.traits.edge.map(Color.init) ?? Theme.surfacePage, natural: thumb.natural) {
+                        // An animation shown by its picture (no video yet) fits whole, as its recording does.
+                        ArtOnBackdrop(backdrop: backdrop, fallback: thumb.traits.edge.map(Color.init) ?? Theme.surfacePage, natural: thumb.natural, whole: kind == .motion) {
                             Image(nsImage: thumb.image).resizable().interpolation(.high)
                         }
                         .transition(.opacity)
@@ -459,10 +464,11 @@ struct MotionPreview: View {
         if let video = item.videoURL {
             let cloud = CloudDownloads.shared
             // Like a picture: the poster sits sharp on its blurred copy, and the video plays in
-            // the poster's own frame, once it is on this Mac.
+            // the poster's own frame, once it is on this Mac. The recording always shows whole:
+            // a tall or square one shrinks to the card instead of running past its bottom edge.
             ZStack {
                 if let poster {
-                    ArtOnBackdrop(backdrop: backdrop, fallback: Theme.surfacePage, natural: poster.naturalPointSize) {
+                    ArtOnBackdrop(backdrop: backdrop, fallback: Theme.surfacePage, natural: poster.naturalPointSize, whole: true) {
                         ZStack {
                             Image(nsImage: poster).resizable().aspectRatio(contentMode: .fill)
                             if playing, cloud.isLocal(video) {
@@ -600,7 +606,7 @@ struct SaveCardMeta: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(item.title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -639,9 +645,9 @@ struct SaveCardMeta: View {
                 }
             }
         }
-        .padding(.top, 11)
-        .padding(.horizontal, 13)
-        .padding(.bottom, 12)
+        // On the page under the tile, its left edge just inside the tile's curve.
+        .padding(.top, 10)
+        .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

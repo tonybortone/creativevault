@@ -282,6 +282,7 @@ struct BookDetail: View {
         }
         .padding(14)
         .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+        .environment(\.onCardSurface, true)
     }
 
     @ViewBuilder
@@ -301,6 +302,7 @@ struct BookDetail: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 40)
                 .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+                .environment(\.onCardSurface, true)
             }
             VStack(spacing: 12) {
                 ForEach(Array(highlights.enumerated()), id: \.offset) { index, highlight in
@@ -358,6 +360,7 @@ struct BookDetail: View {
         }
         .padding(16)
         .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+        .environment(\.onCardSurface, true)
         .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
         .onAppear { focus = .passage }
     }

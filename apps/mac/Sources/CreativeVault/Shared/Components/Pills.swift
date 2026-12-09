@@ -25,7 +25,7 @@ struct KindTag: View {
     }
 }
 
-/// Filter pill and option pill. Selected is black, default is white with a hairline.
+/// Filter pill and option pill. Selected is black, default is the control fill, with no outline.
 struct Pill: View {
     let title: String
     let isSelected: Bool
@@ -36,6 +36,7 @@ struct Pill: View {
     var count: Int? = nil
     let action: () -> Void
     @ViewState private var hovering = false
+    @Environment(\.onCardSurface) private var onCard
 
     enum PillSize { case small, regular }
 
@@ -44,7 +45,9 @@ struct Pill: View {
             HStack(spacing: 6) {
                 Text(title)
                 if let count {
-                    Text(verbatim: String(count)).monospacedDigit().opacity(0.6)
+                    // Quieter than the title, but a text colour of its own, so it keeps AA.
+                    Text(verbatim: String(count)).monospacedDigit()
+                        .foregroundStyle(isSelected ? Theme.textOnInverse : (hovering ? Theme.textSecondary : Theme.textTertiary))
                 }
                 if let trailingIcon {
                     AppIconImage(trailingIcon, size: 11)
@@ -54,8 +57,7 @@ struct Pill: View {
                 .foregroundStyle(isSelected ? Theme.textOnInverse : (hovering ? Theme.textPrimary : Theme.textSecondary))
                 .padding(.horizontal, 12)
                 .padding(.vertical, size == .small ? 4 : 5)
-                .background(isSelected ? Theme.surfaceInverse : (hovering ? Theme.surfaceRaised : Theme.surfacePage), in: Capsule())
-                .overlay { if !isSelected { Capsule().strokeBorder(Theme.lineHairline) } }
+                .background(isSelected ? Theme.surfaceInverse : (hovering ? Theme.fillControlHover : (onCard ? Theme.fillControlOnCard : Theme.fillControl)), in: Capsule())
                 .contentShape(Capsule())
                 .contentShape(.focusEffect, Capsule())
         }
@@ -84,7 +86,8 @@ struct PillPicker<Value: Hashable>: View {
     }
 }
 
-/// Segmented switch: the white pill slides under the labels (View switch, Written and Video).
+/// Segmented switch: the chosen segment slides under the labels on a track of the control
+/// fill (View switch, Written and Video). No outline.
 struct SegmentedSwitch<Value: Hashable>: View {
     struct Segment {
         let value: Value
@@ -119,7 +122,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
                         if let count = segment.count {
                             Text(verbatim: String(count))
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(Theme.textTertiary)
+                                .foregroundStyle(selected ? Theme.textSecondary : Theme.textTertiary)
                         }
                     }
                     .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
@@ -130,7 +133,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
                         if selected {
                             // Slides between segments; crossfades under Reduce motion.
                             Capsule()
-                                .fill(Theme.surfaceSelected)
+                                .fill(Theme.fillSegment)
                                 .hairlineShadow()
                                 .matchedGeometryEffect(id: reduceMotion ? "pill-\(segment.title)" : "pill", in: pill)
                         }
@@ -143,8 +146,7 @@ struct SegmentedSwitch<Value: Hashable>: View {
             }
         }
         .padding(4)
-        .background(Theme.surfaceCard, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.lineHairline))
+        .background(Theme.fillControl, in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }

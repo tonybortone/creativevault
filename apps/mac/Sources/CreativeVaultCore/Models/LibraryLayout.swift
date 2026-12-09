@@ -37,11 +37,11 @@ public enum CardSize: String, Codable, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// Gap between columns.
-    public var spacing: CGFloat { self == .small ? 24 : 32 }
+    /// Gap between columns: tight and even, so the pictures read as one wall.
+    public var spacing: CGFloat { self == .small ? 16 : 24 }
 
-    /// Gap between rows.
-    public var rowSpacing: CGFloat { self == .small ? 24 : 28 }
+    /// Gap between rows, after each card's name and source under its picture.
+    public var rowSpacing: CGFloat { self == .small ? 20 : 28 }
 
     /// One step bigger, or nil at Large.
     public var larger: CardSize? {

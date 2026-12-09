@@ -94,13 +94,16 @@ extension CopyForAI {
     }
 
     /// The files Copy for AI reads for a save, with these settings, so a library still
-    /// downloading waits for them.
-    public static func files(for item: SavedItem, settings: CopyForAISettings) -> [URL] {
+    /// downloading waits for them. An animation reads its video, or its code and picture when
+    /// it shares its code (`share`).
+    public static func files(for item: SavedItem, settings: CopyForAISettings, share: MotionShare = .video) -> [URL] {
         switch item.kind {
         case .prompt, .code, .note, .book:
             return [item.textURL].compactMap { $0 } + (settings.screenshot && item.kind == .prompt ? item.resultURLs : [])
         case .board:
             return settings.screenshot ? item.boardImageURLs : []
+        case .motion where share == .code:
+            return [item.htmlURL, item.cssURL, settings.screenshot ? item.previewURL : nil].compactMap { $0 }
         case .motion:
             return [item.videoURL].compactMap { $0 }
         case .image:
@@ -116,14 +119,20 @@ extension CopyForAI {
 
     /// The one clipboard item for a save and the toast that says what went. `png` is the
     /// picture the app could read (a section's part, a post's picture, an image, a prompt's
-    /// results), `video` the animation's file. An animation takes the video and never a
-    /// picture; every other save takes the picture and never a file. The text only claims what
-    /// is really attached.
+    /// results, a frame of an animation sharing its code), `video` the animation's file. An
+    /// animation sharing its video takes the video and never a picture; every other save,
+    /// and an animation sharing its code, takes the picture and never a file. The text only
+    /// claims what is really attached.
     public static func clipboard(_ input: Input, settings: CopyForAISettings, png: Data?, video: URL?) -> (entry: CopyForAIClipboard, summary: String) {
         var input = input
-        let file = input.save.kind == .motion ? video : nil
-        let picture = input.save.kind == .motion ? nil : png
-        if isContent(input.save.kind) {
+        let code = sharesMotionCode(input)
+        let sharesVideo = input.save.kind == .motion && !code
+        let file = sharesVideo ? video : nil
+        let picture = sharesVideo ? nil : png
+        if code {
+            input.attachment = picture == nil ? .none : .screenshot
+            input.hasScreenshot = picture != nil
+        } else if isContent(input.save.kind) {
             input.attachment = file != nil ? .video : picture == nil ? .none : (input.save.kind == .image ? .image : .screenshot)
         } else if picture == nil {
             input.attachment = .none

@@ -4,7 +4,7 @@
 // recording's own library ($CV_LIBRARY_REC), never into the captured one. Started by record-pick.sh.
 //
 // The page must stay 1440 by 900 from the first frame to the last, or encode.sh stretches the shorter frames back to
-// 900 and the bottom of Save to (its field) falls out of the picture. Two things took height from it:
+// 900 and the bottom of Save to (its key line) falls out of the picture. Two things took height from it:
 // - a page size set apart from the window (page.setViewportSize) held only until the popup opened, then the page got
 //   the window's own height less the 87 px headless Chrome keeps for its frame. As in record-motion.mjs, the window
 //   is made 87 px taller than the page instead;
@@ -80,7 +80,7 @@ try {
     await sleep(220);
   }
   await at(2400);
-  await page.keyboard.press('Enter'); // Save to opens, its field where the bar was
+  await page.keyboard.press('Enter'); // Save to opens at the bottom centre, where the bar was
   await at(3600);
   await saveTo(page, 'Inspiration');
   await outcome(page); // Saved to Inspiration, with its parts and colour dots

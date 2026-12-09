@@ -359,7 +359,7 @@ extension VisualSearchTests {
             #expect(printA.distance(to: FeaturePrint(revision: printA.revision + 1, values: printA.values)) == nil)
         }
 
-        @Test("More like this: the closest look first, from any site and space")
+        @Test("Find Similar: the closest look first, from any site and space")
         func lookalikes() throws {
             let library = try VisualLibrary()
             let a = try library.add("Hero A", picture: "hero-indigo-a", domain: "linear.app")

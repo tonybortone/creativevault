@@ -333,13 +333,13 @@ private struct CopyForAISettingsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Motion recipe is gone: only animations carry their timing, and an animation copies
-            // its video instead. `CopyForAISettings.motion` stays so older settings still read.
+            // Motion recipe is gone: only animations carry their timing, and an animation's code
+            // always includes it. `CopyForAISettings.motion` stays so older settings still read.
             SettingsGroup(title: "Include by default") {
                 toggleRow("Code", "The HTML and CSS of sections, pages and icons. Code saves always include their code", \.code)
-                toggleRow("Screenshot", "Pictures of parts, pages, posts and links, prompt results and board sheets. Images and animations always attach their own file", \.screenshot)
+                toggleRow("Screenshot", "Pictures of parts, pages, posts and links, prompt results, board sheets and an animation's code. Images and animation videos always attach their own file", \.screenshot)
                 toggleRow("Fonts and colours", "Names, weights and hex values", \.fontsAndColours)
-                toggleRow("Source link", "Where it came from. Links, posts, videos, images and animations always include theirs", \.sourceLink, divider: false)
+                toggleRow("Source link", "Where it came from. Links, posts, videos, images and animation videos always include theirs", \.sourceLink, divider: false)
             }
             SettingsGroup(title: "Format") {
                 SettingsRow(title: "Copy as", subtitle: "Markdown works in every AI chat", showsDivider: false) {
@@ -360,7 +360,7 @@ private struct CopyForAISettingsPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
                     .accessibilityLabel("Example of what gets copied")
-                Text("Animations copy their video and its link, never code. Links, posts, videos and images copy their title, link and picture.")
+                Text("Animations copy what you pick: their video and its link, or their code and timing. Links, posts, videos and images copy their title, link and picture.")
                     .textStyle(.caption).fontWeight(.regular)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

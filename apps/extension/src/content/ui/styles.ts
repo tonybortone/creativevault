@@ -258,67 +258,78 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-layer > .cv-card[data-raised] { translate: 0 -56px; }
 
 /* Save to picker ------------------------------------------------------ */
+/* One panel: what is being saved (a selection or a code block), the search, the spaces, the keys.
+   A hairline inside the edge and a soft shadow, as the bar has, so it reads on light and dark pages.
+   Rows 36 px, as the bar's buttons. */
 .cv-picker {
-  position: absolute; width: 300px; display: flex; flex-direction: column; gap: 8px;
+  --cv-picker-line: color-mix(in srgb, var(--cv-text-primary) 10%, transparent);
+  --cv-picker-row: 36px;
+  position: absolute; width: 320px; display: flex; flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--cv-surface-page);
+  box-shadow: inset 0 0 0 1px var(--cv-picker-line), 0 16px 40px color-mix(in srgb, var(--cv-surface-toast) 32%, transparent), 0 2px 8px color-mix(in srgb, var(--cv-surface-toast) 16%, transparent);
   transform-origin: top left;
   animation: cv-pop var(--cv-move) var(--cv-ease);
 }
-/* At the bar, bottom centre: the field where the bar was, the spaces above it. */
+/* At the bar, bottom centre, where the bar was. Once a key filters, its top holds still (SpacePicker.pin). */
 .cv-picker[data-place="bar"] {
   left: 50%; bottom: 24px; transform: translateX(-50%);
-  flex-direction: column-reverse; transform-origin: bottom center;
+  transform-origin: bottom center;
   animation: cv-pop-centre var(--cv-move) var(--cv-ease);
 }
 .cv-search {
   display: flex; align-items: center; gap: 8px;
-  height: 40px; padding: 0 12px 0 16px;
-  border-radius: 20px;
-  border: 1px solid var(--cv-line-hairline);
-  transition: border-color var(--cv-fast) var(--cv-ease), box-shadow var(--cv-fast) var(--cv-ease);
-  background: var(--cv-surface-page);
-  box-shadow: var(--cv-shadow-hairline);
+  height: 48px; padding: 0 12px 0 16px; flex: none;
+  box-shadow: inset 0 -1px 0 0 var(--cv-line-hairline);
+  transition: box-shadow var(--cv-fast) var(--cv-ease);
 }
-/* The pill shows focus for its field (WCAG 2.4.7): a 2 px ring and a blue border. */
-.cv-search:has(input:focus) {
-  border-color: var(--cv-accent-blue-solid);
-  box-shadow: 0 0 0 2px var(--cv-accent-blue-solid), var(--cv-shadow-hairline);
-}
-.cv-search .cv-icon { color: var(--cv-text-tertiary); }
+.cv-search > .cv-icon { color: var(--cv-text-tertiary); transition: color var(--cv-fast) var(--cv-ease); }
+/* Focus in the field (WCAG 2.4.7): the line under it turns 2 px and light, the glass lights up,
+   and the caret blinks. Focus on the clear button or elsewhere puts the line back. */
+.cv-search:has(input:focus) { box-shadow: inset 0 -2px 0 0 var(--cv-text-tertiary); }
+.cv-search:has(input:focus) > .cv-icon { color: var(--cv-text-primary); }
 .cv-search input:focus-visible { outline: none; }
 .cv-search input {
-  flex: 1; min-width: 0; border: 0; background: transparent;
+  flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent;
   font: var(--cv-text-labelRegular); color: var(--cv-text-primary);
   caret-color: var(--cv-accent-blue-solid);
 }
 .cv-search input::placeholder { color: var(--cv-text-tertiary); }
 /* Nothing to clear while the field is empty. */
-.cv-search:has(input:placeholder-shown) .cv-clear { visibility: hidden; }
-.cv-option-new .cv-icon { color: var(--cv-text-secondary); }
+.cv-search:has(input:placeholder-shown) .cv-clear { display: none; }
 .cv-clear {
   /* A 24 px target (WCAG 2.5.8) around the 20 px circle. */
-  width: 24px; height: 24px; padding: 2px; margin: 0 -2px; border-radius: 12px;
+  width: 24px; height: 24px; padding: 2px; border-radius: 12px; flex: none;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--cv-surface-control); background-clip: content-box; color: var(--cv-text-secondary);
 }
-.cv-list {
-  display: flex; flex-direction: column; gap: 4px;
-  padding: 4px;
-  border-radius: 16px;
-  border: 1px solid var(--cv-line-hairline);
-  background: var(--cv-surface-page);
-  box-shadow: var(--cv-shadow-panel);
+.cv-clear:hover { color: var(--cv-text-primary); }
+/* Key caps: the esc hint in the field and the keys in the line at the bottom. */
+.cv-picker-key {
+  display: inline-grid; place-items: center; flex: none; vertical-align: middle;
+  min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px;
+  background: var(--cv-surface-control); color: var(--cv-text-secondary);
+  font: var(--cv-text-micro); line-height: 20px; font-variant-numeric: tabular-nums;
 }
-.cv-options { display: flex; flex-direction: column; gap: 2px; max-height: 228px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.cv-esc { color: var(--cv-text-tertiary); }
+.cv-list { display: flex; flex-direction: column; min-height: 0; }
+.cv-options {
+  display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 6px; list-style: none;
+  /* Seven rows and half of the next, which says there are more. */
+  max-height: calc(7.5 * (var(--cv-picker-row) + 2px) + 10px);
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
 .cv-option {
-  display: flex; align-items: center; gap: 12px;
-  height: 36px; padding: 0 12px; border-radius: 12px;
-  transition: background-color var(--cv-fast) var(--cv-ease);
+  display: flex; align-items: center; gap: 12px; flex: none;
+  height: var(--cv-picker-row); padding: 0 12px 0 14px; border-radius: 10px;
   color: var(--cv-text-secondary); font: var(--cv-text-labelRegular);
   cursor: pointer;
+  transition: background-color var(--cv-fast) var(--cv-ease), color var(--cv-fast) var(--cv-ease), transform var(--cv-fast) var(--cv-ease);
 }
-.cv-option[aria-selected="true"] { background: var(--cv-surface-control); }
+/* The lit row (the mouse over it, or the arrows on it): a soft fill, its words and count brighten. */
+.cv-option[aria-selected="true"] { background: color-mix(in srgb, var(--cv-text-primary) 10%, transparent); color: var(--cv-text-primary); }
 .cv-option:active { transform: scale(0.98); }
-.cv-option { transition: background-color var(--cv-fast) var(--cv-ease), transform var(--cv-fast) var(--cv-ease); }
 /* As Save to opens, its first rows arrive one after another, 24 ms apart. */
 .cv-picker[data-stagger] .cv-option { animation: cv-row-in var(--cv-move) var(--cv-ease) both; }
 .cv-picker[data-stagger] .cv-option:nth-child(2) { animation-delay: 24ms; }
@@ -327,9 +338,25 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-picker[data-stagger] .cv-option:nth-child(5) { animation-delay: 96ms; }
 .cv-picker[data-stagger] .cv-option:nth-child(n+6) { animation-delay: 120ms; }
 .cv-option .cv-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* While searching, the letters that match stand out. */
 .cv-option mark { background: none; color: var(--cv-text-primary); font-weight: 600; }
-.cv-option .cv-name:not(:has(mark)) { color: var(--cv-text-primary); }
-.cv-count { font: var(--cv-text-mono); color: var(--cv-text-tertiary); }
+.cv-count { flex: none; font: var(--cv-text-labelRegular); font-variant-numeric: tabular-nums; color: var(--cv-text-tertiary); transition: color var(--cv-fast) var(--cv-ease); }
+.cv-option[aria-selected="true"] .cv-count { color: var(--cv-text-secondary); }
+/* The space's colour, as a small dot in a 16 px column, so names line up with the New space plus. */
+.cv-space-dot { width: 16px; height: 16px; flex: none; display: inline-grid; place-items: center; }
+.cv-space-dot::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--cv-accent-blue-solid); }
+.cv-space-dot[data-colour="green"]::before { background: var(--cv-accent-green-solid); }
+.cv-space-dot[data-colour="orange"]::before { background: var(--cv-accent-orange-solid); }
+.cv-space-dot[data-colour="pink"]::before { background: var(--cv-accent-pink-solid); }
+.cv-space-dot[data-colour="purple"]::before { background: var(--cv-accent-purple-solid); }
+.cv-space-dot[data-colour="red"]::before { background: var(--cv-accent-red-solid); }
+.cv-space-dot[data-colour="teal"]::before { background: var(--cv-accent-teal-solid); }
+.cv-space-dot[data-colour="yellow"]::before { background: var(--cv-accent-yellow-solid); }
+.cv-space-dot[data-colour="indigo"]::before { background: var(--cv-accent-indigo-solid); }
+.cv-space-dot[data-colour="neutral"]::before { background: var(--cv-text-tertiary); }
+.cv-option-new .cv-icon { color: var(--cv-text-tertiary); }
+.cv-option-new[aria-selected="true"] .cv-icon { color: var(--cv-text-primary); }
+/* The folder icons elsewhere (Found on this page's space button) keep their colours. */
 .cv-folder { color: var(--cv-accent-blue-solid); flex: none; }
 .cv-folder[data-colour="green"] { color: var(--cv-accent-green-solid); }
 .cv-folder[data-colour="orange"] { color: var(--cv-accent-orange-solid); }
@@ -340,13 +367,21 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-folder[data-colour="yellow"] { color: var(--cv-accent-yellow-solid); }
 .cv-folder[data-colour="indigo"] { color: var(--cv-accent-indigo-solid); }
 .cv-folder[data-colour="neutral"] { color: var(--cv-text-secondary); }
-.cv-list-keys { margin-left: auto; white-space: nowrap; }
+/* The line at the bottom: what Return does on the left, the other keys on the right. */
 .cv-list-footer {
-  display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 8px 12px;
+  /* "Save to <space>" has the first line to itself, so a name is never cut for the keys; the keys
+     take the second line, so the footer keeps one height while the lit row changes. */
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; flex: none;
+  min-height: 40px; padding: 8px 12px 8px 16px;
   border-top: 1px solid var(--cv-line-hairline);
   font: var(--cv-text-micro); color: var(--cv-text-tertiary);
 }
-.cv-list-empty { padding: 12px; font: var(--cv-text-caption); color: var(--cv-text-tertiary); }
+.cv-list-footer:empty { display: none; }
+.cv-list-footer > span { line-height: 20px; white-space: nowrap; }
+.cv-list-save { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Many number keys (1, 3, 4 … picks) wrap inside their line rather than run past the panel's edge. */
+.cv-list-footer > .cv-list-keys { flex: 0 1 auto; min-width: 0; margin-left: auto; white-space: normal; text-align: right; }
+.cv-list-empty { display: flex; align-items: center; justify-content: center; text-align: center; min-height: var(--cv-picker-row); padding: 8px 12px; font: var(--cv-text-caption); color: var(--cv-text-tertiary); }
 
 /* Cards: progress, saved, errors ------------------------------------- */
 .cv-card {
@@ -554,7 +589,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   font: var(--cv-text-label); color: var(--cv-text-primary);
 }
 .cv-space-button .cv-chevron { color: var(--cv-text-secondary); }
-.cv-popover { position: absolute; right: 0; bottom: calc(100% + 8px); width: 300px; z-index: 1; }
+.cv-popover { position: absolute; right: 0; bottom: calc(100% + 8px); width: 320px; z-index: 1; }
 .cv-empty-note { font: var(--cv-text-caption); color: var(--cv-text-tertiary); }
 
 /* How it works ------------------------------------------------------------ */
@@ -651,16 +686,11 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-how-keys[open] > summary { margin-bottom: 16px; }
 .cv-fineprint { font: var(--cv-text-caption); color: var(--cv-text-tertiary); }
 
-/* Save to for a selection or a code block: the kind, the text, Save as, results. A card of its own, like the list. */
+/* Save to for a selection or a code block: the kind, the text, Save as, results. The top of the panel, above the search. */
 .cv-picker-head {
-  display: flex; flex-direction: column; gap: 8px; padding: 12px;
-  border-radius: 16px;
-  border: 1px solid var(--cv-line-hairline);
-  background: var(--cv-surface-page);
-  box-shadow: var(--cv-shadow-panel);
+  display: flex; flex-direction: column; gap: 8px; padding: 16px 16px 12px; flex: none;
+  border-bottom: 1px solid var(--cv-line-hairline);
 }
-/* At the bar the field stays at the bottom, where the bar was, and the header goes on top. */
-.cv-picker[data-place="bar"] .cv-picker-head { order: 1; }
 .cv-kind-chip {
   align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
   padding: 2px 8px 2px 6px; border-radius: 999px;
