@@ -260,7 +260,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 /* Save to picker ------------------------------------------------------ */
 /* One panel: what is being saved (a selection or a code block), the search, the spaces, the keys.
    A hairline inside the edge and a soft shadow, as the bar has, so it reads on light and dark pages.
-   Rows 36 px, as the bar's buttons; the list's 6 px inset and the row's 14 px left edge line the dots up with the search. */
+   Rows 36 px, as the bar's buttons. */
 .cv-picker {
   --cv-picker-line: color-mix(in srgb, var(--cv-text-primary) 10%, transparent);
   --cv-picker-row: 36px;
@@ -369,7 +369,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-folder[data-colour="neutral"] { color: var(--cv-text-secondary); }
 /* The line at the bottom: what Return does on the left, the other keys on the right. */
 .cv-list-footer {
-  /* The keys drop to a second line before "Save to <space>" is cut; a long name still ends in an ellipsis. */
+  /* "Save to <space>" has the first line to itself, so a name is never cut for the keys; the keys
+     take the second line, so the footer keeps one height while the lit row changes. */
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; flex: none;
   min-height: 40px; padding: 8px 12px 8px 16px;
   border-top: 1px solid var(--cv-line-hairline);
@@ -377,8 +378,9 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 }
 .cv-list-footer:empty { display: none; }
 .cv-list-footer > span { line-height: 20px; white-space: nowrap; }
-.cv-list-save { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cv-list-keys { flex: none; margin-left: auto; }
+.cv-list-save { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Many number keys (1, 3, 4 … picks) wrap inside their line rather than run past the panel's edge. */
+.cv-list-footer > .cv-list-keys { flex: 0 1 auto; min-width: 0; margin-left: auto; white-space: normal; text-align: right; }
 .cv-list-empty { display: flex; align-items: center; justify-content: center; text-align: center; min-height: var(--cv-picker-row); padding: 8px 12px; font: var(--cv-text-caption); color: var(--cv-text-tertiary); }
 
 /* Cards: progress, saved, errors ------------------------------------- */

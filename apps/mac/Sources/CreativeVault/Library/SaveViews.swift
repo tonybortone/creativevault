@@ -757,7 +757,7 @@ struct MoreMenuButton: View {
     @Environment(\.onCardSurface) private var onCard
 
     var body: some View {
-        let lit = highlighted || (bordered && LibraryToolbar.isHighlighted(hovering: hovering, focused: focused, enabled: true))
+        let lit = highlighted || ((bordered || floating) && LibraryToolbar.isHighlighted(hovering: hovering, focused: focused, enabled: true))
         Menu {
             ItemMenuItems(item: item)
         } label: {

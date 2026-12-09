@@ -149,7 +149,7 @@ struct TypesetCover: View {
 
 /// A book in a card's picture, so a book card is the same size as every other card: the cover
 /// at its true 2 by 3 shape, centred, as tall as the picture less a calm margin, with a soft
-/// shadow, on the artboard's plain backdrop (a typeset cover on a quiet wash of its tone).
+/// shadow, on the card surface like every drawn preview (a typeset cover on a quiet wash of its tone).
 /// While it is being read, a thin line along the bottom edge says how far.
 struct BookCardPreview: View {
     let item: SavedItem
@@ -164,7 +164,7 @@ struct BookCardPreview: View {
             let size = BookCoverFit.size(in: proxy.size)
             let shape = RoundedRectangle(cornerRadius: max(3, size.height * 0.025), style: .continuous)
             ZStack(alignment: .bottom) {
-                Theme.surfacePage
+                Theme.surfaceCard
                 if item.previewURL == nil {
                     TypesetCover.tones(for: item.title).tint.opacity(0.7)
                 }

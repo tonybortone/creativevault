@@ -167,6 +167,7 @@ private struct ReviewCard: View {
         .padding(18)
         .frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading)
         .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+        .environment(\.onCardSurface, true)
         .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("From \(book.title)")

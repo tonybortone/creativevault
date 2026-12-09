@@ -14,8 +14,9 @@ import Foundation
 /// ```
 /// That is a save with code inside: a section, a page, an icon, and the fonts and colours
 /// saves. An image save attaches its original image instead ("Image: attached, the original
-/// file"). What is included follows Settings › Copy for AI. Animations, links, posts, videos
-/// and images paste their content instead, never code (`CopyForAI+Content.swift`).
+/// file"). What is included follows Settings › Copy for AI. Links, posts, videos and images
+/// paste their content instead, never code; an animation pastes its video, or its code and
+/// timing when shared as code (`CopyForAI+Content.swift`, `CopyForAI+Motion.swift`).
 public enum CopyForAI {
     public struct Input: Sendable {
         public var save: Save

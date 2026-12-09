@@ -47,11 +47,11 @@ struct MotionShareButtons: View {
     }
 }
 
-/// Copy Video and Copy Code, for the right click and … menus and VoiceOver's actions.
+/// Copy Video and Copy Code, for the right click and … menus and the card's Copy capsule.
 struct MotionShareMenuItems: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
-    /// True on the card's capsule, which says Copied in place instead of a toast.
+    /// True on the card's capsule, which also says Copied in place (the toast still shows).
     var inline = false
 
     var body: some View {

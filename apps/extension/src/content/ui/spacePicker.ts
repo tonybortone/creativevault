@@ -290,6 +290,9 @@ export class SpacePicker {
   }
 
   private render() {
+    // The search emptied: every row is back, so the panel goes back to its place, whole, rather than
+    // stay held at a height it took while filtered. Naming a space keeps it held.
+    if (!this.input.value && !this.naming) this.unpin();
     const typed = this.input.value.trim();
     const q = typed.toLowerCase();
     const exists = this.spaces.some((s) => s.name.toLowerCase() === q);
