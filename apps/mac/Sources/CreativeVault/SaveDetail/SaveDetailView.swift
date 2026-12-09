@@ -392,15 +392,37 @@ struct CodeBlock: View {
 
 // MARK: Motion
 
+/// An animation: its recording, and its saved code on a second tab when it has some, so what
+/// Copy video and Copy code share can both be seen.
 private struct MotionDetail: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
+    @ViewState private var tab: Tab = .recording
+
+    enum Tab { case recording, code }
+
+    private var hasCode: Bool { item.htmlURL != nil || item.cssURL != nil }
 
     var body: some View {
-        if let url = item.videoURL {
-            MotionPlayer(url: url, item: item)
-        } else {
-            PreviewCard(item: item)
+        VStack(alignment: .leading, spacing: 16) {
+            if hasCode {
+                HStack(spacing: 8) {
+                    Pill(title: item.videoURL != nil ? "Recording" : "Preview", isSelected: tab == .recording, size: .small) { withCVAnimation { tab = .recording } }
+                    Pill(title: "Code", isSelected: tab == .code, size: .small) { withCVAnimation { tab = .code } }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Show")
+            }
+            switch tab {
+            case .code:
+                CodeView(item: item)
+            case .recording:
+                if let url = item.videoURL {
+                    MotionPlayer(url: url, item: item)
+                } else {
+                    PreviewCard(item: item)
+                }
+            }
         }
     }
 }

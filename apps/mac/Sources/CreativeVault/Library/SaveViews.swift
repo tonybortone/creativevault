@@ -139,7 +139,14 @@ private struct SaveInteraction: ViewModifier {
                 if item.kind == .prompt || item.kind == .code {
                     Button(AppModel.primaryCopyTitle(item)) { model.copyPrimary(item) }
                 }
-                Button("Copy for AI") { model.copyForAI(item) }
+                // An animation offers its two ways to share: the video and the code.
+                if MotionShare.options(for: item).isEmpty {
+                    Button("Copy for AI") { model.copyForAI(item) }
+                } else {
+                    ForEach(MotionShare.options(for: item)) { share in
+                        Button(share.buttonTitle) { model.copyForAI(item, share: share) }
+                    }
+                }
                 let offer = DesignExport.offer(for: item)
                 if offer.contains(.figma) { Button("Copy for Figma") { model.copyForFigma(item) } }
                 if offer.contains(.webflow) { Button("Copy for Webflow") { model.copyForWebflow(item) } }
@@ -238,18 +245,24 @@ struct SaveCard: View {
                 model.toggleStar(item)
             }
             .focusable(false)
-            // Copy prompt, Copy skill or Copy code on those kinds; Copy for AI stays in the menus.
-            Button { model.copyPrimary(item) } label: {
-                CopyForAILabel(copied: model.copiedID == item.id, title: AppModel.primaryCopyTitle(item))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.textPrimary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Theme.surfacePage, in: Capsule())
-                    .floatShadow()
+            if item.kind == .motion {
+                // An animation: Copy, then the video or the code.
+                MotionShareCapsule(item: item)
+                    .focusable(false)
+            } else {
+                // Copy prompt, Copy skill or Copy code on those kinds; Copy for AI stays in the menus.
+                Button { model.copyPrimary(item) } label: {
+                    CopyForAILabel(copied: model.copiedID == item.id, title: AppModel.primaryCopyTitle(item))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.textPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Theme.surfacePage, in: Capsule())
+                        .floatShadow()
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
             }
-            .buttonStyle(.plain)
-            .focusable(false)
             if item.webURL != nil {
                 IconButton(icon: .arrowUpRight, label: "Open \(item.domain) in your browser", size: 28, bordered: false, floating: true) {
                     model.openSource(item)
@@ -667,7 +680,12 @@ struct ItemMenuItems: View {
                 Button("Copy for AI") { model.copyForAI(item) }
                 Button("Open Highlights File") { model.openTextFile(item) }
             default:
-                Button("Copy for AI") { model.copyForAI(item) }
+                // An animation shares its video or its code; with neither, its link.
+                if MotionShare.options(for: item).isEmpty {
+                    Button("Copy for AI") { model.copyForAI(item) }
+                } else {
+                    MotionShareMenuItems(item: item)
+                }
                 if AppModel.peekURL(item) != nil { Button("Copy Image") { model.copyImage(item) } }
                 // Editable layers for design apps, never on a plain copy (`DesignExport`).
                 let offer = DesignExport.offer(for: item)
