@@ -114,7 +114,7 @@ public struct FeaturePrint: Hashable, Sendable {
 
     /// Distances under this look like the same picture (duplicate guard).
     public var nearDuplicateDistance: Float { 0.25 * scale }
-    /// Distances over this do not look alike at all: never shown as "more like this".
+    /// Distances over this do not look alike at all: never shown as a lookalike.
     public var unrelatedDistance: Float { 1.05 * scale }
 
     /// 100 for the same picture, about 50 for the same layout, under 30 for unrelated ones.

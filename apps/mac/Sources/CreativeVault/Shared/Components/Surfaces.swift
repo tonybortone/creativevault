@@ -47,13 +47,14 @@ struct Banner: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(tones.tint, in: RoundedRectangle(cornerRadius: Radius.panel))
-        .overlay(RoundedRectangle(cornerRadius: Radius.panel).strokeBorder(tones.soft))
+        // The tint alone marks it, with no outline.
+        .background(tones.tint, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 }
 
-/// Grouped card of settings rows with hairline dividers.
+/// Grouped card of settings rows with hairline dividers. The controls in it take the on card
+/// fill (`onCardSurface`), so they stand out from the card.
 struct SettingsCard<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -62,7 +63,8 @@ struct SettingsCard<Content: View>: View {
             content
         }
         .padding(.horizontal, 16)
-        .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
+        .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+        .environment(\.onCardSurface, true)
     }
 }
 
@@ -119,8 +121,8 @@ struct DialogCard<Content: View>: View {
         }
         .padding(24)
         .frame(width: width, alignment: .leading)
-        .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Theme.lineHairline))
+        .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .ring(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .dialogShadow()
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)

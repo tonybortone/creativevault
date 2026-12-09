@@ -1,5 +1,6 @@
-// "Save to" picker: a search pill and the list of spaces. Type to filter,
-// ↑ ↓ to move, Enter to save, Esc to go back. Matched letters turn bold.
+// "Save to" picker: one panel with the search at the top, the list of spaces
+// under it and the keys at the bottom. Type to filter, ↑ ↓ to move, Enter to
+// save, Esc to go back. Matched letters turn bold.
 // A name no space has yet gets a last row, New space “name”, that makes it.
 // While the search is empty, 1 to 9 save to the space in that row and N
 // starts a new space, whose name the search then takes; once it has text,
@@ -8,7 +9,7 @@
 // somewhere else at the first key. Keys typed in a field of the page (one
 // that took the focus back) only type into the search.
 
-import type { Space } from '@creativevault/core';
+import { SPACE_COLOURS, type Space } from '@creativevault/core';
 
 /** What Save to shows above the search for a selection or a code block (save-kinds 3.5). */
 export interface PickerHeader {
@@ -27,7 +28,7 @@ export interface PickerHeader {
   onResults?: (checked: boolean) => void;
   onPickInstead?: () => void;
 }
-import { folderIcon, icon } from '../../ui/icons';
+import { icon } from '../../ui/icons';
 import { h, matchParts, svg } from '../../ui/dom';
 import { inField } from '../keys';
 
@@ -39,8 +40,7 @@ export function startsAWord(names: string[], key: string): boolean {
 
 /** The numbers that pick, as the line under the list says them: 1 to 3, 1, 3 or 2. */
 export function numbersSaid(keys: number[]): string {
-  if (keys.length > 1 && keys.at(-1)! - keys[0]! === keys.length - 1) return `${keys[0]} to ${keys.at(-1)}`;
-  return keys.join(', ');
+  return numberParts(keys).join('');
 }
 
 /**
@@ -50,6 +50,15 @@ export function numbersSaid(keys: number[]): string {
 export function thumbTile(src: string | null): HTMLElement {
   return src && /^data:image\//i.test(src) ? h('img', { src, alt: '' }) : h('span', { class: 'cv-thumb-empty' });
 }
+
+/** numbersSaid in parts: the numbers, and the words between them. */
+function numberParts(keys: number[]): string[] {
+  if (keys.length > 1 && keys.at(-1)! - keys[0]! === keys.length - 1) return [String(keys[0]), ' to ', String(keys.at(-1))];
+  return keys.flatMap((n, i) => (i ? [', ', String(n)] : [String(n)]));
+}
+
+/** A key cap in the panel. Its letter is in the text, so the line still reads as words. */
+const cap = (key: string) => h('kbd', { class: 'cv-picker-key' }, key);
 
 let uid = 0;
 
@@ -72,6 +81,8 @@ export class SpacePicker {
   private staggered = false;
   /** N was pressed: the search names a new space. */
   private naming = false;
+  /** The panel's top is held where it was, so the search stays put while the rows under it filter. */
+  private pinned = false;
 
   constructor(
     private readonly onPick: (space: Space) => void,
@@ -114,12 +125,21 @@ export class SpacePicker {
       { class: 'cv-picker', 'data-testid': 'cv-space-picker' },
       // A real label, not only the placeholder (WCAG 3.3.2).
       h('label', { class: 'cv-visually-hidden', for: inputId }, 'Save to space'),
-      (this.searchRow = h('div', { class: 'cv-search' }, svg(icon('search', 16)), this.input, clear)),
+      (this.searchRow = h(
+        'div',
+        { class: 'cv-search' },
+        svg(icon('search', 16)),
+        this.input,
+        clear,
+        // Esc goes back: a hint only, the key does it.
+        h('kbd', { class: 'cv-picker-key cv-esc', 'aria-hidden': 'true' }, 'esc'),
+      )),
       this.listBox,
     );
     // The header sits above the search in the page's order, so Tab follows the order of 3.5 here.
     this.el.addEventListener('keydown', (e) => this.onHeaderKey(e), true);
     this.input.addEventListener('input', () => {
+      this.pin();
       this.active = 0;
       this.render();
     });
@@ -156,6 +176,8 @@ export class SpacePicker {
   /** Shows what is being saved above the search, or nothing. */
   setHeader(header: PickerHeader | null) {
     this.header = header;
+    // A header of another height: the panel goes back to its place, whole, and the next key pins it again.
+    this.unpin();
     this.head?.remove();
     this.head = null;
     if (!header) return;
@@ -250,12 +272,43 @@ export class SpacePicker {
     }
   }
 
+  /**
+   * The panel opens from its bottom edge, where the bar was. The first key
+   * that filters holds its top edge where it is instead, so the search at the
+   * top stays put and the panel shrinks from the bottom as rows go. The top
+   * is held as a distance from the bottom, so a window made shorter moves it
+   * as it moves the bar. While held, the panel never reaches lower than the
+   * edge it opened from: rows that come back (a search emptied after it was
+   * held short) scroll in the list instead of running off the window.
+   */
+  private pin() {
+    const parent = this.el.offsetParent as HTMLElement | null;
+    if (this.pinned || !this.el.isConnected || !parent) return;
+    this.pinned = true;
+    const room = parent.clientHeight - this.el.offsetTop;
+    const gap = parseFloat(getComputedStyle(this.el).bottom) || 0;
+    this.el.style.top = `calc(100% - ${room}px)`;
+    this.el.style.bottom = 'auto';
+    this.el.style.maxHeight = `${Math.max(0, room - gap)}px`;
+  }
+
+  private unpin() {
+    if (!this.pinned) return;
+    this.pinned = false;
+    this.el.style.removeProperty('top');
+    this.el.style.removeProperty('bottom');
+    this.el.style.removeProperty('max-height');
+  }
+
   /** Rows: the spaces that match, then New space when the name is new. */
   private get rows(): number {
     return this.filtered.length + (this.newName === null ? 0 : 1);
   }
 
   private render() {
+    // The search emptied: every row is back, so the panel goes back to its place, whole, rather than
+    // stay held at a height it took while filtered. Naming a space keeps it held.
+    if (!this.input.value && !this.naming) this.unpin();
     const typed = this.input.value.trim();
     const q = typed.toLowerCase();
     const exists = this.spaces.some((s) => s.name.toLowerCase() === q);
@@ -290,7 +343,7 @@ export class SpacePicker {
             // While the search is empty, the number keys pick the first nine.
             'aria-keyshortcuts': this.digits().includes(i + 1) ? String(i + 1) : null,
           },
-          svg(folderIcon(space.colour), 'cv-icon'),
+          h('span', { class: 'cv-space-dot', 'data-colour': (SPACE_COLOURS as readonly string[]).includes(space.colour) ? space.colour : 'neutral', 'aria-hidden': 'true' }),
           name,
           h('span', { class: 'cv-count', 'aria-label': `${space.count} saves` }, String(space.count)),
         );
@@ -344,10 +397,15 @@ export class SpacePicker {
     const onNew = !current && this.newName !== null;
     if (current || onNew) {
       this.input.setAttribute('aria-activedescendant', `${this.id}-${this.active}`);
-      const words = current ? `↵  Save to ${current.name}` : this.newName ? `↵  Make “${this.newName}” and save there` : 'Type a name for the new space';
+      const words = current ? `Save to ${current.name}` : this.newName ? `Make “${this.newName}” and save there` : 'Type a name for the new space';
       const digits = this.digits();
-      const keys = [...(digits.length ? [`${numbersSaid(digits)} picks`] : []), ...(this.newKey() ? ['N new space'] : [])].join(' · ');
-      this.footer.replaceChildren(h('span', {}, words), ...(keys ? [h('span', { class: 'cv-list-keys' }, keys)] : []));
+      const keys: (string | HTMLElement)[] = [];
+      if (digits.length) keys.push(...numberParts(digits).map((p) => (/^\d$/.test(p) ? cap(p) : p)), ' picks');
+      if (this.newKey()) keys.push(...(keys.length ? [' · '] : []), cap('N'), ' new space');
+      this.footer.replaceChildren(
+        h('span', { class: 'cv-list-save' }, ...(current || this.newName ? [cap('↵'), ' '] : []), words),
+        ...(keys.length ? [h('span', { class: 'cv-list-keys' }, ...keys)] : []),
+      );
       this.list.children[this.active]?.scrollIntoView({ block: 'nearest' });
     }
   }
@@ -396,6 +454,7 @@ export class SpacePicker {
       return true;
     }
     if (e.key.toLowerCase() === 'n' && this.newKey()) {
+      this.pin();
       this.naming = true;
       this.input.placeholder = 'Name the new space';
       this.active = 0;
@@ -427,6 +486,7 @@ export class SpacePicker {
       return true;
     }
     if (e.key.length === 1 || e.key === 'Backspace') {
+      this.pin();
       this.input.value = e.key === 'Backspace' ? this.input.value.slice(0, -1) : this.input.value + e.key;
       this.active = 0;
       this.render();

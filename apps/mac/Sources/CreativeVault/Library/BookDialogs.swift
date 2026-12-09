@@ -190,6 +190,7 @@ struct NewBookDialog: View {
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+        .environment(\.onCardSurface, true)
     }
 
     // MARK: Typed in

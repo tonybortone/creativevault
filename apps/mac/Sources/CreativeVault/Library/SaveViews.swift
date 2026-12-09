@@ -139,7 +139,14 @@ private struct SaveInteraction: ViewModifier {
                 if item.kind == .prompt || item.kind == .code {
                     Button(AppModel.primaryCopyTitle(item)) { model.copyPrimary(item) }
                 }
-                Button("Copy for AI") { model.copyForAI(item) }
+                // An animation offers its two ways to share: the video and the code.
+                if MotionShare.options(for: item).isEmpty {
+                    Button("Copy for AI") { model.copyForAI(item) }
+                } else {
+                    ForEach(MotionShare.options(for: item)) { share in
+                        Button(share.buttonTitle) { model.copyForAI(item, share: share) }
+                    }
+                }
                 let offer = DesignExport.offer(for: item)
                 if offer.contains(.figma) { Button("Copy for Figma") { model.copyForFigma(item) } }
                 if offer.contains(.webflow) { Button("Copy for Webflow") { model.copyForWebflow(item) } }
@@ -184,10 +191,11 @@ extension SavedItem {
     }
 }
 
-/// A save in the grid: the picture edge to edge on top (16:10), then only the name and where
-/// it came from. A note is a square of its own (`NoteSquare`). Radius 12, the card surface, a hairline, no shadow. Hover or keyboard focus
-/// lifts it a little and shows Star, Copy for AI, Open website and …; selection draws the
-/// focus ring on its outline.
+/// A save in the grid. The picture is the card: a tile (16:10, radius 16, the card surface,
+/// a ring at its edge, no border and no shadow), then only the name and where it came from,
+/// on the page under it. A note is a square tile of its own (`NoteSquare`). Hover or keyboard
+/// focus lifts it a little and shows Star, Copy for AI, Open website and … on the tile;
+/// selection and keyboard focus draw the focus ring a little outside the tile (`TileEdge`).
 struct SaveCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.cvReduceMotion) private var reduceMotion
@@ -209,8 +217,8 @@ struct SaveCard: View {
     private var selected: Bool { model.selection.contains(item.id) }
     private var active: Bool { hovering || keyboardFocus }
 
-    /// The card's corner radius.
-    static let radius: CGFloat = 12
+    /// The tile's corner radius.
+    static let radius: CGFloat = Radius.tile
 
     var body: some View {
         // The whole card lifts and grows a little, never the picture inside it, so the
@@ -238,18 +246,24 @@ struct SaveCard: View {
                 model.toggleStar(item)
             }
             .focusable(false)
-            // Copy prompt, Copy skill or Copy code on those kinds; Copy for AI stays in the menus.
-            Button { model.copyPrimary(item) } label: {
-                CopyForAILabel(copied: model.copiedID == item.id, title: AppModel.primaryCopyTitle(item))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.textPrimary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Theme.surfacePage, in: Capsule())
-                    .floatShadow()
+            if item.kind == .motion {
+                // An animation: Copy, then the video or the code.
+                MotionShareCapsule(item: item)
+                    .focusable(false)
+            } else {
+                // Copy prompt, Copy skill or Copy code on those kinds; Copy for AI stays in the menus.
+                Button { model.copyPrimary(item) } label: {
+                    CopyForAILabel(copied: model.copiedID == item.id, title: AppModel.primaryCopyTitle(item))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.textPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Theme.surfacePage, in: Capsule())
+                        .floatShadow()
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
             }
-            .buttonStyle(.plain)
-            .focusable(false)
             if item.webURL != nil {
                 IconButton(icon: .arrowUpRight, label: "Open \(item.domain) in your browser", size: 28, bordered: false, floating: true) {
                     model.openSource(item)
@@ -268,16 +282,17 @@ struct SaveCard: View {
     }
 
     private var card: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-        let top = UnevenRoundedRectangle(topLeadingRadius: Self.radius, topTrailingRadius: Self.radius, style: .continuous)
-        // Only the picture is clipped, to the card's top corners, and the hero sits outside
-        // any clip of the card, so the open and close flight is never cut off by it.
+        let tile = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        let edge = TileEdge(radius: Self.radius, focused: selected || keyboardFocus, arrival: ring)
+        // Only the picture is clipped, to its tile, and the hero sits outside any clip of the
+        // card, so the open and close flight is never cut off by it.
         return VStack(alignment: .leading, spacing: 0) {
             if CardShape.of(item.kind) == .square {
                 // A note is a square of its own, on the note paper, its words inside.
                 NoteSquare(item: item, lines: CardShape.noteExcerptLines(for: model.cardSize), reason: reason)
                     .aspectRatio(CardShape.square.aspectRatio, contentMode: .fit)
-                    .clipShape(shape)
+                    .clipShape(tile)
+                    .overlay { edge }
                     .heroGeometry(item.id, isSource: model.openSaveID != item.id)
                     .overlay(alignment: .bottomTrailing) { hoverActions }
             } else {
@@ -285,23 +300,13 @@ struct SaveCard: View {
                 // its 2 by 3 shape all the way to the book's page.
                 SaveArtboard(item: item, playing: active && !reduceMotion, bookHero: item.kind == .book ? model.openSaveID != item.id : nil)
                     .aspectRatio(CardShape.picture.aspectRatio, contentMode: .fit)
-                    .clipShape(top)
+                    .clipShape(tile)
+                    .overlay { edge }
                     .heroGeometry(item.id, isSource: model.openSaveID != item.id, enabled: item.kind != .book)
                     .overlay(alignment: .topTrailing) { hoverActions }
                 SaveCardMeta(item: item, reason: reason)
             }
         }
-        .background(Theme.surfaceCard, in: shape)
-        .overlay(
-            shape.strokeBorder(selected ? Theme.lineFocus : (active ? Theme.lineStrong : Theme.lineHairline), lineWidth: selected ? 2 : 1)
-        )
-        // A save that just arrived: a calm ring in the focus colour that fades over 1.6 s.
-        // Not travel, so it also plays under Reduce motion.
-        .overlay(
-            shape.strokeBorder(Theme.lineFocus, lineWidth: 2)
-                .opacity(ring)
-                .allowsHitTesting(false)
-        )
         .onChange(of: model.justArrived.contains(item.id), initial: true) { _, arrived in
             guard arrived else { return }
             ring = 1
@@ -310,6 +315,29 @@ struct SaveCard: View {
                 withAnimation(.easeOut(duration: 1.6)) { ring = 0 }
             }
         }
+    }
+}
+
+/// The edge of a save's tile: its ring, and the focus ring 2 to 4 pt outside it while the
+/// save is selected or has keyboard focus. A save that just arrived draws the same focus ring
+/// and fades it over 1.6 s (`arrival`); that is not travel, so it also plays under Reduce
+/// motion. Never takes clicks.
+struct TileEdge: View {
+    let radius: CGFloat
+    var focused = false
+    /// 0 to 1, the arrival ring's opacity.
+    var arrival = 0.0
+
+    var body: some View {
+        let outside = RoundedRectangle(cornerRadius: radius + 4, style: .continuous)
+        ZStack {
+            RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.lineRing)
+            outside.strokeBorder(Theme.lineFocus, lineWidth: 2)
+                .padding(-4)
+                .opacity(max(focused ? 1 : 0, arrival))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -667,7 +695,12 @@ struct ItemMenuItems: View {
                 Button("Copy for AI") { model.copyForAI(item) }
                 Button("Open Highlights File") { model.openTextFile(item) }
             default:
-                Button("Copy for AI") { model.copyForAI(item) }
+                // An animation shares its video or its code; with neither, its link.
+                if MotionShare.options(for: item).isEmpty {
+                    Button("Copy for AI") { model.copyForAI(item) }
+                } else {
+                    MotionShareMenuItems(item: item)
+                }
                 if AppModel.peekURL(item) != nil { Button("Copy Image") { model.copyImage(item) } }
                 // Editable layers for design apps, never on a plain copy (`DesignExport`).
                 let offer = DesignExport.offer(for: item)
@@ -717,21 +750,22 @@ struct MoreMenuButton: View {
     var highlighted = false
     /// The whole circle is the button: 28 on a card, `LibraryToolbar.controlHeight` in a toolbar.
     var size: CGFloat = 28
-    /// A hairline ring, as a toolbar's round buttons have.
+    /// The control fill, as a toolbar's round buttons (Star) have.
     var bordered = false
     @ViewState private var hovering = false
     @FocusState private var focused: Bool
+    @Environment(\.onCardSurface) private var onCard
 
     var body: some View {
-        let lit = highlighted || (bordered && LibraryToolbar.isHighlighted(hovering: hovering, focused: focused, enabled: true))
+        let lit = highlighted || ((bordered || floating) && LibraryToolbar.isHighlighted(hovering: hovering, focused: focused, enabled: true))
         Menu {
             ItemMenuItems(item: item)
         } label: {
             AppIconImage(.dotsThree, size: 16)
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: size, height: size)
-                .background(floating ? Theme.surfacePage : (lit ? Theme.surfaceControl : (bordered ? Theme.surfacePage : .clear)), in: Circle())
-                .overlay { if bordered { Circle().strokeBorder(Theme.lineHairline) } }
+                .background(fill(lit: lit), in: Circle())
+                .overlay { if floating { Circle().strokeBorder(Theme.lineRing) } }
                 .shadow(color: floating ? Shadows.floatColor : .clear, radius: 4, y: 2)
                 .contentShape(Circle())
                 .contentShape(.focusEffect, Circle())
@@ -744,6 +778,13 @@ struct MoreMenuButton: View {
         .onHover { hovering = $0 }
         .animation(Motion.fade, value: lit)
         .accessibilityLabel("More actions for \(item.title)")
+    }
+
+    /// The same fills as `IconButton`, so More matches Star beside it and the card's other floating buttons.
+    private func fill(lit: Bool) -> Color {
+        if floating { return lit ? Theme.surfaceControl : Theme.surfacePage }
+        if bordered { return lit ? Theme.fillControlHover : (onCard ? Theme.fillControlOnCard : Theme.fillControl) }
+        return lit ? Theme.surfaceControl : .clear
     }
 }
 
@@ -766,22 +807,21 @@ struct DownloadingCard: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .aspectRatio(16.0 / 10.0, contentMode: .fit)
             .overlay { Shimmer() }
+            .background(Theme.surfaceCard)
+            .clipShape(shape)
+            .ring(shape)
             VStack(alignment: .leading, spacing: 4) {
                 Text(save.title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 Text("Downloading from \(save.provider)")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textTertiary)
             }
-            .padding(.top, 11)
-            .padding(.horizontal, 13)
-            .padding(.bottom, 12)
+            .padding(.top, 10)
+            .padding(.horizontal, 4)
         }
-        .background(Theme.surfaceCard)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(Theme.lineHairline))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(save.title), downloading from \(save.provider)")
     }

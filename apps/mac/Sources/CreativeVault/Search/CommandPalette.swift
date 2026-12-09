@@ -205,7 +205,7 @@ struct CommandPalette: View {
         .frame(width: 576)
         .background(Theme.surfacePage, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.lineHairline))
+        .ring(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .dialogShadow()
         .onAppear {
             fieldFocused = true

@@ -509,8 +509,8 @@ private struct LibraryOption: View {
     }
 }
 
-/// The first save as it arrived, in the same card the library uses: the picture edge to edge,
-/// then its name and where it came from. As wide as the step column so it sits in the middle
+/// The first save as it arrived, in the same card the library uses: the picture as a tile,
+/// then its name and where it came from under it. As wide as the step column so it sits in the middle
 /// of the window with the same room on both sides. The setup window is a fixed 880 by 600, so
 /// the picture is 16:9 rather than the grid's 16:10, which would push the receipt under the
 /// bottom bar.
@@ -524,13 +524,11 @@ private struct FirstSaveCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 SaveArtboard(item: item)
                     .frame(width: Self.size.width, height: Self.size.height)
-                    .clipped()
+                    .clipShape(shape)
+                    .ring(shape)
                 SaveCardMeta(item: item)
             }
             .frame(width: Self.size.width)
-            .background(Theme.surfaceCard)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Theme.lineHairline))
             if !item.receipt.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(item.receipt, id: \.self) { part in

@@ -38,6 +38,22 @@ public enum CardArt {
         }
         return Placement(frame: CGRect(x: x, y: ((area.height - height) / 2).rounded(), width: width, height: height), cutByBottom: false)
     }
+
+    /// An animation's recording sits whole, never cut: in the middle, at most `widthShare` of
+    /// the area's width, with at least `topInset` above and below it, and never past one image
+    /// pixel per point. A tall or square recording shrinks to the area's height instead of
+    /// running past the bottom edge.
+    public static func wholePlacement(natural: CGSize, in area: CGSize) -> Placement {
+        guard natural.width > 0, natural.height > 0, area.width > 0, area.height > 0 else {
+            return Placement(frame: .zero, cutByBottom: false)
+        }
+        let room = CGSize(width: area.width * widthShare, height: max(1, area.height - 2 * topInset))
+        let scale = min(room.width / natural.width, room.height / natural.height, PreviewFit.maxUpscale)
+        let width = max(1, (natural.width * scale).rounded())
+        let height = max(1, (natural.height * scale).rounded())
+        let frame = CGRect(x: ((area.width - width) / 2).rounded(), y: ((area.height - height) / 2).rounded(), width: width, height: height)
+        return Placement(frame: frame, cutByBottom: false)
+    }
 }
 
 /// The soft backdrop behind a card's picture: a tiny copy of the picture, blurred, a little

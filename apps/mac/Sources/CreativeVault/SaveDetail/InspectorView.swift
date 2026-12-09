@@ -315,7 +315,10 @@ struct InspectorView: View {
                 .menuIndicator(.hidden)
                 .help("Editable layers to paste into Figma or Webflow (Copy for Figma ⌃⌘C). Dragging the card into Figma gives the same layers once they are made. Hold Option before you start dragging to get the save folder.")
             }
-            if item.kind == .prompt || item.kind == .code {
+            if !MotionShare.options(for: item).isEmpty {
+                // An animation shares its recording or its code, one button each.
+                MotionShareButtons(item: item)
+            } else if item.kind == .prompt || item.kind == .code {
                 // Copy prompt (with an ellipsis when a dialog asks for the variables) or Copy
                 // code first; Copy for AI second.
                 Button { model.copyPrimary(item) } label: {
@@ -509,41 +512,59 @@ private struct FontRow: View {
     }
 }
 
-/// Duration, easing and delays read from a CSS transition or animation.
+/// Duration, easing and delays read from a CSS transition or animation (`MotionTiming`). A
+/// short value sits beside its label; a list or a long value goes under it, one item per line,
+/// so nothing breaks in the middle of a word or runs out of the card.
 private struct RecipeGroup: View {
     let motion: Save.Motion
 
-    private var rows: [(String, String)] {
-        var rows: [(String, String)] = []
-        if let duration = motion.duration { rows.append(("Duration", "\(Int(duration)) ms")) }
-        if let easing = motion.easing { rows.append(("Easing", easing)) }
-        if let delay = motion.delay { rows.append(("Delay", delay)) }
-        if let trigger = motion.trigger { rows.append(("Trigger", trigger)) }
-        if let properties = motion.properties, !properties.isEmpty { rows.append(("Properties", properties.joined(separator: ", "))) }
-        return rows
-    }
-
     var body: some View {
+        let rows = MotionTiming.rows(motion)
         if !rows.isEmpty {
             InspectorGroup("Motion recipe") {
-                ForEach(Array(rows.enumerated()), id: \.element.0) { index, row in
-                    InspectorRow(row.0, divider: index > 0) {
-                        Text(row.1)
-                            .font(CVFonts.mono(size: 12))
-                            .foregroundStyle(Theme.textPrimary)
-                            .multilineTextAlignment(.trailing)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                ForEach(Array(rows.enumerated()), id: \.element.label) { index, row in
+                    if row.isInline {
+                        InspectorRow(row.label, divider: index > 0) {
+                            value(row.inlineText)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(row.label)
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.textTertiary)
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(Array(row.values.enumerated()), id: \.offset) { _, item in
+                                    value(item)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, InspectorMetrics.inset)
+                        .padding(.vertical, 10)
+                        .overlay(alignment: .top) { if index > 0 { InspectorDivider() } }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
         }
     }
+
+    private func value(_ text: String) -> some View {
+        Text(text)
+            .font(CVFonts.mono(size: 12))
+            .foregroundStyle(Theme.textPrimary)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+    }
 }
 
 // MARK: Motion player
 
-/// 13 Save / Animation: the recorded motion with a pause button, a purple scrubber and the time.
+/// 13 Save / Animation: the recording, whole and at its own shape in the middle of the stage
+/// (`MotionStage`), never boxed in black bars, then a pause button, a purple scrubber and the
+/// time. The stage takes the room the detail leaves, so the recording and its controls fit the
+/// window at any size.
 struct MotionPlayer: View {
     @Environment(AppModel.self) private var model
     @Environment(\.cvReduceMotion) private var reduceMotion
@@ -559,21 +580,32 @@ struct MotionPlayer: View {
     /// very first frame may be blank.
     @ViewState private var poster: NSImage?
     @ViewState private var started = false
+    /// The video's own size in pixels, once its track is read.
+    @ViewState private var videoPixels: CGSize?
 
     var body: some View {
         VStack(spacing: 16) {
+            stage
+            controls
+        }
+        .task(id: url) { await load() }
+        .onDisappear(perform: tearDown)
+    }
+
+    private var stage: some View {
+        GeometryReader { proxy in
+            let size = MotionStage.videoSize(pixels: videoPixels ?? MotionStage.expectedPixels(box: item.save.box), in: proxy.size)
             ZStack {
                 Theme.surfaceCard
                 PlayerLayerView(player: player)
-                    .aspectRatio(16.0 / 10.0, contentMode: .fit)
                     .overlay {
                         if !started, let poster {
-                            Image(nsImage: poster).resizable().aspectRatio(contentMode: .fit)
+                            Image(nsImage: poster).resizable().aspectRatio(contentMode: .fill)
                         }
                     }
+                    .frame(width: size.width, height: size.height)
                     .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
                     .shadow(color: Shadows.floatColor, radius: 18, y: 10)
-                    .padding(36)
                     .accessibilityLabel("Recording of \(item.title)")
                 if !playing {
                     Button(action: toggle) {
@@ -587,36 +619,48 @@ struct MotionPlayer: View {
                     .accessibilityLabel("Play")
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-            .overlay(alignment: .topTrailing) {
-                IconButton(icon: .arrowSquareOut, label: "Open on \(item.domain)", floating: true) { model.openSource(item) }
-                    .padding(16)
-            }
-
-            HStack(spacing: 16) {
-                Button(action: toggle) {
-                    AppIconImage(playing ? .pauseFill : .playFill, size: 15)
-                        .foregroundStyle(Theme.textOnInverse)
-                        .frame(width: 32, height: 32)
-                        .background(Theme.surfaceInverse, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.space, modifiers: [])
-                .accessibilityLabel(playing ? "Pause" : "Play")
-                Slider(value: Binding(get: { current }, set: { seek($0) }), in: 0...max(duration, 0.1))
-                    .tint(Theme.accentPurpleSolid)
-                    .controlSize(.small)
-                    .accessibilityLabel("Position")
-                    .accessibilityValue("\(Formatting.seconds(current)) of \(Formatting.seconds(duration)) seconds")
-                Text("\(Formatting.seconds(current)) / \(Formatting.seconds(duration)) s")
-                    .font(CVFonts.mono(size: 13))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 92, alignment: .trailing)
-                    .accessibilityHidden(true)
-            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .task(id: url) { await load() }
-        .onDisappear(perform: tearDown)
+        .frame(maxWidth: .infinity, minHeight: MotionStage.minHeight, maxHeight: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            IconButton(icon: .arrowSquareOut, label: "Open on \(item.domain)", floating: true) { model.openSource(item) }
+                .padding(16)
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 16) {
+            Button(action: toggle) {
+                AppIconImage(playing ? .pauseFill : .playFill, size: 15)
+                    .foregroundStyle(Theme.textOnInverse)
+                    .frame(width: 32, height: 32)
+                    .background(Theme.surfaceInverse, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.space, modifiers: [])
+            .accessibilityLabel(playing ? "Pause" : "Play")
+            Slider(value: Binding(get: { current }, set: { seek($0) }), in: 0...max(duration, 0.1))
+                .tint(Theme.accentPurpleSolid)
+                .controlSize(.small)
+                .accessibilityLabel("Position")
+                .accessibilityValue("\(Formatting.seconds(current)) of \(Formatting.seconds(duration)) seconds")
+            // As wide as the longest time it will show, so a long recording never cuts it
+            // short and the slider never jumps while it plays.
+            ZStack(alignment: .trailing) {
+                Text(time(duration)).hidden()
+                Text(time(current))
+            }
+            .font(CVFonts.mono(size: 13))
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize()
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// "1.3 / 3.0 s".
+    private func time(_ seconds: Double) -> String {
+        "\(Formatting.seconds(seconds)) / \(Formatting.seconds(duration)) s"
     }
 
     private func load() async {
@@ -626,6 +670,11 @@ struct MotionPlayer: View {
         player.replaceCurrentItem(with: item)
         player.isMuted = true
         if let time = try? await asset.load(.duration) { duration = time.seconds.isFinite ? time.seconds : 0 }
+        if let track = try? await asset.loadTracks(withMediaType: .video).first,
+           let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform) {
+            let turned = CGRect(origin: .zero, size: natural).applying(transform)
+            if turned.width != 0, turned.height != 0 { videoPixels = CGSize(width: abs(turned.width), height: abs(turned.height)) }
+        }
         guard !Task.isCancelled else { return }
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.05, preferredTimescale: 600), queue: .main) { time in
             MainActor.assumeIsolated { current = time.seconds }
@@ -677,7 +726,9 @@ private struct PlayerLayerView: NSViewRepresentable {
         let view = AVPlayerView()
         view.player = player
         view.controlsStyle = .none
-        view.videoGravity = .resizeAspect
+        // The frame has the video's own shape, so filling it crops nothing but a rounding
+        // pixel, and no black edge shows.
+        view.videoGravity = .resizeAspectFill
         return view
     }
 

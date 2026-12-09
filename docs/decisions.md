@@ -73,3 +73,11 @@ Change if: more maintainers join. Add them to `.github/CODEOWNERS`.
 Where a save came from is shown with that site's own favicon, written by the extension. Social and portfolio sites (X, Instagram, YouTube, TikTok, Threads, Substack, Pinterest, Dribbble, Behance, Reddit, Facebook, Vimeo, Medium, Bluesky, Mastodon) have poor favicons, so the Mac app draws their real mark instead: a small app icon tile in the brand colour with a white glyph, Instagram with its own gradient. The glyphs and colours come from Simple Icons (https://simpleicons.org), npm package `simple-icons`, pinned at version 16.37.0, licence CC0 1.0. Only the SVG paths and colours are copied into the app (`apps/mac/Sources/CreativeVaultCore/Brands/BrandGlyphs.swift`, made by `apps/mac/ThirdParty/simple-icons/generate.py`); the licence and the Simple Icons disclaimer are in `apps/mac/ThirdParty/simple-icons`. The brands are trademarks of their owners and are shown only to name the source. LinkedIn is not in Simple Icons, so it shows its own favicon.
 
 Change if: a brand owner asks us to stop, or a newer Simple Icons version changes or removes a mark. Then update the pinned version with the generator and record it here.
+
+## Mac app look: after marked.dev
+
+In December 2026 the Mac app's look was refreshed after marked.dev, a calm, picture first bookmarking app, and a motion reference video saved in the library. We took its principles, not its brand: the picture is the card, rings instead of borders, surfaces one luminance step apart, controls told apart by fill, a wide soft shadow only on what floats, quiet two tone type at 13 points, tight even gutters, and dialogs over a blurred veil. `docs/design.md`, "The look", lists them with the tokens that carry them.
+
+New tokens are only added, never changed, because the extension and the landing read the same CSS: `radius.tile` (16) and the `ring`, `lift` and `dialog` shadows in `packages/tokens/tokens.json`, and in Swift `Radius.tile`, `View.ring`, `liftShadow`, `Theme.lineRing` and the control fills in `Tokens.swift`. Every text colour still reaches 4.5 on every fill it sits on.
+
+Change if: the cards stop being mostly pictures (a text heavy library would want the panel back), or the tokens move to Figma variables that cover rings and fills.
