@@ -66,3 +66,17 @@ Unchanged and already at 4.5 or more: `text/primary`, light `text/secondary`, da
 - Springs at stiffness 300, damping 30. Reduced motion swaps travel for a 120 ms fade.
 - Selected rows use `surface/selected`, toasts use `surface/toast`.
 - The setup flow is black and white only.
+
+## The look
+
+Learned from marked.dev in December 2026 (`docs/decisions.md`, "Mac app look"). The ideas are borrowed, never its brand, names or layouts.
+
+1. **The picture is the card.** A save is its own picture in a big rounded tile (`Radius.tile`, 16), full bleed, with the title and source as quiet text under it. No panel around the card.
+2. **Rings, not borders.** A resting edge is a 1 point ring inside the shape (`View.ring`, `Theme.lineRing`): black at 6 percent in light, white at 8 percent in dark. It follows whatever it sits on, so a picture never gets a grey frame. `line/hairline` stays for dividers and fields.
+3. **Surfaces one step apart.** Page, card, control and hover fills are neighbours on the grey ladder, so a group reads by tone alone.
+4. **Controls by fill.** Secondary pills, chips, the view switch, the sort menu and round icon buttons have a fill (`Theme.fillControl`) that steps up on hover or focus (`fillControlHover`). No outline, no shadow. Inside a group on `surface/card`, `.environment(\.onCardSurface, true)` swaps to `fillControlOnCard` so they stay visible in light mode. `SettingsCard` sets it.
+5. **Only floating things are lifted.** Resting content has no shadow. Toasts, the selection bar, the ⌘K palette and dialogs float with one wide, soft shadow (`liftShadow`, `dialogShadow`; CSS `--cv-shadow-lift`, `--cv-shadow-dialog`). Small controls over a picture keep `floatShadow` so they read on any image.
+6. **Quiet two tone type.** Card titles at 13 medium in `text/primary`, everything else under it in `text/secondary` or `text/tertiary`. Counts on a hover or chosen fill switch to `text/secondary`, because `text/tertiary` on dark `line/strong` is only 4.10.
+7. **Tight, even gutters.** Grid gaps of 16 (small cards) and 24, rows 20 and 28, the same at every width.
+8. **Dialogs over a veil.** A sheet sits on a blurred, dimmed page (`.ultraThinMaterial` under `Shadows.dim`), so the page stays present but quiet.
+9. **Focus is a ring outside the tile.** Keyboard focus and selection draw a 2 point `line/focus` ring 4 points outside the picture, never inside it, so it is never lost on a busy image.
