@@ -1335,7 +1335,7 @@ final class AppModel {
         return CopyForAI.build(copyForAIInput(item, settings: settings), settings: settings)
     }
 
-    func copyForAIInput(_ item: SavedItem, settings: CopyForAISettings) -> CopyForAI.Input {
+    func copyForAIInput(_ item: SavedItem, settings: CopyForAISettings, share: MotionShare = .video) -> CopyForAI.Input {
         switch item.kind {
         case .prompt, .code, .board, .note, .book:
             // The whole text, up to 1 or 2 MB, never readText's 512 KB.
@@ -1350,6 +1350,10 @@ final class AppModel {
                 captions: (item.save.board?.items ?? []).map { $0.caption ?? "" },
                 attachment: attachment
             )
+        case .motion where share == .code:
+            // An animation sharing its code: the HTML and CSS, asked for, so whatever the Code
+            // setting, with its timing (`MotionShare`).
+            return CopyForAI.Input(save: item.save, html: store?.readText(item.htmlURL), css: store?.readText(item.cssURL), motionShare: .code)
         case _ where CopyForAI.isContent(item.kind):
             // Animations, links, posts, videos and images: their content, never their code.
             return CopyForAI.Input(save: item.save, attachment: CopyForAI.attachment(for: item, settings: settings))
@@ -1362,26 +1366,38 @@ final class AppModel {
 
     /// The save whose Copy for AI button reads "Copied" for a moment.
     var copiedID: String?
+    /// For an animation, which of its two buttons reads "Copied": Copy video or Copy code.
+    var copiedShare: MotionShare?
 
     /// Copy for AI, the same from every place it runs (the card's capsule, menus, the
     /// inspector, ⇧⌘C, the book page), by what the save is (docs/spec.md section 5): saves
     /// with code inside paste the code with their screenshot; an animation pastes its video
-    /// file and its link; links, posts, videos and images paste their title, link and picture.
-    /// Always one clipboard item, so a single paste in a chat carries all of it.
+    /// file and its link, or its code and timing when `share` says so (`MotionShare`; by
+    /// default the video when it has one); links, posts, videos and images paste their title,
+    /// link and picture. Always one clipboard item, so a single paste in a chat carries all of
+    /// it.
     ///
     /// `inline`: from a Copy for AI button, which also confirms in place ("Copied" with a
     /// check for 1.5 s). The short toast always shows, since Copy for AI often runs from a
     /// menu or the keyboard.
-    func copyForAI(_ item: SavedItem, inline: Bool = false) {
-        guard filesHere(copyForAIFiles(item), then: "Copy for AI") else { return }
+    func copyForAI(_ item: SavedItem, inline: Bool = false, share: MotionShare? = nil) {
+        let share = item.kind == .motion ? (share ?? MotionShare.preferred(for: item)) : .video
+        let action = item.kind == .motion ? share.buttonTitle : "Copy for AI"
+        guard filesHere(copyForAIFiles(item, share: share), then: action) else { return }
         if [.prompt, .code, .board, .note, .book].contains(item.kind) { return copyKindForAI(item, inline: inline) }
         let options = settings.copyForAI
-        let input = copyForAIInput(item, settings: options)
+        let input = copyForAIInput(item, settings: options, share: share)
         let support = AppPaths.supportDirectory
         let video = input.attachment == .video ? item.videoURL : nil
-        // The part alone, the post's picture or the original image, never the whole page.
-        let picture = item.kind == .motion || input.attachment == CopyForAI.Input.Attachment.none
-            ? nil : (CopyForAI.isContent(item.kind) || options.screenshot ? item.previewURL : nil)
+        // The part alone, the post's picture or the original image, never the whole page. An
+        // animation sharing its code takes a frame of its recording as the screenshot.
+        let picture: URL?
+        if item.kind == .motion {
+            picture = share == .code && options.screenshot ? Self.peekURL(item) : nil
+        } else {
+            picture = input.attachment == CopyForAI.Input.Attachment.none
+                ? nil : (CopyForAI.isContent(item.kind) || options.screenshot ? item.previewURL : nil)
+        }
         let id = item.id
         let title = item.title
         Task { @MainActor [weak self] in
@@ -1400,9 +1416,12 @@ final class AppModel {
             made.entry.write(to: NSPasteboard.general)
             self.show(Toast(style: .success, message: made.summary))
             guard inline else { return }
-            withAnimation(Motion.fade) { self.copiedID = id }
+            withAnimation(Motion.fade) {
+                self.copiedID = id
+                self.copiedShare = share
+            }
             try? await Task.sleep(for: .seconds(1.5))
-            if self.copiedID == id { withAnimation(Motion.fade) { self.copiedID = nil } }
+            if self.copiedID == id, self.copiedShare == share { withAnimation(Motion.fade) { self.copiedID = nil } }
         }
     }
 
@@ -1443,8 +1462,8 @@ final class AppModel {
     }
 
     /// The files Copy for AI reads for a save, with the settings it uses.
-    private func copyForAIFiles(_ item: SavedItem) -> [URL] {
-        CopyForAI.files(for: item, settings: settings.copyForAI)
+    private func copyForAIFiles(_ item: SavedItem, share: MotionShare = .video) -> [URL] {
+        CopyForAI.files(for: item, settings: settings.copyForAI, share: share)
     }
 
     /// True when every file an action reads is on this Mac. Otherwise nothing happens, the

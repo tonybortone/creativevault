@@ -103,6 +103,9 @@ struct ArtOnBackdrop<Content: View>: View {
     let fallback: Color
     /// The picture's size, half its pixels.
     let natural: CGSize
+    /// Whole in the middle, never cut by the bottom edge (`CardArt.wholePlacement`): an
+    /// animation's recording.
+    var whole = false
     @ViewBuilder var content: Content
 
     /// The sharp picture's corners.
@@ -111,7 +114,7 @@ struct ArtOnBackdrop<Content: View>: View {
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let place = CardArt.placement(natural: natural, in: size)
+            let place = whole ? CardArt.wholePlacement(natural: natural, in: size) : CardArt.placement(natural: natural, in: size)
             let bottom = place.cutByBottom ? 0 : Self.radius
             ZStack(alignment: .topLeading) {
                 fallback
@@ -164,7 +167,8 @@ struct CardPicture: View {
                             .padding(max(size.width * 0.1, 16))
                             .transition(.opacity)
                     } else {
-                        ArtOnBackdrop(backdrop: backdrop, fallback: thumb.traits.edge.map(Color.init) ?? Theme.surfacePage, natural: thumb.natural) {
+                        // An animation shown by its picture (no video yet) fits whole, as its recording does.
+                        ArtOnBackdrop(backdrop: backdrop, fallback: thumb.traits.edge.map(Color.init) ?? Theme.surfacePage, natural: thumb.natural, whole: kind == .motion) {
                             Image(nsImage: thumb.image).resizable().interpolation(.high)
                         }
                         .transition(.opacity)
@@ -459,10 +463,11 @@ struct MotionPreview: View {
         if let video = item.videoURL {
             let cloud = CloudDownloads.shared
             // Like a picture: the poster sits sharp on its blurred copy, and the video plays in
-            // the poster's own frame, once it is on this Mac.
+            // the poster's own frame, once it is on this Mac. The recording always shows whole:
+            // a tall or square one shrinks to the card instead of running past its bottom edge.
             ZStack {
                 if let poster {
-                    ArtOnBackdrop(backdrop: backdrop, fallback: Theme.surfacePage, natural: poster.naturalPointSize) {
+                    ArtOnBackdrop(backdrop: backdrop, fallback: Theme.surfacePage, natural: poster.naturalPointSize, whole: true) {
                         ZStack {
                             Image(nsImage: poster).resizable().aspectRatio(contentMode: .fill)
                             if playing, cloud.isLocal(video) {

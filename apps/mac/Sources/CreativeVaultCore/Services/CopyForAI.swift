@@ -34,6 +34,9 @@ public enum CopyForAI {
         public var captions: [String]
         /// The picture that goes on the clipboard with the text.
         public var attachment: Attachment
+        /// What an animation shares: its video, or its code (`MotionShare`). Other kinds
+        /// ignore it.
+        public var motionShare: MotionShare
 
         /// What goes on the clipboard next to the text. One item, since chats read only the
         /// first.
@@ -55,7 +58,8 @@ public enum CopyForAI {
             text: String? = nil,
             results: Int = 0,
             captions: [String] = [],
-            attachment: Attachment? = nil
+            attachment: Attachment? = nil,
+            motionShare: MotionShare = .video
         ) {
             self.save = save
             self.html = html
@@ -67,6 +71,7 @@ public enum CopyForAI {
             self.results = results
             self.captions = captions
             self.attachment = attachment ?? (hasVideo ? .video : hasImage ? .image : hasScreenshot ? .screenshot : .none)
+            self.motionShare = motionShare
         }
     }
 
@@ -119,22 +124,7 @@ public enum CopyForAI {
             object["source"] = source
         }
         if settings.fontsAndColours {
-            if let fonts = save.fonts, !fonts.isEmpty {
-                object["fonts"] = fonts.map { font -> [String: Any] in
-                    var entry: [String: Any] = ["family": font.family]
-                    if let weights = font.weights { entry["weights"] = weights }
-                    if let usage = font.usage { entry["usage"] = usage }
-                    return entry
-                }
-            }
-            if let colours = save.colours, !colours.isEmpty {
-                object["colours"] = colours.map { colour -> [String: Any] in
-                    var entry: [String: Any] = ["hex": colour.hex.uppercased()]
-                    if let name = colour.name { entry["name"] = name }
-                    if let role = colour.role { entry["role"] = role }
-                    return entry
-                }
-            }
+            object.merge(fontsAndColoursJSON(save)) { _, new in new }
         }
         if settings.code {
             var code: [String: Any] = [:]
@@ -148,6 +138,28 @@ public enum CopyForAI {
             object["screenshot"] = "attached"
         }
         return serialised(object)
+    }
+
+    /// The `fonts` and `colours` keys of a save, when it has them.
+    static func fontsAndColoursJSON(_ save: Save) -> [String: Any] {
+        var object: [String: Any] = [:]
+        if let fonts = save.fonts, !fonts.isEmpty {
+            object["fonts"] = fonts.map { font -> [String: Any] in
+                var entry: [String: Any] = ["family": font.family]
+                if let weights = font.weights { entry["weights"] = weights }
+                if let usage = font.usage { entry["usage"] = usage }
+                return entry
+            }
+        }
+        if let colours = save.colours, !colours.isEmpty {
+            object["colours"] = colours.map { colour -> [String: Any] in
+                var entry: [String: Any] = ["hex": colour.hex.uppercased()]
+                if let name = colour.name { entry["name"] = name }
+                if let role = colour.role { entry["role"] = role }
+                return entry
+            }
+        }
+        return object
     }
 
     static func serialised(_ object: [String: Any]) -> String {
