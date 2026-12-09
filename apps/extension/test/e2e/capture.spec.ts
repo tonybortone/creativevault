@@ -312,11 +312,11 @@ test.describe('capture', () => {
     const clear = await picker.getByRole('button', { name: 'Clear search' }).boundingBox();
     expect(clear!.width).toBeGreaterThanOrEqual(24);
     expect(clear!.height).toBeGreaterThanOrEqual(24);
-    const ring = () => picker.locator('.cv-search').evaluate((el) => getComputedStyle(el).boxShadow);
-    // The ring eases in and out, so read it once it has settled.
-    await expect.poll(ring).toContain('0px 0px 0px 2px');
+    const line = () => picker.locator('.cv-search').evaluate((el) => getComputedStyle(el).boxShadow);
+    // The line under the field turns 2 px while it has focus. It eases in and out, so read it once it has settled.
+    await expect.poll(line).toContain('0px -2px 0px 0px inset');
     await picker.getByRole('button', { name: 'Clear search' }).focus();
-    await expect.poll(ring).not.toContain('0px 0px 0px 2px');
+    await expect.poll(line).not.toContain('-2px');
   });
 
   test('Done on the bar ends picking for mouse users, and text picks its block', async ({ page, startPicker }) => {
