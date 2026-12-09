@@ -300,7 +300,6 @@ struct SaveCard: View {
                 // its 2 by 3 shape all the way to the book's page.
                 SaveArtboard(item: item, playing: active && !reduceMotion, bookHero: item.kind == .book ? model.openSaveID != item.id : nil)
                     .aspectRatio(CardShape.picture.aspectRatio, contentMode: .fit)
-                    .background(Theme.surfaceCard)
                     .clipShape(tile)
                     .overlay { edge }
                     .heroGeometry(item.id, isSource: model.openSaveID != item.id, enabled: item.kind != .book)
@@ -751,10 +750,11 @@ struct MoreMenuButton: View {
     var highlighted = false
     /// The whole circle is the button: 28 on a card, `LibraryToolbar.controlHeight` in a toolbar.
     var size: CGFloat = 28
-    /// A hairline ring, as a toolbar's round buttons have.
+    /// The control fill, as a toolbar's round buttons (Star) have.
     var bordered = false
     @ViewState private var hovering = false
     @FocusState private var focused: Bool
+    @Environment(\.onCardSurface) private var onCard
 
     var body: some View {
         let lit = highlighted || (bordered && LibraryToolbar.isHighlighted(hovering: hovering, focused: focused, enabled: true))
@@ -764,8 +764,8 @@ struct MoreMenuButton: View {
             AppIconImage(.dotsThree, size: 16)
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: size, height: size)
-                .background(floating ? Theme.surfacePage : (lit ? Theme.surfaceControl : (bordered ? Theme.surfacePage : .clear)), in: Circle())
-                .overlay { if bordered { Circle().strokeBorder(Theme.lineHairline) } }
+                .background(fill(lit: lit), in: Circle())
+                .overlay { if floating { Circle().strokeBorder(Theme.lineRing) } }
                 .shadow(color: floating ? Shadows.floatColor : .clear, radius: 4, y: 2)
                 .contentShape(Circle())
                 .contentShape(.focusEffect, Circle())
@@ -778,6 +778,13 @@ struct MoreMenuButton: View {
         .onHover { hovering = $0 }
         .animation(Motion.fade, value: lit)
         .accessibilityLabel("More actions for \(item.title)")
+    }
+
+    /// The same fills as `IconButton`, so More matches Star beside it and the card's other floating buttons.
+    private func fill(lit: Bool) -> Color {
+        if floating { return lit ? Theme.surfaceControl : Theme.surfacePage }
+        if bordered { return lit ? Theme.fillControlHover : (onCard ? Theme.fillControlOnCard : Theme.fillControl) }
+        return lit ? Theme.surfaceControl : .clear
     }
 }
 

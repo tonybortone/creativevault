@@ -51,10 +51,12 @@ struct MotionShareButtons: View {
 struct MotionShareMenuItems: View {
     @Environment(AppModel.self) private var model
     let item: SavedItem
+    /// True on the card's capsule, which says Copied in place instead of a toast.
+    var inline = false
 
     var body: some View {
         ForEach(MotionShare.options(for: item)) { share in
-            Button(share.menuTitle) { model.copyForAI(item, share: share) }
+            Button(share.menuTitle) { model.copyForAI(item, inline: inline, share: share) }
         }
     }
 }
@@ -70,7 +72,7 @@ struct MotionShareCapsule: View {
         let copied = model.copiedID == item.id
         if options.count > 1 {
             Menu {
-                MotionShareMenuItems(item: item)
+                MotionShareMenuItems(item: item, inline: true)
             } label: {
                 HStack(spacing: 6) {
                     Label {

@@ -261,14 +261,19 @@ export class SpacePicker {
    * that filters holds its top edge where it is instead, so the search at the
    * top stays put and the panel shrinks from the bottom as rows go. The top
    * is held as a distance from the bottom, so a window made shorter moves it
-   * as it moves the bar.
+   * as it moves the bar. While held, the panel never reaches lower than the
+   * edge it opened from: rows that come back (a search emptied after it was
+   * held short) scroll in the list instead of running off the window.
    */
   private pin() {
     const parent = this.el.offsetParent as HTMLElement | null;
     if (this.pinned || !this.el.isConnected || !parent) return;
     this.pinned = true;
-    this.el.style.top = `calc(100% - ${parent.clientHeight - this.el.offsetTop}px)`;
+    const room = parent.clientHeight - this.el.offsetTop;
+    const gap = parseFloat(getComputedStyle(this.el).bottom) || 0;
+    this.el.style.top = `calc(100% - ${room}px)`;
     this.el.style.bottom = 'auto';
+    this.el.style.maxHeight = `${Math.max(0, room - gap)}px`;
   }
 
   private unpin() {
@@ -276,6 +281,7 @@ export class SpacePicker {
     this.pinned = false;
     this.el.style.removeProperty('top');
     this.el.style.removeProperty('bottom');
+    this.el.style.removeProperty('max-height');
   }
 
   /** Rows: the spaces that match, then New space when the name is new. */

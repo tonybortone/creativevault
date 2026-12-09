@@ -38,8 +38,9 @@ struct SaveArtboard: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The quiet plain backdrop of a drawn preview; a picture covers it with its own.
-        .background(Theme.surfacePage)
+        // The quiet plain backdrop of a drawn preview, one shade off the page so the tile reads
+        // as a tile; a picture covers it with its own.
+        .background(Theme.surfaceCard)
         .accessibilityHidden(true)
     }
 

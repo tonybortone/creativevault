@@ -169,7 +169,7 @@ One motion language for everything the extension draws: one curve (`--cv-ease`) 
 - After a save the card settles into a small toast with the real preview (or the colours, the font or the site icon) and "Saved to <space>", then fades after 2.4 s.
 - Reduced motion: things fade, nothing moves or scales, and the outline jumps.
 
-Layout: tokens only, spacing on a 4 px grid (2 px only inside keycaps), every control at least 24 px, no text under 12 px, a 2 px focus ring on every control, and hover styles also on focus. The popup fits Chrome's 600 px limit without scrolling. `npm run test:shots` takes screenshots of every state on a light, a dark and a busy real site.
+Layout: tokens only, spacing on a 4 px grid (2 px only inside keycaps), every control at least 24 px, no text under 12 px, a 2 px focus ring on every control (the Save to search shows it as a 2 px line under the field instead), and hover styles also on focus. The popup fits Chrome's 600 px limit without scrolling. `npm run test:shots` takes screenshots of every state on a light, a dark and a busy real site.
 
 ## Security
 

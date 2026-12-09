@@ -101,9 +101,10 @@ extension CopyForAI {
         return entry.isEmpty ? nil : entry
     }
 
-    /// 420 for 420.0, 12.5 for 12.5.
+    /// 420 for 420.0, 12.5 for 12.5. A value too big for `Int` (a broken save.json) prints as
+    /// it is instead of stopping the app.
     static func milliseconds(_ value: Double) -> String {
-        value.rounded() == value ? String(Int(value)) : String(value)
+        Int(exactly: value).map(String.init) ?? String(value)
     }
 
     // MARK: Code

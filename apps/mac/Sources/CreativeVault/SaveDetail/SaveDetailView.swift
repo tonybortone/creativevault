@@ -42,7 +42,7 @@ struct SaveDetailView: View {
                             tint: item.save.starred ? Theme.accentYellowSolid : Theme.textPrimary
                         ) { model.toggleStar(item) }
                         .keyboardShortcut("d", modifiers: .command)
-                        // As big as Star beside it, ring and all, and lit the same way on hover
+                        // As big as Star beside it, with the same fill, and lit the same way on hover
                         // and on keyboard focus.
                         MoreMenuButton(item: item, size: LibraryToolbar.controlHeight, bordered: true)
                             .help("More actions")
@@ -364,6 +364,8 @@ struct CodeBlock: View {
             }
         }
         .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
+        // Copy sits on the grey block, so it takes the on card fill and stays visible in light mode.
+        .environment(\.onCardSurface, true)
         .task(id: "\(language ?? "")#\(code.hashValue)") {
             guard let language else { highlighted = nil; return }
             let text = code

@@ -524,7 +524,6 @@ private struct FirstSaveCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 SaveArtboard(item: item)
                     .frame(width: Self.size.width, height: Self.size.height)
-                    .background(Theme.surfaceCard)
                     .clipShape(shape)
                     .ring(shape)
                 SaveCardMeta(item: item)

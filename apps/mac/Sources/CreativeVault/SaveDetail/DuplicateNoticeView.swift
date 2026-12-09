@@ -32,6 +32,8 @@ struct DuplicateNoticeView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 12)
+            // Keep both and Open the other sit on the grey notice, so they take the on card fill.
+            .environment(\.onCardSurface, true)
             .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
             .accessibilityElement(children: .contain)
