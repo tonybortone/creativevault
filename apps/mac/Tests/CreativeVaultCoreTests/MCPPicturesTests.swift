@@ -48,21 +48,27 @@ struct MCPPicturesTests {
         #expect(Pictures.size(picture.data).map { [$0.width, $0.height] } == [300, 200])
     }
 
+    /// A picture written and then prepared off the pool, each with a time limit of its own: HEIC
+    /// and AVIF go through the Mac's video coders, which on a virtual Mac can stop answering.
+    func preparedOffPool(_ name: String, _ make: @escaping @Sendable () -> Data) async throws -> MCPPicture? {
+        let url = try file(name, try await OffPool.run(seconds: 30, make))
+        return try await OffPool.run(seconds: 30) { MCPPictures.prepare(url) }
+    }
+
     @Test("an opaque HEIC is drawn again as a JPEG, a transparent one as a PNG", .enabled(if: Pictures.canWrite("public.heic")))
-    func heic() throws {
+    func heic() async throws {
         // ImageIO gives an opaque HEIC's thumbnail an alpha channel; the source has none.
-        let photo = try #require(MCPPictures.prepare(try file("photo.heic", Pictures.make(width: 2000, height: 1500, type: "public.heic"))))
+        let photo = try #require(try await preparedOffPool("photo.heic") { Pictures.make(width: 2000, height: 1500, type: "public.heic") })
         #expect(photo.mimeType == "image/jpeg")
         #expect(Pictures.size(photo.data).map { [$0.width, $0.height] } == [1568, 1176])
-        let clear = try #require(MCPPictures.prepare(try file("clear.heic", Pictures.make(width: 2000, height: 1500, alpha: true, type: "public.heic"))))
+        let clear = try #require(try await preparedOffPool("clear.heic") { Pictures.make(width: 2000, height: 1500, alpha: true, type: "public.heic") })
         #expect(clear.mimeType == "image/png")
     }
 
-    @Test("an opaque AVIF is drawn again as a JPEG", .enabled(if: Pictures.canWrite("public.avif")))
-    func avif() throws {
-        // Small: an AVIF goes this way at any size, and on GitHub's Mac, with no AV1 hardware,
-        // writing a large one never finished.
-        let photo = try #require(MCPPictures.prepare(try file("photo.avif", Pictures.make(width: 96, height: 64, type: "public.avif"))))
+    @Test("an opaque AVIF is drawn again as a JPEG", .enabled(if: Pictures.canTestAVIF))
+    func avif() async throws {
+        // Small: an AVIF goes this way at any size.
+        let photo = try #require(try await preparedOffPool("photo.avif") { Pictures.make(width: 96, height: 64, type: "public.avif") })
         #expect(photo.mimeType == "image/jpeg")
     }
 

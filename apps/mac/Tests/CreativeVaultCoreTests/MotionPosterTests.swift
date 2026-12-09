@@ -63,6 +63,14 @@ struct MotionPosterTests {
         return SavedItem(save: save, folderURL: folder, spaceFolder: "refs")
     }
 
+    /// The index and Make Board take a frame with `fileNow`, which waits for AVFoundation. The
+    /// app never calls them on the pool (the index has its own thread, Make Board the main
+    /// one), and here they run on a thread of their own too: on a pool thread that wait held the
+    /// thread for as long as the Mac's video coders did not answer.
+    static func now<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await OffPool.run(seconds: 60, work)
+    }
+
     static func files(in folder: URL) -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
     }
@@ -225,7 +233,8 @@ struct MotionPosterTests {
         let item = try await Self.motionSave(in: library, blank: 0, shown: 5)
         let store = library.store()
         let indexer = DerivedIndexer(store: store, support: library.support)
-        let file = try #require(indexer.posters.fileNow(for: item))
+        let posters = indexer.posters
+        let file = try #require(try await Self.now { posters.fileNow(for: item) })
         // What `update` does once nothing is still arriving from iCloud.
         indexer.prune(keeping: [item.id])
         #expect(FileManager.default.fileExists(atPath: file.path))
@@ -240,9 +249,9 @@ struct MotionPosterTests {
         let video = try #require(item.videoURL)
         try Data("not a video at all".utf8).write(to: video)
         let posters = MotionPosterCache(library: library.root, support: library.support)
-        #expect(posters.fileNow(for: item) == nil)
+        #expect(try await Self.now { posters.fileNow(for: item) } == nil)
         #expect(posters.decodes == 1)
-        #expect(posters.fileNow(for: item) == nil)
+        #expect(try await Self.now { posters.fileNow(for: item) } == nil)
         #expect(posters.decodes == 1)
         // After a relaunch too.
         let relaunched = MotionPosterCache(library: library.root, support: library.support)
@@ -252,7 +261,7 @@ struct MotionPosterTests {
         try FileManager.default.removeItem(at: video)
         try await Self.makeVideo(at: video, blank: 0, shown: 5)
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: video.path)
-        #expect(relaunched.fileNow(for: item) != nil)
+        #expect(try await Self.now { relaunched.fileNow(for: item) } != nil)
     }
 
     @Test("Make Board puts an animation's recording frame on the board, not its preview")
@@ -260,7 +269,8 @@ struct MotionPosterTests {
         let library = try TempLibrary(copyFixture: false)
         let item = try await Self.motionSave(in: library, blank: 3, shown: 7)
         let posters = MotionPosterCache(library: library.root, support: library.support)
-        let board = try library.store().createBoard(from: [item], inSpace: "refs", title: "New board", now: Sample.date, posters: posters)
+        let store = library.store()
+        let board = try await Self.now { try store.createBoard(from: [item], inSpace: "refs", title: "New board", now: Sample.date, posters: posters) }
         let picture = try #require(board.save.board?.items.first)
         #expect(picture.from == item.id)
         #expect(picture.width == 64 && picture.height == 64, "the 64 px frame, not the 1 px preview")

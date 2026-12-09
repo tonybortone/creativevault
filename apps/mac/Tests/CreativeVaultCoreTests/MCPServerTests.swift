@@ -249,32 +249,23 @@ struct MCPExecutableTests {
         .appendingPathComponent(".build/debug/creativevault-mcp")
 
     @Test("answers initialize, tools/list and tools/call on stdout, one line each", .enabled(if: FileManager.default.isExecutableFile(atPath: binary.path)))
-    func endToEnd() throws {
+    func endToEnd() async throws {
         let fixture = try MCPFixture()
-        let process = Process()
-        process.executableURL = Self.binary
-        process.arguments = ["--library", fixture.root.path]
-        process.environment = ["CREATIVEVAULT_SUPPORT_DIR": fixture.support.path, "CREATIVEVAULT_HOME": fixture.temp.base.path]
-        let input = Pipe()
-        let output = Pipe()
-        let errors = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = errors
-        try process.run()
-
         let lines = [
             #"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#,
             #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
             #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
             #"{"jsonrpc":"2.0","id":"two","method":"tools/call","params":{"name":"get_space","arguments":{"space":"Inspiration"}}}"#,
         ]
-        input.fileHandleForWriting.write(Data((lines.joined(separator: "\n") + "\n").utf8))
-        try input.fileHandleForWriting.close()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        // Its stdin ends after the last line, as when the AI app quits, so the helper exits.
+        let run = try await ChildRun.run(
+            Self.binary, ["--library", fixture.root.path],
+            environment: ["CREATIVEVAULT_SUPPORT_DIR": fixture.support.path, "CREATIVEVAULT_HOME": fixture.temp.base.path],
+            input: Data((lines.joined(separator: "\n") + "\n").utf8)
+        )
+        #expect(!run.timedOut)
 
-        let replies = String(decoding: data, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false)
+        let replies = run.output.split(separator: "\n", omittingEmptySubsequences: false)
         #expect(replies.count == 4, "three replies, each ending in a newline")
         #expect(replies.last == "")
         let initialize = try Sample.jsonObject(Data(replies[0].utf8))
@@ -287,39 +278,23 @@ struct MCPExecutableTests {
         let reply = MCPReply(object: try #require(space["result"] as? [String: Any]))
         #expect(reply.texts.contains("# Space: Inspiration"))
         #expect(reply.images.count == 2)
-        #expect(process.terminationStatus == 0)
-        #expect(errors.fileHandleForReading.readDataToEndOfFile().isEmpty, "nothing on stderr")
+        #expect(run.status == 0)
+        #expect(run.stderr.isEmpty, "nothing on stderr")
         #expect((try? FileManager.default.contentsOfDirectory(atPath: fixture.support.path))?.isEmpty == true, "no file is written")
     }
 
     @Test("--version prints one line for check-distribution.sh", .enabled(if: FileManager.default.isExecutableFile(atPath: binary.path)))
-    func version() throws {
-        let process = Process()
-        process.executableURL = Self.binary
-        process.arguments = ["--version"]
-        let output = Pipe()
-        process.standardOutput = output
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        #expect(String(decoding: data, as: UTF8.self) == "creativevault-mcp, version \(AppVersion.current)\n")
-        #expect(process.terminationStatus == 0)
+    func version() async throws {
+        let run = try await ChildRun.run(Self.binary, ["--version"])
+        #expect(run.output == "creativevault-mcp, version \(AppVersion.current)\n")
+        #expect(run.status == 0)
     }
 
     @Test("an unknown option fails on stderr, never on stdout", .enabled(if: FileManager.default.isExecutableFile(atPath: binary.path)))
-    func unknownOption() throws {
-        let process = Process()
-        process.executableURL = Self.binary
-        process.arguments = ["--nope"]
-        let output = Pipe()
-        let errors = Pipe()
-        process.standardOutput = output
-        process.standardError = errors
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        #expect(data.isEmpty)
-        #expect(process.terminationStatus != 0)
-        #expect(!errors.fileHandleForReading.readDataToEndOfFile().isEmpty)
+    func unknownOption() async throws {
+        let run = try await ChildRun.run(Self.binary, ["--nope"])
+        #expect(run.stdout.isEmpty)
+        #expect(run.status != 0)
+        #expect(!run.stderr.isEmpty)
     }
 }

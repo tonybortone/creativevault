@@ -176,7 +176,7 @@ struct AIConnectionsTests {
     }
 
     @Test("the Claude Code command removes any entry, then adds the helper, its path quoted for the shell")
-    func claudeCodeCommand() throws {
+    func claudeCodeCommand() async throws {
         let setup = try Setup(appFolder: "It's mine/Creative Vault.app")
         let connections = setup.connections()
         let command = connections.claudeCodeCommand
@@ -198,9 +198,12 @@ struct AIConnectionsTests {
         """
         try Data(script.utf8).write(to: tools.appendingPathComponent("claude"))
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tools.appendingPathComponent("claude").path)
+        let environment = ["PATH": tools.path + ":/usr/bin:/bin", "HOME": setup.home.path]
         for shell in ["/bin/zsh", "/bin/sh"] {
             try? FileManager.default.removeItem(at: log)
-            let result = try #require(ProcessRunner.run(URL(fileURLWithPath: shell), ["-c", command], environment: ["PATH": tools.path + ":/usr/bin:/bin", "HOME": setup.home.path], directory: nil, timeout: 10))
+            let result = try #require(try await OffPool.run {
+                ProcessRunner.run(URL(fileURLWithPath: shell), ["-c", command], environment: environment, directory: nil, timeout: 10)
+            })
             #expect(result.status == 0, "\(shell)")
             #expect(result.output == "Added stdio MCP server creativevault\n", "the failed remove is quiet")
             let runs = try String(contentsOf: log, encoding: .utf8).components(separatedBy: "---\n").filter { !$0.isEmpty }
@@ -884,43 +887,50 @@ struct AIConnectionsTests {
 
     @Test("the live tool is looked for in the home the connections use",
           .enabled(if: !["/opt/homebrew/bin/claude", "/usr/local/bin/claude"].contains { FileManager.default.isExecutableFile(atPath: $0) }))
-    func liveLocateUsesHome() throws {
+    func liveLocateUsesHome() async throws {
         let setup = try Setup()
-        #expect(ClaudeCodeCLI.live(home: { setup.home }).locate().map { !$0.path.hasPrefix(ClaudeCodeCLI.realHome.path + "/") } ?? true,
+        let home = setup.home
+        // locate() may start a login shell: off the pool, like every process here.
+        #expect(try await OffPool.run { ClaudeCodeCLI.live(home: { home }).locate() }.map { !$0.path.hasPrefix(ClaudeCodeCLI.realHome.path + "/") } ?? true,
                 "a temporary home never finds the real tool")
         let tool = setup.home.appendingPathComponent(".nvm/versions/node/v22.1.0/bin/claude")
         try FileManager.default.createDirectory(at: tool.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("#!/bin/sh\n".utf8).write(to: tool)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
-        #expect(ClaudeCodeCLI.live(home: { setup.home }).locate()?.path == tool.path)
+        #expect(try await OffPool.run { ClaudeCodeCLI.live(home: { home }).locate() }?.path == tool.path)
     }
 
     @Test("a run merges stdout and stderr and keeps the exit status")
-    func processRunner() throws {
-        let result = try #require(ProcessRunner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "echo out; echo err 1>&2; exit 3"], environment: [:], directory: nil, timeout: 10))
+    func processRunner() async throws {
+        let result = try #require(try await OffPool.run {
+            ProcessRunner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", "echo out; echo err 1>&2; exit 3"], environment: [:], directory: nil, timeout: 10)
+        })
         #expect(result.status == 3)
         #expect(!result.timedOut)
         #expect(result.output.contains("out\n"))
         #expect(result.output.contains("err\n"))
-        #expect(ProcessRunner.run(URL(fileURLWithPath: "/nonexistent/tool"), [], environment: nil, directory: nil, timeout: 1) == nil)
+        #expect(try await OffPool.run { ProcessRunner.run(URL(fileURLWithPath: "/nonexistent/tool"), [], environment: nil, directory: nil, timeout: 1) } == nil)
     }
 
     @Test("a run that takes too long is stopped")
-    func processRunnerTimeout() throws {
+    func processRunnerTimeout() async throws {
         let start = Date()
-        let result = try #require(ProcessRunner.run(URL(fileURLWithPath: "/bin/sleep"), ["20"], environment: [:], directory: nil, timeout: 0.5))
+        let result = try #require(try await OffPool.run {
+            ProcessRunner.run(URL(fileURLWithPath: "/bin/sleep"), ["20"], environment: [:], directory: nil, timeout: 0.5)
+        })
         #expect(result.timedOut)
         #expect(Date().timeIntervalSince(start) < 10)
     }
 
     @Test("the tool runs with the forced home and nothing else from this environment")
-    func forcedHome() throws {
+    func forcedHome() async throws {
         let setup = try Setup()
         let script = setup.base.appendingPathComponent("tools/claude")
         try FileManager.default.createDirectory(at: script.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("#!/bin/sh\necho \"HOME=$HOME\"\necho \"PATH=$PATH\"\necho \"PWD=$(pwd -P)\"\nenv | grep -c CLAUDE\necho \"ARGS=$*\"\n".utf8).write(to: script)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        let result = ClaudeCodeCLI.live(home: setup.home).run(script, ["mcp", "list"])
+        let home = setup.home
+        let result = try await OffPool.run { ClaudeCodeCLI.live(home: home).run(script, ["mcp", "list"]) }
         #expect(result.status == 0)
         let lines = result.output.split(separator: "\n").map(String.init)
         #expect(lines.contains("HOME=\(setup.home.path)"))

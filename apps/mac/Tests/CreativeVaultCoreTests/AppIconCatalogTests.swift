@@ -4,23 +4,16 @@ import Testing
 @Suite("App icon catalog")
 struct AppIconCatalogTests {
     @Test("the committed Assets.car was compiled from the current AppIcon.icon")
-    func carIsCurrent() throws {
+    func carIsCurrent() async throws {
         let mac = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let car = mac.appendingPathComponent("Icon/Assets.car")
         #expect(FileManager.default.fileExists(atPath: car.path), "Icon/Assets.car is missing")
 
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = [mac.appendingPathComponent("scripts/icon-source-hash.sh").path]
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-        try process.run()
-        process.waitUntilExit()
-        let hash = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        #expect(process.terminationStatus == 0, "\(hash)")
+        // Off the test pool (see OffPool).
+        let run = try await ChildRun.run(URL(fileURLWithPath: "/bin/sh"), [mac.appendingPathComponent("scripts/icon-source-hash.sh").path], errorsToOutput: true)
+        let hash = run.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(run.status == 0, "\(hash)")
 
         let stamp = try String(contentsOf: mac.appendingPathComponent("Icon/Assets.car.source-sha256"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)

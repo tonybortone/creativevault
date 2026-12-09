@@ -160,20 +160,14 @@ struct ExportTests {
 struct BuildTests {
     /// `lipo -archs` lists architectures in no fixed order (CI printed "x86_64 arm64").
     @Test("the distribution check counts arm64 and x86_64 as universal in either order")
-    func distributionArchCheck() throws {
+    func distributionArchCheck() async throws {
         let script = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("scripts/check-distribution.sh")
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = [script.path, "--self-test"]
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-        try process.run()
-        process.waitUntilExit()
-        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        #expect(process.terminationStatus == 0, "\(text)")
+        // Off the test pool (see OffPool).
+        let run = try await ChildRun.run(URL(fileURLWithPath: "/bin/sh"), [script.path, "--self-test"], errorsToOutput: true)
+        let text = run.output
+        #expect(run.status == 0, "\(text)")
         #expect(text.contains("self test passed"))
     }
 }

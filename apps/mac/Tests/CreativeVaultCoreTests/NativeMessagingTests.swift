@@ -502,30 +502,28 @@ struct HostExecutableTests {
         .appendingPathComponent(".build/debug/creativevault-host")
 
     @Test("answers framed messages on stdout", .enabled(if: FileManager.default.isExecutableFile(atPath: binary.path)))
-    func endToEnd() throws {
+    func endToEnd() async throws {
         let library = try TempLibrary()
-        let process = Process()
-        process.executableURL = Self.binary
-        process.arguments = ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"]
-        process.environment = ["CREATIVEVAULT_LIBRARY": library.root.path, "CREATIVEVAULT_SUPPORT_DIR": library.support.path]
-        let input = Pipe()
-        let output = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        try process.run()
+        // Off the test pool, its stdin closed after the two messages, as when Chrome lets go.
+        let run = try await ChildRun.run(
+            Self.binary, ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"],
+            environment: ["CREATIVEVAULT_LIBRARY": library.root.path, "CREATIVEVAULT_SUPPORT_DIR": library.support.path],
+            input: MessageFraming.frame(Data(#"{"type":"ping"}"#.utf8)) + MessageFraming.frame(Data(#"{"type":"listSpaces"}"#.utf8))
+        )
+        #expect(!run.timedOut)
 
-        input.fileHandleForWriting.write(MessageFraming.frame(Data(#"{"type":"ping"}"#.utf8)))
-        input.fileHandleForWriting.write(MessageFraming.frame(Data(#"{"type":"listSpaces"}"#.utf8)))
-        try input.fileHandleForWriting.close()
-        process.waitUntilExit()
-
-        let reader = MessageReader(handle: output.fileHandleForReading)
+        var rest = run.stdout
+        let reader = MessageReader { count in
+            let chunk = Data(rest.prefix(count))
+            rest.removeFirst(chunk.count)
+            return chunk
+        }
         let ping = try Sample.jsonObject(try #require(try reader.next()))
         #expect(ping["version"] as? String == "1")
         let spaces = try Sample.jsonObject(try #require(try reader.next()))
         #expect((spaces["spaces"] as? [Any])?.count == 5)
         #expect(try reader.next() == nil)
-        #expect(process.terminationStatus == 0)
+        #expect(run.status == 0)
         #expect(FileManager.default.fileExists(atPath: library.support.appendingPathComponent("extension.json").path))
     }
 }

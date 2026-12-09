@@ -1,5 +1,7 @@
+import CoreMedia
 import Foundation
 import ImageIO
+import VideoToolbox
 @testable import CreativeVaultCore
 
 /// The library the Node server's tests used (packages/mcp/test/tools.test.ts), built the same
@@ -171,6 +173,21 @@ enum Pictures {
     /// Whether this Mac can write `type`: HEIC needs an encoder some Macs lack.
     static func canWrite(_ type: String) -> Bool {
         !make(width: 32, height: 32, type: type).isEmpty
+    }
+
+    /// Whether the AVIF test runs: on a Mac with AV1 hardware that writes AVIF, never in a
+    /// virtual Mac. GitHub's Mac runner is one, with no AV1 hardware. There the AVIF test never
+    /// returned, twice, and neither did the Motion tests, which use the same video coders; they
+    /// held every thread of the test pool, nothing else ran, and the job hit its 45 minute limit.
+    static var canTestAVIF: Bool {
+        !isVirtualMac && VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) && canWrite("public.avif")
+    }
+
+    /// `kern.hv_vmm_present`: this macOS runs in a virtual machine.
+    static var isVirtualMac: Bool {
+        var present: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.hv_vmm_present", &present, &size, nil, 0) == 0 && present == 1
     }
 
     /// The colour of the pixel at `x`, `y` (from the top left) of encoded picture bytes, as
