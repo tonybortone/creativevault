@@ -209,6 +209,37 @@ describe('Save to', () => {
     type(input, 'Mo');
     expect(picker.el.querySelector('.cv-list-footer')!.textContent).not.toContain('picks');
   });
+
+  it('draws the keys as key caps, and Esc in the search as a hint the screen reader skips', () => {
+    const { picker } = setup();
+    const caps = (sel: string) => [...picker.el.querySelectorAll(`${sel} kbd`)].map((k) => k.textContent);
+    expect(caps('.cv-list-footer')).toEqual(['↵', '1', '3', 'N']);
+    expect(picker.el.querySelector('.cv-list-footer')!.textContent).toBe('↵ Save to Moodboard1 to 3 picks · N new space');
+    const esc = picker.el.querySelector('.cv-search .cv-esc')!;
+    expect(esc.textContent).toBe('esc');
+    expect(esc.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('marks each space with its colour, and a colour the tokens do not have as neutral', () => {
+    const { picker } = setup(true, [...spaces, { name: 'Odd', folder: 'odd', colour: 'chartreuse', count: 0 }], null);
+    const dots = [...picker.el.querySelectorAll('[role="option"] .cv-space-dot')];
+    expect(dots.map((d) => d.getAttribute('data-colour'))).toEqual(['blue', 'pink', 'green', 'neutral']);
+    expect(dots.every((d) => d.getAttribute('aria-hidden') === 'true')).toBe(true);
+  });
+
+  it('holds the top of the panel once a key filters, so the search stays put, and lets go for a new header', () => {
+    const { picker, input } = setup();
+    // happy-dom has no layout: the panel's top stands 120 px down a layer 800 px tall.
+    Object.defineProperty(picker.el, 'offsetParent', { get: () => ({ clientHeight: 800 }) });
+    Object.defineProperty(picker.el, 'offsetTop', { get: () => 120 });
+    expect(picker.el.style.top).toBe('');
+    type(input, 'Mo');
+    expect(picker.el.style.top).toBe('calc(100% - 680px)');
+    expect(picker.el.style.bottom).toBe('auto');
+    picker.setHeader({ kind: 'code', label: 'CODE', spoken: 'Saving code', excerpt: 'let a = 1', canSwitch: false });
+    expect(picker.el.style.top).toBe('');
+    expect(picker.el.style.bottom).toBe('');
+  });
 });
 
 describe('the receipt', () => {
