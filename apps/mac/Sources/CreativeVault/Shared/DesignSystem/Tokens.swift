@@ -88,6 +88,9 @@ enum Radius {
     static let window: CGFloat = 12
     static let panel: CGFloat = 14
     static let pill: CGFloat = 999
+    /// A save's picture, which is the card itself, and every frame that holds a picture or a
+    /// group of settings. Rounded on all four corners.
+    static let tile: CGFloat = 16
 }
 
 enum Shadows {
@@ -97,9 +100,12 @@ enum Shadows {
     static let panelColor = Color.black.opacity(0.04)
     /// Floating buttons on previews and menus.
     static let floatColor = Color.black.opacity(0.12)
-    /// Dialogs and the command palette.
+    /// `0 12px 40px rgba(0, 0, 0, 0.12)`: toasts and the selection bar, which float over a page.
+    static let liftColor = Color.black.opacity(0.12)
+    /// `0 20px 64px rgba(0, 0, 0, 0.18)`: dialogs and the command palette. Wide and soft, so
+    /// they read as lifted without a hard edge under them.
     static let dialogColor = Color.black.opacity(0.18)
-    /// Dim behind dialogs.
+    /// Dim behind dialogs, over a blur of the window (`OverlayHost`).
     static let dim = Color.black.opacity(0.22)
     /// Under a card's picture, where it sits on its blurred copy.
     static let artColor = Color.black.opacity(0.4)
@@ -108,7 +114,15 @@ enum Shadows {
 extension View {
     func hairlineShadow() -> some View { shadow(color: Shadows.hairlineColor, radius: 1, x: 0, y: 1) }
     func floatShadow() -> some View { shadow(color: Shadows.floatColor, radius: 4, x: 0, y: 2) }
-    func dialogShadow() -> some View { shadow(color: Shadows.dialogColor, radius: 24, x: 0, y: 12) }
+    func liftShadow() -> some View { shadow(color: Shadows.liftColor, radius: 20, x: 0, y: 12) }
+    func dialogShadow() -> some View { shadow(color: Shadows.dialogColor, radius: 32, x: 0, y: 20) }
+
+    /// A 1 pt ring just inside the edge of `shape`, in place of a border: a picture or a
+    /// raised surface keeps a clean edge on any page, in light and in dark, with no line drawn
+    /// around it. Never takes clicks.
+    func ring<S: InsettableShape>(_ shape: S, _ color: Color = Theme.lineRing) -> some View {
+        overlay(shape.strokeBorder(color, lineWidth: 1).allowsHitTesting(false))
+    }
 }
 
 /// Springs at stiffness 300, damping 30. Reduced motion swaps travel for a 120 ms fade.
@@ -195,6 +209,10 @@ private struct SidebarNamespaceKey: EnvironmentKey {
     static let defaultValue: Namespace.ID? = nil
 }
 
+private struct OnCardSurfaceKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     /// Reduce motion as the app applies it: macOS, or `--reduce-motion`. Set once at the root.
     var cvReduceMotion: Bool {
@@ -206,6 +224,13 @@ extension EnvironmentValues {
     var heroNamespace: Namespace.ID? {
         get { self[HeroNamespaceKey.self] }
         set { self[HeroNamespaceKey.self] = newValue }
+    }
+
+    /// True inside a group that sits on `surfaceCard` (a settings card, an inspector group):
+    /// controls there take `fillControlOnCard`, so a grey pill never vanishes on a grey card.
+    var onCardSurface: Bool {
+        get { self[OnCardSurfaceKey.self] }
+        set { self[OnCardSurfaceKey.self] = newValue }
     }
 
     /// Shared by the sidebar rows, so the selection slides from row to row.
@@ -306,6 +331,29 @@ extension Theme {
     static let markWhite = Color(light: (1.0000, 1.0000, 1.0000), dark: (1.0000, 1.0000, 1.0000))
     /// Text on a light colour swatch, the same in both modes.
     static let markBlack = Color(light: (0.0000, 0.0000, 0.0000), dark: (0.0000, 0.0000, 0.0000))
+
+    /// The fill of a control that is not pressed (a secondary pill, a filter chip, the view
+    /// switch, a round icon button): `surfaceCard` (light) and `surfaceControl` (dark), one
+    /// step off the page in each mode. Controls are told apart by their fill, never by an outline.
+    static let fillControl = Color(light: (0.9608, 0.9608, 0.9608), dark: (0.1725, 0.1725, 0.1725))
+    /// The same control inside a group on `surfaceCard` (`onCardSurface`): `surfacePage`
+    /// (light) and `surfaceControl` (dark).
+    static let fillControlOnCard = Color(light: (1.0000, 1.0000, 1.0000), dark: (0.1725, 0.1725, 0.1725))
+    /// The same control under the pointer or keyboard focus: `surfaceControl` (light) and
+    /// `lineStrong` (dark), one step further.
+    static let fillControlHover = Color(light: (0.8980, 0.8980, 0.8980), dark: (0.2275, 0.2275, 0.2275))
+    /// The chosen segment of a switch that sits on `fillControl`: `surfacePage` (light) and
+    /// `lineStrong` (dark), so it stands out from its track in both modes.
+    static let fillSegment = Color(light: (1.0000, 1.0000, 1.0000), dark: (0.2275, 0.2275, 0.2275))
+
+    /// The ring at the edge of a picture, a tile or a floating surface (`View.ring`):
+    /// `textPrimary` at 6 percent in light and 8 percent in dark. Quieter than `lineHairline`
+    /// and it follows whatever it sits on, so a picture never gets a grey frame.
+    static let lineRing = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.9608, green: 0.9608, blue: 0.9608, alpha: 0.08)
+            : NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.06)
+    })
 }
 
 // MARK: Accent colours

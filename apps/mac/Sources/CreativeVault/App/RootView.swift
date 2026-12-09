@@ -156,8 +156,8 @@ struct ContentPanel: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.lineHairline))
-        .shadow(color: Shadows.panelColor, radius: 1, y: 1)
+        // A ring, not a border or a shadow: the panel is one step off the sidebar, nothing more.
+        .ring(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .overlay(alignment: .bottom) {
             VStack(spacing: 8) {
                 if model.selection.count > 1, model.openItem == nil, model.libraryState == .ready {
@@ -276,7 +276,9 @@ extension NSItemProvider {
     }
 }
 
-/// Dialogs, the command palette and their dim layer.
+/// Dialogs, the command palette and their veil: the window behind them blurs a little and
+/// dims, so the page recedes and the dialog is the one thing in focus. Under Reduce
+/// transparency macOS draws the blur as a plain fill.
 struct OverlayHost: View {
     @Environment(AppModel.self) private var model
     @Environment(\.cvReduceMotion) private var reduceMotion
@@ -284,7 +286,8 @@ struct OverlayHost: View {
     var body: some View {
         ZStack {
             if model.dialog != nil || model.isSearchOpen {
-                Shadows.dim
+                Rectangle().fill(.ultraThinMaterial)
+                    .overlay(Shadows.dim)
                     .ignoresSafeArea()
                     .onTapGesture { close() }
                     .transition(.opacity)
@@ -377,7 +380,8 @@ struct SelectionBar: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(Theme.surfaceToast, in: Capsule())
-        .shadow(color: Shadows.floatColor, radius: 10, y: 4)
+        .ring(Capsule(), Theme.markWhite.opacity(0.08))
+        .liftShadow()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(items.count) saves selected")
     }
@@ -408,7 +412,9 @@ struct ToastView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(Theme.surfaceToast, in: Capsule())
-        .shadow(color: Shadows.floatColor, radius: 10, y: 4)
+        // The toast stays dark in both modes, so its ring is white in both.
+        .ring(Capsule(), Theme.markWhite.opacity(0.08))
+        .liftShadow()
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isStaticText)
     }

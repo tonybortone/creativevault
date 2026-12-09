@@ -252,6 +252,7 @@ struct PreviewCard: View {
         }
         .background(Theme.surfaceCard)
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .ring(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     }
 }
 

@@ -65,9 +65,9 @@ struct LibraryLayoutTests {
     func cardSizes() {
         #expect(CardSize.small.larger == .medium && CardSize.medium.larger == .large && CardSize.large.larger == nil)
         #expect(CardSize.large.smaller == .medium && CardSize.small.smaller == nil)
-        #expect((CardSize.small.minimum, CardSize.small.maximum, CardSize.small.spacing) == (180, 260, 24))
-        #expect((CardSize.medium.minimum, CardSize.medium.maximum, CardSize.medium.spacing) == (250, 420, 32))
-        #expect((CardSize.large.minimum, CardSize.large.maximum, CardSize.large.spacing) == (360, 560, 32))
+        #expect((CardSize.small.minimum, CardSize.small.maximum, CardSize.small.spacing) == (180, 260, 16))
+        #expect((CardSize.medium.minimum, CardSize.medium.maximum, CardSize.medium.spacing) == (250, 420, 24))
+        #expect((CardSize.large.minimum, CardSize.large.maximum, CardSize.large.spacing) == (360, 560, 24))
         // The 1040 pt content column of a 1280 pt window.
         #expect(CardSize.small.columns(width: 1040) == 5)
         #expect(CardSize.medium.columns(width: 1040) == 3)
