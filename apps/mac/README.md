@@ -56,15 +56,15 @@ Builds release for this Mac in its own build folder (`.build/owner`), packages `
 
 ## Install the messaging host
 
-The app does this itself: on every launch, and again in the setup Chrome step, it points `com.designcheer.creativevault.json` at the `creativevault-host` next to its own executable (`CreativeVault.app/Contents/MacOS`), for the extension id `mlpepodlbdlfobmbcnfmamochhhnohgg`. It rewrites the file when the app has moved, keeps ids another tool added, and shows an error when the file cannot be written. Without the app, for example while working on the extension alone:
+The app does this itself: on every launch, and again in the setup Chrome step, it points `com.designcheer.creativevault.json` at the `creativevault-host` next to its own executable (`CreativeVault.app/Contents/MacOS`), for the ids in `HostInstaller.extensionIDs`: the unpacked extension's `mlpepodlbdlfobmbcnfmamochhhnohgg`, and the Chrome Web Store copy's once that item exists ([`docs/chrome-web-store.md`](../../docs/chrome-web-store.md)). It rewrites the file when the app has moved, keeps ids another tool added, and shows an error when the file cannot be written. Without the app, for example while working on the extension alone:
 
 ```bash
 scripts/install-host.sh
 ```
 
-This builds `creativevault-host` in release mode, copies it to `~/Library/Application Support/CreativeVault/bin` and writes `com.designcheer.creativevault.json` into `~/Library/Application Support/Google/Chrome/NativeMessagingHosts` (and into Chrome Beta, Canary, Chromium, Brave, Edge, Arc and Dia when they are installed). By default it allows the unpacked dev extension `mlpepodlbdlfobmbcnfmamochhhnohgg`. Pass other ids to allow them: `scripts/install-host.sh <id> <id>`. Restart Chrome afterwards.
+This builds `creativevault-host` in release mode, copies it to `~/Library/Application Support/CreativeVault/bin` and writes `com.designcheer.creativevault.json` into `~/Library/Application Support/Google/Chrome/NativeMessagingHosts` (and into Chrome Beta, Canary, Chromium, Brave, Edge, Arc and Dia when they are installed). By default it allows the same ids as the app. Pass ids to allow those instead: `scripts/install-host.sh <id> <id>`. Restart Chrome afterwards.
 
-The host can also do it by itself: `creativevault-host --install <id>`, or `--print-manifest <id>` to see the JSON.
+The host can also do it by itself: `creativevault-host --install`, or `--print-manifest` to see the JSON. Both take ids, and use the app's ids when given none.
 
 ### Contract
 

@@ -5,10 +5,14 @@ name: Release
 #                                                 extension inside, signed ad hoc, not notarized
 #   CreativeVault-<version>-chrome-extension.zip  the unpacked Chrome extension, to load by hand
 #   SHA256SUMS.txt                                the checksums of both
-# A pushed tag vX.Y.Z builds and publishes that release. A manual run builds the same files as a workflow
-# artifact to try them; give it an existing tag to publish that tag instead.
-# The build job only reads the repository. Only the small publish job may write, and it runs no code
-# from the repository: it uploads the files the build job made.
+# and, as the chrome-web-store workflow artifact, not a release file:
+#   CreativeVault-<version>-chrome-web-store.zip  the extension without its manifest key, for the Chrome Web Store
+# A pushed tag vX.Y.Z builds and publishes that release, then, once the repository has the Chrome Web Store
+# variables (docs/chrome-web-store.md), uploads the Store zip and submits it for review
+# (.github/workflows/chrome-web-store.yml). A manual run builds the same files as workflow artifacts to try
+# them; give it an existing tag to publish that tag instead.
+# The build job only reads the repository. Only the small publish and store jobs reach outside it, and they
+# run no code from the repository: they upload the files the build job made.
 on:
   push:
     tags: ['v*.*.*']
@@ -35,6 +39,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+      store_id: ${{ steps.store.outputs.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,6 +57,14 @@ jobs:
           echo "Version $VERSION, tag ${TAG:-none}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: Read the Chrome Web Store id this app lets in
+        id: store
+        # Empty until the Store item exists, and for tags made before the Store setup, which have no script.
+        run: |
+          ID=""
+          if [ -f scripts/extension-ids.mjs ]; then ID="$(node scripts/extension-ids.mjs --store)"; fi
+          echo "Chrome Web Store id: ${ID:-none}"
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
       - name: Check that the committed app icon is current
         run: |
           if [ "$(cat apps/mac/Icon/Assets.car.source-sha256)" != "$(sh apps/mac/scripts/icon-source-hash.sh)" ]; then
@@ -92,6 +105,20 @@ jobs:
           path: ${{ runner.temp }}/release/
           if-no-files-found: error
           retention-days: 14
+      - name: Zip the extension for the Chrome Web Store
+        # Tags made before the Store setup have no such script; their release still publishes.
+        if: hashFiles('apps/extension/scripts/store-zip.mjs') != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        # The same build as the extension zip above, without the manifest key, which the Store refuses.
+        run: node apps/extension/scripts/store-zip.mjs "$RUNNER_TEMP/store/CreativeVault-$VERSION-chrome-web-store.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: hashFiles('apps/extension/scripts/store-zip.mjs') != ''
+        with:
+          name: chrome-web-store
+          path: ${{ runner.temp }}/store/
+          if-no-files-found: error
+          retention-days: 14
 
   publish:
     name: Publish the release
@@ -112,6 +139,8 @@ jobs:
           REPO: ${{ github.repository }}
           TAG: ${{ needs.build.outputs.tag }}
           VERSION: ${{ needs.build.outputs.version }}
+          STORE_ITEM: ${{ vars.CWS_ITEM_ID }}
+          STORE_ID: ${{ needs.build.outputs.store_id }}
         run: |
           MAC="CreativeVault-$VERSION-mac.zip"
           EXT="CreativeVault-$VERSION-chrome-extension.zip"
@@ -150,3 +179,28 @@ jobs:
           else
             gh release create "$TAG" "${FILES[@]}" --repo "$REPO" --verify-tag --title "CreativeVault $VERSION" --notes-file notes.md
           fi
+          # A release drafted by hand before the tag stays a draft. The Chrome Web Store job must wait for it:
+          # Store users need an app that is out.
+          DRAFT="$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft)"
+          case "$DRAFT" in true | false) ;; *) echo "::error::GitHub did not say whether the release $TAG is a draft."; exit 1 ;; esac
+          if [ "$DRAFT" = true ]; then
+            if [ -n "$STORE_ITEM" ] && [ -n "$STORE_ID" ]; then
+              echo "::error::The release $TAG is still a draft on GitHub. Publish it, then re-run the failed jobs of this run, so the Chrome Web Store gets $VERSION only once the app is out."
+              exit 1
+            fi
+            echo "::warning::The release $TAG is still a draft on GitHub: publish it there."
+          fi
+
+  store:
+    name: Send the extension to the Chrome Web Store
+    needs: [build, publish]
+    # Only for a published release, and only once the repository knows the Store item.
+    if: needs.build.outputs.tag != '' && vars.CWS_ITEM_ID != ''
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/chrome-web-store.yml
+    with:
+      version: ${{ needs.build.outputs.version }}
+      store_id: ${{ needs.build.outputs.store_id }}
+    secrets: inherit

@@ -16,7 +16,7 @@ creativevault/
     tokens/           Design tokens from Figma, with generated CSS and Swift
   schema/
     save.schema.json  What a save.json contains. The contract between all parts
-  docs/               Scope, spec, decisions, design, this map, the messaging contract
+  docs/               Scope, spec, decisions, design, this map, the messaging contract, the Chrome Web Store guide
   scripts/            Repository scripts: token build and npm run check
   .github/workflows/  One CI workflow per part
 ```
@@ -136,10 +136,11 @@ One GitHub Actions workflow per part, in `.github/workflows`. Each one runs on p
 | `mac.yml` | `apps/mac` (`mac`), then the distribution build and its guard (`mac-release`) once the tests pass | macOS 26 |
 | `audit.yml` | The dependency audit (`audit`), when a `package.json` or lockfile changes and every Monday | Ubuntu |
 | `release.yml` | Not a check: on a pushed tag `vX.Y.Z`, builds the app and the extension and publishes them as a GitHub release (see Releases below) | macOS 26, then Ubuntu |
+| `chrome-web-store.yml` | Not a check: called by `release.yml` to send the extension to the Chrome Web Store, or run by hand to see the item's status | Ubuntu |
 
 Rules for every workflow:
 
-- `permissions: contents: read` at the top. No check writes to the repository. Only the publish job of `release.yml` gets `contents: write`, and it runs no code from the repository.
+- `permissions: contents: read` at the top. No check writes to the repository. Only the publish job of `release.yml` gets `contents: write`, and only the Chrome Web Store job gets `id-token: write` (to sign in to Google without a stored secret). Neither runs code from the repository.
 - `push` runs only on `main`, so a tag push starts only `release.yml`. Pull requests use `pull_request`, never `pull_request_target`: a pull request from a fork gets a read only token and no secrets.
 - Actions pinned to a full commit SHA, with the version in a comment (`actions/checkout@<sha> # v7.0.1`). A moved tag cannot change what runs.
 - `persist-credentials: false` on every checkout, so the token is not left in `.git/config` for later steps.
@@ -148,6 +149,8 @@ Rules for every workflow:
 ## Releases
 
 Anyone can download the app and the extension from [GitHub Releases](https://github.com/tonybortone/creativevault/releases). `.github/workflows/release.yml` builds them on macOS: the extension (`npm run build`), then the app with `scripts/make-app.sh release` and `REQUIRE_EXTENSION=1`. It attaches three files: `CreativeVault-<version>-mac.zip` (the app, zipped with `ditto`), `CreativeVault-<version>-chrome-extension.zip` (the unpacked extension) and `SHA256SUMS.txt`. The app is signed ad hoc and not notarized, so the README explains the first open.
+
+The same run zips the built extension for the Chrome Web Store (`apps/extension/scripts/store-zip.mjs`: no `key` in the manifest, so the Store copy has an id of its own) and, once the GitHub release is out, `chrome-web-store.yml` uploads it to the Store item and submits it for review. It runs only when the repository variable `CWS_ITEM_ID` is set, and sends only a release whose app lets in that id (`STORE_EXTENSION_ID`, passed on by the build job). The one time setup and the listing text are in [`chrome-web-store.md`](chrome-web-store.md).
 
 To release, the maintainer:
 

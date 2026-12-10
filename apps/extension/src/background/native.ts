@@ -3,7 +3,7 @@
 // one reply and closes it. Simple and robust for a few saves a minute.
 
 import {
-  EXTENSION_ID,
+  EXTENSION_IDS,
   MAX_REQUEST_BYTES,
   createSpaceRequest,
   isAppLink,
@@ -47,8 +47,9 @@ export function errorFromChrome(message: string, ownId?: string): ErrorReply {
   // was never opened, or was moved since (Chrome gives the same text for all three).
   if (m.includes('not found') || m.includes('invalid native messaging host')) return code('not_installed');
   // "Access to the specified native messaging host is forbidden." The id is
-  // not in allowed_origins: another copy of the extension, or a manifest that lost our id.
-  if (m.includes('forbidden')) return code(ownId && ownId !== EXTENSION_ID ? 'other_copy' : 'not_allowed');
+  // not in allowed_origins: another copy of the extension, or a manifest that lost our id
+  // (or an app too old to know the Chrome Web Store copy's id).
+  if (m.includes('forbidden')) return code(ownId && !EXTENSION_IDS.includes(ownId) ? 'other_copy' : 'not_allowed');
   // "Error when communicating with the native messaging host." Too big, or broken framing.
   if (m.includes('communicating')) return code('too_big');
   // "Native host has exited." and anything else: the app went away before replying.

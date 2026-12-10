@@ -1,0 +1,12 @@
+/* Served from the second origin, so the page cannot read it: these keyframes come back from the running animation. */
+@keyframes cvglow {
+  from { background-image: url(../images/poster-800.png?token=SECRETK3); }
+  to { background-image: url("../images/mountain.svg?X-Amz-Signature=SECRETK4"); }
+}
+.cta { animation: cvglow 3s infinite; }
+/* A keyframes name is any string: written as it is, this one would add a rule of its own. */
+@keyframes "a{} .zz{background:url(../images/poster-800.png?token=NAMETOKEN)} b" {
+  from { opacity: 0.5; }
+  to { opacity: 1; }
+}
+.hero p { animation: "a{} .zz{background:url(../images/poster-800.png?token=NAMETOKEN)} b" 2s infinite; }

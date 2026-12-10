@@ -245,6 +245,99 @@ test.describe('capture', () => {
     });
   }
 
+  test('copying a part loads nothing again in the page, so no request carries the site’s cookies', async ({ context, page, server, startPicker, library }) => {
+    await context.addCookies([{ name: 'sid', value: 'cv-cookie', url: server.origin }]);
+    const sent: import('@playwright/test').Request[] = [];
+    page.on('request', (request) => sent.push(request));
+    await page.goto(`${server.origin}/quiet-copy.html`);
+    await startPicker(page);
+    await page.locator('#gallery').hover({ position: { x: 8, y: 8 }, force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    const html = readFileSync(join(item!.dir, 'code/index.html'), 'utf8');
+    expect(html).toContain('copy=lazy');
+    expect(html).not.toContain('s3cret');
+    // The page's own requests carry its cookie, which shows the check below can see one.
+    const own = sent.filter((r) => r.url().includes('token=s3cret'));
+    expect(own.length).toBeGreaterThan(0);
+    expect(await own[0]!.headerValue('cookie')).toContain('cv-cookie');
+    // The copy's addresses (lazy, without the secret, the video) are never asked for with it.
+    const withCookie: string[] = [];
+    for (const r of sent.filter((r) => /[?&]copy=/.test(r.url()) && !r.url().includes('token='))) {
+      if ((await r.headerValue('cookie'))?.includes('cv-cookie')) withCookie.push(r.url());
+    }
+    expect(withCookie).toEqual([]);
+  });
+
+  test('a page served as XHTML keeps no token, typed text, handler or script in the copy', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/form.xhtml`);
+    // There tagName keeps its case, so a check on it would let all of this through.
+    expect(await page.evaluate(() => [document.contentType, document.querySelector('input')!.tagName])).toEqual(['application/xhtml+xml', 'input']);
+    await startPicker(page);
+    await page.locator('#signin').hover({ position: { x: 8, y: 8 }, force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    const html = readFileSync(join(item!.dir, 'code/index.html'), 'utf8');
+    expect(html).toContain('Sign in');
+    expect(html).toContain('authenticity_token');
+    expect(html).toMatch(/href="[^"]*\/forgot"/);
+    for (const secret of ['hidden-s3cret', 'typed-name', 'typed-draft', 'cvRan', 's3cret']) expect(html, secret).not.toContain(secret);
+  });
+
+  test('a copy keeps no element inside one the saved file reads as text, so nothing in it comes alive', async ({ page, server, startPicker, library }) => {
+    await page.goto(`${server.origin}/notes.xhtml`);
+    // On the page, the xmp's text and its bold element are both there, and so are the odd names.
+    expect(
+      await page.evaluate(() => [
+        document.contentType,
+        document.querySelector('.code b')?.textContent,
+        document.querySelector('.odd')?.hasAttribute('<x'),
+        document.querySelector('.eq b')?.textContent,
+        (window as { cvRan?: boolean }).cvRan,
+      ]),
+    ).toEqual(['application/xhtml+xml', 'bold', true, 'bold too', undefined]);
+    await startPicker(page);
+    await page.locator('#notes').hover({ position: { x: 8, y: 8 }, force: true });
+    await page.keyboard.press('Enter');
+    await saveTo(page, 'Inspiration');
+    await waitSaved(page);
+    const [item] = readLibrary(library);
+    const html = readFileSync(join(item!.dir, 'code/index.html'), 'utf8');
+    // Read back as HTML, the way the saved file is opened.
+    const saved = await page.evaluate((text) => {
+      const doc = new DOMParser().parseFromString(text, 'text/html');
+      return {
+        live: [...doc.querySelectorAll('*')].filter((el) => /^(img|script)$/.test(el.localName) || [...el.attributes].some((a) => a.name.startsWith('on'))).map((el) => el.outerHTML),
+        bold: doc.querySelector('pre.code b')?.textContent ?? null,
+        boldToo: doc.querySelector('pre.eq b')?.textContent ?? null,
+        spans: [...doc.querySelectorAll('span.odd, span.accent')].map((el) => el.textContent),
+        prefixed: doc.querySelector('b.prefixed')?.textContent ?? null,
+        canvas: !!doc.querySelector('canvas.pcanvas'),
+        drawing: doc.querySelector('svg.logo rect.after')?.namespaceURI ?? null,
+        link: doc.querySelector('svg.logo a.plink')?.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? null,
+        scripted: [...doc.querySelectorAll('*')].flatMap((el) => [...el.attributes].filter((a) => /script:/i.test(a.value)).map((a) => a.name)),
+        pres: [...doc.querySelectorAll('pre.split, pre.in-svg')].map((el) => el.textContent),
+        text: doc.body.textContent ?? '',
+      };
+    }, html);
+    expect(saved.live).toEqual([]);
+    expect(saved.bold).toBe('bold');
+    // Saved under a name an HTML parser reads as a tag, and without the names it would not take.
+    expect(saved.boldToo).toBe('bold too');
+    expect(saved.spans).toEqual(['odd name', 'accent']);
+    expect(saved.prefixed).toBe('prefixed');
+    expect(saved.canvas).toBe(true);
+    expect(saved.drawing).toBe('http://www.w3.org/2000/svg');
+    expect(saved.link).toBe('#ok');
+    expect(saved.scripted).toEqual([]);
+    expect(saved.pres).toEqual(['</xmp><img src="x" onerror="window.cvRan = true" />', '<img src="x" onerror="window.cvRan = true" />']);
+    expect(saved.text).toContain('Notes');
+  });
+
   test('a page address with a token never reaches the saved files', async ({ page, server, startPicker, library }) => {
     await page.goto(`${server.origin}/landing.html?token=s3cret&ref=mail#access_token=xyz`);
     await startPicker(page);
@@ -1027,6 +1120,8 @@ test.describe('capture', () => {
     const panel = page.getByTestId('cv-found');
     await expect(panel).toHaveAttribute('aria-modal', 'true');
     await expect(page.getByTestId('cv-found-save')).toBeEnabled();
+    // The site icon is our own picture, fetched without the site's cookies, never the site's address.
+    await expect(panel.locator('img.cv-favicon')).toHaveAttribute('src', /^data:image\/png;base64,/);
     const inside = () =>
       page.evaluate(() => {
         const host = document.querySelector('[data-creativevault]');
@@ -1440,5 +1535,16 @@ test.describe('capture', () => {
     expect(css).toMatch(/font-size: 56px/);
     // The link keeps its look: no browser underline comes back in the copy.
     expect(css).toMatch(/text-decoration-line: none/);
+    // Keyframes, read from a sheet or from the running animation, lose their secrets and keep their pictures.
+    expect(css).toContain('@keyframes cvpulse');
+    expect(css).toContain('@keyframes cvglow');
+    expect(css).toContain(`${server.origin}/images/poster-800.png`);
+    expect(css).toMatch(/\/images\/mountain\.svg/);
+    expect(css).toContain('https://cdn.example.com/x.png');
+    expect(css).toContain('http://cdn.example.com/y.png');
+    expect(css).not.toMatch(/SECRETK/);
+    // A keyframes name is written escaped, so it adds no rule of its own.
+    expect(css).toContain('@keyframes a\\{\\}');
+    expect(css).not.toMatch(/\.zz\s*\{/);
   });
 });

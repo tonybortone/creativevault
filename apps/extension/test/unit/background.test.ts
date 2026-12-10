@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createSave, describeHostError, EXTENSION_ID, MAX_REQUEST_BYTES } from '@creativevault/core';
+import { createSave, describeHostError, EXTENSION_ID, EXTENSION_IDS, MAX_REQUEST_BYTES, STORE_EXTENSION_ID } from '@creativevault/core';
 import { MENU_ID, MENU_TITLE, handleCommand, handleMenuClick, installMenu, type ActionDeps } from '../../src/background/actions';
 import { NativeHost, errorFromChrome, type Send } from '../../src/background/native';
 import { restrictedReason } from '../../src/shared/restricted';
@@ -90,6 +90,12 @@ describe('NativeHost', () => {
     };
     // Chrome refuses both; only the extension's own id tells which fix works.
     expect(errorFromChrome(forbidden, EXTENSION_ID).error.code).toBe('not_allowed');
+    // Every id the app lets in (the unpacked copy's, and the Chrome Web Store copy's once it exists) is
+    // this extension, not another copy: an app too old to know the Store id gets "update CreativeVault".
+    for (const id of EXTENSION_IDS) expect(errorFromChrome(forbidden, id).error.code).toBe('not_allowed');
+    expect(EXTENSION_IDS).toContain(EXTENSION_ID);
+    if (STORE_EXTENSION_ID) expect(EXTENSION_IDS).toEqual([EXTENSION_ID, STORE_EXTENSION_ID]);
+    else expect(EXTENSION_IDS).toEqual([EXTENSION_ID]);
     expect(errorFromChrome(forbidden, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa').error.code).toBe('other_copy');
     expect(await new NativeHost(fail, undefined, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa').ping()).toMatchObject({ ok: false, error: { code: 'other_copy' } });
     expect(await new NativeHost(fail, undefined, EXTENSION_ID).ping()).toMatchObject({ ok: false, error: { code: 'not_allowed' } });
@@ -101,6 +107,7 @@ describe('NativeHost', () => {
     expect(words('Specified native messaging host not found.').title).toBe('Open the CreativeVault app once');
     expect(words('Specified native messaging host not found.').detail).toMatch(/not installed yet\? install/i);
     expect(words('Access to the specified native messaging host is forbidden.').detail).toMatch(/open creativevault/i);
+    expect(words('Access to the specified native messaging host is forbidden.').detail).toMatch(/Still not working\? Update CreativeVault\./);
     expect(describeHostError(errorFromChrome('Access to the specified native messaging host is forbidden.', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa').error).detail).toMatch(/Remove it and add the one from CreativeVault’s setup/);
     expect(words('Native host has exited.').detail).toMatch(/try again/i);
     expect(words('Error when communicating with the native messaging host.').detail).toMatch(/something smaller/i);
@@ -190,6 +197,15 @@ describe('manifest', () => {
     expect(manifest.externally_connectable).toBeUndefined();
   });
 
+  it('fits the Chrome Web Store: a name and summary within its limits, and the Mac app named as needed', () => {
+    // The Store shows the manifest's name and description as the listing's title and summary, and they can
+    // only change with a new version (docs/chrome-web-store.md).
+    expect(manifest.name.length).toBeLessThanOrEqual(75);
+    expect(manifest.description.length).toBeLessThanOrEqual(132);
+    expect(manifest.description).toMatch(/Needs the free CreativeVault app for Mac\.$/);
+    expect(manifest.update_url).toBeUndefined();
+  });
+
   it('has a key that gives the fixed extension id the host allows', () => {
     // Chrome: SHA 256 of the public key, first 16 bytes, each hex digit mapped to a..p.
     const der = Buffer.from(manifest.key, 'base64');
@@ -212,11 +228,18 @@ describe('manifest', () => {
 });
 
 describe('the shortcut and the right click menu', () => {
-  const deps = (restricted = false) => {
+  const deps = (restricted = false, consent = true) => {
     const runs: [number, unknown][] = [];
     const popups: number[] = [];
-    const d: ActionDeps = { run: async (tabId, action) => void runs.push([tabId, action]), restricted: async () => restricted, openPopup: async () => void popups.push(1) };
-    return { d, runs, popups };
+    const asks: [number, unknown][] = [];
+    const d: ActionDeps = {
+      run: async (tabId, action) => void runs.push([tabId, action]),
+      restricted: async () => restricted,
+      openPopup: async () => void popups.push(1),
+      consented: async () => consent,
+      askConsent: async (tabId, action) => void asks.push([tabId, action]),
+    };
+    return { d, runs, popups, asks };
   };
   const tab = { id: 7, url: 'https://example.com/' } as chrome.tabs.Tab;
 
@@ -251,6 +274,31 @@ describe('the shortcut and the right click menu', () => {
     await handleMenuClick({ menuItemId: MENU_ID, editable: false, pageUrl: '' } as chrome.contextMenus.OnClickData, tab, d);
     expect(runs).toEqual([]);
     expect(popups).toHaveLength(2);
+  });
+
+  it('before the person agrees, both show the consent screen and read nothing, on any page', async () => {
+    for (const restricted of [false, true]) {
+      const { d, runs, popups, asks } = deps(restricted, false);
+      await handleCommand(PICKER_COMMAND, tab, d);
+      await handleMenuClick({ menuItemId: MENU_ID, frameId: 0, selectionText: 'text', editable: false, pageUrl: '' } as chrome.contextMenus.OnClickData, tab, d);
+      expect(runs).toEqual([]);
+      // What each asked for, to go on with after Agree, without Chrome's selectionText.
+      expect(asks).toEqual([
+        [7, { action: 'pick', mode: 'section', toggle: true }],
+        [7, { action: 'selection', via: 'menu' }],
+      ]);
+      expect(popups).toEqual([]);
+    }
+    // A selection in a frame, which the page cannot read: nothing to go on with, it is chosen again after Agree.
+    const framed = deps(false, false);
+    await handleMenuClick({ menuItemId: MENU_ID, frameId: 3, selectionText: 'text in a frame', editable: false, pageUrl: '' } as chrome.contextMenus.OnClickData, tab, framed.d);
+    expect(framed.asks).toEqual([[7, null]]);
+    expect(framed.runs).toEqual([]);
+    // Another command or menu item asks nothing.
+    const { d, asks } = deps(false, false);
+    await handleCommand('something-else', tab, d);
+    await handleMenuClick({ menuItemId: 'other', editable: false, pageUrl: '' } as chrome.contextMenus.OnClickData, tab, d);
+    expect(asks).toEqual([]);
   });
 
   it('describes the shortcut with the selection too', () => {

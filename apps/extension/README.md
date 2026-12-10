@@ -33,7 +33,8 @@ Run it again after every `npm install`, because npm replaces the link with a rea
 1. `npm run build`. It ends with `scripts/check-dist.mjs`, which also fails when `dist` lacks `LICENSE` (a copy of the repository's GNU GPL, kept the same in `public/`) or `THIRD_PARTY_NOTICES.txt` (the Phosphor and Lucide notices).
 2. Chrome › Extensions › turn on Developer mode › Load unpacked › pick `apps/extension/dist`.
 3. To work without the Mac app, install the mock host and name the spaces you want: `npm run host:install -- --space "Moodboard" --space "Web:pink"`. It writes saves to `~/CreativeVault Mock`. Restart Chrome after installing.
-4. Open any website, press ⌃ ⇧ C (or click the toolbar button, then Start capturing).
+4. Click the toolbar button and choose Agree on the consent screen. It comes once, before the extension reads any page ([`docs/chrome-web-store.md`](../../docs/chrome-web-store.md#consent-screen)). On a website, Agree also opens the capture bar at once.
+5. Open any website, press ⌃ ⇧ C (or click the toolbar button, then Start capturing).
 
 The mock library starts empty, like the real app before its setup flow; it only has the spaces you name. It answers like the Swift host in `apps/mac`: `library_missing` while the library folder does not exist, no limit on the number of saves, 50 MB per save in all, the same id in the same space answered with the existing folder, folder names with the whole id in upper case, and `bad_request` for a save that breaks the schema. Environment for tests: `CV_MOCK_SUPPORT_DIR`, `CV_MOCK_FAIL`, `CV_MOCK_LEGACY=1`. The mock refuses to replace a real CreativeVault host. Options: `--browser chrome|chromium|chrome-for-testing`, `--library <folder>`, `--space <name[:colour]>` (repeat it), `--force`. Remove it with `npm run host:uninstall`.
 
@@ -64,7 +65,7 @@ popup ─┐                                   ┌─ content script (on demand,
 | --- | --- |
 | `src/background` | Service worker: routes messages, injects the content script, screenshots (crop, full size capture, stitch), native messaging client |
 | `src/content` | Content script: `controller.ts` runs the flows; `extract/` reads HTML, CSS, fonts, colours and motion; `ui/` draws the overlay in one shadow root |
-| `src/popup` | The mini popup: Start capturing, How it works, Settings, one status line and Open library; when saving cannot work, one line and at most one action instead of the button (`view.ts`) |
+| `src/popup` | The mini popup: Start capturing, How it works, Settings, one status line and Open library; when saving cannot work, one line and at most one action instead of the button (`view.ts`). Until the person agrees, the consent screen instead, also as `index.html?consent` in a tab |
 | `src/shared` | Messages between the parts, restricted pages, settings |
 | `src/ui` | Icons, tokens from `packages/tokens`, tiny DOM helpers |
 | `../../packages/core` | Shared with the Mac app and MCP: save types, validation, folder names, colour and font helpers, the native messaging contract, Copy for AI |
@@ -96,7 +97,7 @@ popup ─┐                                   ┌─ content script (on demand,
 
 Defined in `packages/core/src/messages.ts`. Host name `com.designcheer.creativevault`. One request per `sendNativeMessage` call: `ping`, `listSpaces`, `save` (save.json plus files as text or data URLs). Error codes: `library_missing`, `no_space`, `too_big`, `write_failed`, `bad_request`; the extension adds `not_installed`, `not_allowed`, `other_copy`, `disconnected`, `timeout`, `bad_reply`, `update_app`, `update_extension`.
 
-The `key` in `public/manifest.json` fixes the extension ID to `mlpepodlbdlfobmbcnfmamochhhnohgg` (`EXTENSION_ID` in core). The app's host manifest lists `chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/` in `allowed_origins`, and the app writes that manifest on every launch.
+The `key` in `public/manifest.json` fixes the unpacked extension's ID to `mlpepodlbdlfobmbcnfmamochhhnohgg` (`EXTENSION_ID` in core). The Chrome Web Store copy has the ID the Store gave it (`STORE_EXTENSION_ID`), because its zip leaves the key out (`npm run store-zip`, see [`docs/chrome-web-store.md`](../../docs/chrome-web-store.md)). The app's host manifest lists both in `allowed_origins`, and the app writes that manifest on every launch.
 
 ### When Chrome cannot reach the app
 
@@ -107,12 +108,12 @@ What the popup and the Save to notice say, checked in real Chrome by `npm run te
 | App not installed | `Specified native messaging host not found.` | `not_installed` | App not found. Open the CreativeVault app once: opening it connects Chrome to your library. Not installed yet? Install CreativeVault on your Mac first, then open it |
 | App installed, never opened | the same | `not_installed` | the same: opening it writes Chrome's host manifest |
 | App opened once, then moved or deleted | the same (Chrome gives no other text when the manifest points at a host that is gone) | `not_installed` | the same: opening it from its new place points Chrome there |
-| Another copy of the extension, with another ID (an old copy loaded from another folder) | `Access to the specified native messaging host is forbidden.` | `other_copy` | App not connected. This copy of the extension can't reach the app: remove it in chrome://extensions, then click Add to Chrome in the app's setup. A button opens the extensions page |
-| This extension, but the manifest lost its ID | the same | `not_allowed` | App not connected. Open CreativeVault on your Mac once: the app adds the ID back on launch |
+| Another copy of the extension, with another ID (one built without the key) | `Access to the specified native messaging host is forbidden.` | `other_copy` | App not connected. This copy of the extension can't reach the app: remove it in chrome://extensions, then click Add to Chrome in the app's setup. A button opens the extensions page |
+| This extension, but the manifest lacks its ID (lost, or written by an app older than the Chrome Web Store copy) | the same | `not_allowed` | App not connected. Open CreativeVault on your Mac once: the app adds the ID back on launch. The Save to notice adds: Still not working? Update CreativeVault |
 | The host exits without answering | `Native host has exited.` | `disconnected` | App not answering. Open CreativeVault on your Mac, then try again |
 | App opened, no library chosen yet | `ping` answers, `listSpaces` says `library_missing` | `library_missing` | Setup not finished. Open the app and choose where your library lives. Then save again |
 
-The extension tells `other_copy` from `not_allowed` by its own ID: Chrome gives the same text for both.
+The extension tells `other_copy` from `not_allowed` by its own ID, against `EXTENSION_IDS` in core: Chrome gives the same text for both.
 
 ### Permissions
 
@@ -184,7 +185,7 @@ Layout: tokens only, spacing on a 4 px grid (except inside keycaps, and Save to'
 ## Tests
 
 - Unit (Vitest): the receipt words and the flight, the block around text, motion hints, the bar's keys, createSpace and open (core, client, mock host), the error voice, where a part sits on screenshot.png (the box), what counts as covering a part, fetch guards, message senders, the outline spring, crop and scale rules for previews, no sample content in the shipped source, keeping tokens out of saved URLs and attributes, emoji titles, the contract version check, core types against the JSON schema (checked with ajv), ULID, folder names, colour parsing (rgb, hsl, oklch, lab, display p3), palettes, fonts, Copy for AI, native messaging client and its errors and timeout, restricted pages, manifest and extension ID, CSS text helpers, HTML cleaning, titles, and the mock host process.
-- End to end (Playwright): the built extension in Chrome for Testing with the mock host installed in a fresh profile per test. Popup states (ready, app not answering, app not found, a calm Can't capture, ready on chrome://extensions, first run starting to pick, before setup, first use making its first space, no count or price), the ping on install, one click with one space and Shift for Save to, Open on the receipt, Done, focus in Save to and the Found panel, no hover state while picking, no fixed header over a saved part, a new space after `no_space` with the same id, Escape on a failed save, section with code, an exact 2x preview and the visible page with the box on the part, keyboard picking, clicks blocked, motion timing, Motion's video recording, image and icon, stitching (also a tall part away from the left edge), Found on this page, link and whole page, write errors with Try again, an older app's trial code with the general words, and the computed CSS fallback for blocked stylesheets. Every save.json is checked against `schema/save.schema.json`.
+- End to end (Playwright): the built extension in Chrome for Testing with the mock host installed in a fresh profile per test. Popup states (the consent screen with Agree and Not now, nothing injected before Agree from the popup, the shortcut or the menu, the consent screen in a tab, ready, app not answering, app not found, a calm Can't capture, ready on chrome://extensions, first run starting to pick after Agree, before setup, first use making its first space, no count or price), the ping on install, one click with one space and Shift for Save to, Open on the receipt, Done, focus in Save to and the Found panel, no hover state while picking, no fixed header over a saved part, a new space after `no_space` with the same id, Escape on a failed save, section with code, an exact 2x preview and the visible page with the box on the part, keyboard picking, clicks blocked, motion timing, Motion's video recording, image and icon, stitching (also a tall part away from the left edge), Found on this page, link and whole page, write errors with Try again, an older app's trial code with the general words, and the computed CSS fallback for blocked stylesheets. Every save.json is checked against `schema/save.schema.json`.
 
 The end to end copy of the extension gets two test only permissions (`<all_urls>` and `tabs`), because a test cannot click the toolbar button to grant `activeTab`. Profiles and libraries live in the system temp folder; a failed test keeps its library and prints the path.
 

@@ -44,7 +44,23 @@ Change if: never planned.
 
 The app and the extension are downloaded from GitHub Releases, built by `.github/workflows/release.yml` from a `vX.Y.Z` tag. The app is signed ad hoc and not notarized, because there is no paid Apple Developer account, so people allow it once in System Settings (the README shows how). The extension is loaded unpacked, from the app's setup or from its own zip. The public key in its manifest keeps its id the same in every copy, so the Chrome host always recognises it.
 
-Change if: an Apple Developer ID arrives (sign and notarize in the workflow), or the extension goes to the Chrome Web Store.
+Change if: an Apple Developer ID arrives (sign and notarize in the workflow).
+
+## Chrome Web Store: a second id, sent by each release
+
+The extension also goes to the Chrome Web Store, so people can install it without Developer mode and get updates on their own. Nobody holds the private key behind the unpacked id, and the Store refuses a new item with a `key`, so the Store copy has an id of its own. The app lets in both ids, each written once in TypeScript and once in Swift and checked against the other by `npm run check -- root`. The unpacked copy keeps its id, so development, the tests and the app's own setup do not change.
+
+Each release uploads its Store zip and submits it for review, after the GitHub release is out, so the app that knows the Store id always ships first (`.github/workflows/chrome-web-store.yml`). The workflow signs in through Workload Identity Federation, with no stored secret, or an OAuth refresh token kept in a protected environment. The steps are in [`chrome-web-store.md`](chrome-web-store.md).
+
+Change if: the Store refuses the item, or the app's setup moves to the Store copy (then the unpacked copy stays for development only).
+
+## Consent before the first capture
+
+The Chrome Web Store asks for a prominent disclosure inside the extension and an affirmative choice before any user data is read, also when it stays on the device. So the extension shows a consent screen in its popup and reads no page until the person chooses Agree. The gate is in the background, where every capture starts, not in the content script, which would already be on the page. The stored value is the version of the screen agreed to, so a change to what the extension keeps can ask again (`CONSENT_VERSION`).
+
+The screen says pictures, fonts and styles are fetched without cookies, so the page itself never fetches anything again for a capture: copies of a part are built in a document with no window (`quietDocument`), and thumbnails, font samples and SVG pictures are drawn from what the page already loaded. What the page may not draw, the background fetches without cookies.
+
+Change if: the Store's rules change, or a later version reads something the screen does not name.
 
 ## Who can change the code: pull requests into main
 

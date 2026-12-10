@@ -40,6 +40,21 @@ describe('message senders', () => {
     expect(senderAllowed('host:save', recorder, ID, POPUP)).toBe(false);
   });
 
+  it('hears Agree only from the consent screen: the popup, or its page in a tab of its own', () => {
+    expect(senderAllowed('consent:open', popup, ID, POPUP)).toBe(true);
+    expect(senderAllowed('consent:agree', popup, ID, POPUP)).toBe(true);
+    expect(senderAllowed('consent:decline', popup, ID, POPUP)).toBe(true);
+    expect(senderAllowed('consent:decline', content, ID, POPUP)).toBe(false);
+    // A page cannot take what the shortcut or the menu asked for.
+    expect(senderAllowed('consent:open', content, ID, POPUP)).toBe(false);
+    // Chrome would not open the popup, so the screen opened in a tab (popup/index.html?consent).
+    expect(senderAllowed('consent:agree', { id: ID, url: `${POPUP}index.html?consent`, tab: { id: 9 } }, ID, POPUP)).toBe(true);
+    // Never from a page, our own offscreen page or another extension.
+    expect(senderAllowed('consent:agree', content, ID, POPUP)).toBe(false);
+    expect(senderAllowed('consent:agree', { id: ID, url: `chrome-extension://${ID}/offscreen/index.html` }, ID, POPUP)).toBe(false);
+    expect(senderAllowed('consent:agree', { ...popup, id: 'other' }, ID, POPUP)).toBe(false);
+  });
+
   it('refuses anything from another extension', () => {
     expect(senderAllowed('host:save', { ...content, id: 'other' }, ID, POPUP)).toBe(false);
     expect(senderAllowed('popup:run', { ...popup, id: 'other' }, ID, POPUP)).toBe(false);

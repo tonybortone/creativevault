@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sign in</title>
+    <style>
+      body { margin: 40px; font: 16px/1.5 system-ui, sans-serif; color: #18181b; background: #fff; }
+      .signin { display: grid; gap: 12px; width: 360px; padding: 24px; border: 1px solid #d4d4d8; border-radius: 12px; }
+    </style>
+  </head>
+  <body>
+    <!-- A page served as XHTML, where tag and attribute names keep their case: input, not INPUT; Action, not action. -->
+    <form id="signin" class="signin" Action="/session?token=s3cret" onMouseOver="window.cvRan = true" data-CSRF="csrf-s3cret">
+      <input type="hidden" name="authenticity_token" VALUE="hidden-s3cret" />
+      <input type="text" name="user" value="typed-name" />
+      <textarea name="note">typed-draft</textarea>
+      <button type="submit">Sign in</button>
+      <a HREF="/forgot?token=s3cret">Forgot your password?</a>
+      <script>window.cvRan = true;</script>
+    </form>
+  </body>
+</html>

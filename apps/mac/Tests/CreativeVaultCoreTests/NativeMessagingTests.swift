@@ -418,6 +418,19 @@ struct NativeHostTests {
         #expect(!HostManifest.isValidExtensionID("ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP"))
     }
 
+    @Test("the app lets in the unpacked extension, and the Chrome Web Store copy once its id is set")
+    func extensionIDs() {
+        let ids = HostInstaller.extensionIDs
+        #expect(ids.first == HostInstaller.unpackedExtensionID)
+        #expect(ids.allSatisfy(HostManifest.isValidExtensionID))
+        #expect(Set(ids).count == ids.count)
+        if let store = HostInstaller.storeExtensionID {
+            #expect(ids == [HostInstaller.unpackedExtensionID, store])
+        } else {
+            #expect(ids == [HostInstaller.unpackedExtensionID])
+        }
+    }
+
     @Test("Dia gets the manifest in its own folder when it is installed, and nothing when it is not")
     func diaManifest() throws {
         let library = try TempLibrary(copyFixture: false)
@@ -456,7 +469,8 @@ struct NativeHostTests {
         #expect(first == .installed([HostManifest.chromeManifestURL(home: home)]))
         let installed = try #require(HostManifest.installed(home: home))
         #expect(installed.path == HostInstaller.helperURL(appExecutable: app).path)
-        #expect(installed.allowed_origins == ["chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/"])
+        #expect(installed.allowed_origins == HostInstaller.extensionIDs.map { "chrome-extension://\($0)/" })
+        #expect(installed.allowed_origins.first == "chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/")
 
         #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home) == .unchanged)
 
@@ -485,9 +499,9 @@ struct NativeHostTests {
         let app = try fakeApp(in: library.base, named: "CreativeVault.app")
         try HostManifest(executable: URL(fileURLWithPath: "/old/creativevault-host"), extensionIDs: ["abcdefghijklmnopabcdefghijklmnop"]).install(home: home)
         try HostInstaller.ensureInstalled(appExecutable: app, home: home)
-        #expect(Set(HostManifest.installed(home: home)?.allowed_origins ?? []) == [
-            "chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/", "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
-        ])
+        #expect(Set(HostManifest.installed(home: home)?.allowed_origins ?? []) == Set(
+            (HostInstaller.extensionIDs + ["abcdefghijklmnopabcdefghijklmnop"]).map { "chrome-extension://\($0)/" }
+        ))
 
         try FileManager.default.removeItem(at: HostInstaller.helperURL(appExecutable: app))
         #expect(throws: HostInstaller.InstallError.self) { try HostInstaller.ensureInstalled(appExecutable: app, home: home) }
@@ -527,6 +541,34 @@ struct HostExecutableTests {
         #expect(try reader.next() == nil)
         #expect(process.terminationStatus == 0)
         #expect(FileManager.default.fileExists(atPath: library.support.appendingPathComponent("extension.json").path))
+    }
+
+    /// Runs the binary with these arguments and returns its exit status and standard output.
+    func run(_ arguments: [String]) throws -> (status: Int32, output: Data) {
+        let process = Process()
+        process.executableURL = Self.binary
+        process.arguments = arguments
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = Pipe()
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, data)
+    }
+
+    @Test("--print-manifest with no ids lets in the ids the app does, and refuses one that is not an id", .enabled(if: FileManager.default.isExecutableFile(atPath: binary.path)))
+    func printManifest() throws {
+        let defaults = try run(["--print-manifest"])
+        #expect(defaults.status == 0)
+        let manifest = try JSONDecoder().decode(HostManifest.self, from: defaults.output)
+        #expect(manifest.allowed_origins == HostInstaller.extensionIDs.map { "chrome-extension://\($0)/" })
+
+        let given = try run(["--print-manifest", "abcdefghijklmnopabcdefghijklmnop"])
+        #expect(given.status == 0)
+        #expect(try JSONDecoder().decode(HostManifest.self, from: given.output).allowed_origins == ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"])
+
+        #expect(try run(["--print-manifest", "not-an-id"]).status == 1)
     }
 }
 

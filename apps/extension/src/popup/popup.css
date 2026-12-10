@@ -250,7 +250,7 @@ a:focus-visible {
     0 6px 16px color-mix(in srgb, var(--cv-surface-toast) 18%, transparent);
 }
 
-.button.primary:hover {
+.button.primary:not(:disabled):hover {
   opacity: 0.88;
 }
 
@@ -363,6 +363,80 @@ a:focus-visible {
 .loading {
   color: var(--cv-text-tertiary);
   font: var(--cv-text-caption);
+}
+
+/* The consent screen: what is read and kept, where it goes, then Not now and Agree. */
+.consent {
+  gap: 12px;
+}
+
+.consent-title {
+  margin: 0;
+  font: var(--cv-text-label);
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  color: var(--cv-text-primary);
+}
+
+.consent-question {
+  font: var(--cv-text-caption);
+  font-weight: 400;
+  color: var(--cv-text-primary);
+}
+
+.consent-points {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.consent-points li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font: var(--cv-text-caption);
+  font-weight: 400;
+  color: var(--cv-text-primary);
+}
+
+.consent-points .cv-icon {
+  margin-top: 1px;
+  color: var(--cv-text-secondary);
+}
+
+.consent .link {
+  align-self: flex-start;
+  text-decoration: none;
+}
+
+.consent-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.consent-actions .button {
+  flex: 1;
+}
+
+/* Agree: the inverse surface of Start capturing, at the size of the button beside it. */
+.button.primary.agree {
+  justify-content: center;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* The same screen in a tab of its own (popup/index.html?consent), when Chrome would not open the popup. */
+:root[data-page='tab'] body {
+  margin: 48px auto;
 }
 
 @media (prefers-reduced-motion: reduce) {

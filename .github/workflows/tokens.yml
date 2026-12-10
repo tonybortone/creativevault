@@ -10,6 +10,11 @@ on:
       - 'apps/mac/scripts/package-app.sh'
       - 'apps/extension/public/manifest.json'
       - 'apps/extension/package.json'
+      # The root check compares the extension ids in these.
+      - 'packages/core/src/messages.ts'
+      - 'apps/mac/Sources/CreativeVaultCore/NativeMessaging/HostManifest.swift'
+      - 'apps/mac/scripts/check-distribution.sh'
+      - 'apps/extension/test/mock-host/install.mjs'
       - 'packages/tokens/**'
       - 'scripts/**'
       - 'schema/**'
@@ -23,6 +28,11 @@ on:
       - 'apps/mac/scripts/package-app.sh'
       - 'apps/extension/public/manifest.json'
       - 'apps/extension/package.json'
+      # The root check compares the extension ids in these.
+      - 'packages/core/src/messages.ts'
+      - 'apps/mac/Sources/CreativeVaultCore/NativeMessaging/HostManifest.swift'
+      - 'apps/mac/scripts/check-distribution.sh'
+      - 'apps/extension/test/mock-host/install.mjs'
       - 'packages/tokens/**'
       - 'scripts/**'
       - 'schema/**'

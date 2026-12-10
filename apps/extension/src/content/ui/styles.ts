@@ -712,7 +712,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .cv-results { display: flex; align-items: center; gap: 8px; font: var(--cv-text-caption); color: var(--cv-text-secondary); cursor: pointer; }
 .cv-results input { width: 16px; height: 16px; margin: 0; accent-color: var(--cv-accent-blue-solid); }
 .cv-results-thumbs { display: inline-flex; gap: 4px; margin-left: auto; }
-.cv-results-thumbs img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; border: 1px solid var(--cv-line-hairline); }
+.cv-results-thumbs img, .cv-results-thumbs .cv-thumb-empty { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; border: 1px solid var(--cv-line-hairline); }
+.cv-results-thumbs .cv-thumb-empty { display: block; background: var(--cv-surface-control); }
 .cv-link { align-self: flex-start; min-height: 24px; font: var(--cv-text-caption); color: var(--cv-accent-blue-text); text-decoration: underline; text-underline-offset: 2px; }
 .cv-saved-thumb .cv-text-tile { padding: 4px; font: var(--cv-text-micro); color: var(--cv-text-secondary); overflow: hidden; line-height: 1.2; }
 .cv-saved-thumb .cv-code-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; font: 400 10px/1.2 ${CODE_FONT_FAMILY}; color: var(--cv-accent-blue-solid); }
