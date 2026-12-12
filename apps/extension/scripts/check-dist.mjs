@@ -5,10 +5,14 @@
 // or the third party notices (Phosphor and Lucide), which every copy carries,
 // or holds a file or folder name that starts with an underscore, which Chrome
 // refuses in an unpacked extension.
+// Also fails when its scripts are not all from the source as it is now: the two
+// Vite builds each work out the build's id, and with different ones no capture
+// would ever start (src/shared/build.ts).
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildId } from './build-id.mjs';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const read = (f) => readFileSync(join(dist, f), 'utf8');
@@ -25,6 +29,8 @@ if (problems.length) {
 console.log('dist: no test hooks.');
 
 const notices = [];
+const id = buildId();
+for (const f of ['background.js', 'popup.js', 'content.js']) if (!read(f).includes(`"${id}"`)) notices.push(`${f} is not from this source: build again`);
 const repoLicence = fileURLToPath(new URL('../../../LICENSE', import.meta.url));
 if (!existsSync(join(dist, 'LICENSE'))) notices.push('LICENSE is missing (public/LICENSE)');
 else if (existsSync(repoLicence) && read('LICENSE') !== readFileSync(repoLicence, 'utf8')) notices.push('LICENSE differs from the repository LICENSE: copy it to public/LICENSE again');
@@ -44,4 +50,4 @@ if (notices.length) {
   console.error(`dist is not fit to ship:\n  ${notices.join('\n  ')}`);
   process.exit(1);
 }
-console.log('dist: licence and third party notices inside.');
+console.log('dist: one build, licence and third party notices inside.');

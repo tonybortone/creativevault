@@ -23,6 +23,8 @@ export function senderAllowed(type: string, sender: SenderInfo, extensionId: str
   // Our own offscreen page; the end to end tests open it in a tab of its own.
   if (RECORDER_ONLY.has(type)) return Boolean(sender.url?.startsWith(`chrome-extension://${extensionId}/offscreen/`));
   if (CONSENT_SCREEN.has(type)) return Boolean(sender.url?.startsWith(popupUrl));
+  // Asked first by the popup's page, wherever it is open, and by our content script (below). It reads nothing.
+  if (type === 'worker:build' && sender.url?.startsWith(popupUrl)) return true;
   if (POPUP_ONLY.has(type)) {
     // The real popup has no tab. The test build opens it as a tab page.
     return Boolean(sender.url?.startsWith(popupUrl)) && (testHooks || !sender.tab);

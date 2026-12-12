@@ -67,6 +67,21 @@ export function consentView(): ConsentView {
 }
 
 /**
+ * When the Mac app refreshed this extension's folder while Chrome was open:
+ * this popup is the new one, but Chrome still runs the old background, which
+ * does not know what the new popup asks. Reloading the extension ends that, and
+ * closes the popup.
+ */
+export function updatedView(): { title: string; text: string; hint: string; action: string } {
+  return {
+    title: 'CreativeVault was updated',
+    text: 'Finish the update, then click CreativeVault in the toolbar again.',
+    hint: 'Refresh the pages you already had open.',
+    action: 'Finish update',
+  };
+}
+
+/**
  * True when CreativeVault is on this Mac, so a link to it opens: it answered,
  * or it is there but did not answer this time. Not when it is missing, or when
  * this copy of the extension is not the one it lets in.

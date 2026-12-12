@@ -3,7 +3,7 @@
 
 import { Recordings, chromeRecordingDeps } from './recording';
 import { appLink, domainOf, versionMismatch, type AppTarget } from '@creativevault/core';
-import { NEEDS_CONSENT, type AppOpenReply, type ConsentOpenReply, type PopupAction, type PopupState, type ToBackground, type ToContent } from '../shared/messages';
+import { NEEDS_CONSENT, type AppOpenReply, type ConsentOpenReply, type PopupAction, type PopupState, type ToBackground, type ToContent, type WorkerBuildReply } from '../shared/messages';
 import { restrictedReason } from '../shared/restricted';
 import { pickerShortcut, shortcutForApp } from '../shared/shortcut';
 import { CONSENT_VERSION, getSettings, hasConsent, setSettings } from '../shared/storage';
@@ -335,6 +335,8 @@ function handle(message: ToBackground, sender: chrome.runtime.MessageSender): Pr
       return setSettings({ firstRunDone: true }).then(() => ({ ok: true }));
     case 'storage:lastSpace':
       return setSettings({ lastSpace: message.folder }).then(() => ({ ok: true }));
+    case 'worker:build':
+      return Promise.resolve({ build: __BUILD_ID__ } satisfies WorkerBuildReply);
     case 'consent:open':
       return takePending();
     case 'consent:agree':

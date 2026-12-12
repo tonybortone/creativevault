@@ -77,6 +77,8 @@ export type ToBackground =
   | { type: 'shortcut:get' }
   | { type: 'storage:firstRunDone' }
   | { type: 'storage:lastSpace'; folder: string }
+  /** From the popup page and the content script, before anything else: which build the background is from (build.ts). */
+  | { type: 'worker:build' }
   /**
    * From the consent screen (the popup, or its page in a tab). open: the popup shows the screen,
    * and takes what the shortcut or the menu asked for, if no other screen did. agree: the
@@ -94,6 +96,9 @@ export type ToBackground =
  * page cannot read, so it has to be chosen again after Agree.
  */
 export type ConsentOpenReply = { pending: string | null; again: boolean };
+
+/** worker:build's reply: the background's __BUILD_ID__. A background from before this message gives no reply. */
+export type WorkerBuildReply = { build: string };
 
 /** consent:agree's reply. ran: what the shortcut or the menu asked for has started. */
 export type ConsentReply = { ok: boolean; ran?: boolean };

@@ -165,7 +165,7 @@ The save lands in your library at once. To change the shortcut, open `chrome://e
 
 Run the install command again. It quits CreativeVault, puts the latest release in its place and opens it. Your library is a separate folder, so it stays as it is.
 
-Then bring Chrome up to date. When the new app opens, it refreshes the extension folder that setup made. If you loaded the extension by hand from a release zip, unzip the new `CreativeVault-<version>-chrome-extension.zip` into that same folder first. Chrome reads the new files only when the extension reloads: open `chrome://extensions` and click the reload arrow on the CreativeVault card, or quit and reopen Chrome. If the popup says Update needed, do the same. A tab that was open during the update may ask you to refresh it.
+Then bring Chrome up to date. When the new app opens, it refreshes the extension folder that setup made. If you loaded the extension by hand from a release zip, unzip the new `CreativeVault-<version>-chrome-extension.zip` into that same folder first. Chrome reads the new files only when the extension reloads: click CreativeVault in the toolbar and, when it says it was updated, choose Finish update. Or open `chrome://extensions` and click the reload arrow on the CreativeVault card. Quitting Chrome is not always enough. If the popup says Update needed, click the reload arrow. A tab that was open during the update may ask you to refresh it.
 
 Downloaded the new zip instead? Replace the app in Applications, then follow [Open the app the first time](#open-the-app-the-first-time) again: macOS asks once for each download.
 
