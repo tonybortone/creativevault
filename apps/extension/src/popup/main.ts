@@ -7,13 +7,13 @@
 // popup/index.html?consent, in a tab of its own, is the consent screen alone.
 
 import type { AppTarget } from '@creativevault/core';
-import type { AppOpenReply, ConsentOpenReply, ConsentReply, PopupAction, PopupState, ToBackground } from '../shared/messages';
+import type { AppOpenReply, ConsentOpenReply, ConsentReply, PopupAction, PopupState, ToBackground, WorkerBuildReply } from '../shared/messages';
 import { DERIVED_TOKENS } from '../ui/tokens';
 import { appIconSvg, icon, phosphor, type PhosphorName } from '../ui/icons';
 import { h, svg } from '../ui/dom';
 import { pickerShortcut } from '../shared/shortcut';
 import { getSettings, consented } from '../shared/storage';
-import { consentView, popupView, type ConsentView, type NoteAction, type PopupView } from './view';
+import { consentView, popupView, updatedView, type ConsentView, type NoteAction, type PopupView } from './view';
 
 const app = document.getElementById('app')!;
 const derived = document.createElement('style');
@@ -75,6 +75,27 @@ function head(state: PopupState | null, view: PopupView | null): HTMLElement {
     state && view?.help ? h('button', { type: 'button', class: 'icon-button', 'aria-label': 'How it works', 'data-testid': 'how-it-works', onclick: () => run(state.tabId, { action: 'howItWorks' }) }, svg(icon('help', 16))) : '',
     state && view?.app ? h('button', { type: 'button', class: 'icon-button', 'aria-label': 'CreativeVault settings', onclick: () => void openApp(state.tabId, 'settings') }, svg(icon('settings', 16))) : '',
   );
+}
+
+/** True when Chrome runs the background of another build than this popup's (updatedView). One from before worker:build gives no reply. */
+async function oldBackground(): Promise<boolean> {
+  const reply = await send<WorkerBuildReply | undefined>({ type: 'worker:build' }).catch(() => undefined);
+  return reply?.build !== __BUILD_ID__;
+}
+
+function renderUpdated() {
+  const view = updatedView();
+  app.replaceChildren(
+    head(null, null),
+    h(
+      'section',
+      { class: 'card', 'aria-labelledby': 'updated-title', 'data-testid': 'updated' },
+      h('h2', { class: 'consent-title', id: 'updated-title' }, view.title),
+      h('div', { class: 'note' }, h('p', { class: 'note-text' }, view.text), h('p', { class: 'note-hint' }, view.hint)),
+      h('button', { type: 'button', class: 'button primary agree', 'data-testid': 'finish-update', onclick: () => chrome.runtime.reload() }, view.action),
+    ),
+  );
+  app.querySelector<HTMLElement>('[data-testid="finish-update"]')?.focus();
 }
 
 /** The consent screen's icon for each point. */
@@ -289,6 +310,11 @@ addEventListener('keydown', () => delete document.documentElement.dataset.quietF
 
 async function main(): Promise<void> {
   app.replaceChildren(h('p', { class: 'loading' }, 'Loading…'));
+  // First of all: an old background answers nothing this popup asks, not even Agree.
+  if (await oldBackground()) {
+    app.removeAttribute('aria-busy');
+    return renderUpdated();
+  }
   if (new URLSearchParams(location.search).has('consent')) {
     app.removeAttribute('aria-busy');
     return consentPage();
