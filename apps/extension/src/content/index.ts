@@ -3,6 +3,7 @@
 // a copy left by an extension that was since reloaded or updated is taken
 // over (instance.ts).
 
+import { backgroundIsCurrent } from '../shared/build';
 import type { ToContent } from '../shared/messages';
 import { Controller } from './controller';
 import { watchScriptedMotion } from './extract/motion';
@@ -29,6 +30,11 @@ if (takeOver(window, { alive: runtimeAlive })) {
   // The page goes away (a reload, another page, or the back and forward cache).
   window.addEventListener('pagehide', (e) => controller.pageHidden(e.persisted));
 
+  // The background that asks may be older than this script (shared/build.ts): then nothing is
+  // read. Once it is the right one it stays so: a reload would cut this copy off.
+  let current = false;
+  const ready = async () => (current ||= await backgroundIsCurrent());
+
   chrome.runtime.onMessage.addListener((message: ToContent, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id) return false;
     switch (message.type) {
@@ -41,7 +47,8 @@ if (takeOver(window, { alive: runtimeAlive })) {
         return false;
       case 'cv:run': {
         const { type: _t, ...action } = message;
-        controller.run(action);
+        if (current) controller.run(action);
+        else void ready().then((ok) => (ok ? controller.run(action) : controller.updateWaiting()));
         sendResponse({ ok: true });
         return false;
       }

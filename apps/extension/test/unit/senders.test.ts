@@ -55,10 +55,11 @@ describe('message senders', () => {
     expect(senderAllowed('consent:agree', { ...popup, id: 'other' }, ID, POPUP)).toBe(false);
   });
 
-  it('tells which build it is from only to the popup page, also in a tab of its own', () => {
+  it('tells which build it is from to the popup page, also in a tab of its own, and to our content script', () => {
     expect(senderAllowed('worker:build', popup, ID, POPUP)).toBe(true);
     expect(senderAllowed('worker:build', { id: ID, url: `${POPUP}index.html?consent`, tab: { id: 9 } }, ID, POPUP)).toBe(true);
-    expect(senderAllowed('worker:build', content, ID, POPUP)).toBe(false);
+    expect(senderAllowed('worker:build', content, ID, POPUP)).toBe(true);
+    expect(senderAllowed('worker:build', { ...content, frameId: 3 }, ID, POPUP)).toBe(false);
     expect(senderAllowed('worker:build', { ...popup, id: 'other' }, ID, POPUP)).toBe(false);
   });
 

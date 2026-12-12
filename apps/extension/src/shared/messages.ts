@@ -77,7 +77,7 @@ export type ToBackground =
   | { type: 'shortcut:get' }
   | { type: 'storage:firstRunDone' }
   | { type: 'storage:lastSpace'; folder: string }
-  /** From the popup page, before anything else: which build the background is from. */
+  /** From the popup page and the content script, before anything else: which build the background is from (build.ts). */
   | { type: 'worker:build' }
   /**
    * From the consent screen (the popup, or its page in a tab). open: the popup shows the screen,

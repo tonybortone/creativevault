@@ -1,7 +1,8 @@
-// The build's id: a hash of everything the popup and the background are made of.
-// vite.config.ts writes it into both (__BUILD_ID__), so the popup can tell when
-// Chrome still runs the background of an older build. The version is not
-// enough: builds between two releases share it. The same source always gives
+// The build's id: a hash of everything the extension's scripts are made of. Both
+// Vite configs write it into them (__BUILD_ID__), so the popup and the content
+// script can tell when Chrome still runs the background of an older build
+// (src/shared/build.ts). The version is not enough: builds between two releases
+// share it. The same source always gives
 // the same id, so a release can be built again byte for byte.
 
 import { createHash } from 'node:crypto';

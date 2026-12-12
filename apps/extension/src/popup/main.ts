@@ -7,11 +7,12 @@
 // popup/index.html?consent, in a tab of its own, is the consent screen alone.
 
 import type { AppTarget } from '@creativevault/core';
-import type { AppOpenReply, ConsentOpenReply, ConsentReply, PopupAction, PopupState, ToBackground, WorkerBuildReply } from '../shared/messages';
+import type { AppOpenReply, ConsentOpenReply, ConsentReply, PopupAction, PopupState, ToBackground } from '../shared/messages';
 import { DERIVED_TOKENS } from '../ui/tokens';
 import { appIconSvg, icon, phosphor, type PhosphorName } from '../ui/icons';
 import { h, svg } from '../ui/dom';
 import { pickerShortcut } from '../shared/shortcut';
+import { backgroundIsCurrent } from '../shared/build';
 import { getSettings, consented } from '../shared/storage';
 import { consentView, popupView, updatedView, type ConsentView, type NoteAction, type PopupView } from './view';
 
@@ -75,12 +76,6 @@ function head(state: PopupState | null, view: PopupView | null): HTMLElement {
     state && view?.help ? h('button', { type: 'button', class: 'icon-button', 'aria-label': 'How it works', 'data-testid': 'how-it-works', onclick: () => run(state.tabId, { action: 'howItWorks' }) }, svg(icon('help', 16))) : '',
     state && view?.app ? h('button', { type: 'button', class: 'icon-button', 'aria-label': 'CreativeVault settings', onclick: () => void openApp(state.tabId, 'settings') }, svg(icon('settings', 16))) : '',
   );
-}
-
-/** True when Chrome runs the background of another build than this popup's (updatedView). One from before worker:build gives no reply. */
-async function oldBackground(): Promise<boolean> {
-  const reply = await send<WorkerBuildReply | undefined>({ type: 'worker:build' }).catch(() => undefined);
-  return reply?.build !== __BUILD_ID__;
 }
 
 function renderUpdated() {
@@ -200,7 +195,6 @@ async function closeTab() {
 
 /** popup/index.html?consent in a tab: the consent screen, then a line on how to start. */
 async function consentPage() {
-  document.documentElement.dataset.page = 'tab';
   const shortcut = await pickerShortcut().catch(() => null);
   renderConsent(
     async () => {
@@ -310,12 +304,14 @@ addEventListener('keydown', () => delete document.documentElement.dataset.quietF
 
 async function main(): Promise<void> {
   app.replaceChildren(h('p', { class: 'loading' }, 'Loading…'));
+  const inTab = new URLSearchParams(location.search).has('consent');
+  if (inTab) document.documentElement.dataset.page = 'tab';
   // First of all: an old background answers nothing this popup asks, not even Agree.
-  if (await oldBackground()) {
+  if (!(await backgroundIsCurrent())) {
     app.removeAttribute('aria-busy');
     return renderUpdated();
   }
-  if (new URLSearchParams(location.search).has('consent')) {
+  if (inTab) {
     app.removeAttribute('aria-busy');
     return consentPage();
   }

@@ -2035,9 +2035,18 @@ export class Controller {
    * reaches us.
    */
   private showRefresh() {
+    this.showLine('Refresh this page to use CreativeVault here');
+  }
+
+  /** Chrome still runs the background of an older build (shared/build.ts): the popup finishes the update. */
+  updateWaiting() {
+    this.showLine('CreativeVault was updated. Click it in the toolbar to finish.');
+  }
+
+  private showLine(text: string) {
     this.reset();
     this.escapeStops();
-    const card = lineCard('Refresh this page to use CreativeVault here');
+    const card = lineCard(text);
     this.card = card;
     this.overlay.layer.append(card);
     setTimeout(() => {

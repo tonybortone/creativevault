@@ -65,7 +65,7 @@ popup ─┐                                   ┌─ content script (on demand,
 | --- | --- |
 | `src/background` | Service worker: routes messages, injects the content script, screenshots (crop, full size capture, stitch), native messaging client |
 | `src/content` | Content script: `controller.ts` runs the flows; `extract/` reads HTML, CSS, fonts, colours and motion; `ui/` draws the overlay in one shadow root |
-| `src/popup` | The mini popup: Start capturing, How it works, Settings, one status line and Open library; when saving cannot work, one line and at most one action instead of the button (`view.ts`). Until the person agrees, the consent screen instead, also as `index.html?consent` in a tab. Before either, when Chrome still runs the background of another build (the app refreshed the folder), one card with Finish update, which reloads the extension (`__BUILD_ID__`, `scripts/build-id.mjs`) |
+| `src/popup` | The mini popup: Start capturing, How it works, Settings, one status line and Open library; when saving cannot work, one line and at most one action instead of the button (`view.ts`). Until the person agrees, the consent screen instead, also as `index.html?consent` in a tab. Before either, when Chrome still runs the background of another build (the app refreshed the folder), one card with Finish update, which reloads the extension. The shortcut and the menu check the same on the page (`src/shared/build.ts`) |
 | `src/shared` | Messages between the parts, restricted pages, settings |
 | `src/ui` | Icons, tokens from `packages/tokens`, tiny DOM helpers |
 | `../../packages/core` | Shared with the Mac app and MCP: save types, validation, folder names, colour and font helpers, the native messaging contract, Copy for AI |

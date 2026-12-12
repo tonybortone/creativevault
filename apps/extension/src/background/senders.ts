@@ -17,14 +17,14 @@ const POPUP_ONLY = new Set(['popup:state', 'popup:run', 'popup:open']);
 const RECORDER_ONLY = new Set(['rec:lost']);
 /** The consent screen: in the popup, or as the popup's page in a tab of its own when Chrome will not open the popup. */
 const CONSENT_SCREEN = new Set(['consent:open', 'consent:agree', 'consent:decline']);
-/** Asked first by the popup's page, wherever it is open: it reads nothing. */
-const POPUP_PAGE = new Set(['worker:build']);
 
 export function senderAllowed(type: string, sender: SenderInfo, extensionId: string, popupUrl: string, testHooks = false): boolean {
   if (sender.id !== extensionId) return false;
   // Our own offscreen page; the end to end tests open it in a tab of its own.
   if (RECORDER_ONLY.has(type)) return Boolean(sender.url?.startsWith(`chrome-extension://${extensionId}/offscreen/`));
-  if (CONSENT_SCREEN.has(type) || POPUP_PAGE.has(type)) return Boolean(sender.url?.startsWith(popupUrl));
+  if (CONSENT_SCREEN.has(type)) return Boolean(sender.url?.startsWith(popupUrl));
+  // Asked first by the popup's page, wherever it is open, and by our content script (below). It reads nothing.
+  if (type === 'worker:build' && sender.url?.startsWith(popupUrl)) return true;
   if (POPUP_ONLY.has(type)) {
     // The real popup has no tab. The test build opens it as a tab page.
     return Boolean(sender.url?.startsWith(popupUrl)) && (testHooks || !sender.tab);
