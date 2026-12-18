@@ -207,7 +207,9 @@ public struct SpaceForAI: Sendable {
         var layout = SpacePDF.Layout.fitting(cells: places, pages: min(maxPicturePages, (maxTokens - least) / tokensPerPage))
         var shown = entries.map { beside($0, in: layout) }
         for denser in SpacePDF.Layout.all.drop(while: { $0 != layout }).dropFirst() {
-            guard others + layout.pages(for: places) * tokensPerPage + shown.reduce(0, { $0 + $1.words }) > maxTokens else { break }
+            let pagesCost = layout.pages(for: places) * tokensPerPage
+            let shownWords = shown.reduce(0) { $0 + $1.words }
+            guard others + pagesCost + shownWords > maxTokens else { break }
             layout = denser
             shown = entries.map { beside($0, in: denser) }
         }
@@ -220,7 +222,7 @@ public struct SpaceForAI: Sendable {
         // Beside the picture as many details as fit there. The rest, and the details of a save
         // without a picture, go to the text pages, the shortest first, within half of the room.
         // First what every save surely gets, so nothing later can take it.
-        var beside: [Int: [String]] = [:]
+        var factsBeside: [Int: [String]] = [:]
         var apart: [(index: Int, facts: [String], words: Int)] = []
         var inText: Set<Int> = []
         for index in entries.indices {
@@ -239,7 +241,7 @@ public struct SpaceForAI: Sendable {
                 }
             } else {
                 room.take(lines: 0, words: shown[index].words)
-                beside[index] = shown[index].facts
+                factsBeside[index] = shown[index].facts
                 if shown[index].isCut {
                     entries[index].factsCut = true
                     apart.append((index, entry.facts, tokens(entry.facts.joined())))
@@ -257,7 +259,7 @@ public struct SpaceForAI: Sendable {
             entries[index].facts = facts
             entries[index].factsCut = false
             inText.insert(index)
-            if beside[index] != nil { beside[index] = ["Its details are in the text pages, under \(entries[index].number)."] }
+            if factsBeside[index] != nil { factsBeside[index] = ["Its details are in the text pages, under \(entries[index].number)."] }
         }
 
         // The person's own texts, the shortest first and whole; the long ones share what is left.
@@ -307,7 +309,7 @@ public struct SpaceForAI: Sendable {
 
         var space = SpaceForAI(
             name: name, total: items.count + waiting, entries: entries, waiting: waiting, omitted: omitted,
-            layout: layout, cells: entries.indices.flatMap { cells(of: entries[$0], facts: beside[$0] ?? []) }, overview: [], contents: contents,
+            layout: layout, cells: entries.indices.flatMap { cells(of: entries[$0], facts: factsBeside[$0] ?? []) }, overview: [], contents: contents,
             flow: entries.indices.flatMap { flow(entries[$0], withFacts: inText.contains($0)) }
         )
         space.overview = space.overviewLines(items: Array(items.prefix(entries.count)), settings: settings)

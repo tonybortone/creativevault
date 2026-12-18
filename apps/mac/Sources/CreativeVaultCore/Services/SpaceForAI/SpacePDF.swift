@@ -302,7 +302,7 @@ public enum SpacePDF {
         guard cell.pictures.count == 1, let only = cell.pictures.first else { return cell.pictures.compactMap(\.label) }
         if case .video = only.source { return Array(repeating: seconds(0), count: frames) }
         let area = pictureFrame(layout.frame(0), layout: layout).size
-        let parts = natural.map { parts(of: $0, in: area) } ?? 1
+        let parts = natural.map { Self.parts(of: $0, in: area) } ?? 1
         guard parts > 1 else { return [] }
         let room = Grid(columns: parts, rows: 1, labelled: true).size(in: area).width
         return (1...parts).map { sign(partLabel($0, of: parts), width: room) }
@@ -372,7 +372,7 @@ public enum SpacePDF {
 
     /// One picture on its own, in parts when it is tall.
     static func whole(_ urls: [URL], in area: CGSize) -> [Tile] {
-        let parts = natural(urls).map { parts(of: $0, in: area) } ?? 1
+        let parts = natural(urls).map { Self.parts(of: $0, in: area) } ?? 1
         guard parts > 1 else { return read(urls, maxPixel: pixels(in: area, atMost: 1600)).map { [Tile(image: $0)] } ?? [] }
         guard let image = read(urls, maxPixel: min(8000, pixels(in: CGSize(width: 0, height: area.height), atMost: 1000) * parts)) else { return [] }
         let height = (image.height + parts - 1) / parts
