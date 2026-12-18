@@ -107,6 +107,9 @@ struct Toast: Identifiable, Equatable {
     var message: String
     var actionTitle: String?
     var action: (() -> Void)?
+    /// On screen until `dismissToast` or its close button, never timed out: work in progress, or
+    /// a result that waits for a click.
+    var stays = false
 
     static func == (lhs: Toast, rhs: Toast) -> Bool { lhs.id == rhs.id }
 }
@@ -472,6 +475,7 @@ final class AppModel {
         indexRun?.cancel()
         indexRun = nil
         indexProgress = nil
+        forgetSpaceForAI()
         duplicateNotices = []
         newSaveIDs = []
         hasLoadedOnce = false
@@ -1368,6 +1372,13 @@ final class AppModel {
     var copiedID: String?
     /// For an animation, which of its two buttons reads "Copied": Copy video or Copy code.
     var copiedShare: MotionShare?
+    /// The space or folder whose PDF for an AI chat is being made (`shareID`), its task and its
+    /// toast.
+    var preparingForAI: String?
+    @ObservationIgnored var spaceForAITask: Task<Void, Never>?
+    @ObservationIgnored var spaceForAIToast: UUID?
+    /// "The PDF of … is ready.", which stays until it is used or closed.
+    @ObservationIgnored var spaceReadyToast: UUID?
 
     /// Copy for AI, the same from every place it runs (the card's capsule, menus, the
     /// inspector, ⇧⌘C, the book page), by what the save is (docs/spec.md section 5): saves
@@ -1931,7 +1942,7 @@ final class AppModel {
         // VoiceOver reads a toast as it appears, not only when the user moves to it (WCAG 4.1.3).
         AccessibilityNotification.Announcement(toast.message).post()
         let hasAction = shown.actionTitle != nil
-        if shown.style == .error && hasAction { return }
+        if shown.stays || (shown.style == .error && hasAction) { return }
         let id = shown.id
         toastTimers[id, default: 0] += 1
         let timer = toastTimers[id]

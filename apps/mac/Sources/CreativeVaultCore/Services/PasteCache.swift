@@ -1,7 +1,7 @@
 import Foundation
 
 /// Copies of animation videos for Copy for AI, named after the save, so a chat shows
-/// "Mara Pod shapes dev.mp4" and never "motion.mp4". They live in Application Support
+/// "Mara Pod shapes dev.mp4" and never "motion.mp4", and the PDF of a space (`SpaceForAI`). They live in Application Support
 /// (`Clipboard/<save id>/<title>.<ext>`, `CREATIVEVAULT_SUPPORT_DIR` in debug builds), never in
 /// the library. A copy is an APFS clone when the library is on the same volume, so it costs
 /// no space. The same video is reused, and only the newest few copies are kept, so the folder
@@ -47,6 +47,22 @@ public struct PasteCache: Sendable {
             }
         }
         // The folder's date says when it was last used.
+        try? files.setAttributes([.modificationDate: Date()], ofItemAtPath: dir.path)
+        prune(keeping: dir)
+        return target
+    }
+
+    /// A file made for the clipboard (a space's PDF), named and kept like the video copies. A new
+    /// one for the same `id` replaces the last.
+    public func write(_ data: Data, id: String, title: String, extension ext: String) throws -> URL {
+        let files = FileManager.default
+        let dir = folder.appendingPathComponent(Self.fileName(id, extension: ""), isDirectory: true)
+        let target = dir.appendingPathComponent(Self.fileName(title, extension: ext, fallback: "Space"))
+        try files.createDirectory(at: dir, withIntermediateDirectories: true)
+        for name in (try? files.contentsOfDirectory(atPath: dir.path)) ?? [] where name != target.lastPathComponent {
+            try? files.removeItem(at: dir.appendingPathComponent(name))
+        }
+        try data.write(to: target, options: .atomic)
         try? files.setAttributes([.modificationDate: Date()], ofItemAtPath: dir.path)
         prune(keeping: dir)
         return target

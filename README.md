@@ -35,6 +35,7 @@ Animations driven by JavaScript have no timing to read: record them instead. To 
 ### Use it anywhere
 
 - **Copy for AI** puts a save on the clipboard for any AI chat. A section comes as Markdown (or JSON) with its source, fonts, colours, HTML, CSS and screenshot. An animation comes with its link, and its video file when you recorded one. A link, post or image comes as its title, link and picture. Choose what it includes in Settings. Secret keys in prompts and code are masked.
+- **Copy for AI on a whole space or folder** makes one PDF with every save in it, pictures, details, texts and code, so one paste shows your AI all of them.
 - **Copy for Figma** (⌃⌘C) pastes editable layers into Figma, and **Copy for Webflow** pastes into Webflow.
 - **Colours** export as CSS variables, a Tailwind theme, JSON design tokens, Adobe swatches (`.ase`) or Figma variables. **Fonts** export as their files plus a `fonts.css`.
 - Drag a save into any app, or export a space or the whole library as a zip.

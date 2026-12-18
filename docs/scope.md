@@ -34,6 +34,7 @@ Mac app
 Copy for AI
 - Markdown with source, code, fonts, colours and the screenshot, for saves with code inside.
 - Content as content: an animation as its video file and link, links, posts, videos and images as their title, link and picture.
+- A whole space or folder as one PDF with every save in it, pictures included.
 
 Price
 - Free, with no save limit, no key and no account. Free and open source under the GNU GPL, version 3 or later.

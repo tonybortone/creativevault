@@ -360,7 +360,7 @@ private struct CopyForAISettingsPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.surfaceCard, in: RoundedRectangle(cornerRadius: Radius.panel))
                     .accessibilityLabel("Example of what gets copied")
-                Text("Animations copy what you pick: their video and its link, or their code and timing. Links, posts, videos and images copy their title, link and picture.")
+                Text("Animations copy what you pick: their video and its link, or their code and timing. Links, posts, videos and images copy their title, link and picture. A space or a folder copies as one PDF with all its saves.")
                     .textStyle(.caption).fontWeight(.regular)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

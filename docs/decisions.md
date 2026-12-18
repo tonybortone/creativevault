@@ -81,3 +81,17 @@ In December 2026 the Mac app's look was refreshed after marked.dev, a calm, pict
 New tokens are only added, never changed, because the extension and the landing read the same CSS: `radius.tile` (16) and the `ring`, `lift` and `dialog` shadows in `packages/tokens/tokens.json`, and in Swift `Radius.tile`, `View.ring`, `liftShadow`, `Theme.lineRing` and the control fills in `Tokens.swift`. Every text colour still reaches 4.5 on every fill it sits on.
 
 Change if: the cards stop being mostly pictures (a text heavy library would want the panel back), or the tokens move to Figma variables that cover rings and fills.
+
+## A whole space for an AI: one PDF
+
+Copy for AI on a space or a folder makes one PDF and puts that single file on the clipboard. Reasons, from the limits each chat publishes in December 2026:
+
+- A browser chat takes the first item of a paste, and Claude takes 20 files a message, so loose pictures would leave most of a space behind. A zip is not looked into.
+- Claude looks at every page of a PDF of up to 100 pages, pictures and words; past that it reads the words only (https://support.claude.com/en/articles/8241126 and https://platform.claude.com/docs/en/build-with-claude/pdf-support). Each page costs at most 1,568 tokens to look at, whatever is on it, so a page is drawn at about the size Claude sees and the words are real text.
+- No chat plays an animation's video from a PDF, so it goes as frames with their times.
+
+The file stops at 100 pages and about 130,000 tokens, because a chat commonly holds 200,000 and needs room for the conversation. ChatGPT reads the words of a PDF on every plan and its pictures only on some, so there the details and the code still help and the pictures may not.
+
+An AI connected through the MCP server does not need this: it reads the space by itself.
+
+Change if: a chat takes many files in one paste, or Claude's limits change. Then change the constants in `SpaceForAI`.
