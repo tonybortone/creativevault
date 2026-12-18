@@ -299,6 +299,7 @@ private struct SpaceTreeRow: View {
                         }
                         Button("Rename") { model.sidebarRename = .space(space.folder) }
                         Button("New Folder") { model.requestNewFolder(in: space) }
+                        if space.saveCount > 0 { Button("Copy for AI") { model.copyForAI(space) } }
                         Button("Export") { model.exportSpace(space) }
                         Button("Move to Trash") { model.requestTrashSpace(space) }
                     }
@@ -489,6 +490,7 @@ private struct FolderTreeRow: View {
                 .accessibilityLabel("\(folder.displayName), folder in \(space.name), \(Formatting.saves(folder.saveCount))")
                 .accessibilityActions {
                     Button("Rename") { model.sidebarRename = .folder(space: space.folder, name: folder.name) }
+                    if folder.saveCount > 0 { Button("Copy for AI") { model.copyForAI(space, folder: folder) } }
                     Button("Export") { model.exportFolder(folder, in: space) }
                     Button("Move to Trash") { model.requestTrashFolder(folder, in: space) }
                 }
@@ -515,7 +517,7 @@ private struct FolderTreeRow: View {
 }
 
 /// Space actions, shared by the sidebar's right click and … menus and the … button on a space
-/// page: Rename, Colour, New Folder, Export first, then the rest.
+/// page: Rename, Colour, New Folder, Copy for AI, Export first, then the rest.
 struct SpaceMenuItems: View {
     @Environment(AppModel.self) private var model
     let space: Space
@@ -536,6 +538,8 @@ struct SpaceMenuItems: View {
             .paletteSelectionEffect(.custom)
         }
         Button("New Folder\u{2026}") { model.requestNewFolder(in: space) }
+        Button("Copy for AI") { model.copyForAI(space) }
+            .disabled(space.saveCount == 0 || model.preparingForAI != nil)
         Button("Export\u{2026}") { model.exportSpace(space) }
         Divider()
         Button(space.info.pinned ? "Unpin" : "Pin") { model.togglePin(space) }

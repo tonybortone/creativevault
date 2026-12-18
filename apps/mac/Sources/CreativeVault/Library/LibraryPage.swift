@@ -223,6 +223,13 @@ struct LibraryPage: View {
     @ViewBuilder
     private var heading: some View {
         PageHeading(title: title, subtitle: subtitle, glyph: space?.colour) {
+            if let space, !allItems.isEmpty {
+                switch filter {
+                case .space: CopySpaceForAIButton(space: space)
+                case .folder(_, let name): CopySpaceForAIButton(space: space, folder: SpaceFolder(name: name, saveCount: allItems.count))
+                default: EmptyView()
+                }
+            }
             if let space, case .space = filter {
                 Menu {
                     SpaceMenuItems(space: space)
@@ -423,6 +430,8 @@ struct FolderMenuItems: View {
 
     var body: some View {
         Button("Rename") { model.sidebarRename = .folder(space: space.folder, name: folder.name) }
+        Button("Copy for AI") { model.copyForAI(space, folder: folder) }
+            .disabled(folder.saveCount == 0 || model.preparingForAI != nil)
         Button("Export\u{2026}") { model.exportFolder(folder, in: space) }
         Button("Show in Finder") { model.showInFinder(folder, in: space) }
         Divider()

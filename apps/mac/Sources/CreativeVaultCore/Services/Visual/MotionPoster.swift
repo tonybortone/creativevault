@@ -72,6 +72,37 @@ public enum MotionPoster {
         return first
     }
 
+    /// `count` frames from the first to the last, evenly apart, each at most `maxPixel` on its
+    /// long side: the animation as pictures, for an AI chat, which cannot play it. Fewer for a
+    /// very short video; blank ones are left out when others are not. Empty when the video
+    /// cannot be read.
+    public static func frames(of video: URL, count: Int, maxPixel: Int) async -> [(seconds: Double, image: CGImage)] {
+        let asset = AVURLAsset(url: video)
+        guard let length = try? await asset.load(.duration) else { return [] }
+        let duration = CMTimeGetSeconds(length)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: maxPixel, height: maxPixel)
+        generator.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 20)
+        generator.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 20)
+        var frames: [(seconds: Double, image: CGImage)] = []
+        for seconds in frameTimes(duration: duration, count: count) {
+            if let image = await image(from: generator, at: seconds) { frames.append((seconds, image)) }
+        }
+        let shown = frames.filter { !isBlank($0.image) }
+        return shown.isEmpty ? Array(frames.prefix(1)) : shown
+    }
+
+    /// The moments of `frames(of:count:maxPixel:)`: at least a tenth of a second apart, the last
+    /// one just before the end, where there is still a frame.
+    static func frameTimes(duration: Double, count: Int) -> [Double] {
+        guard duration.isFinite, duration > 0.1, count > 1 else { return [0] }
+        let last = duration - 0.05
+        let shown = min(count, Int(last / 0.1) + 1)
+        guard shown > 1 else { return [0] }
+        return (0..<shown).map { last * Double($0) / Double(shown - 1) }
+    }
+
     /// One frame, through the generator's own queue (never blocking a thread of the caller).
     private static func image(from generator: AVAssetImageGenerator, at seconds: Double) async -> CGImage? {
         await withCheckedContinuation { continuation in

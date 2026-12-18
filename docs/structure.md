@@ -67,7 +67,7 @@ flowchart LR
 2. It sends the save to the Mac app through Chrome native messaging. Nothing listens on a port. The messages are defined in [`docs/messaging.md`](messaging.md).
 3. The Mac app writes one folder per save into the library folder. The layout is in [`docs/spec.md`](spec.md), section 1. Every `save.json` follows [`schema/save.schema.json`](../schema/save.schema.json).
 4. The Mac app watches the folder, so saves from the extension, from Finder or from another Mac appear live.
-5. AI gets a save in two ways: Copy for AI puts Markdown on the clipboard, and the MCP server lets AI apps search and read the folder.
+5. AI gets a save in two ways: Copy for AI puts Markdown on the clipboard, or one PDF for a whole space, and the MCP server lets AI apps search and read the folder.
 
 The library folder is the truth. Caches and the search index live on each Mac in `~/Library/Application Support/CreativeVault/Libraries/`, never in the library, and are safe to delete.
 
