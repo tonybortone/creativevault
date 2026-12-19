@@ -36,7 +36,7 @@ export const LINKS = {
   /** The README's steps for the first open of an app that is not notarised. */
   installSteps: "https://github.com/tonybortone/creativevault#open-the-app-the-first-time",
   source: "https://github.com/tonybortone/creativevault",
-  author: "https://github.com/tonybortone",
+  author: "https://antoniobortone.com",
   privacy: "/privacy",
   terms: "/terms",
   contact: "mailto:hello@designcheer.com",

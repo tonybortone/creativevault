@@ -2,7 +2,7 @@
 
 Save any part of any website, with its code and its motion, into a library that lives in a plain folder on your Mac. Give any save to your AI with Copy for AI: it pastes the section with its code, fonts, colours and screenshot into any chat.
 
-CreativeVault is a Mac app and a Chrome extension. It is free and open source under the GNU GPL, version 3 or later. Made by DesignCheer, built by [@tonybortone](https://github.com/tonybortone).
+CreativeVault is a Mac app and a Chrome extension. It is free and open source under the GNU GPL, version 3 or later. Made by DesignCheer, built by [Antonio Bortone](https://antoniobortone.com).
 
 **On this page:** [What it does](#what-it-does) · [How it works](#how-it-works) · [Your data](#your-data) · [Install](#install-with-one-command) · [Update](#update-to-a-new-version) · [Uninstall](#uninstall) · [Troubleshooting](#troubleshooting) · [Build from source](#build-from-source) · [Release a new version](#release-a-new-version) · [Status](#status-and-roadmap)
 
@@ -294,4 +294,4 @@ Please report security problems privately, never in a public issue. See [`SECURI
 
 CreativeVault is free software: you can redistribute it and change it under the terms of the GNU General Public License, version 3 or later, as published by the Free Software Foundation. It comes with no warranty. See [`LICENSE`](LICENSE).
 
-Copyright © 2026 DesignCheer. Built by [@tonybortone](https://github.com/tonybortone). Third party notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+Copyright © 2026 DesignCheer. Built by [Antonio Bortone](https://antoniobortone.com). Third party notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
