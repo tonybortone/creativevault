@@ -17,7 +17,7 @@ export function SiteFooter() {
           <span>
             CreativeVault, made by DesignCheer. Built by{" "}
             <a href={LINKS.author} className="underline underline-offset-4 transition-colors duration-200 hover:text-fg focus-visible:text-fg">
-              @tonybortone
+              Antonio Bortone
             </a>
           </span>
         </p>
