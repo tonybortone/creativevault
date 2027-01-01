@@ -157,7 +157,7 @@ jobs:
             echo
             echo "1. Download $MAC and open it. Move CreativeVault to your Applications folder, and open it from there."
             echo "2. The first time, macOS says it could not verify the app. Click Done. Open System Settings, then Privacy & Security. Under Security, click Open Anyway next to CreativeVault, then confirm. On macOS 14 you can also Control click the app, choose Open, then Open again."
-            echo "3. Follow setup. Its Set up Chrome step adds the extension: paste the address it copies, turn on Developer mode, and drag the Chrome Extension folder onto the page."
+            echo "3. Follow setup. Its Set up step, named after your browser, adds the extension: paste the address it copies, turn on Developer mode, and drag the Chrome Extension folder onto the page."
             echo "4. Or load the extension by hand: unzip $EXT, open chrome://extensions, turn on Developer mode, click Load unpacked and choose the folder."
             echo "5. Press Control Shift C on any page to save part of it."
             echo

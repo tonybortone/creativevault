@@ -294,14 +294,14 @@ private struct CaptureSettingsPage: View {
                         // folder, then the extensions page.
                         Button(connection.setUpTitle(browser: model.browserName)) {
                             if model.setUpChrome() {
-                                model.show(Toast(style: .info, message: "Paste the copied address in \(model.browserName), then drag the CreativeVault folder onto that page."))
+                                model.show(Toast(style: .info, message: "Paste the copied address in \(model.browserName), then drag the \(BundledExtension.folderName) folder onto that page."))
                             }
                         }
                         .buttonStyle(PillButtonStyle(kind: .secondary))
                         .fixedSize()
                     }
                 }
-                if let help = connection.help(browser: model.browserName) {
+                if let help = connection.help(browser: model.browserName, extensionsPage: model.extensionsPage) {
                     Text(help)
                         .textStyle(.caption).fontWeight(.regular)
                         .foregroundStyle(Theme.textTertiary)

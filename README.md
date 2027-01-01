@@ -96,7 +96,7 @@ curl -fsSL https://raw.githubusercontent.com/tonybortone/creativevault/main/scri
 
 It downloads the latest release from GitHub, checks it against the release's checksums and the app's signature, puts CreativeVault in Applications (replacing an older copy), and opens it so its setup starts. It never uses sudo. Read [`scripts/install.sh`](scripts/install.sh) first if you like: it is short.
 
-Installed this way, CreativeVault opens with no macOS warning: macOS stops the first open only of apps a browser downloaded, and the steps under [Open the app the first time](#open-the-app-the-first-time) are not needed. The Chrome extension still needs one step in Chrome, below: setup walks you through it.
+Installed this way, CreativeVault opens with no macOS warning: macOS stops the first open only of apps a browser downloaded, and the steps under [Open the app the first time](#open-the-app-the-first-time) are not needed. The Chrome extension still needs one step in your browser, below: setup walks you through it.
 
 A prompt for your AI: "Install CreativeVault on this Mac by running `curl -fsSL https://raw.githubusercontent.com/tonybortone/creativevault/main/scripts/install.sh | sh` in Terminal, then tell me when its setup window opens."
 
@@ -146,7 +146,7 @@ To load it by hand from the release instead:
 
 Either way the extension has the same id, so the app recognises it. Open CreativeVault once after you install it: each time the app opens, it tells Chrome where its helper is, and that helper is how the extension reaches your library.
 
-Other Chromium browsers work too: Arc, Brave, Edge, Dia and Chromium. Load the extension on that browser's extensions page the same way. Safari and Firefox are not supported.
+Other Chromium browsers work too: Arc, Brave, Dia, Edge, Opera, Opera GX, Vivaldi and Chromium, and the test builds of Chrome, Brave, Edge, Opera and Vivaldi. Load the extension on that browser's extensions page the same way. Safari and Firefox are not supported.
 
 If the extension says App not answering although the app is in Applications and set up, macOS may still be holding back that helper, because it came from a download. Quit CreativeVault, run `xattr -dr com.apple.quarantine /Applications/CreativeVault.app` in Terminal, then open the app again.
 
@@ -177,7 +177,7 @@ Downloaded the new zip instead? Replace the app in Applications, then follow [Op
 3. Quit CreativeVault and move it from Applications to the Trash.
 4. To remove what it left on your Mac, delete these too:
    - `~/Library/Application Support/CreativeVault`: settings, search data, caches and the copy of the extension.
-   - `com.designcheer.creativevault.json` in `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`, and in the NativeMessagingHosts folder of every other Chromium browser on this Mac (Chrome Beta, Dev and Canary, Chromium, Brave, Edge, Arc and Dia): the app writes it for each one it finds.
+   - `com.designcheer.creativevault.json` in `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`, and in the NativeMessagingHosts folder of every other Chromium browser on this Mac (Arc, Brave, Dia, Edge, Opera, Opera GX, Vivaldi, Chromium, and the test builds of Chrome, Brave, Edge, Opera and Vivaldi): the app writes it for each one it finds, and for the browser you capture in.
    - `~/Library/LaunchAgents/com.designcheer.creativevault.login.plist`, if it is there.
    - The small files macOS and WebKit keep under the app's id, `com.designcheer.creativevault`, in `~/Library/Preferences`, `~/Library/WebKit` and `~/Library/Saved Application State`, if they are there.
 

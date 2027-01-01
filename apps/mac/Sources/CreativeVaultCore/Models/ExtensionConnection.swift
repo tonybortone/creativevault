@@ -44,8 +44,8 @@ public enum ExtensionConnection: Equatable, Sendable {
     }
 
     /// One line of help under the row while the extension has not talked to the app in the last
-    /// 24 hours.
-    public func help(browser: String) -> String? {
-        isConnected ? nil : "If capturing doesn\u{2019}t start in \(browser), open chrome://extensions and click the reload arrow on CreativeVault."
+    /// 24 hours, with the browser's own extensions page (`ChromiumBrowser.extensionsPage`).
+    public func help(browser: String, extensionsPage: String) -> String? {
+        isConnected ? nil : "If capturing doesn\u{2019}t start in \(browser), open \(extensionsPage) and click the reload arrow on CreativeVault."
     }
 }

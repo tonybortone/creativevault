@@ -7,7 +7,7 @@
 #
 # Builds release for this Mac (in its own build folder), packages CreativeVault.app with the
 # Chrome host inside, signs it ad hoc, replaces /Applications/CreativeVault.app, and opens it once
-# so it writes the Chrome host manifest.
+# so it writes the host manifest for your browsers.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -44,5 +44,5 @@ touch "$DEST"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST"
 open "$DEST"
 
-echo "Installed $DEST. It writes the Chrome host manifest when it opens."
-echo "Load the extension in Chrome, then press Control Shift C on any page."
+echo "Installed $DEST. It writes the host manifest for your browsers when it opens."
+echo "Load the extension in your browser, then press Control Shift C on any page."

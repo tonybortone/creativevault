@@ -13,8 +13,14 @@ public enum BundledExtension {
     public static let folderName = "Chrome Extension"
     /// Written into the copy: a fingerprint of the bundled files it was made from.
     static let stampName = ".creativevault-stamp"
-    /// The page to paste in the browser to load it.
+    /// The page to paste in the browser to load it, when the browser has no address of its own
+    /// (`ChromiumBrowser.extensionsPage`).
     public static let extensionsPage = "chrome://extensions"
+
+    /// The extensions page of `browser`, Chrome's when there is none.
+    public static func extensionsPage(for browser: ChromiumBrowser?) -> String {
+        browser?.extensionsPage ?? Self.extensionsPage
+    }
 
     /// The extension inside the app, when this build carries one.
     public static func bundled(in bundle: Bundle = .main) -> URL? {

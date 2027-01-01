@@ -19,6 +19,10 @@ on:
       - 'packages/tokens/**'
       - 'scripts/check.mjs'
       - '.github/workflows/mac.yml'
+      # Read by the Mac tests: the FAQ's answer on which browsers it works with, and the cases
+      # the Swift and TypeScript code share.
+      - 'apps/landing/lib/faq.ts'
+      - 'schema/fixtures/**'
   pull_request:
     branches: [main]
     paths:
@@ -29,6 +33,10 @@ on:
       - 'packages/tokens/**'
       - 'scripts/check.mjs'
       - '.github/workflows/mac.yml'
+      # Read by the Mac tests: the FAQ's answer on which browsers it works with, and the cases
+      # the Swift and TypeScript code share.
+      - 'apps/landing/lib/faq.ts'
+      - 'schema/fixtures/**'
   workflow_dispatch:
     inputs:
       retry:

@@ -431,7 +431,7 @@ struct NativeHostTests {
         }
     }
 
-    @Test("Dia gets the manifest in its own folder when it is installed, and nothing when it is not")
+    @Test("Dia gets the manifest in its own folder when that folder exists, and nothing when it does not")
     func diaManifest() throws {
         let library = try TempLibrary(copyFixture: false)
         let home = library.base.appendingPathComponent("home", isDirectory: true)
@@ -445,6 +445,274 @@ struct NativeHostTests {
         #expect(try manifest.install(home: home).contains(dia))
         #expect(HostManifest.destinations(home: home).contains(dia))
         #expect(try JSONFiles.read(HostManifest.self, from: dia) == manifest)
+    }
+
+    @Test("every browser in the list gets the manifest in its own folder once that folder exists, and before that when it is the capture browser", arguments: ChromiumBrowser.all)
+    func browserManifest(browser: ChromiumBrowser) throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let support = home.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let hostFile = support.appendingPathComponent(browser.folder).appendingPathComponent("NativeMessagingHosts/com.designcheer.creativevault.json")
+        let written = HostManifest(executable: URL(fileURLWithPath: "/Applications/CreativeVault.app/Contents/MacOS/creativevault-host"), extensionIDs: ["mlpepodlbdlfobmbcnfmamochhhnohgg"])
+
+        // Chrome's folder is always written; any other only once the browser has made its own.
+        #expect(try written.install(home: home).contains(hostFile) == (browser == ChromiumBrowser.all[0]))
+        try FileManager.default.createDirectory(at: support.appendingPathComponent(browser.folder, isDirectory: true), withIntermediateDirectories: true)
+        #expect(try written.install(home: home).contains(hostFile))
+        #expect(HostManifest.destinations(home: home).contains(hostFile))
+        #expect(try JSONFiles.read(HostManifest.self, from: hostFile) == written)
+
+        // The capture browser gets it before it has run once, and only Chrome's folder comes with it.
+        let fresh = library.base.appendingPathComponent("fresh", isDirectory: true)
+        let freshFile = fresh.appendingPathComponent("Library/Application Support").appendingPathComponent(browser.folder).appendingPathComponent("NativeMessagingHosts/com.designcheer.creativevault.json")
+        let first = try written.install(home: fresh, captureBrowser: browser)
+        #expect(first.contains(freshFile))
+        #expect(first.count == (browser == ChromiumBrowser.all[0] ? 1 : 2))
+        #expect(HostManifest.destinations(home: fresh, captureBrowser: browser) == first)
+    }
+
+    @Test("the capture browser gets the manifest before it has run once, and no other browser folder is made")
+    func captureBrowserFirstRun() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let app = try fakeApp(in: library.base, named: "Applications/CreativeVault.app")
+        let edgeBeta = try #require(ChromiumBrowser.all.first { $0.name == "Edge Beta" })
+        let support = home.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let edgeFile = support.appendingPathComponent("Microsoft Edge Beta/NativeMessagingHosts/com.designcheer.creativevault.json")
+
+        #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: edgeBeta) == .installed([HostManifest.chromeManifestURL(home: home), edgeFile]))
+        #expect(try JSONFiles.read(HostManifest.self, from: edgeFile).path == HostInstaller.helperURL(appExecutable: app).standardizedFileURL.path)
+        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: support.path)) == ["Google", "Microsoft Edge Beta"])
+        #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: edgeBeta) == .unchanged)
+    }
+
+    @Test("a capture browser whose folder is missing gets the manifest even when every other file is current")
+    func captureBrowserAfterOthers() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let app = try fakeApp(in: library.base, named: "Applications/CreativeVault.app")
+        let edgeBeta = try #require(ChromiumBrowser.all.first { $0.name == "Edge Beta" })
+        let chromeFile = HostManifest.chromeManifestURL(home: home)
+        let edgeFile = home.appendingPathComponent("Library/Application Support/Microsoft Edge Beta/NativeMessagingHosts/com.designcheer.creativevault.json")
+
+        #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: nil) == .installed([chromeFile]))
+        #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: nil) == .unchanged)
+        #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: edgeBeta) == .installed([chromeFile, edgeFile]))
+        #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: edgeBeta) == .unchanged)
+    }
+
+    /// Makes the folder of every browser in the list under `home`, with a file where the
+    /// NativeMessagingHosts folder of each browser named in `broken` goes, so writing there fails.
+    func makeEveryBrowserFolder(in home: URL, broken: [String]) throws {
+        for (browser, hostFolder) in zip(ChromiumBrowser.all, HostManifest.browserDirectories(home: home)) {
+            let profile = hostFolder.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+            if broken.contains(browser.name) {
+                try Data().write(to: profile.appendingPathComponent("NativeMessagingHosts", isDirectory: false))
+            }
+        }
+    }
+
+    @Test("a browser folder that cannot be written does not stop the others, and is an error only when the capture browser may miss the host")
+    func unwritableBrowserFolder() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let app = try fakeApp(in: library.base, named: "Applications/CreativeVault.app")
+        // The folders that cannot be written, the capture browser, and the browser the error names (nil: no error).
+        let cases: [(broken: [String], capture: String?, error: String?)] = [
+            (["Edge Beta"], "Edge Beta", "Edge Beta"),  // Edge reads only its own folder,
+            (["Chrome"], "Edge", nil),                  // never Chrome's,
+            (["Edge Beta"], "Chrome", nil),             // and another browser's folder is not the capture browser's.
+            (["Chrome"], "Chrome", "Chrome"),
+            (["Brave"], "Brave", nil),                  // Brave reads only Chrome's folder,
+            (["Chrome"], "Opera", "Opera"),             // and so do Opera
+            (["Arc"], "Arc", nil),                      // and Arc.
+            (["Chrome"], "Arc", "Arc"),
+            (["Vivaldi"], "Vivaldi", nil),              // With no file in its own folder, Vivaldi reads Chrome's.
+            (["Vivaldi", "Chrome"], "Vivaldi", "Vivaldi"),
+            (["Dia"], "Dia", "Dia"),                    // Not known for sure: both folders count.
+            (["Chrome"], "Dia", "Dia"),
+            (["Chrome"], nil, nil),                     // No browser to capture in.
+        ]
+        for (index, item) in cases.enumerated() {
+            let home = library.base.appendingPathComponent("home\(index)", isDirectory: true)
+            try makeEveryBrowserFolder(in: home, broken: item.broken)
+            let capture = item.capture.flatMap { wanted in ChromiumBrowser.all.first { $0.name == wanted } }
+            #expect(capture?.name == item.capture, "case \(index)")
+            if let named = item.error {
+                #expect(throws: HostInstaller.InstallError.writeFailed(named), "case \(index)") {
+                    try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: capture)
+                }
+            } else {
+                let outcome = try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: capture)
+                let kept = HostManifest.destinations(home: home).filter { FileManager.default.fileExists(atPath: $0.path) }
+                #expect(outcome == .installed(kept), "case \(index)")
+            }
+            for (browser, hostFolder) in zip(ChromiumBrowser.all, HostManifest.browserDirectories(home: home)) {
+                let hostFile = hostFolder.appendingPathComponent("com.designcheer.creativevault.json")
+                #expect(FileManager.default.fileExists(atPath: hostFile.path) == !item.broken.contains(browser.name), "case \(index), \(browser.name)")
+            }
+        }
+
+        // `install` names every folder it could not write, in list order, and still writes the rest.
+        let both = library.base.appendingPathComponent("both", isDirectory: true)
+        try makeEveryBrowserFolder(in: both, broken: ["Edge Beta", "Arc"])
+        do {
+            try HostManifest(executable: URL(fileURLWithPath: "/Applications/CreativeVault.app/Contents/MacOS/creativevault-host"), extensionIDs: [HostInstaller.unpackedExtensionID]).install(home: both)
+            Issue.record("a folder that cannot be written is an error")
+        } catch let failed as HostManifest.WriteError {
+            #expect(failed.failures.map(\.browser.name) == ["Arc", "Edge Beta"])
+            #expect(failed.written.count == ChromiumBrowser.all.count - 2)
+        }
+        #expect(HostInstaller.InstallError.writeFailed("Arc").localizedDescription
+            == "CreativeVault couldn\u{2019}t connect to Arc. Quit and reopen the app. If that doesn\u{2019}t help, install it again.")
+        #expect(HostInstaller.InstallError.temporaryLocation("/Volumes/CreativeVault").localizedDescription
+            == "Move CreativeVault to your Applications folder, then open it again. Your browser can\u{2019}t reach it while it runs from a disk image or a temporary copy.")
+    }
+
+    /// Makes `folder` read only, as a folder another installer took over is. The closure makes it
+    /// writable again, so the test can clean up.
+    func lockFolder(_ folder: URL) throws -> () -> Void {
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        return { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+    }
+
+    @Test("a file left in a folder the app can no longer write counts: an old or unreadable one the capture browser reads is an error, one that reaches the app is not", .enabled(if: getuid() != 0))
+    func filesLeftInLockedFolders() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let app = try fakeApp(in: library.base, named: "Applications/CreativeVault.app")
+        let current = HostManifest(executable: HostInstaller.helperURL(appExecutable: app), extensionIDs: HostInstaller.extensionIDs)
+        let old = try JSONFiles.encoder().encode(HostManifest(executable: URL(fileURLWithPath: "/Applications/Old/CreativeVault.app/Contents/MacOS/creativevault-host"), extensionIDs: HostInstaller.extensionIDs))
+        // The same host and ids, so it reaches the app: only the description and an extra id differ.
+        var sameHost = current
+        sameHost.description = "CreativeVault"
+        sameHost.allowed_origins.append("chrome-extension://abcdefghijklmnopabcdefghijklmnop/")
+        let met = try JSONFiles.encoder().encode(sameHost)
+        let unreadable = Data("not a manifest".utf8)
+        // The capture browser, the browser whose folder is locked, the file left in it (nil: none),
+        // and the browser the error names (nil: no error).
+        let cases: [(capture: String, locked: String, left: Data?, error: String?)] = [
+            ("Vivaldi", "Vivaldi", old, "Vivaldi"),        // Vivaldi reads the old file first and never gets to Chrome's,
+            ("Vivaldi", "Vivaldi", unreadable, "Vivaldi"), // and a file it cannot read stops it too,
+            ("Vivaldi", "Vivaldi", nil, nil),              // but with nothing there it reads Chrome's.
+            ("Vivaldi", "Vivaldi", met, nil),
+            ("Vivaldi", "Chrome", old, nil),               // Its own folder gets the current file, which it reads first.
+            ("Edge", "Edge", old, "Edge"),                 // Edge reads only its own folder,
+            ("Edge", "Edge", met, nil),
+            ("Edge", "Chrome", old, nil),                  // never Chrome's.
+            ("Chrome", "Chrome", old, "Chrome"),
+            ("Chrome", "Chrome", met, nil),
+            ("Brave", "Brave", old, nil),                  // Brave reads only Chrome's folder,
+            ("Brave", "Chrome", old, "Brave"),
+            ("Arc", "Chrome", old, "Arc"),                 // and so do Arc
+            ("Opera", "Chrome", unreadable, "Opera"),      // and Opera.
+            ("Dia", "Dia", old, "Dia"),                    // Not known for sure: both folders count.
+            ("Dia", "Chrome", old, "Dia"),
+        ]
+        for (index, item) in cases.enumerated() {
+            let home = library.base.appendingPathComponent("home\(index)", isDirectory: true)
+            try makeEveryBrowserFolder(in: home, broken: [])
+            let capture = try #require(ChromiumBrowser.all.first { $0.name == item.capture })
+            let locked = try #require(ChromiumBrowser.all.first { $0.name == item.locked })
+            let lockedFile = HostManifest.manifestURL(for: locked, home: home)
+            try FileManager.default.createDirectory(at: lockedFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let left = item.left { try left.write(to: lockedFile) }
+            // Every other folder should get the current file, with the ids Chrome's file had before
+            // kept, as always.
+            var expected = current
+            for origin in HostManifest.installed(home: home)?.allowed_origins ?? [] where !expected.allowed_origins.contains(origin) {
+                expected.allowed_origins.append(origin)
+            }
+            let unlock = try lockFolder(lockedFile.deletingLastPathComponent())
+            defer { unlock() }
+            if let named = item.error {
+                #expect(throws: HostInstaller.InstallError.writeFailed(named), "case \(index)") {
+                    try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: capture)
+                }
+            } else {
+                let outcome = try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: capture)
+                #expect(outcome == .installed(HostManifest.destinations(home: home).filter { $0 != lockedFile }), "case \(index)")
+            }
+            // The locked folder keeps what it had.
+            #expect((try? Data(contentsOf: lockedFile)) == item.left, "case \(index)")
+            for file in HostManifest.destinations(home: home) where file != lockedFile {
+                #expect((try? JSONFiles.read(HostManifest.self, from: file)) == expected, "case \(index), \(file.path)")
+            }
+        }
+    }
+
+    @Test("a manifest left unreadable in a folder the app can write is replaced by a readable one", .enabled(if: getuid() != 0))
+    func unreadableManifestIsReplaced() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let app = try fakeApp(in: library.base, named: "Applications/CreativeVault.app")
+        let chrome = ChromiumBrowser.all[0]
+        let file = HostManifest.chromeManifestURL(home: home)
+        let current = HostManifest(executable: HostInstaller.helperURL(appExecutable: app), extensionIDs: HostInstaller.extensionIDs)
+        try JSONFiles.write(current, to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
+        #expect(throws: (any Error).self) { try JSONFiles.read(HostManifest.self, from: file) }
+
+        #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: chrome) == .installed([file]))
+        #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o644)
+        #expect(try JSONFiles.read(HostManifest.self, from: file) == current)
+        #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: chrome) == .unchanged)
+    }
+
+    /// Runs /bin/chmod, for the access rules FileManager cannot set. Returns its exit status.
+    @discardableResult
+    func chmod(_ arguments: [String]) throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        process.arguments = arguments
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+
+    @Test("a file the app writes that the browser still cannot read, under a folder rule that denies reading, is an error", .enabled(if: getuid() != 0))
+    func unreadableAfterWriting() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let app = try fakeApp(in: library.base, named: "Applications/CreativeVault.app")
+        let file = HostManifest.chromeManifestURL(home: home)
+        let folder = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Every file made in the folder takes a rule that denies reading it, whatever its mode.
+        try #require(try chmod(["+a", "\(NSUserName()) deny read,file_inherit", folder.path]) == 0)
+        defer {
+            _ = try? chmod(["-N", file.path])
+            _ = try? chmod(["-N", folder.path])
+        }
+
+        #expect(throws: HostInstaller.InstallError.writeFailed("Chrome")) {
+            try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: ChromiumBrowser.all[0])
+        }
+        // The write itself went through: it is the check after it that finds the file unreadable.
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(throws: (any Error).self) { try JSONFiles.read(HostManifest.self, from: file) }
+    }
+
+    @Test("a browser reaches the app through a file with the same name, path, type and ids; the description and extra ids do not matter")
+    func manifestIsMet() {
+        let wanted = HostManifest(executable: URL(fileURLWithPath: "/Applications/CreativeVault.app/Contents/MacOS/creativevault-host"), extensionIDs: [HostInstaller.unpackedExtensionID])
+        var other = wanted
+        other.description = "CreativeVault"
+        other.allowed_origins.insert("chrome-extension://abcdefghijklmnopabcdefghijklmnop/", at: 0)
+        #expect(wanted.isMet(by: wanted))
+        #expect(wanted.isMet(by: other))
+        var moved = wanted
+        moved.path = "/Applications/Old/CreativeVault.app/Contents/MacOS/creativevault-host"
+        var withoutUs = wanted
+        withoutUs.allowed_origins = ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"]
+        var renamed = wanted
+        renamed.name = "com.example.other"
+        var wrongType = wanted
+        wrongType.type = "socket"
+        for file in [moved, withoutUs, renamed, wrongType] {
+            #expect(!wanted.isMet(by: file))
+        }
     }
 
     /// A fake `CreativeVault.app/Contents/MacOS` with both executables in it.
@@ -465,17 +733,17 @@ struct NativeHostTests {
         let home = library.base.appendingPathComponent("home", isDirectory: true)
         let app = try fakeApp(in: library.base, named: "First/CreativeVault.app")
 
-        let first = try HostInstaller.ensureInstalled(appExecutable: app, home: home)
+        let first = try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: nil)
         #expect(first == .installed([HostManifest.chromeManifestURL(home: home)]))
         let installed = try #require(HostManifest.installed(home: home))
         #expect(installed.path == HostInstaller.helperURL(appExecutable: app).path)
         #expect(installed.allowed_origins == HostInstaller.extensionIDs.map { "chrome-extension://\($0)/" })
         #expect(installed.allowed_origins.first == "chrome-extension://mlpepodlbdlfobmbcnfmamochhhnohgg/")
 
-        #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home) == .unchanged)
+        #expect(try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: nil) == .unchanged)
 
         let moved = try fakeApp(in: library.base, named: "Applications/CreativeVault.app")
-        #expect(try HostInstaller.ensureInstalled(appExecutable: moved, home: home) != .unchanged)
+        #expect(try HostInstaller.ensureInstalled(appExecutable: moved, home: home, captureBrowser: nil) != .unchanged)
         #expect(HostManifest.installed(home: home)?.path == HostInstaller.helperURL(appExecutable: moved).path)
     }
 
@@ -486,7 +754,7 @@ struct NativeHostTests {
         let app = try fakeApp(in: library.base, named: "AppTranslocation/0A1B2C/d/CreativeVault.app")
         #expect(HostInstaller.isTemporaryLocation(app))
         #expect(throws: HostInstaller.InstallError.temporaryLocation(app.path)) {
-            try HostInstaller.ensureInstalled(appExecutable: app, home: home)
+            try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: nil)
         }
         #expect(HostManifest.installed(home: home) == nil)
         #expect(!HostInstaller.isTemporaryLocation(try fakeApp(in: library.base, named: "Applications/CreativeVault.app")))
@@ -498,13 +766,13 @@ struct NativeHostTests {
         let home = library.base.appendingPathComponent("home", isDirectory: true)
         let app = try fakeApp(in: library.base, named: "CreativeVault.app")
         try HostManifest(executable: URL(fileURLWithPath: "/old/creativevault-host"), extensionIDs: ["abcdefghijklmnopabcdefghijklmnop"]).install(home: home)
-        try HostInstaller.ensureInstalled(appExecutable: app, home: home)
+        try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: nil)
         #expect(Set(HostManifest.installed(home: home)?.allowed_origins ?? []) == Set(
             (HostInstaller.extensionIDs + ["abcdefghijklmnopabcdefghijklmnop"]).map { "chrome-extension://\($0)/" }
         ))
 
         try FileManager.default.removeItem(at: HostInstaller.helperURL(appExecutable: app))
-        #expect(throws: HostInstaller.InstallError.self) { try HostInstaller.ensureInstalled(appExecutable: app, home: home) }
+        #expect(throws: HostInstaller.InstallError.self) { try HostInstaller.ensureInstalled(appExecutable: app, home: home, captureBrowser: nil) }
     }
 }
 
@@ -569,6 +837,68 @@ struct HostExecutableTests {
         #expect(try JSONDecoder().decode(HostManifest.self, from: given.output).allowed_origins == ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"])
 
         #expect(try run(["--print-manifest", "not-an-id"]).status == 1)
+    }
+
+    /// Runs `creativevault-host --install` with `CREATIVEVAULT_HOME` at `home`, and HOME and
+    /// CFFIXED_USER_HOME at `decoy`: nothing can reach the real home folder, and the test can tell
+    /// whether the host wrote under CREATIVEVAULT_HOME.
+    func runInstall(home: URL, decoy: URL) throws -> (status: Int32, printed: [String], said: [String]) {
+        try FileManager.default.createDirectory(at: decoy, withIntermediateDirectories: true)
+        let process = Process()
+        process.executableURL = Self.binary
+        process.arguments = ["--install"]
+        process.environment = ["CREATIVEVAULT_HOME": home.path, "HOME": decoy.path, "CFFIXED_USER_HOME": decoy.path]
+        let output = Pipe()
+        let complaints = Pipe()
+        process.standardOutput = output
+        process.standardError = complaints
+        try process.run()
+        let printed = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let said = String(decoding: complaints.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        return (process.terminationStatus, printed.split(separator: "\n").map(String.init), said.split(separator: "\n").map(String.init))
+    }
+
+    /// Makes the folder of every browser in the list under `home`, with a file where the
+    /// NativeMessagingHosts folder of each browser named in `broken` goes.
+    func makeBrowserFolders(in home: URL, broken: [String]) throws {
+        for (browser, hostFolder) in zip(ChromiumBrowser.all, HostManifest.browserDirectories(home: home)) {
+            let profile = hostFolder.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+            if broken.contains(browser.name) { try Data().write(to: profile.appendingPathComponent("NativeMessagingHosts", isDirectory: false)) }
+        }
+    }
+
+    @Test("--install writes every browser folder under CREATIVEVAULT_HOME, one line each, and exits 0", .enabled(if: FileManager.default.isExecutableFile(atPath: binary.path)))
+    func installWritesEveryFolder() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let decoy = library.base.appendingPathComponent("decoy", isDirectory: true)
+        try makeBrowserFolders(in: home, broken: [])
+        let result = try runInstall(home: home, decoy: decoy)
+
+        #expect(result.status == 0)
+        #expect(result.printed == HostManifest.destinations(home: home).map { "Wrote \($0.path)" })
+        #expect(result.printed.count == ChromiumBrowser.all.count)
+        #expect(result.said.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: decoy.appendingPathComponent("Library").path))
+    }
+
+    @Test("--install writes every browser folder it can, then names each one it could not on a line of its own", .enabled(if: FileManager.default.isExecutableFile(atPath: binary.path)))
+    func installReportsEachFolder() throws {
+        let library = try TempLibrary(copyFixture: false)
+        let home = library.base.appendingPathComponent("home", isDirectory: true)
+        let decoy = library.base.appendingPathComponent("decoy", isDirectory: true)
+        try makeBrowserFolders(in: home, broken: ["Arc", "Edge Beta"])
+        let result = try runInstall(home: home, decoy: decoy)
+
+        #expect(result.status == 1)
+        #expect(result.printed.count == ChromiumBrowser.all.count - 2)
+        #expect(result.printed.allSatisfy { $0.hasPrefix("Wrote \(home.path)/") })
+        #expect(result.said.count == 2)
+        #expect(result.said.first?.hasPrefix("Could not write the manifest for Arc: ") == true)
+        #expect(result.said.last?.hasPrefix("Could not write the manifest for Edge Beta: ") == true)
+        #expect(!FileManager.default.fileExists(atPath: decoy.appendingPathComponent("Library").path))
     }
 }
 

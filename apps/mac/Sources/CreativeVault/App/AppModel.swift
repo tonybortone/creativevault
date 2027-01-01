@@ -391,29 +391,29 @@ final class AppModel {
         }
     }
 
-    /// Setup's Set up Chrome: copies the extension to Application Support, puts the
+    /// Setup's Set up Chrome: copies the extension to Application Support, puts the browser's
     /// extensions page address on the clipboard, opens the browser and shows the folder in
     /// the Finder, ready to drag in. Returns false, after saying why, when it cannot.
     func setUpChrome() -> Bool {
         guard let source = BundledExtension.bundled() else {
-            showError("This copy of CreativeVault is incomplete. Download the app again, then click Set up Chrome.")
+            showError("This copy of CreativeVault is incomplete. Download the app again and replace this copy.")
             return false
         }
         do {
             try BundledExtension.install(from: source, to: extensionFolder)
         } catch {
-            showError("Couldn\u{2019}t get the Chrome extension ready. Check that your Mac has free space, then click Set up Chrome again.")
+            showError("Couldn\u{2019}t get the extension ready. Check that your Mac has free space, then try again.")
             return false
         }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(BundledExtension.extensionsPage, forType: .string)
+        pasteboard.setString(extensionsPage, forType: .string)
         guard openChrome() else { return false }
         NSWorkspace.shared.activateFileViewerSelecting([extensionFolder])
         return true
     }
 
-    /// Why Chrome cannot reach the app, when writing the host manifest failed.
+    /// Why a browser cannot reach the app, when writing its host manifest failed.
     private(set) var chromeHelperError: String?
 
     /// Settings › General › Open at login. Read from macOS, off unless the user turns it on.
@@ -428,12 +428,14 @@ final class AppModel {
         opensAtLogin = LoginItem.isEnabled
     }
 
-    /// Points Chrome's host manifest at the `creativevault-host` in this app. Runs on every launch
-    /// and in the setup Chrome step; rewrites the file when the app has moved.
+    /// Points the host manifest of every Chromium browser whose folder exists at the
+    /// `creativevault-host` in this app, the capture browser's even before it has run once.
+    /// Runs on every launch and in the setup Chrome step; rewrites the files when the app has
+    /// moved. Shows an error only when the capture browser may not reach the app.
     func installChromeHelper() {
         guard let executable = Bundle.main.executableURL else { return }
         do {
-            try HostInstaller.ensureInstalled(appExecutable: executable)
+            try HostInstaller.ensureInstalled(appExecutable: executable, captureBrowser: captureBrowser)
             chromeHelperError = nil
         } catch {
             let message = error.localizedDescription
@@ -1862,15 +1864,19 @@ final class AppModel {
     }
 
     /// The Chromium browser to capture in: the default browser when it is one, else the first
-    /// installed (Chrome, Arc, Brave, Edge, Chromium).
+    /// installed, in the order of `ChromiumBrowser.all` (Chrome first).
     let captureBrowser: ChromiumBrowser? = {
         let workspace = NSWorkspace.shared
         let defaultBrowser = URL(string: "https://example.org").flatMap { workspace.urlForApplication(toOpen: $0) }.flatMap { Bundle(url: $0)?.bundleIdentifier }
         return ChromiumBrowser.pick(defaultBrowser: defaultBrowser) { workspace.urlForApplication(withBundleIdentifier: $0) != nil }
     }()
 
-    /// "Chrome", "Arc", "Brave" or "Edge", for buttons and hints.
+    /// The capture browser's name from `ChromiumBrowser.all`, for buttons and hints; Chrome when
+    /// there is none.
     var browserName: String { captureBrowser?.name ?? "Chrome" }
+
+    /// The capture browser's extensions page, for setup and help (`BundledExtension.extensionsPage(for:)`).
+    var extensionsPage: String { BundledExtension.extensionsPage(for: captureBrowser) }
 
     /// Opens the capture browser, at `url` when given. Returns false, after saying why, when
     /// there is none.
@@ -1878,7 +1884,7 @@ final class AppModel {
     func openChrome(url: URL? = nil) -> Bool {
         let workspace = NSWorkspace.shared
         guard let browser = captureBrowser, let app = workspace.urlForApplication(withBundleIdentifier: browser.bundleID) else {
-            showError("CreativeVault saves from Chrome, Arc, Brave or Edge. Install one of them to start capturing.")
+            showError(ChromiumBrowser.noneInstalledMessage)
             return false
         }
         let configuration = NSWorkspace.OpenConfiguration()

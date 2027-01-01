@@ -7,8 +7,9 @@ import { comingPhrase, isComing } from "./features";
  * (lib/features.ts), so the FAQ and the page always say the same thing, and nothing writes a version by hand.
  * The answer about more than one Mac claims only what is true today: plain files in a folder, which can live in iCloud Drive.
  * Where the facts come from: the pages that cannot be captured are the extension's own list
- * (apps/extension/src/shared/restricted.ts, and its help text "Works on most websites"); the browsers are the ones
- * the app names when none is installed (apps/mac AppModel.openChrome); the search answer follows SearchIndex.swift
+ * (apps/extension/src/shared/restricted.ts, and its help text "Works on most websites"); the browsers are the app's
+ * list (apps/mac ChromiumBrowser.all), named as in the message it shows when none is installed
+ * (ChromiumBrowser.noneInstalledMessage), and a Mac test checks that both name every browser; the search answer follows SearchIndex.swift
  * and its reason labels; Copy for AI follows docs/spec.md, section 4; Copy for Figma and Copy for Webflow follow docs/spec.md, section 4
  * (shown on the founder's word, 30 Nov 2026). The install answer follows scripts/install.sh as INSTALL in lib/site.ts
  * describes it, and the extension's step follows the README, Add the extension to Chrome.
@@ -40,7 +41,7 @@ const QUESTIONS: Array<{ q: string; a: string; shown: boolean }> = [
   },
   {
     q: "Can my AI install it for me?",
-    a: "Yes. Ask Claude Code, Codex or Cursor to run the install command on this page, or paste it in Terminal yourself. It downloads the latest release from GitHub, checks it against the release's checksums, puts CreativeVault in Applications and opens it. The Chrome extension still needs one step in Chrome, which the app's setup walks you through.",
+    a: "Yes. Ask Claude Code, Codex or Cursor to run the install command on this page, or paste it in Terminal yourself. It downloads the latest release from GitHub, checks it against the release's checksums, puts CreativeVault in Applications and opens it. The Chrome extension still needs one step in your browser, which the app's setup walks you through.",
     shown: true,
   },
   {
@@ -73,7 +74,7 @@ const QUESTIONS: Array<{ q: string; a: string; shown: boolean }> = [
   },
   {
     q: "Which browsers does it work with?",
-    a: "Chrome, Arc, Brave and Edge on a Mac. Safari and Firefox are not supported.",
+    a: "Chrome, Arc, Brave, Dia, Edge, Opera, Opera GX, Vivaldi and Chromium on a Mac, and the test builds of Chrome, Brave, Edge, Opera and Vivaldi. Safari and Firefox are not supported.",
     shown: true,
   },
   {

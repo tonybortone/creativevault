@@ -46,23 +46,90 @@ public enum AppLink: Equatable, Sendable {
     }
 }
 
-/// Chromium based browsers the extension runs in, most likely first. The host manifest is
-/// written for all of them (`HostManifest.browserDirectories`).
+/// Chromium based browsers the extension runs in: the most likely first, Chrome always first, the
+/// test builds last. Each keeps its profiles in `folder` under `~/Library/Application Support`.
+///
+/// `HostManifest.install` always writes Chrome's folder and the capture browser's, even before
+/// that browser has run once, and the folder of every other browser here that already exists.
+/// Where each browser then reads it is its `lookup`.
 public struct ChromiumBrowser: Equatable, Sendable {
+    /// Where a browser reads the host manifest on a Mac, from the browsers' own source and docs
+    /// (January 2027). "Its own folder" is `NativeMessagingHosts` in `folder`; "Chrome's" is
+    /// `Google/Chrome/NativeMessagingHosts`.
+    public enum HostLookup: Equatable, Sendable {
+        /// Only its own folder: Chrome, its test builds, Chromium and every Edge build.
+        case ownFolder
+        /// Only Chrome's folder: every Brave build, Opera and Arc. Their own folder is written
+        /// too, in case that changes.
+        case chromeFolder
+        /// The first file it finds, in its own folder, then in Chrome's: every Vivaldi build. So a
+        /// file left in its own folder wins, even an old one.
+        case ownThenChrome
+        /// Not known for sure, so both folders count: Dia, Opera GX and Opera Developer.
+        case unknown
+    }
+
+    /// What a browser finds in one folder it may read the host manifest from.
+    public enum HostFile: Equatable, Sendable {
+        /// A manifest that starts this app's host and lets in its extension ids.
+        case reaches
+        /// A file with that name that does not: an older manifest, or one that cannot be read.
+        case stale
+        /// No file there.
+        case missing
+    }
+
     public let name: String
     public let bundleID: String
+    public let folder: String
+    /// The address of its extensions page, which setup puts on the clipboard.
+    public let extensionsPage: String
+    public let lookup: HostLookup
+
+    init(name: String, bundleID: String, folder: String, extensionsPage: String = BundledExtension.extensionsPage, lookup: HostLookup = .ownFolder) {
+        self.name = name
+        self.bundleID = bundleID
+        self.folder = folder
+        self.extensionsPage = extensionsPage
+        self.lookup = lookup
+    }
 
     public static let all: [ChromiumBrowser] = [
-        .init(name: "Chrome", bundleID: "com.google.Chrome"),
-        .init(name: "Arc", bundleID: "company.thebrowser.Browser"),
-        .init(name: "Dia", bundleID: "company.thebrowser.dia"),
-        .init(name: "Brave", bundleID: "com.brave.Browser"),
-        .init(name: "Edge", bundleID: "com.microsoft.edgemac"),
-        .init(name: "Chromium", bundleID: "org.chromium.Chromium"),
-        .init(name: "Chrome Beta", bundleID: "com.google.Chrome.beta"),
-        .init(name: "Chrome Dev", bundleID: "com.google.Chrome.dev"),
-        .init(name: "Chrome Canary", bundleID: "com.google.Chrome.canary"),
+        .init(name: "Chrome", bundleID: "com.google.Chrome", folder: "Google/Chrome"),
+        .init(name: "Arc", bundleID: "company.thebrowser.Browser", folder: "Arc/User Data", lookup: .chromeFolder),
+        .init(name: "Dia", bundleID: "company.thebrowser.dia", folder: "Dia/User Data", lookup: .unknown),
+        .init(name: "Brave", bundleID: "com.brave.Browser", folder: "BraveSoftware/Brave-Browser", extensionsPage: "brave://extensions", lookup: .chromeFolder),
+        .init(name: "Edge", bundleID: "com.microsoft.edgemac", folder: "Microsoft Edge", extensionsPage: "edge://extensions"),
+        .init(name: "Vivaldi", bundleID: "com.vivaldi.Vivaldi", folder: "Vivaldi", extensionsPage: "vivaldi://extensions", lookup: .ownThenChrome),
+        .init(name: "Opera", bundleID: "com.operasoftware.Opera", folder: "com.operasoftware.Opera", extensionsPage: "opera://extensions", lookup: .chromeFolder),
+        .init(name: "Opera GX", bundleID: "com.operasoftware.OperaGX", folder: "com.operasoftware.OperaGX", extensionsPage: "opera://extensions", lookup: .unknown),
+        .init(name: "Chromium", bundleID: "org.chromium.Chromium", folder: "Chromium"),
+        .init(name: "Chrome Beta", bundleID: "com.google.Chrome.beta", folder: "Google/Chrome Beta"),
+        .init(name: "Chrome Dev", bundleID: "com.google.Chrome.dev", folder: "Google/Chrome Dev"),
+        .init(name: "Chrome Canary", bundleID: "com.google.Chrome.canary", folder: "Google/Chrome Canary"),
+        .init(name: "Edge Beta", bundleID: "com.microsoft.edgemac.Beta", folder: "Microsoft Edge Beta", extensionsPage: "edge://extensions"),
+        .init(name: "Edge Dev", bundleID: "com.microsoft.edgemac.Dev", folder: "Microsoft Edge Dev", extensionsPage: "edge://extensions"),
+        .init(name: "Edge Canary", bundleID: "com.microsoft.edgemac.Canary", folder: "Microsoft Edge Canary", extensionsPage: "edge://extensions"),
+        .init(name: "Brave Beta", bundleID: "com.brave.Browser.beta", folder: "BraveSoftware/Brave-Browser-Beta", extensionsPage: "brave://extensions", lookup: .chromeFolder),
+        .init(name: "Brave Nightly", bundleID: "com.brave.Browser.nightly", folder: "BraveSoftware/Brave-Browser-Nightly", extensionsPage: "brave://extensions", lookup: .chromeFolder),
+        .init(name: "Vivaldi Snapshot", bundleID: "com.vivaldi.Vivaldi.snapshot", folder: "Vivaldi Snapshot", extensionsPage: "vivaldi://extensions", lookup: .ownThenChrome),
+        .init(name: "Opera Developer", bundleID: "com.operasoftware.OperaDeveloper", folder: "com.operasoftware.OperaDeveloper", extensionsPage: "opera://extensions", lookup: .unknown),
     ]
+
+    /// Whether this browser may not reach the app, given what is in its own folder and in
+    /// Chrome's. A browser whose lookup is not known needs a file that reaches the app in both.
+    public func mayMissHost(own: HostFile, chrome: HostFile) -> Bool {
+        switch lookup {
+        case .ownFolder: own != .reaches
+        case .chromeFolder: chrome != .reaches
+        case .ownThenChrome: own == .missing ? chrome != .reaches : own != .reaches
+        case .unknown: own != .reaches || chrome != .reaches
+        }
+    }
+
+    /// What the app says when no browser here is installed. Every browser in `all` is named,
+    /// the test builds by the browser they belong to; apps/landing/lib/faq.ts says the same.
+    public static let noneInstalledMessage = "CreativeVault saves from Chrome, Arc, Brave, Dia, Edge, Opera, Opera GX, Vivaldi or Chromium, or from a test build of Chrome, Brave, Edge, Opera or Vivaldi. Install one of them to start capturing."
 
     /// The browser to open: the default browser when it is a Chromium one, else the first one
     /// installed. Nil when none is installed.

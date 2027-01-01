@@ -52,6 +52,151 @@ struct ChromiumBrowserTests {
         #expect(ChromiumBrowser.pick(defaultBrowser: "com.apple.Safari") { $0 == "com.microsoft.edgemac" }?.name == "Edge")
         #expect(ChromiumBrowser.pick(defaultBrowser: nil) { _ in false } == nil)
     }
+
+    @Test("Vivaldi, Opera and the Edge and Brave test builds are picked by their own ids")
+    func moreBrowsers() {
+        #expect(ChromiumBrowser.pick(defaultBrowser: "com.vivaldi.Vivaldi") { _ in false }?.name == "Vivaldi")
+        #expect(ChromiumBrowser.pick(defaultBrowser: "com.vivaldi.Vivaldi.snapshot") { _ in false }?.name == "Vivaldi Snapshot")
+        #expect(ChromiumBrowser.pick(defaultBrowser: "com.operasoftware.OperaGX") { _ in false }?.name == "Opera GX")
+        // LaunchServices keeps ids in lower case, so the match ignores case.
+        #expect(ChromiumBrowser.pick(defaultBrowser: "com.microsoft.edgemac.beta") { _ in false }?.name == "Edge Beta")
+        #expect(ChromiumBrowser.pick(defaultBrowser: "com.brave.Browser.nightly") { _ in false }?.name == "Brave Nightly")
+        #expect(ChromiumBrowser.pick(defaultBrowser: "com.apple.Safari") { $0 == "com.operasoftware.Opera" }?.name == "Opera")
+    }
+
+    @Test("every browser has its own id and folder, Chrome's first, and an extensions page address")
+    func browserList() {
+        let all = ChromiumBrowser.all
+        #expect(all.first?.folder == "Google/Chrome")
+        #expect(Set(all.map { $0.bundleID.lowercased() }).count == all.count)
+        #expect(Set(all.map(\.folder)).count == all.count)
+        #expect(all.allSatisfy { $0.extensionsPage.hasSuffix("://extensions") })
+        let pages = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0.extensionsPage) })
+        #expect(pages["Chrome"] == "chrome://extensions")
+        #expect(pages["Dia"] == "chrome://extensions")
+        #expect(pages["Edge Canary"] == "edge://extensions")
+        #expect(pages["Brave Beta"] == "brave://extensions")
+        #expect(pages["Vivaldi"] == "vivaldi://extensions")
+        #expect(pages["Opera Developer"] == "opera://extensions")
+    }
+
+    @Test("the browser list as the research found it: name, id, folder, extensions page and where each reads the host manifest")
+    func browserTable() {
+        #expect(ChromiumBrowser.all.map { "\($0.name) | \($0.bundleID) | \($0.folder) | \($0.extensionsPage) | \($0.lookup)" } == [
+            "Chrome | com.google.Chrome | Google/Chrome | chrome://extensions | ownFolder",
+            "Arc | company.thebrowser.Browser | Arc/User Data | chrome://extensions | chromeFolder",
+            "Dia | company.thebrowser.dia | Dia/User Data | chrome://extensions | unknown",
+            "Brave | com.brave.Browser | BraveSoftware/Brave-Browser | brave://extensions | chromeFolder",
+            "Edge | com.microsoft.edgemac | Microsoft Edge | edge://extensions | ownFolder",
+            "Vivaldi | com.vivaldi.Vivaldi | Vivaldi | vivaldi://extensions | ownThenChrome",
+            "Opera | com.operasoftware.Opera | com.operasoftware.Opera | opera://extensions | chromeFolder",
+            "Opera GX | com.operasoftware.OperaGX | com.operasoftware.OperaGX | opera://extensions | unknown",
+            "Chromium | org.chromium.Chromium | Chromium | chrome://extensions | ownFolder",
+            "Chrome Beta | com.google.Chrome.beta | Google/Chrome Beta | chrome://extensions | ownFolder",
+            "Chrome Dev | com.google.Chrome.dev | Google/Chrome Dev | chrome://extensions | ownFolder",
+            "Chrome Canary | com.google.Chrome.canary | Google/Chrome Canary | chrome://extensions | ownFolder",
+            "Edge Beta | com.microsoft.edgemac.Beta | Microsoft Edge Beta | edge://extensions | ownFolder",
+            "Edge Dev | com.microsoft.edgemac.Dev | Microsoft Edge Dev | edge://extensions | ownFolder",
+            "Edge Canary | com.microsoft.edgemac.Canary | Microsoft Edge Canary | edge://extensions | ownFolder",
+            "Brave Beta | com.brave.Browser.beta | BraveSoftware/Brave-Browser-Beta | brave://extensions | chromeFolder",
+            "Brave Nightly | com.brave.Browser.nightly | BraveSoftware/Brave-Browser-Nightly | brave://extensions | chromeFolder",
+            "Vivaldi Snapshot | com.vivaldi.Vivaldi.snapshot | Vivaldi Snapshot | vivaldi://extensions | ownThenChrome",
+            "Opera Developer | com.operasoftware.OperaDeveloper | com.operasoftware.OperaDeveloper | opera://extensions | unknown",
+        ])
+    }
+
+    @Test("a browser may miss the host only when the folders it reads hold no file that reaches the app")
+    func hostLookup() throws {
+        // What the browser finds in its own folder and in Chrome's, in this order.
+        let pairs: [(own: ChromiumBrowser.HostFile, chrome: ChromiumBrowser.HostFile)] = [
+            (.reaches, .reaches), (.reaches, .stale), (.reaches, .missing),
+            (.stale, .reaches), (.stale, .stale), (.stale, .missing),
+            (.missing, .reaches), (.missing, .stale), (.missing, .missing),
+        ]
+        func verdicts(_ name: String) throws -> [Bool] {
+            let browser = try #require(ChromiumBrowser.all.first { $0.name == name })
+            return pairs.map { browser.mayMissHost(own: $0.own, chrome: $0.chrome) }
+        }
+        let onlyOwn = [false, false, false, true, true, true, true, true, true]
+        let onlyChrome = [false, true, true, false, true, true, false, true, true]
+        let ownThenChrome = [false, false, false, true, true, true, false, true, true]
+        let both = [false, true, true, true, true, true, true, true, true]
+        #expect(try verdicts("Edge") == onlyOwn)
+        #expect(try verdicts("Chrome Canary") == onlyOwn)
+        #expect(try verdicts("Brave Nightly") == onlyChrome)
+        #expect(try verdicts("Opera") == onlyChrome)
+        #expect(try verdicts("Arc") == onlyChrome)
+        #expect(try verdicts("Vivaldi Snapshot") == ownThenChrome)
+        #expect(try verdicts("Dia") == both)
+    }
+
+    @Test("setup and help use the capture browser's own extensions page, Chrome's when there is none")
+    func extensionsPageFor() throws {
+        let edge = try #require(ChromiumBrowser.all.first { $0.name == "Edge Canary" })
+        #expect(BundledExtension.extensionsPage(for: edge) == "edge://extensions")
+        #expect(BundledExtension.extensionsPage(for: nil) == "chrome://extensions")
+    }
+
+    /// apps/landing/lib/faq.ts, found from this file.
+    static let faq = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("landing/lib/faq.ts")
+
+    /// Whether `text` names `name` as a whole name: not inside a longer word, and not as the start
+    /// of a longer name in the list, as Opera is in Opera GX.
+    func names(_ text: Substring, _ name: String) -> Bool {
+        let longer = ChromiumBrowser.all.map { $0.name }.filter { $0 != name && $0.hasPrefix(name) }
+        var from = text.startIndex
+        while let found = text[from...].range(of: name) {
+            let previous = found.lowerBound > text.startIndex ? text[text.index(before: found.lowerBound)] : nil
+            let next = found.upperBound < text.endIndex ? text[found.upperBound] : nil
+            let whole = !(previous?.isLetter ?? false) && !(next?.isLetter ?? false)
+            if whole, !longer.contains(where: { text[found.lowerBound...].hasPrefix($0) }) { return true }
+            from = found.upperBound
+        }
+        return false
+    }
+
+    /// The browsers in the list that `text` does not name: a test build counts when the browser
+    /// it belongs to is named after `marker`, any other browser when it is named before it.
+    func unnamedBrowsers(in text: String, testBuildsAfter marker: String) -> [String] {
+        guard let split = text.range(of: marker) else { return ChromiumBrowser.all.map { $0.name } }
+        let before = text[..<split.lowerBound]
+        let after = text[split.upperBound...]
+        let suffixes = [" Beta", " Dev", " Canary", " Nightly", " Snapshot", " Developer"]
+        return ChromiumBrowser.all.compactMap { browser in
+            if let suffix = suffixes.first(where: { browser.name.hasSuffix($0) }) {
+                return names(after, String(browser.name.dropLast(suffix.count))) ? nil : browser.name
+            }
+            return names(before, browser.name) ? nil : browser.name
+        }
+    }
+
+    @Test("the check of the browser lists finds a browser left out, also one whose name starts a longer one")
+    func unnamedBrowsersFindsGaps() {
+        let message = ChromiumBrowser.noneInstalledMessage
+        let marker = "a test build of "
+        #expect(unnamedBrowsers(in: message.replacingOccurrences(of: "Opera, ", with: ""), testBuildsAfter: marker) == ["Opera"])
+        #expect(unnamedBrowsers(in: message.replacingOccurrences(of: "Dia, ", with: ""), testBuildsAfter: marker) == ["Dia"])
+        #expect(unnamedBrowsers(in: message.replacingOccurrences(of: "Edge, Opera or", with: "Edge, Opera GX or"), testBuildsAfter: marker) == ["Opera Developer"])
+        #expect(unnamedBrowsers(in: "CreativeVault saves from Chrome.", testBuildsAfter: marker).count == ChromiumBrowser.all.count)
+    }
+
+    @Test("the app's message when no browser is installed names every browser in the list")
+    func noneInstalledMessageNamesEveryBrowser() {
+        #expect(unnamedBrowsers(in: ChromiumBrowser.noneInstalledMessage, testBuildsAfter: "a test build of ") == [])
+    }
+
+    @Test("the landing FAQ names every browser in the list")
+    func faqNamesEveryBrowser() throws {
+        let source = try String(contentsOf: Self.faq, encoding: .utf8)
+        let question = try #require(source.range(of: "q: \"Which browsers does it work with?\""))
+        let rest = source[question.upperBound...]
+        let opening = try #require(rest.range(of: "a: \""))
+        let closing = try #require(rest[opening.upperBound...].range(of: "\","))
+        let answer = String(rest[opening.upperBound..<closing.lowerBound])
+        #expect(unnamedBrowsers(in: answer, testBuildsAfter: "the test builds of ") == [])
+    }
 }
 
 @Suite("Copy for AI image")

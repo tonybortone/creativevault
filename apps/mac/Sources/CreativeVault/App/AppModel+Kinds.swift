@@ -203,7 +203,7 @@ extension AppModel {
     static func pasteRefusalMessage(_ refusal: PasteRefusal) -> String {
         switch refusal {
         case .nothing: "Nothing on the clipboard to save. Copy some text or code, then press \u{2318}V."
-        case .picture, .webAddress: "\u{2318}V saves text and code. Drop pictures on the window, and save links from Chrome."
+        case .picture, .webAddress: "\u{2318}V saves text and code. Drop pictures on the window, and save links from your browser."
         case .tooLong(.code): "That code is too long for one save. Keep it under 2 MB."
         case .tooLong: "That text is too long for one save. Keep it under 1 MB."
         }

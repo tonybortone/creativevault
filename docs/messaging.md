@@ -19,16 +19,27 @@ The extension calls `chrome.runtime.sendNativeMessage("com.designcheer.creativev
 
 ### Host manifest
 
-The Mac app installs the host during setup, at:
+The Mac app writes the host manifest each time it opens and again in setup. Chrome's copy is always written, at:
 
 ```
 ~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.designcheer.creativevault.json
 ```
 
+The same file goes into `NativeMessagingHosts` in the folder of the browser you capture in, even before it has run once, and in the folder of every other Chromium browser the app knows whose folder exists (a folder can outlive its browser, so this writes a few files no browser reads). `ChromiumBrowser.all` in the app lists each browser with its folder and where it reads the file, and the README's uninstall steps list them all.
+
+- Chrome, its test builds, Chromium and every Edge build read only their own folder.
+- Every Brave build, Opera and Arc read only Chrome's. Their own folder is written too, in case that changes.
+- Every Vivaldi build reads the first file it finds, in its own folder, then in Chrome's, so a file left in its own folder wins, even an old one.
+- For Dia, Opera GX and Opera Developer it is not known for sure, so both folders count.
+
+A folder that can't be written doesn't stop the others. After writing, the app reads the files in the capture browser's own folder and in Chrome's, and shows an error, naming that browser, only when it may then miss the host: no file that starts this app's host and lets in the extension where that browser reads. Each file it writes is made readable (mode 644), because a file that is replaced keeps its old mode.
+
+When an administrator turns off the `NativeMessagingUserLevelHosts` policy, Chrome and Edge read only the folders for the whole Mac (`/Library/Google/Chrome/NativeMessagingHosts`, `/Library/Microsoft/Edge/NativeMessagingHosts`), which the app does not write, so the extension can't reach it there.
+
 ```json
 {
   "name": "com.designcheer.creativevault",
-  "description": "CreativeVault",
+  "description": "CreativeVault: saves what you capture in your browser to your library folder.",
   "path": "/Applications/CreativeVault.app/Contents/MacOS/<host executable>",
   "type": "stdio",
   "allowed_origins": ["chrome-extension://<extension id>/"]

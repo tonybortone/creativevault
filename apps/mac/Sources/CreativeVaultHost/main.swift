@@ -39,9 +39,12 @@ case "--version":
     exit(0)
 case "--install":
     do {
-        let written = try manifest(for: Array(arguments.dropFirst())).install()
+        let written = try manifest(for: Array(arguments.dropFirst())).install(home: HostInstaller.home)
         for url in written { print("Wrote \(url.path)") }
         exit(0)
+    } catch let failed as HostManifest.WriteError {
+        for url in failed.written { print("Wrote \(url.path)") }
+        fail(failed.failures.map { "Could not write the manifest for \($0.browser.name): \($0.reason)" }.joined(separator: "\n"))
     } catch {
         fail("Could not write the manifest: \(error.localizedDescription)")
     }

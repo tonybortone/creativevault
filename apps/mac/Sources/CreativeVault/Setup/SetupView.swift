@@ -287,7 +287,7 @@ struct SetupView: View {
                     NumberedLine(number: 3) { Text("Drag the Chrome Extension folder onto that page") }
                 }
                 if let helperError = model.chromeHelperError {
-                    // The extension can never connect while this lasts, so no waiting line.
+                    // The capture browser may not reach the app while this lasts, so no waiting line.
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         AppIconImage(.warningFill, size: 16)
                             .accessibilityHidden(true)
